@@ -1,55 +1,77 @@
 {
   "members": {
-    "4976bbe8-9b08-46bf-8554-254a49b3c125": {
-      "member_id": "4976bbe8-9b08-46bf-8554-254a49b3c125",
-      "type": "megadesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        260.0,
-        34.0
-      ],
-      "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
-      },
-      "data": {
-        "width": 480.0,
-        "height": 160.0,
-        "node_name": "pr_manager"
-      }
-    },
-    "f60829b6-d591-4a8c-ab72-7bf494eb7928": {
-      "member_id": "f60829b6-d591-4a8c-ab72-7bf494eb7928",
-      "type": "megadesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
-      "position": [
-        259.0,
-        -198.0
-      ],
-      "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
-      },
-      "data": {
-        "width": 480.0,
-        "height": 160.0,
-        "node_name": "work_dispatcher"
-      }
-    },
-    "4e9146a4-f8dd-4b4e-adb7-7d36082189dd": {
-      "member_id": "4e9146a4-f8dd-4b4e-adb7-7d36082189dd",
+    "81c33ce3-597d-41ee-9b4f-d5b67dbb301c": {
+      "member_id": "81c33ce3-597d-41ee-9b4f-d5b67dbb301c",
       "type": "megadesk",
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        944.0,
-        -206.0
+        675.0,
+        57.0
       ],
       "parameters": {},
       "data": {
         "width": 420.0,
-        "height": 140.0,
+        "height": 160.0,
         "node_name": "cloud_factory"
+      }
+    },
+    "671df6ca-d46e-43b8-91a4-855e8a125aad": {
+      "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+      "type": "megadesk",
+      "nickname": "work_dispatcher",
+      "node_name": "work_dispatcher",
+      "position": [
+        678.0,
+        -135.0
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git",
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 960.0,
+        "height": 160.0,
+        "node_name": "work_dispatcher"
+      }
+    },
+    "c4e5aa14-af24-4b6a-a436-d1e08524929b": {
+      "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
+      "type": "megadesk",
+      "nickname": "pr_manager",
+      "node_name": "pr_manager",
+      "position": [
+        1142.0,
+        60.0
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 560.0,
+        "height": 160.0,
+        "node_name": "pr_manager"
+      }
+    },
+    "60c7c49a-8e00-442c-be1c-ff0a93618f0b": {
+      "member_id": "60c7c49a-8e00-442c-be1c-ff0a93618f0b",
+      "type": "megadesk",
+      "nickname": "auto_integrate",
+      "node_name": "auto_integrate",
+      "position": [
+        1141.0,
+        255.0
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 520.0,
+        "height": 120.0,
+        "node_name": "auto_integrate"
       }
     }
   }
