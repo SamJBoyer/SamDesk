@@ -52,11 +52,14 @@ def test_entrypoint_starts_display_then_canvas() -> None:
 
 
 def test_novnc_fills_the_browser() -> None:
-    assert "scaleViewport = false" in NOVNC
-    assert "width: 100% !important" in NOVNC
-    assert "height: 100% !important" in NOVNC
+    assert "scaleViewport = true" in NOVNC
+    assert "autoscaleFill" in NOVNC
+    assert "_scaleX" in NOVNC
+    assert "MutationObserver" not in NOVNC
     assert 'id="screen"' in NOVNC
     assert "/usr/share/novnc/vnc.html" in DOCKERFILE
+    assert "-pointer_mode 1" in ENTRYPOINT
+    assert "-cursor most" in ENTRYPOINT
 
 
 def test_undecorated_viewport_fills_xvfb() -> None:

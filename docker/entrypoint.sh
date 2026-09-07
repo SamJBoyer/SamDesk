@@ -92,7 +92,8 @@ fi
 
 echo "==> x11vnc :${VNC_PORT}"
 x11vnc -display "${DISPLAY}" -forever -shared -listen 127.0.0.1 \
-  -rfbport "${VNC_PORT}" -noxdamage -xkb \
+  -rfbport "${VNC_PORT}" -noxdamage -xkb -repeat \
+  -cursor most -pointer_mode 1 -wait 8 -defer 8 \
   "${x11vnc_auth[@]}" \
   >/tmp/x11vnc.log 2>&1 &
 child_pids+=("$!")

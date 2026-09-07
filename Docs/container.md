@@ -16,7 +16,8 @@ docker compose up --build
 ```
 
 Then open [http://127.0.0.1:6080](http://127.0.0.1:6080). The page autoconnects
-and stretches the Canvas framebuffer to fill the browser window.
+and stretches the Canvas framebuffer to fill the browser window, mapping
+pointer coordinates on the same X/Y scales.
 
 Stop with `Ctrl+C` in that terminal, or `docker compose down`.
 

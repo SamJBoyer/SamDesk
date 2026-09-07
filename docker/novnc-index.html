@@ -20,23 +20,8 @@
         height: 100%;
         background: #000;
       }
-      /* Stretch the VNC canvas to the browser. Aspect-preserving scale
-         letterboxes a 16:9 framebuffer in most windows. */
       #screen > div {
-        width: 100% !important;
-        height: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
         overflow: hidden !important;
-        display: block !important;
-      }
-      #screen canvas {
-        width: 100% !important;
-        height: 100% !important;
-        max-width: none !important;
-        max-height: none !important;
-        object-fit: fill;
-        display: block;
       }
     </style>
     <script type="module" crossorigin="anonymous">
@@ -48,27 +33,43 @@
         return match ? decodeURIComponent(match[1]) : fallback;
       }
 
-      function fillScreen() {
-        const root = document.getElementById("screen");
-        if (!root) {
-          return;
-        }
-        const inner = root.firstElementChild;
-        if (inner && inner.style) {
-          inner.style.setProperty("width", "100%", "important");
-          inner.style.setProperty("height", "100%", "important");
-          inner.style.setProperty("overflow", "hidden", "important");
-          inner.style.setProperty("display", "block", "important");
-        }
-        const canvas = root.querySelector("canvas");
-        if (!canvas) {
-          return;
-        }
-        canvas.style.setProperty("width", "100%", "important");
-        canvas.style.setProperty("height", "100%", "important");
-        canvas.style.setProperty("transform", "none", "important");
-        canvas.style.setProperty("max-width", "none", "important");
-        canvas.style.setProperty("max-height", "none", "important");
+      function stretchDisplay(display) {
+        // noVNC autoscale uses one ratio (letterbox). Fill the window with
+        // independent X/Y scales so absX/absY still match the drawn canvas.
+        display.autoscale = function autoscaleFill(containerWidth, containerHeight) {
+          const vp = this._viewportLoc;
+          if (!containerWidth || !containerHeight || !vp.w || !vp.h) {
+            this._scaleX = 0;
+            this._scaleY = 0;
+            this._scale = 0;
+            return;
+          }
+          this._scaleX = containerWidth / vp.w;
+          this._scaleY = containerHeight / vp.h;
+          this._scale = this._scaleX;
+          const width = containerWidth + "px";
+          const height = containerHeight + "px";
+          if (this._target.style.width !== width) {
+            this._target.style.width = width;
+          }
+          if (this._target.style.height !== height) {
+            this._target.style.height = height;
+          }
+        };
+        display.absX = function absX(x) {
+          const scale = this._scaleX || this._scale;
+          if (!scale) {
+            return 0;
+          }
+          return ((x / scale) + this._viewportLoc.x) | 0;
+        };
+        display.absY = function absY(y) {
+          const scale = this._scaleY || this._scale;
+          if (!scale) {
+            return 0;
+          }
+          return ((y / scale) + this._viewportLoc.y) | 0;
+        };
       }
 
       const host = query("host", window.location.hostname);
@@ -85,12 +86,14 @@
       const rfb = new RFB(document.getElementById("screen"), url, {
         credentials: { password: password },
       });
-      rfb.scaleViewport = false;
+      rfb._screen.style.overflow = "hidden";
+      stretchDisplay(rfb._display);
+      rfb.scaleViewport = true;
       rfb.clipViewport = false;
       rfb.resizeSession = false;
       rfb.background = "#000";
-      rfb.qualityLevel = 8;
-      rfb.addEventListener("connect", fillScreen);
+      rfb.qualityLevel = 6;
+      rfb.compressionLevel = 2;
       rfb.addEventListener("credentialsrequired", () => {
         const next = window.prompt("VNC password");
         rfb.sendCredentials({ password: next || "" });
@@ -100,12 +103,6 @@
           window.setTimeout(() => window.location.reload(), 1500);
         }
       });
-      window.addEventListener("resize", fillScreen);
-      new MutationObserver(fillScreen).observe(document.getElementById("screen"), {
-        childList: true,
-        subtree: true,
-      });
-      fillScreen();
     </script>
   </head>
   <body>
