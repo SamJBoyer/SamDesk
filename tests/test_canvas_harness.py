@@ -24,7 +24,6 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
         GRAPH_WINDOW,
         NODE_EDITOR,
         SIDEBAR_TAG,
-        VOICE_DECK_PANEL_TAG,
     )
     from engine.graph_bar import GRAPH_BAR_TAG, SELECT_TAG, CAPTURE_TAG
 
@@ -35,14 +34,13 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
     assert dpg.does_item_exist(SELECT_TAG)
     assert dpg.does_item_exist(CAPTURE_TAG)
-    assert dpg.does_item_exist(VOICE_DECK_PANEL_TAG)
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
     from engine.megadesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "pr_manager", "promptimprover"} <= names
+    assert {"work_dispatcher", "pr_manager", "cloud_factory"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
@@ -145,25 +143,3 @@ def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
         message="WorkDispatcher to drain with a second FE on the board",
     )
     assert manager.exists("issue_scroll")
-
-
-def test_canvas_api_types_and_clicks_like_the_node_driver(harness) -> None:
-    from engine.canvas_api import CanvasApi
-
-    driver = harness.drop("notepad")
-    api = CanvasApi(harness.engine)
-
-    names = {item["name"] for item in api.list_nodes()}
-    assert {"notepad", "graph_bar", "voice_deck"} <= names
-
-    selected = api.select_node("notepad")
-    assert selected["member_id"] == driver.member_id
-    assert harness.engine._selected_member_id == driver.member_id
-
-    api.type_into("notepad", "body", "from the canvas api")
-    harness.pump(2)
-    assert driver.get("body") == "from the canvas api"
-
-    api.click("notepad", "new_btn")
-    harness.pump(2)
-    assert driver.exists("tab_note-2")

@@ -1,10 +1,9 @@
 """Consume CLOUDORDER signals, launch cloud agents, hand a PR off to GitHub.
 
-Two loops, the same two MachineFactory runs, because the two halves have very
-different clocks. Orders arrive in bursts and launch in under a second; the runs
-they start take minutes, and the BE may be restarted while they are still going.
-So the registry on the persistent DB is the source of truth rather than anything held in
-memory:
+Two loops, because the two halves have very different clocks. Orders arrive in
+bursts and launch in under a second; the runs they start take minutes, and the
+BE may be restarted while they are still going. So the registry on the persistent
+DB is the source of truth rather than anything held in memory:
 
 * ``poll_orders`` reads the CLOUDORDER pub/sub channel, XADDs the stream as a
   reference, launches, and writes ``CLOUDRUN:<agent_id>`` before it does
@@ -15,10 +14,8 @@ memory:
   on GitHub — merge-check posts a ``mergeable`` check on the PR — not on
   ``CLOUDFINISHED``.
 
-The order of the first loop is the mirror image of the machine factory's. Cursor
-mints the agent id, so the registry entry can only be written after the launch;
-a local sandbox reads its own registry entry to find its work, so there the entry
-has to exist first.
+The order of the first loop is set by Cursor: it mints the agent id, so the
+registry entry can only be written after the launch.
 
 A launch that never happened and a run that failed are kept apart the whole way
 through: ``startup_error`` may be retried, ``error`` may not, because a blind

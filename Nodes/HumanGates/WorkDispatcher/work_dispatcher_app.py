@@ -1,4 +1,4 @@
-"""Work Dispatcher — a human gate that hands labeled git issues to a factory."""
+"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory."""
 
 from __future__ import annotations
 
@@ -34,17 +34,8 @@ from megadesk_contracts.wire.cloud import (
     new_order_id,
     publish_cloudorder,
 )
-from megadesk_contracts.wire.machine import (
-    WORKORDER_CHANNEL,
-    publish_workorder,
-    workorder_fields,
-)
 
 POLL_INTERVAL_SEC = 3.0
-FACTORY_OPTIONS = ("machine", "cloud")
-DEFAULT_FACTORY = "machine"
-GRAPH_OPTIONS = ("work", "massive")
-DEFAULT_GRAPH = "work"
 DEFAULT_LABEL = LABEL_AGENT_READY
 
 MODEL_LEVELS = ("low", "medium", "high")
@@ -70,11 +61,9 @@ TICKET_PAYLOAD = "WD_TICKET"
 HEADER_H = 28
 TICKET_H = 36
 ISSUE_W = 50
-FACTORY_W = 92
 MODEL_W = 84
-GRAPH_W = 80
 DEFAULT_DEPTH = 2
-DEFAULT_WIDTH = 960
+DEFAULT_WIDTH = 780
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * TICKET_H + 10
 MAX_DEPTH_LIMIT = 20
 DRAG_THRESHOLD = 8
@@ -164,7 +153,7 @@ class WorkDispatcher:
         return self._max_depth * self._row_h
 
     def _name_width(self) -> int:
-        return max(64, self._col_w - ISSUE_W - FACTORY_W - MODEL_W - GRAPH_W - 40)
+        return max(64, self._col_w - ISSUE_W - MODEL_W - 40)
 
     def build_ui(
         self,
@@ -612,25 +601,11 @@ class WorkDispatcher:
                 dpg.bind_item_theme(num, self._tag("ticket_theme"))
                 dpg.bind_item_theme(btn, self._tag("ticket_theme"))
                 dpg.add_combo(
-                    items=list(FACTORY_OPTIONS),
-                    default_value=DEFAULT_FACTORY,
-                    width=FACTORY_W,
-                    height_mode=dpg.mvComboHeight_Small,
-                    tag=self._tag(f"ticket_factory_{ticket.id}"),
-                )
-                dpg.add_combo(
                     items=list(MODEL_LEVELS),
                     default_value=DEFAULT_MODEL_LEVEL,
                     width=MODEL_W,
                     height_mode=dpg.mvComboHeight_Small,
                     tag=self._tag(f"ticket_model_{ticket.id}"),
-                )
-                dpg.add_combo(
-                    items=list(GRAPH_OPTIONS),
-                    default_value=DEFAULT_GRAPH,
-                    width=GRAPH_W,
-                    height_mode=dpg.mvComboHeight_Small,
-                    tag=self._tag(f"ticket_graph_{ticket.id}"),
                 )
             self._attach_drag(row_tag, ticket, "row")
             self._attach_drag(num, ticket, "num")
@@ -662,9 +637,7 @@ class WorkDispatcher:
             "ticket_row_",
             "ticket_btn_",
             "ticket_num_",
-            "ticket_factory_",
             "ticket_model_",
-            "ticket_graph_",
         ):
             if self._is_hovered(f"{kind}{ticket_id}"):
                 return True
@@ -751,61 +724,29 @@ class WorkDispatcher:
         if parsed:
             owner, repo = parsed
             repo_url = normalize_repo_url(repo_url, owner, repo)
-            repo_name = repo
-        else:
-            repo_name = repo_url.rstrip("/").rsplit("/", 1)[-1]
-            if repo_name.endswith(".git"):
-                repo_name = repo_name[:-4]
 
         model = resolve_model(DEFAULT_MODEL_LEVEL)
         model_tag = self._tag(f"ticket_model_{issue_id}")
         if dpg.does_item_exist(model_tag):
             model = resolve_model(dpg.get_value(model_tag) or "")
 
-        factory = DEFAULT_FACTORY
-        factory_tag = self._tag(f"ticket_factory_{issue_id}")
-        if dpg.does_item_exist(factory_tag):
-            factory = (dpg.get_value(factory_tag) or "").strip() or DEFAULT_FACTORY
-
-        graph = DEFAULT_GRAPH
-        graph_tag = self._tag(f"ticket_graph_{issue_id}")
-        if dpg.does_item_exist(graph_tag):
-            graph = (dpg.get_value(graph_tag) or "").strip() or DEFAULT_GRAPH
-
         status = self._tag("status_text")
         instructions = ticket.body or ticket.name
         pictures = extract_issue_pictures(ticket.body)
         issue = str(issue_id)
         try:
-            if factory == "machine":
-                channel = WORKORDER_CHANNEL
-                fields = workorder_fields(
-                    repo=repo_name,
-                    url=repo_url,
-                    ticket_name=ticket.name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                    pictures=pictures,
-                    issue=issue,
-                    graph=graph,
-                )
-                publish = publish_workorder
-            elif factory == "cloud":
-                channel = CLOUDORDER_CHANNEL
-                fields = cloudorder_fields(
-                    order_id=new_order_id(),
-                    repo_url=repo_url,
-                    title=ticket.name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                    pictures=pictures,
-                    issue=issue,
-                )
-                publish = publish_cloudorder
-            else:
-                raise ValueError(f"unknown factory {factory!r}")
+            channel = CLOUDORDER_CHANNEL
+            fields = cloudorder_fields(
+                order_id=new_order_id(),
+                repo_url=repo_url,
+                title=ticket.name,
+                instructions=instructions,
+                model=model,
+                auto_pr=True,
+                pictures=pictures,
+                issue=issue,
+            )
+            publish = publish_cloudorder
         except ValueError as exc:
             if dpg.does_item_exist(status):
                 dpg.set_value(status, f"Cannot dispatch #{issue_id}: {exc}")

@@ -53,10 +53,8 @@ def megadesk_python() -> Path:
 def in_foreign_checkout(nodes_root: Path, directory: Path) -> bool:
     """True when ``directory`` lives inside a git repo nested under ``Nodes/``.
 
-    CodeScope clones whole repositories into ``Nodes/Cloud/CodeScope/Scope/``, and one
-    of those is usually MegaDesk itself. Installing the packages found in there
-    would silently point the env at a different checkout, so the recursion stops
-    at anything that is its own repo.
+    A node that clones repositories under ``Nodes/`` would otherwise look like
+    more packages to install. Recursion stops at anything that is its own repo.
     """
     for parent in [directory, *directory.parents]:
         if parent == nodes_root:
@@ -69,9 +67,8 @@ def in_foreign_checkout(nodes_root: Path, directory: Path) -> bool:
 def node_specs(nodes_root: Path) -> list[tuple[Path, str, str, list[str]]]:
     """Every installable node under ``Nodes/``, at any depth.
 
-    Nested because related nodes are grouped by folder — ``Nodes/Factory/`` holds
-    MachineFactory and CloudFactory as siblings — and a flat glob would have
-    quietly installed neither.
+    Nested because related nodes are grouped by folder — ``Nodes/Factory/``
+    and ``Nodes/HumanGates/`` — and a flat glob would miss them.
     """
     specs: list[tuple[Path, str, str, list[str]]] = []
     for pyproject in sorted(nodes_root.rglob("pyproject.toml")):
@@ -149,9 +146,7 @@ def main() -> int:
         "-c",
         "import megadesk_contracts as mc; "
         "fe=sorted(mc.discover_frontends()); be=sorted(mc.discover_backends()); "
-        "tools=sorted(mc.discover_tools()); "
-        "print('frontends: ' + ', '.join(fe)); print('backends:  ' + ', '.join(be)); "
-        "print('tools:     ' + ', '.join(tools))",
+        "print('frontends: ' + ', '.join(fe)); print('backends:  ' + ', '.join(be))",
     )
     print(verify.stdout, end="")
     print("==> refresh complete")

@@ -9,8 +9,8 @@ is genuinely different, not because the panel is:
 
 | Node | Tracks | Pressing a row |
 |------|--------|----------------|
-| WorkDispatcher | `agent-ready` issues (or whichever label the operator picks) | orders a factory to do that ticket |
-| AutoIntegrate | open PRs whose merge-check `mergeable` status failed | orders a factory to fix that pull request, on the PR's own branch |
+| WorkDispatcher | `agent-ready` issues (or whichever label the operator picks) | orders CloudFactory to do that ticket |
+| AutoIntegrate | open PRs whose merge-check `mergeable` status failed | orders CloudFactory to fix that pull request, on the PR's own branch |
 
 ## What they share
 
@@ -34,8 +34,8 @@ would only move the difference somewhere less visible.
 
 ```text
 Nodes/HumanGates/
-  WorkDispatcher/   agent-ready issue  → WORKORDER / CLOUDORDER (ref: default)
-  AutoIntegrate/    mergeable=failure  → WORKORDER / CLOUDORDER (ref: the PR branch)
+  WorkDispatcher/   agent-ready issue  → CLOUDORDER (ref: default)
+  AutoIntegrate/    mergeable=failure  → CLOUDORDER (ref: the PR branch)
 ```
 
 Each is its own installable node with its own `MegaDesk.nodes` entry point
@@ -45,8 +45,8 @@ them.
 ## Why AutoIntegrate needs a branch
 
 A merge conflict lives on the pull request's branch, so an agent sent to fix one
-has to stand on that branch. Both factories therefore take an optional `ref` on
-the order and fall back to `dev` when it is absent — see
+has to stand on that branch. CloudFactory therefore takes an optional `ref` on
+the order and falls back to `dev` when it is absent — see
 `megadesk_contracts.wire.factory.DEFAULT_STARTING_REF`. WorkDispatcher never
 sets it; AutoIntegrate always does.
 

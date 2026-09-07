@@ -16,38 +16,6 @@
         "node_name": "cloud_factory"
       }
     },
-    "38af3f15-b9c4-435d-8983-1890976ad191": {
-      "member_id": "38af3f15-b9c4-435d-8983-1890976ad191",
-      "type": "megadesk",
-      "nickname": "machine_factory",
-      "node_name": "machine_factory",
-      "position": [
-        689.0,
-        106.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 420.0,
-        "height": 120.0,
-        "node_name": "machine_factory"
-      }
-    },
-    "15036784-aee7-4a0d-a430-7b7fc0775ae9": {
-      "member_id": "15036784-aee7-4a0d-a430-7b7fc0775ae9",
-      "type": "megadesk",
-      "nickname": "graph_scope",
-      "node_name": "graph_scope",
-      "position": [
-        1140.0,
-        108.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 480.0,
-        "height": 240.0,
-        "node_name": "graph_scope"
-      }
-    },
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "megadesk",
@@ -59,7 +27,7 @@
       ],
       "parameters": {},
       "data": {
-        "width": 960.0,
+        "width": 780.0,
         "height": 160.0,
         "node_name": "work_dispatcher"
       }

@@ -26,7 +26,7 @@ on DB 1 every 5s (`pid`, `status`, `node`) and exits if `NODE:SHUTDOWN` or
 used during the post-launch grace window. Dead hashes are deleted, not shown
 as exited. The operator panel lists **running nodes** only.
 
-This family is independent of the MachineFactory pipeline streams, but shares the same
+This family is independent of CloudFactory pipeline streams, but shares the same
 Redis server via **`REDIS_URL`** (different DB indexes).
 
 There is **no** request/response ack path. Producers `XADD` and move on;
@@ -45,7 +45,7 @@ Constants live in `megadesk_contracts.supervisor_client`:
 
 | DB | Role |
 |----|------|
-| live `0` (ephemeral) | `SUPERVISOR:LAUNCHREQUEST`, `SUPERVISOR:KILLREQUEST`, `NODEEXIT`; MachineFactory pipeline traffic |
+| live `0` (ephemeral) | `SUPERVISOR:LAUNCHREQUEST`, `SUPERVISOR:KILLREQUEST`, `NODEEXIT`; CloudFactory pipeline traffic |
 | live `1` (persistent) | `SUPERVISOR:SINGLETON`, `SUPERVISOR:ALIVE`, `RUNNINGNODES:<unique_id>`, `NODEHB:<unique_id>`, `NODE:SHUTDOWN` |
 
 A process whose `REDIS_URL` names another even DB uses that index and the next one
@@ -123,7 +123,7 @@ Supervisor BE — see `MegaDesk-Canvas/supervisor/redis_provision.py`.
 ### Example
 
 ```text
-XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint machine_factory parameters ""
+XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint cloud_factory parameters ""
 ```
 
 ---
@@ -156,7 +156,7 @@ XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint machine_factory parameters ""
 ### Example
 
 ```text
-XADD SUPERVISOR:KILLREQUEST * node_endpoint machine_factory unique_id 3f2a9c1e-…
+XADD SUPERVISOR:KILLREQUEST * node_endpoint cloud_factory unique_id 3f2a9c1e-…
 ```
 
 ---
@@ -192,9 +192,9 @@ no `NODEHB` and outside the launch grace window.
 ### Example
 
 ```text
-HSET RUNNINGNODES:3f2a9c1e-… node_endpoint machine_factory unique_id 3f2a9c1e-…
+HSET RUNNINGNODES:3f2a9c1e-… node_endpoint cloud_factory unique_id 3f2a9c1e-…
   parameters "" PID 12345 status running
-  log_path C:/…/Logs/2026-08-17T20-55-03Z/machine_factory.md
+  log_path C:/…/Logs/2026-08-17T20-55-03Z/cloud_factory.md
   launched_at 2026-08-06T20:00:00+00:00 exit_code "" exited_at ""
 ```
 
@@ -225,8 +225,8 @@ Metadata only — **never** log line bodies.
 ### Example
 
 ```text
-XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint machine_factory
-  exit_code 1 log_path C:/…/Logs/2026-08-17T20-55-03Z/machine_factory.md
+XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint cloud_factory
+  exit_code 1 log_path C:/…/Logs/2026-08-17T20-55-03Z/cloud_factory.md
   exited_at 2026-08-06T20:01:00+00:00
 ```
 

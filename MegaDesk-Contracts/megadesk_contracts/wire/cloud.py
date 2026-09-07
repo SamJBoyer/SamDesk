@@ -15,19 +15,16 @@
 (HASH, db1) CLOUDRUN:<agent_id>
   - order_id, repo_url, title, status, pr_url, run_id
 
-The machine family's counterpart is ``wire.machine``, and the shape is the same:
-an order stream, a hash per live run, a finished stream. The statuses are shared
-outright — see ``wire.factory`` — so a graph can watch a run without knowing
-which kind of factory started it.
+The machine family's counterpart used to live in ``wire.machine``. CloudFactory
+is the remaining factory: an order stream, a hash per live run, a finished
+stream. Statuses live in ``wire.factory``.
 
-Where this family differs is infrastructure, not taste. A cloud agent clones the
-repo onto Cursor's own VM and pushes a branch, so ``repo_url`` is the whole input
-and a pull request is the whole output: there is no local worktree to hand over.
-The run also lives on db 1 rather than
-db 0, because it outlives this process by minutes and a machine sandbox does not.
-``order_id`` is minted before launch and survives the round trip, so a FE row can
-be reconciled with its run after a restart, when the only other identifier is
-Cursor's ``bc-`` agent id.
+A cloud agent clones the repo onto Cursor's own VM and pushes a branch, so
+``repo_url`` is the whole input and a pull request is the whole output. The run
+lives on db 1 rather than db 0, because it outlives this process by minutes.
+``order_id`` is minted before launch and survives the round trip, so a FE row
+can be reconciled with its run after a restart, when the only other identifier
+is Cursor's ``bc-`` agent id.
 """
 
 from __future__ import annotations

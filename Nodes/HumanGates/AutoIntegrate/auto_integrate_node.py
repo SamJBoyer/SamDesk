@@ -24,7 +24,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="auto_integrate",
-        description="Send a factory agent at a pull request that no longer merges.",
+        description="Send a CloudFactory agent at a pull request that no longer merges.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

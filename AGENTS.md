@@ -9,7 +9,7 @@ Read /Docs and Docs/glossary for information about specific terms. For how Nodes
 
 Always use the **MEGADESK** conda environment (`conda activate MEGADESK`). Do not run MegaDesk, pytest, or pip against any other interpreter.
 
-Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, PortAudio, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis DBs 14/15. Do not add pytest-xdist.
+Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis DBs 14/15. Do not add pytest-xdist.
 
 Before working, always make sure the supervisor is down by running. 
 
@@ -27,18 +27,17 @@ conda activate MEGADESK
 python scripts/refresh_nodes.py
 ```
 
-After changing contracts or canvas packaging, or to rebuild the MachineFactory sandbox image:
+After changing contracts or canvas packaging:
 
 ```bash
 conda activate MEGADESK
 python scripts/refresh_contracts.py   # megadesk-contracts + megadesk-canvas
-python scripts/rebuild_sandbox.py     # machine-factory-agent:latest
-python scripts/master_refresh.py      # down → contracts → nodes → sandbox
+python scripts/master_refresh.py      # down → contracts → nodes
 ```
 
 Overview of code implementation: 
 - MegaDesk-Canvas: MegaDesk-Canvas is the folder that contains the code for running the canvas that integrates the Nodes. 
-- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Factory/` holds MachineFactory and CloudFactory, `Nodes/Cloud/` holds nodes whose process is not on this machine (CodeScope) — but each stays its own package with its own entry point. Read `Nodes/Factory/README.md` before touching either factory.
+- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Factory/` holds CloudFactory, `Nodes/HumanGates/` holds WorkDispatcher and AutoIntegrate — but each stays its own package with its own entry point. Read `Nodes/Factory/README.md` before touching the factory.
 - MegaDesk-Contracts: contains shared contracts between modules to ensure standardization. If a contract is modified or added make sure it is reflected in MegaDesk-Contracts
 - tests: contains unit tests for all implementations 
 - scripts: helper scripts 
@@ -51,7 +50,7 @@ Most breakage here is at the seam between two modules, not inside one, so verify
 </testing>
 <logging>
 
-**Logs/** is the worktree-root session transcript folder. Read `Logs/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation, plus `agent-{guid}.md` / `agent-{guid}.tokens.md` per MachineFactory run. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). 
+**Logs/** is the worktree-root session transcript folder. Read `Logs/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). 
 
 </logging>
 <Redis-policy>
@@ -62,10 +61,9 @@ We use a Redis **pair** per MegaDesk process. DB 0 is the live ephemeral bus and
 - **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via `MegaDesk.nodes` → `BeSpec`; `Popen` with `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
-- MachineFactory `WORKORDER` (pub/sub signal + reference stream) / `AGENTHANDLER` / `FINISHED` also live here (same `REDIS_URL`, db 0)
-- Voice chain: `CODEQ:ASK` / `CODEQ:ANSWER`, `VOICE:CONTROL` / `VOICE:EVENT`, `CLOUDORDER` / `CLOUDFINISHED` — defined once in `megadesk_contracts.wire`, documented in `MegaDesk-Contracts/redis/voice-chain.md`. Audio never goes on a stream.
+- CloudFactory `CLOUDORDER` (pub/sub signal + reference stream) / `CLOUDFINISHED` also live here (same `REDIS_URL`, db 0)
 
-Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`: `WORKORDER` used to be defined twice and the copies were free to drift. Both factories additionally share one status vocabulary (`wire/factory.py`) and one Python surface (`megadesk_contracts.factory.AgentFactory`: launch / poll / cancel), so a graph controller can place an agent locally or in the cloud without the two behaving differently.
+Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory reports statuses from `wire/factory.py` and implements `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel).
 
 **DB 1 (live persistent):**
 - **SUPERVISOR:SINGLETON** — one-BE lock
@@ -73,9 +71,9 @@ Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and
 - **RUNNINGNODES:<unique_id>** — hash registry (`status`, PID, `log_path`, …) for **alive** nodes only
 - **NODEHB:<unique_id>** — node heartbeat (`pid`, `status`, TTL ~15s)
 - **NODE:SHUTDOWN** / **NODE:SHUTDOWN:<unique_id>** — kill switch (`1` stops the BE; Redis down also stops it)
-- **CODESCOPE:SESSION:<id>** / **CLOUDRUN:<agent_id>** — voice-chain state that must outlive its stream
+- **CLOUDRUN:<agent_id>** — CloudFactory run registry that must outlive its stream
 
-MachineFactory sandboxes get a Redis **sidecar** injected as agent `REDIS_URL` so MegaDesk inside the container never shares the host live pair; factory IPC stays on `MEGADESK_FACTORY_REDIS_URL` (the factory process's ephemeral DB on the host). Host pytest owns **14/15** and is never handed to an agent. Live 0/1 is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis_pair()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on empty DBs. Pytest, `python -m supervisor` alone, and agent sandboxes still refuse 0/1.
+Host pytest owns **14/15** and is never handed to an agent. Live 0/1 is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis_pair()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on empty DBs. Pytest and `python -m supervisor` alone still refuse 0/1.
 
 </Redis-policy>
 <FE-Design>

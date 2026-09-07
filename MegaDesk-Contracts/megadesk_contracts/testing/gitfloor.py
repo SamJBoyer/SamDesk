@@ -1,6 +1,6 @@
 """A real local git Floor for tests.
 
-This builds the actual layout MachineFactory produces::
+This builds a pushable origin plus a local Floor clone::
 
     <root>/origin.git                          bare, stands in for GitHub
     <root>/Floor/<repo>/.bare                  bare clone of origin
@@ -11,7 +11,7 @@ The pushable local ``origin`` matters: a successful merge *always* pushes, so
 without one the success path would report ERROR and a test would assert the
 wrong thing.
 
-Repos only need a ``dev`` branch — the branch both factories start work from.
+Repos only need a ``dev`` branch — the branch CloudFactory starts work from.
 """
 
 from __future__ import annotations

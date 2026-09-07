@@ -1,1 +1,0 @@
-"""VisionBoard front-end package."""

@@ -841,7 +841,6 @@ def test_work_dispatcher_publishes_a_canonical_cloudorder(
     dispatcher = harness.drop("work_dispatcher")
     dispatcher.type_into("git_url", REPO_URL)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
-    dispatcher.select("ticket_factory_41", "cloud")
     dispatcher.click("ticket_btn_41")
 
     orders = cloudorders()
@@ -862,7 +861,7 @@ def test_work_dispatcher_publishes_a_canonical_cloudorder(
 
 
 @pytest.mark.canvas
-def test_processed_orders_and_live_agents_share_the_machine_factory_layout(
+def test_processed_orders_and_live_agents_share_the_factory_layout(
     harness, redis_client, persistent_client
 ) -> None:
     store_order(redis_client)
@@ -917,45 +916,6 @@ def test_a_run_shows_its_status_in_the_queue(
         message="the live list to clear after handoff",
     )
     assert all(wire.STATUS_FINISHED not in item for item in fe.items("queue_list"))
-
-
-@pytest.mark.canvas
-def test_a_spoken_order_reaches_a_cloud_agent(
-    harness,
-    voice_session,
-    fake_realtime,
-    fake_codescope,
-    cloud_factory,
-    fake_cloud_factory,
-    redis_client,
-    persistent_client,
-    read_stream,
-) -> None:
-    """The whole voice path, with only the model and the VM faked."""
-    from VoiceDeckManager.tools import TOOL_DISPATCH_DOC_AGENT
-
-    fake_codescope.seed_repo(
-        repo="widgets", url="https://github.com/acme/widgets.git"
-    )
-    fe = harness.drop("cloud_factory")
-    voice_session.start()
-
-    fake_realtime.call_tool(
-        TOOL_DISPATCH_DOC_AGENT, {"title": TITLE, "instructions": INSTRUCTIONS}
-    )
-    voice_session.pump_events()
-
-    assert cloud_factory.poll_orders() == 1
-    harness.wait_until(
-        lambda: any(TITLE in item for item in fe.items("queue_list")),
-        message="the spoken order to reach the CloudFactory queue",
-    )
-
-    launch = fake_cloud_factory.launches[0]
-    assert launch["title"] == TITLE
-    assert INSTRUCTIONS in launch["instructions"]
-    assert launch["repo_url"] == "https://github.com/acme/widgets.git"
-    assert len(runs_on(persistent_client)) == 1
 
 
 @pytest.mark.canvas

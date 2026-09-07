@@ -1,13 +1,11 @@
 # Cursor Cloud Agent host for MegaDesk.
 #
 # Bakes the official host env: conda MEGADESK (Python 3.13), native Redis,
-# PortAudio for VoiceDeck [audio], and the X11/OpenGL stack Dear PyGui needs
-# so `import dearpygui` works. Editable packages are NOT installed here —
-# Cursor clones the commit, then `.cursor/install.sh` runs
-# refresh_contracts / refresh_nodes against that worktree.
+# and the X11/OpenGL stack Dear PyGui needs so `import dearpygui` works.
+# Editable packages are NOT installed here — Cursor clones the commit, then
+# `.cursor/install.sh` runs refresh_contracts / refresh_nodes against that
+# worktree.
 #
-# This is not the MachineFactory sandbox
-# (Nodes/Factory/MachineFactory/Dockerfile → machine-factory-agent:latest).
 # Do not COPY the repo; Cursor owns /workspace.
 
 FROM ubuntu:24.04
@@ -27,7 +25,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         redis-server \
         redis-tools \
-        libportaudio2 \
         xvfb \
         x11-utils \
         libgl1 \
@@ -83,12 +80,7 @@ RUN "${CONDA_DIR}/envs/${ENV_NAME}/bin/python" -m pip install --no-cache-dir \
         "pytest>=8.0" \
         "dearpygui>=2.0" \
         "redis>=5.0.0" \
-        "websockets>=12.0" \
-        "sounddevice>=0.4.6" \
-        "numpy>=1.24" \
-        "cursor-sdk>=0.1.0" \
-        "docker>=7.0.0" \
-        "langgraph>=1.2.11,<2"
+        "cursor-sdk>=0.1.0"
 
 # New shells land in MEGADESK; DISPLAY is the Xvfb screen start.sh raises.
 RUN printf '%s\n' \

@@ -74,11 +74,9 @@ def resolve_redis_url(redis_url: Optional[str] = None) -> str:
 
 
 def resolve_factory_redis_url(redis_url: Optional[str] = None) -> str:
-    """Redis URL for factory IPC (WORKORDER / AGENTHANDLER / FINISHED).
+    """Redis URL for factory IPC when a dedicated bus is injected.
 
-    Inside a MachineFactory sandbox this is ``MEGADESK_FACTORY_REDIS_URL`` (live
-    db 0). ``REDIS_URL`` is the agent's own MegaDesk pair and must not be used
-    for that handshake. Outside a sandbox, falls back to ``REDIS_URL``.
+    ``MEGADESK_FACTORY_REDIS_URL`` wins when set; otherwise this is ``REDIS_URL``.
     """
     if redis_url is not None:
         return resolve_redis_url(redis_url)

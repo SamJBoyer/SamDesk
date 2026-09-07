@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotent Cloud Agent bootstrap: Miniforge, MEGADESK env, native Redis,
-# PortAudio, and the X11/OpenGL stack Dear PyGui needs.
+# and the X11/OpenGL stack Dear PyGui needs.
 #
 # On the baked `.cursor/Dockerfile` image this is a no-op for system packages
 # and conda; it only editable-installs this checkout. On a stock Ubuntu VM it
@@ -73,7 +73,6 @@ export DEBIAN_FRONTEND=noninteractive
 
 mapfile -t missing < <(apt_missing \
   redis-server \
-  libportaudio2 \
   xvfb \
   x11-utils \
   libgl1 \

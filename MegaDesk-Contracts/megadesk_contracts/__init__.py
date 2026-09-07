@@ -1,4 +1,4 @@
-"""Shared MegaDesk node contract: FeSpec / BeSpec / ToolSpec and entry-point discovery."""
+"""Shared MegaDesk node contract: FeSpec / BeSpec and entry-point discovery."""
 
 from megadesk_contracts.agent_errors import (
     AgentError,
@@ -10,11 +10,9 @@ from megadesk_contracts.discovery import (
     ENTRY_POINT_GROUP,
     discover_backends,
     discover_frontends,
-    discover_tools,
     get_backend,
     load_be_spec,
     load_fe_spec,
-    load_tool_spec,
 )
 from megadesk_contracts.exec_spec import (
     KIND_CLOUD,
@@ -22,9 +20,6 @@ from megadesk_contracts.exec_spec import (
     NODE_KINDS,
     BeSpec,
     FeSpec,
-    ToolHost,
-    ToolSpec,
-    compose_tool_specs,
 )
 from megadesk_contracts import frame_pump, wire
 from megadesk_contracts.node_logging import configure_node_logging
@@ -50,11 +45,6 @@ from megadesk_contracts.parameters import (
     parameters_from_env,
     parameters_to_json,
 )
-from megadesk_contracts.agent_audit import (
-    AgentAuditLog,
-    agent_audit_bind_args,
-    ensure_agent_audit_file,
-)
 from megadesk_contracts.log_session import (
     attach_log_session,
     begin_log_session,
@@ -67,18 +57,6 @@ from megadesk_contracts.paths import (
     resolve_canvas_root,
     resolve_logs_root,
     resolve_worktree_root,
-)
-from megadesk_contracts.realtime import RealtimeEvent, RealtimeTransport
-from megadesk_contracts.redis_acl import (
-    ENV_FACTORY_ACL_PASSWORD,
-    FACTORY_ACL_DENIED_COMMANDS,
-    FACTORY_ACL_KEY_PATTERNS,
-    FACTORY_ACL_USER,
-    FactoryAclError,
-    ensure_factory_acl_user,
-    factory_acl_password,
-    factory_acl_setuser_args,
-    factory_ipc_url,
 )
 from megadesk_contracts.repo import (
     CloneError,
@@ -124,25 +102,15 @@ __all__ = [
     "KIND_CLOUD",
     "KIND_MACHINE",
     "NODE_KINDS",
-    "AgentAuditLog",
     "AgentError",
     "AgentFactory",
     "AgentRunError",
     "AgentStartupError",
     "BeSpec",
     "CloneError",
-    "ENV_FACTORY_ACL_PASSWORD",
-    "FACTORY_ACL_DENIED_COMMANDS",
-    "FACTORY_ACL_KEY_PATTERNS",
-    "FACTORY_ACL_USER",
-    "FactoryAclError",
     "FeSpec",
-    "RealtimeEvent",
-    "RealtimeTransport",
     "RunHandle",
     "RunStatus",
-    "ToolHost",
-    "ToolSpec",
     "DEFAULT_REDIS_URL",
     "ENV_DEV_FLUSH_MODE",
     "ENV_FACTORY_REDIS_URL",
@@ -154,7 +122,6 @@ __all__ = [
     "SUPERVISOR_NODE_NAME",
     "SUPERVISOR_SINGLETON_KEY",
     "SupervisorClient",
-    "agent_audit_bind_args",
     "allowlisted_clone_source",
     "attach_log_session",
     "begin_log_session",
@@ -162,19 +129,12 @@ __all__ = [
     "clone_path",
     "coerce_parameters",
     "configure_node_logging",
-    "compose_tool_specs",
     "default_scope_root",
     "dev_flush_mode_enabled",
     "discover_backends",
     "discover_frontends",
-    "discover_tools",
-    "ensure_agent_audit_file",
     "ensure_clone",
-    "ensure_factory_acl_user",
     "ensure_supervisor_running",
-    "factory_acl_password",
-    "factory_acl_setuser_args",
-    "factory_ipc_url",
     "flush_live_redis_pair",
     "frame_pump",
     "github_https_url",
@@ -185,7 +145,6 @@ __all__ = [
     "is_reported_node_alive",
     "load_be_spec",
     "load_fe_spec",
-    "load_tool_spec",
     "load_parameter_names",
     "node_should_stop",
     "normalize_parameters",

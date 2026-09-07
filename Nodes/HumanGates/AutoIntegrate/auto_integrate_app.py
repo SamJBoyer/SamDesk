@@ -37,18 +37,10 @@ from megadesk_contracts.wire.cloud import (
     new_order_id,
     publish_cloudorder,
 )
-from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
-from megadesk_contracts.wire.machine import (
-    DEFAULT_MODEL,
-    WORKORDER_CHANNEL,
-    publish_workorder,
-    workorder_fields,
-)
+from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
 
 POLL_INTERVAL_SEC = 3.0
 MODEL_OPTIONS = ("auto", "grok-4.6", "claude-opus-5")
-FACTORY_OPTIONS = ("machine", "cloud")
-DEFAULT_FACTORY = "machine"
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_GIT_URL = "GIT_URL"
@@ -409,7 +401,7 @@ class AutoIntegrate:
                 )
             btn = dpg.add_button(
                 label=self._row_label(row),
-                width=-250,
+                width=-160,
                 height=22,
                 tag=self._tag(f"issue_btn_{row.id}"),
                 user_data=row.id,
@@ -417,13 +409,6 @@ class AutoIntegrate:
                 enabled=bool(row.branch),
             )
             dpg.bind_item_theme(btn, self._tag("gate_theme"))
-            dpg.add_combo(
-                items=list(FACTORY_OPTIONS),
-                default_value=DEFAULT_FACTORY,
-                width=90,
-                height_mode=dpg.mvComboHeight_Small,
-                tag=self._tag(f"issue_factory_{row.id}"),
-            )
             dpg.add_combo(
                 items=list(MODEL_OPTIONS),
                 default_value=DEFAULT_MODEL,
@@ -472,11 +457,6 @@ class AutoIntegrate:
         if dpg.does_item_exist(model_tag):
             model = (dpg.get_value(model_tag) or "").strip() or DEFAULT_MODEL
 
-        factory = DEFAULT_FACTORY
-        factory_tag = self._tag(f"issue_factory_{issue_id}")
-        if dpg.does_item_exist(factory_tag):
-            factory = (dpg.get_value(factory_tag) or "").strip() or DEFAULT_FACTORY
-
         ticket_name = f"merge-fix-pr-{row.id}"
         instructions = FIX_INSTRUCTIONS.format(
             pr=row.id,
@@ -486,32 +466,17 @@ class AutoIntegrate:
         )
 
         try:
-            if factory == "machine":
-                channel = WORKORDER_CHANNEL
-                fields = workorder_fields(
-                    repo=repo,
-                    url=repo_url,
-                    ref=branch,
-                    ticket_name=ticket_name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                )
-                publish = publish_workorder
-            elif factory == "cloud":
-                channel = CLOUDORDER_CHANNEL
-                fields = cloudorder_fields(
-                    order_id=new_order_id(),
-                    repo_url=repo_url,
-                    ref=branch,
-                    title=ticket_name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                )
-                publish = publish_cloudorder
-            else:
-                raise ValueError(f"unknown factory {factory!r}")
+            channel = CLOUDORDER_CHANNEL
+            fields = cloudorder_fields(
+                order_id=new_order_id(),
+                repo_url=repo_url,
+                ref=branch,
+                title=ticket_name,
+                instructions=instructions,
+                model=model,
+                auto_pr=True,
+            )
+            publish = publish_cloudorder
         except ValueError as exc:
             self._set_status(f"Cannot dispatch #{issue_id}: {exc}", COLOR_RED)
             return
@@ -531,7 +496,7 @@ class AutoIntegrate:
 
         self._stale.add(issue_id)
         self._drop_row(issue_id)
-        self._resize_scroll()
+        self._apply_layout()
         self._set_status(f"Dispatched {branch} → {channel}", COLOR_BLUE)
 
 

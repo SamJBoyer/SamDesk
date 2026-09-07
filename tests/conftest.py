@@ -27,14 +27,7 @@ sys.path[:0] = [
         "Nodes/HumanGates/WorkDispatcher",
         "Nodes/HumanGates/AutoIntegrate",
         "Nodes/PRManager",
-        "Nodes/Cloud/CodeScope",
-        "Nodes/VoiceDeck",
-        "Nodes/Factory/MachineFactory",
         "Nodes/Factory/CloudFactory",
-        "Nodes/GraphScope",
-        "Nodes/VisionBoard",
-        "Nodes/Notepad",
-        "Nodes/Sargent",
     )
 ]
 
@@ -49,8 +42,7 @@ from megadesk_contracts.supervisor_client import (
 )
 
 # Redis pair dedicated to tests. Live 0/1 is never flushed. If REDIS_URL already
-# names a non-live pair, honor it. Host pytest uses 14/15; sandboxes use
-# Redis sidecars (not host DB lanes).
+# names a non-live pair, honor it. Host pytest uses 14/15.
 def _isolate_pytest_redis_url() -> str:
     raw = (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
     db = redis_url_db(raw)
@@ -73,41 +65,8 @@ def _isolate_megadesk_logs(tmp_path, monkeypatch):
     """Keep Supervisor session transcripts out of the worktree ``Logs/``."""
     monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "Logs"))
     monkeypatch.delenv("MEGADESK_LOGS_DIR", raising=False)
-    monkeypatch.setenv("NOTEPAD_ROOT", str(tmp_path / "notepad-notes"))
-    monkeypatch.setenv("NOTEPAD_SCOPE", str(tmp_path / "notepad-scope"))
 
-# Canonical wire format. Every writer emits these names; parsers require them.
-WORKORDER_CANONICAL_FIELDS = frozenset(
-    {
-        "repo",
-        "URL",
-        "ref",
-        "ticket_name",
-        "instructions",
-        "model",
-        "auto_pr",
-        "pictures",
-        "issue",
-        "graph",
-    }
-)
-FINISHED_CANONICAL_FIELDS = frozenset(
-    {"ticket_name", "ticket_id", "status", "pr_url"}
-)
 
-# The voice chain's streams. Defined here rather than read off the wire module
-# so a field rename has to be made twice, deliberately, in two places.
-CODEQ_ASK_CANONICAL_FIELDS = frozenset(
-    {"session_id", "question_id", "repo", "question", "mode"}
-)
-CODEQ_ANSWER_CANONICAL_FIELDS = frozenset(
-    {"session_id", "question_id", "repo", "answer", "final", "status"}
-)
-CODESCOPE_SESSION_CANONICAL_FIELDS = frozenset(
-    {"repo", "clone_path", "agent_id", "model", "status"}
-)
-VOICE_CONTROL_CANONICAL_FIELDS = frozenset({"action", "value"})
-VOICE_EVENT_CANONICAL_FIELDS = frozenset({"kind", "text", "session_id"})
 CLOUDORDER_CANONICAL_FIELDS = frozenset(
     {
         "order_id",
@@ -127,67 +86,12 @@ CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
 CLOUDRUN_CANONICAL_FIELDS = frozenset(
     {"order_id", "repo_url", "title", "status", "pr_url", "run_id"}
 )
-GRAPHRUN_CANONICAL_FIELDS = frozenset(
-    {
-        "guid",
-        "graph",
-        "spec",
-        "nodes",
-        "current",
-        "status",
-        "ticket_id",
-        "ticket_name",
-        "repo",
-        "started",
-        "updated",
-        "error",
-    }
-)
-GRAPHEVENT_CANONICAL_FIELDS = frozenset(
-    {"guid", "graph", "node", "status", "detail", "ts"}
-)
-NOTEPAD_CMD_CANONICAL_FIELDS = frozenset({"action", "title", "text"})
-CANVAS_CMD_CANONICAL_FIELDS = frozenset(
-    {"request_id", "action", "node", "suffix", "value"}
-)
-CANVAS_REPLY_CANONICAL_FIELDS = frozenset({"request_id", "status", "result"})
-SARGENT_ASK_CANONICAL_FIELDS = frozenset({"session_id", "prompt_id", "prompt"})
-SARGENT_ANSWER_CANONICAL_FIELDS = frozenset(
-    {"session_id", "prompt_id", "rewrite", "status"}
-)
-SARGENT_ASK_GROUP = "sargent"
 
-WORKORDER_STREAM = "WORKORDER"
-WORKORDER_GROUP = "machine_factory"
-CODEQ_ASK_GROUP = "code_scope"
 CLOUDORDER_GROUP = "cloud_factory"
 
 # Background poll intervals, shortened so a test does not wait on production
 # cadence. Patched per test; module defaults are untouched.
 FAST_POLL_SEC = 0.1
-
-
-# --- wire contract modules -------------------------------------------------
-
-
-@pytest.fixture(scope="session")
-def machine_wire() -> ModuleType:
-    """The one definition of WORKORDER / AGENTHANDLER / FINISHED.
-
-    WorkDispatcher and MachineFactory write to this family and import it
-    from here, so there is no second copy to drift.
-    """
-    from megadesk_contracts.wire import machine
-
-    return machine
-
-
-@pytest.fixture(scope="session")
-def graph_wire() -> ModuleType:
-    """The one definition of GRAPHRUN / GRAPHEVENT."""
-    from megadesk_contracts.wire import graph
-
-    return graph
 
 
 @pytest.fixture(scope="session")
@@ -205,20 +109,6 @@ def auto_integrate_module() -> ModuleType:
 
 
 @pytest.fixture(scope="session")
-def code_scope_module() -> ModuleType:
-    from code_scope_frontend import app
-
-    return app
-
-
-@pytest.fixture(scope="session")
-def voice_deck_module() -> ModuleType:
-    from voice_deck_frontend import app
-
-    return app
-
-
-@pytest.fixture(scope="session")
 def cloud_factory_module() -> ModuleType:
     from cloud_factory_frontend import app
 
@@ -230,9 +120,6 @@ def pr_manager_module() -> ModuleType:
     import pr_manager_app
 
     return pr_manager_app
-
-
-# --- Redis -----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -263,13 +150,7 @@ def redis_client():
 
 @pytest.fixture
 def persistent_client():
-    """A flushed client on the test persistent DB (15 when host pytest owns 14/15).
-
-    Production pins hashes to the process pair's persistent half the way
-    ``SupervisorClient`` does, so a test that used the ephemeral client instead
-    would pass while the real FE and BE talked past each other. Live db 1 is
-    never flushed.
-    """
+    """A flushed client on the test persistent DB (15 when host pytest owns 14/15)."""
     import redis as redis_lib
 
     client = redis_lib.Redis.from_url(
@@ -295,9 +176,6 @@ def persistent_client():
         client.close()
 
 
-# --- canvas ----------------------------------------------------------------
-
-
 @pytest.fixture
 def artifacts_dir(request: pytest.FixtureRequest) -> Path:
     """Per-test directory for screenshots, kept in the repo so agents can find them."""
@@ -314,33 +192,19 @@ def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     import pr_manager_app
     import work_dispatcher_app
     from cloud_factory_frontend import app as cloud_factory_app
-    from code_scope_frontend import app as code_scope_app
-    from graph_scope_frontend import app as graph_scope_app
-    from machine_factory_frontend import app as machine_factory_app
-    from sargent_frontend import app as sargent_app
-    from voice_deck_frontend import app as voice_deck_app
 
     for module in (
         work_dispatcher_app,
         auto_integrate_app,
         pr_manager_app,
-        code_scope_app,
-        voice_deck_app,
         cloud_factory_app,
-        machine_factory_app,
-        graph_scope_app,
-        sargent_app,
     ):
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
 
 
 @pytest.fixture
 def harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
-    """A booted canvas on an isolated graph, torn down completely afterwards.
-
-    Function-scoped: each test gets a fresh DPG context, which is only safe
-    because ``frame_pump.reset()`` runs on teardown.
-    """
+    """A booted canvas on an isolated graph, torn down completely afterwards."""
     from megadesk_contracts import frame_pump
     from megadesk_contracts.testing import CanvasHarness
 
@@ -356,9 +220,6 @@ def harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
     finally:
         canvas.shutdown()
         frame_pump.reset()
-
-
-# --- git Floor and fakes ---------------------------------------------------
 
 
 @pytest.fixture
@@ -387,47 +248,7 @@ def fake_gh(
     gh = FakeGh()
     for module in (work_dispatcher_module, auto_integrate_module, pr_manager_module):
         monkeypatch.setattr(module, "run_gh", gh)
-    import work_dispatcher_tools
-
-    monkeypatch.setattr(work_dispatcher_tools, "run_gh", gh)
-    work_dispatcher_tools.reset_draft()
     return gh
-
-
-@pytest.fixture
-def fake_agent(redis_client, machine_wire: ModuleType):
-    """The sandbox stand-in: real consumer group, canned PR, real FINISHED payload."""
-    from megadesk_contracts.testing import FakeAgent
-
-    agent = FakeAgent(
-        redis=redis_client,
-        wire=machine_wire,
-        group=WORKORDER_GROUP,
-    )
-    agent.ensure_group()
-    return agent
-
-
-@pytest.fixture
-def origin_repo(git_floor, tmp_path: Path) -> Path:
-    """A bare repo named ``widgets.git``, so a clone of it is named ``widgets``.
-
-    CodeScope derives the clone directory from the URL's last segment, and
-    ``GitFloor``'s remote is always ``origin.git``.
-    """
-    from megadesk_contracts.testing import git
-
-    dest = tmp_path / "widgets.git"
-    git("clone", "--bare", str(git_floor.origin), str(dest), cwd=tmp_path)
-    return dest
-
-
-@pytest.fixture
-def scope_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Redirect CodeScope's clone directory out of the node package."""
-    root = tmp_path / "Scope"
-    monkeypatch.setenv("SCOPE_ROOT", str(root))
-    return root
 
 
 @pytest.fixture
@@ -436,60 +257,6 @@ def pr_scope_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "PRScope"
     monkeypatch.setenv("PR_SCOPE_ROOT", str(root))
     return root
-
-
-@pytest.fixture
-def codescope_http(scope_root: Path):
-    """In-process CodeScope HTTP service for canvas FE tests."""
-    from fastapi.testclient import TestClient
-    from CodeScopeManager.client import CodeScopeClient, set_client
-    from CodeScopeManager.server import create_app
-    from CodeScopeManager.service import ScopeService
-    from megadesk_contracts.testing import FakeCodeAgent
-
-    agent = FakeCodeAgent(redis=None)
-    service = ScopeService(root=scope_root, runner_factory=agent.runner_factory)
-    transport = TestClient(create_app(service=service, api_token="test-codescope-token"))
-    client = CodeScopeClient(
-        base_url="http://codescope.test",
-        token="test-codescope-token",
-        transport=transport,
-    )
-    set_client(client)
-    try:
-        yield {"client": client, "service": service, "agent": agent, "root": scope_root}
-    finally:
-        set_client(None)
-        service.close()
-        transport.close()
-
-
-@pytest.fixture
-def fake_code_agent(redis_client):
-    """Canned answers about code: no ``cursor_sdk``, no agent, no network."""
-    from megadesk_contracts.testing import FakeCodeAgent
-
-    agent = FakeCodeAgent(redis=redis_client, group=CODEQ_ASK_GROUP)
-    agent.ensure_group()
-    return agent
-
-
-@pytest.fixture
-def code_scope_manager(redis_client, persistent_client, fake_code_agent):
-    """The real BE loop with a fake runner: sentence buffering and acks are real."""
-    from CodeScopeManager.manager import CodeScopeManager
-
-    manager = CodeScopeManager(
-        ephemeral=redis_client,
-        persistent=persistent_client,
-        runner_factory=fake_code_agent.runner_factory,
-        group=CODEQ_ASK_GROUP,
-        consumer="test-manager",
-    )
-    try:
-        yield manager
-    finally:
-        manager.close()
 
 
 @pytest.fixture
@@ -518,77 +285,6 @@ def cloud_factory(redis_client, persistent_client, fake_cloud_factory):
     return manager
 
 
-@pytest.fixture
-def fake_machine_factory():
-    """Sandbox guids and a container that stops when told, instead of Docker."""
-    from megadesk_contracts.testing import FakeMachineFactory
-
-    return FakeMachineFactory()
-
-
-@pytest.fixture
-def machine_factory(redis_client, fake_machine_factory):
-    """The real BE loop with a fake sandbox host: wire and signals are real.
-
-    ``orphan_grace=0`` because the grace period exists to survive the moment
-    between a sandbox exiting and its hash being deleted, and a test that waited
-    it out would spend 30 seconds proving nothing.
-    """
-    from MachineFactoryManager.manager import MachineFactoryManager
-
-    manager = MachineFactoryManager(
-        redis=redis_client,
-        runtime=fake_machine_factory,
-        group=WORKORDER_GROUP,
-        consumer="test-machine-factory",
-        run_poll_interval=0.0,
-        orphan_grace=0.0,
-    )
-    manager.ensure_listen()
-    return manager
-
-
-@pytest.fixture
-def fake_codescope():
-    """In-memory CodeScope HTTP stand-in: seeded repos, queued SSE answers."""
-    from CodeScopeManager.client import FakeCodeScopeClient
-
-    return FakeCodeScopeClient()
-
-
-@pytest.fixture
-def fake_realtime():
-    """A scripted realtime socket: no microphone, no websocket, no API key."""
-    from megadesk_contracts.testing import FakeRealtime
-
-    return FakeRealtime()
-
-
-@pytest.fixture
-def voice_session(redis_client, persistent_client, fake_realtime, fake_codescope):
-    """The real VoiceDeck BE with its transport swapped out.
-
-    Everything around the socket stays real: the tool router, the CodeScope HTTP
-    client (faked), and the injection path.
-    """
-    from VoiceDeckManager.session import VoiceSession
-
-    session = VoiceSession(
-        ephemeral=redis_client,
-        persistent=persistent_client,
-        transport_factory=lambda **_kwargs: fake_realtime,
-        session_id="voice-test",
-        codescope=fake_codescope,
-    )
-    try:
-        yield session
-    finally:
-        session.shutdown()
-
-
-# --- helpers ---------------------------------------------------------------
-
-
 def _published_orders(redis_client, channel: str):
     """Subscribe before the test body, then collect published field maps."""
     import time
@@ -607,16 +303,6 @@ def _published_orders(redis_client, channel: str):
         return [(str(i), fields) for i, fields in enumerate(collected)]
 
     return inbox, _read
-
-
-@pytest.fixture
-def workorders(redis_client, machine_wire):
-    """Collect published WORKORDER signals as (index, fields) in arrival order."""
-    inbox, _read = _published_orders(redis_client, machine_wire.WORKORDER_CHANNEL)
-    try:
-        yield _read
-    finally:
-        inbox.close()
 
 
 @pytest.fixture

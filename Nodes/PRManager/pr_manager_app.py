@@ -153,11 +153,10 @@ def pull_pr(
 
     ref = f"pr-{int(pr_number)}"
     _git(
-        ["fetch", "origin", f"+refs/pull/{int(pr_number)}/head:refs/heads/{ref}"],
+        ["fetch", "origin", f"+refs/pull/{int(pr_number)}/head"],
         cwd=dest,
     )
-    _git(["checkout", "--force", ref], cwd=dest)
-    _git(["reset", "--hard", ref], cwd=dest)
+    _git(["checkout", "--force", "-B", ref, "FETCH_HEAD"], cwd=dest)
     _git(["clean", "-fd"], cwd=dest)
     return dest
 

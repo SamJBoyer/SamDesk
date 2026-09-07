@@ -6,9 +6,6 @@ publish success `CLOUDFINISHED`; it cancels the VM on the first PR URL so a
 later commit cannot open a second PR. `CLOUDFINISHED` is failures and operator
 cancel only.
 
-The local counterpart is [MachineFactory](../MachineFactory/README.md); what the
-two share, and where they honestly differ, is in [Factory](../README.md).
-
 ## Halves
 
 | Half | What it does |
@@ -16,11 +13,7 @@ two share, and where they honestly differ, is in [Factory](../README.md).
 | FE (`cloud_factory_frontend/app.py`) | Queued CLOUDORDERs, boot lamp, live agents, reject |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
-## How a cloud agent differs from a local one
-
-MachineFactory also returns a PR, but from a local Docker sandbox (clone + Redis
-sidecar) rather than a Cursor-hosted VM. A cloud agent still differs where it
-matters:
+## How a cloud agent works
 
 - Cursor clones the repo **onto its own VM** and pushes a branch itself, so the
   input is a URL. There is no local sandbox or sidecar to manage.
@@ -34,20 +27,15 @@ matters:
   for a cloud agent and which carries no PR, so polling it reports `running`
   forever. `get_run` is no help either — it answers `Run <id> not found` for
   cloud runs. The PR is at `run.git.branches[*].pr_url`.
-- There is no `AgentHandler` here. The SDK is the harness, which is the price of
-  not owning the machine: less control over the loop, and minutes rather than
-  milliseconds to get going.
 
-WorkDispatcher publishes `CLOUDORDER` the same way it publishes `WORKORDER`:
-each ticket row picks machine or cloud, and one click feeds that factory.
-VoiceDeck can also publish `CLOUDORDER`. This node does not take a GitHub URL
+WorkDispatcher publishes `CLOUDORDER`. This node does not take a GitHub URL
 or issue text of its own. The FE **reject** button writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM.
 
-The whole runtime difference is one keyword. Production talks to the SDK through
-``AsyncClient.launch_bridge`` (the sync ``Agent.create`` path ``select()``s a
-pipe and raises ``WinError 10038`` on Windows):
+The launch path talks to the SDK through ``AsyncClient.launch_bridge`` (the
+sync ``Agent.create`` path ``select()``s a pipe and raises ``WinError 10038``
+on Windows):
 
 ```python
 agent = await client.agents.create(
@@ -59,8 +47,7 @@ agent = await client.agents.create(
 )
 ```
 
-Empty `ref` is `dev` at launch — MegaDesk's working branch, so a cloud PR
-lands where a local one would. Repos only need this branch.
+Empty `ref` is `dev` at launch — MegaDesk's working branch. Repos only need this branch.
 
 ## Wire
 
@@ -117,5 +104,3 @@ registry and the real canvas without a VM or a pull request. The completing poll
 returns `running` plus that URL — not MegaDesk `finished`. The cut for the launch
 options themselves is one level higher — `cloud_launch_options` / `CloudAgentOptions.to_json()`
 — because a bare URL in `repos` never reaches the network.
-
-`tests/test_machinefactory_flow.py` is the same suite against the other factory.

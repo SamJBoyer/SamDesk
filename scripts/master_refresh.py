@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the full MegaDesk env refresh sequence.
 
-Order: down_nodes → refresh_contracts → refresh_nodes → rebuild_sandbox.
+Order: down_nodes → refresh_contracts → refresh_nodes.
 Stops on the first failure.
 
     conda activate MEGADESK
@@ -22,7 +22,6 @@ STEPS = (
     "down_nodes.py",
     "refresh_contracts.py",
     "refresh_nodes.py",
-    "rebuild_sandbox.py",
 )
 
 

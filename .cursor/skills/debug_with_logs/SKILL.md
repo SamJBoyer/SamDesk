@@ -21,15 +21,14 @@ Older timestamp folders are previous Supervisor generations. Canvas reopen does 
 |--------|------|
 | Supervisor | `supervisor.md` |
 | Canvas / FE host | `canvas.md` |
-| Node BE stdout/stderr | `{endpoint}.md` (e.g. `cloud_factory.md`, `machine_factory.md`) |
-| MachineFactory agent | `agent-{guid}.md` (pretty), `agent-{guid}.tokens.md` (token stream) |
+| Node BE stdout/stderr | `{endpoint}.md` (e.g. `cloud_factory.md`) |
 
 Authority: `Docs/node_protocol.md` (Logging standard). Do not treat Redis stream bodies as log substitutes.
 
 ## Workflow
 
 1. Read `Logs/CURRENT` → resolve the live folder.
-2. Skim the relevant `{endpoint}.md` / `canvas.md` / `supervisor.md` / `agent-*.md` for the failing path.
+2. Skim the relevant `{endpoint}.md` / `canvas.md` / `supervisor.md` for the failing path.
 3. Ground the diagnosis and any design or code change in what those files actually show (errors, launch/exit banners, stack traces, agent steps).
 4. After a fix and a re-run, re-read `Logs/CURRENT` (session may have rotated) and the new session files before declaring success.
 

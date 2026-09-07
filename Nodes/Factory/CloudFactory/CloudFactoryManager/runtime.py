@@ -1,24 +1,22 @@
 """Cursor's cloud runtime: an agent on someone else's machine.
 
-The same three verbs MachineFactory answers with Docker — see
-``megadesk_contracts.factory`` — answered here with the Cursor SDK. The
-difference from a local run is one keyword: Cursor clones the repository onto its
-own VM, works there, pushes a branch, and opens a pull request, so the input is a
-URL and the output is a link. There is no worktree to hand over.
+The three verbs in ``megadesk_contracts.factory`` — start this, where has it
+got to, stop it — answered here with the Cursor SDK. Cursor clones the
+repository onto its own VM, works there, pushes a branch, and opens a pull
+request, so the input is a URL and the output is a link. There is no worktree
+to hand over.
 
 Two consequences shape everything below:
 
 * **The agent sees the pushed remote, not your working tree.** Uncommitted work
   is invisible to it, which is why the manager never sends a local path.
 * **The run outlives this process.** ``bc-`` ids are durable, so a restarted BE
-  reattaches by id rather than losing track of a running agent. The local factory
-  has the opposite problem: a container nobody is watching is a container nobody
-  reaps.
+  reattaches by id rather than losing track of a running agent.
 
 We drive the SDK through ``AsyncClient.launch_bridge`` on a dedicated event-loop
 thread. The sync ``Agent.create`` path launches the bridge by ``select()``-ing
 its stderr pipe, which raises ``WinError 10038`` on Windows (pipes are not
-sockets). CodeScope already takes this path for the same reason.
+sockets).
 
 ``cursor_sdk`` is imported lazily so the FE, the wire tests, and the manager's own
 logic can all import this module without the SDK installed.
@@ -49,8 +47,7 @@ from megadesk_contracts.wire.factory import normalize_status
 log = logging.getLogger("cloud_factory.runtime")
 
 DEFAULT_MODEL = wire.DEFAULT_MODEL
-# Same branch MachineFactory clones from, so a cloud PR lands where a local one
-# would. Repos only need this branch.
+# Cloud PRs start from this branch. Repos only need it.
 DEFAULT_REF = wire.DEFAULT_STARTING_REF
 
 # Cloud agents run unattended, so the prompt has to carry what a person would
@@ -82,7 +79,7 @@ def canonical_github_repo(repo_url: str) -> tuple[str, str]:
     """``(clone_url, name)``. ``name`` is the repo, never ``owner/name``.
 
     Cursor's validation errors print GitHub's nameWithOwner
-    (``SamJBoyer/SMOKETESTREPO``). MegaDesk, Floor, and WORKORDER identify the
+    (``SamJBoyer/SMOKETESTREPO``). MegaDesk identifies the
     same repo as ``SMOKETESTREPO`` — the last path segment.
     """
     text = str(repo_url).strip()

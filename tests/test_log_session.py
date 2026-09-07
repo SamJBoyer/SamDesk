@@ -38,11 +38,11 @@ def test_attach_reuses_current_and_does_not_move_files(tmp_path: Path, monkeypat
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     first = begin_log_session()
-    (first / "machine_factory.md").write_text("kept\n", encoding="utf-8")
+    (first / "cloud_factory.md").write_text("kept\n", encoding="utf-8")
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     attached = attach_log_session()
     assert attached == first
-    assert (first / "machine_factory.md").read_text(encoding="utf-8") == "kept\n"
+    assert (first / "cloud_factory.md").read_text(encoding="utf-8") == "kept\n"
     assert list(home.iterdir())  # original folder still there
 
 
@@ -51,12 +51,12 @@ def test_begin_creates_sibling_and_leaves_old_session(tmp_path: Path, monkeypatc
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     first = begin_log_session()
-    (first / "voice_deck.md").write_text("old\n", encoding="utf-8")
+    (first / "supervisor.md").write_text("old\n", encoding="utf-8")
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     second = begin_log_session()
     assert second != first
     assert first.is_dir()
-    assert (first / "voice_deck.md").read_text(encoding="utf-8") == "old\n"
+    assert (first / "supervisor.md").read_text(encoding="utf-8") == "old\n"
     assert read_current_pointer()["session"] == second.name
 
 
@@ -65,10 +65,10 @@ def test_session_log_path_is_one_md_per_node(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     session = begin_log_session()
-    path = session_log_path("machine_factory")
+    path = session_log_path("cloud_factory")
     assert path.parent == session
-    assert path.name == "machine_factory.md"
-    other = session_log_path("machine_factory")
+    assert path.name == "cloud_factory.md"
+    other = session_log_path("cloud_factory")
     assert other == path
 
 
@@ -79,6 +79,6 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
     begin_log_session()
     from supervisor.process_registry import instance_log_path
 
-    path = instance_log_path("code_scope", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-    assert path == session_log_path("code_scope")
-    assert path.name == "code_scope.md"
+    path = instance_log_path("cloud_factory", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    assert path == session_log_path("cloud_factory")
+    assert path.name == "cloud_factory.md"
