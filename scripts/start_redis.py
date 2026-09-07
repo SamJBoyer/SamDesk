@@ -4,8 +4,9 @@
     conda activate MEGADESK
     python scripts/start_redis.py
 
-Uses docker-compose.redis.yml when Docker Compose is available; otherwise
-falls back to the same provision path the Canvas Supervisor uses.
+Uses the ``redis`` service in docker-compose.yml when Docker Compose is
+available; otherwise falls back to the same provision path the Canvas
+Supervisor uses. Does not start the Canvas / noVNC service.
 Set MEGADESK_REDIS_INSIGHT=1 to also start Redis Insight on :5540.
 """
 
@@ -18,7 +19,7 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.redis.yml"
+COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 _INSIGHT_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
@@ -44,9 +45,20 @@ def _docker_ok() -> bool:
 def _compose_up() -> bool:
     if not COMPOSE_FILE.is_file():
         return False
-    args = ["docker", "compose", "-f", str(COMPOSE_FILE), "up", "-d"]
+    args = ["docker", "compose", "-f", str(COMPOSE_FILE), "up", "-d", "redis"]
     if _insight_enabled():
-        args.extend(["--profile", "insight"])
+        args = [
+            "docker",
+            "compose",
+            "-f",
+            str(COMPOSE_FILE),
+            "--profile",
+            "insight",
+            "up",
+            "-d",
+            "redis",
+            "redis-insight",
+        ]
     result = subprocess.run(args, cwd=REPO_ROOT, check=False)
     return result.returncode == 0
 

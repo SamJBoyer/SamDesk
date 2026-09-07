@@ -1,0 +1,83 @@
+# MegaDesk operator stack: Redis pair + Canvas desktop via noVNC.
+#
+#   docker compose up --build
+#   http://127.0.0.1:6080
+#
+# Redis-only (native Windows canvas still on the host):
+#   python scripts/start_redis.py
+#
+# See Docs/container.md.
+
+name: megadesk
+
+services:
+  redis:
+    image: redis:7
+    container_name: megadesk-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 2s
+
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: megadesk-redis-insight
+    profiles: ["insight"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5540:5540"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  canvas:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: megadesk-canvas:local
+    container_name: megadesk-canvas
+    restart: on-failure
+    shm_size: 512mb
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:6080:6080"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DISPLAY: ":99"
+      SCREEN_WIDTH: ${SCREEN_WIDTH:-1920}
+      SCREEN_HEIGHT: ${SCREEN_HEIGHT:-1080}
+      MEGADESK_FRAME_PACE_MS: ${MEGADESK_FRAME_PACE_MS:-33}
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-1}
+      CURSOR_API_KEY: ${CURSOR_API_KEY:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+    volumes:
+      - ./Graphs:/workspace/Graphs
+      - ./Logs:/workspace/Logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf -o /dev/null http://127.0.0.1:6080/ && pgrep -f 'main.py' >/dev/null",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+volumes:
+  redis-data:

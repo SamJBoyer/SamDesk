@@ -8,24 +8,23 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.redis.yml"
+COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 CONTAINERS = ("megadesk-redis", "megadesk-redis-insight")
 
 
 def main() -> int:
     if COMPOSE_FILE.is_file():
-        result = subprocess.run(
-            ["docker", "compose", "-f", str(COMPOSE_FILE), "down"],
+        # Only the redis service — never `compose down` the Canvas / noVNC stack.
+        # redis-insight is profile-gated; the named-container fallback below
+        # removes it when it exists.
+        subprocess.run(
+            ["docker", "compose", "-f", str(COMPOSE_FILE), "rm", "-sf", "redis"],
             cwd=REPO_ROOT,
             check=False,
         )
-        if result.returncode == 0:
-            print("MegaDesk Redis stopped.")
-            return 0
 
     stopped = 0
     for name in CONTAINERS:

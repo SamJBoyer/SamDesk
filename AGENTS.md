@@ -11,6 +11,8 @@ Always use the **MEGADESK** conda environment (`conda activate MEGADESK`). Do no
 
 Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis DBs 14/15. Do not add pytest-xdist.
 
+Operator desktop in Docker: `docker compose up --build` (Canvas + Redis + noVNC). Open `http://127.0.0.1:6080`. Redis-only for a native host Canvas is `python scripts/start_redis.py`. See `Docs/container.md`.
+
 Before working, always make sure the supervisor is down by running. 
 
 ```bash

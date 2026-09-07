@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 
 import dearpygui.dearpygui as dpg
@@ -181,11 +182,22 @@ def build_canvas(
     viewport_kwargs: dict[str, object] = {}
     if viewport_pos is not None:
         viewport_kwargs = {"x_pos": int(viewport_pos[0]), "y_pos": int(viewport_pos[1])}
+    elif not _viewport_decorated():
+        # DPG defaults to (250, 250); that leaves a black Xvfb frame in noVNC.
+        viewport_kwargs = {"x_pos": 0, "y_pos": 0}
     dpg.create_viewport(
-        title="MegaDesk Canvas", width=width, height=height, **viewport_kwargs
+        title="MegaDesk Canvas",
+        width=width,
+        height=height,
+        decorated=_viewport_decorated(),
+        **viewport_kwargs,
     )
     dpg.setup_dearpygui()
     dpg.show_viewport()
+    if viewport_pos is None and not _viewport_decorated():
+        maximize = getattr(dpg, "maximize_viewport", None)
+        if callable(maximize):
+            maximize()
     dpg.set_primary_window(GRAPH_WINDOW, True)
 
     engine.build_sidebar()
@@ -202,6 +214,40 @@ def build_canvas(
 
     dpg.set_viewport_resize_callback(_on_resize)
     return engine
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _env_dim(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value >= 640 else default
+
+
+def _viewport_size() -> tuple[int, int]:
+    """Viewport size. Container sets MEGADESK_VIEWPORT_WIDTH / HEIGHT to match Xvfb."""
+    return _env_dim("MEGADESK_VIEWPORT_WIDTH", 1280), _env_dim(
+        "MEGADESK_VIEWPORT_HEIGHT", 800
+    )
+
+
+def _viewport_decorated() -> bool:
+    """OS window chrome. The noVNC framebuffer sets MEGADESK_VIEWPORT_DECORATED=0."""
+    return _env_flag("MEGADESK_VIEWPORT_DECORATED", True)
 
 
 def _attach_canvas_log_file(log: logging.Logger) -> None:
@@ -250,11 +296,22 @@ def main() -> None:
         # Start empty rather than not at all: the graph bar can pick another file.
         log.error("Graph %s not loaded: %s", model.path, exc)
 
-    engine = build_canvas(model)
+    width, height = _viewport_size()
+    engine = build_canvas(model, width=width, height=height)
+
+    # Xvfb has no vsync; the container sets MEGADESK_FRAME_PACE_MS so software
+    # GL does not spin a core. Unset on a native desktop (DPG vsync works there).
+    try:
+        pace_ms = int((os.environ.get("MEGADESK_FRAME_PACE_MS") or "0").strip() or "0")
+    except ValueError:
+        pace_ms = 0
+    pace = max(pace_ms, 0) / 1000.0
 
     while dpg.is_dearpygui_running():
         engine.sync_members()
         dpg.render_dearpygui_frame()
+        if pace:
+            time.sleep(pace)
 
     model.save()
     frame_pump.reset()

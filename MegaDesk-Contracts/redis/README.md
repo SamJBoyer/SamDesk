@@ -27,7 +27,9 @@ Do **not** hardcode host/port. Prefer `redis_connect(url, db=resolve_ephemeral_d
 
 CloudFactory, WorkDispatcher, `SupervisorClient`, and Supervisor provision all read **`REDIS_URL`**. They **do not** start Redis. The Canvas-owned Supervisor BE may attach to an existing Redis at `REDIS_URL` or (when the URL host is loopback) provision Docker Redis if none is reachable.
 
-**Bind.** Auto-provision publishes Redis as `127.0.0.1:{port}:6379`, not `{port}:6379`. Redis Insight is **opt-in** (`MEGADESK_REDIS_INSIGHT=1`) and, when started, publishes `127.0.0.1:5540:5540`. Neither service is published on `0.0.0.0`. Do not add `--requirepass` to an operator Redis that is already running. When **creating** a new container, `REDIS_PASSWORD` (if set) is passed as `--requirepass`; `REDIS_URL` must then include that password (`redis://:password@localhost:6379/0`). Existing URL resolution goes through `Redis.from_url` — do not hardcode host/port.
+**Bind.** Auto-provision and `docker compose` both publish Redis as `127.0.0.1:{port}:6379`, not `{port}:6379`. Redis Insight is **opt-in** (`MEGADESK_REDIS_INSIGHT=1` or `docker compose --profile insight up`) and, when started, publishes `127.0.0.1:5540:5540`. Neither service is published on `0.0.0.0`. Do not add `--requirepass` to an operator Redis that is already running. When **creating** a new container, `REDIS_PASSWORD` (if set) is passed as `--requirepass`; `REDIS_URL` must then include that password (`redis://:password@localhost:6379/0`). Existing URL resolution goes through `Redis.from_url` — do not hardcode host/port.
+
+The Canvas container on the compose network uses `REDIS_URL=redis://redis:6379/0` (service DNS). Host processes keep `127.0.0.1`. Operator desktop: [`Docs/container.md`](../../Docs/container.md).
 
 ## Databases
 
