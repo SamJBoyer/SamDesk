@@ -5,7 +5,7 @@ Redis databases:
   persistent — supervisor state (singleton, RUNNINGNODES, alive heartbeat)
   Live pair is (0, 1); ``resolve_redis_pair`` selects the pair for this process.
 
-Connection standard: ``REDIS_URL`` (default ``redis://localhost:6379/0``).
+Connection standard: ``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
 """
 
 from __future__ import annotations

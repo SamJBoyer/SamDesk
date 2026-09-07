@@ -1,6 +1,9 @@
 {
-    "python.defaultInterpreterPath": "C:/Users/GoodSirington/anaconda3/envs/MEGADESK/python.exe",
+    "python.defaultInterpreterPath": "C:/Users/CLAM1/miniconda3/envs/MEGADESK/python.exe",
     "python.terminal.activateEnvironment": true,
+    "terminal.integrated.env.windows": {
+        "REDIS_URL": "redis://127.0.0.1:6379/0"
+    },
     "terminal.integrated.defaultProfile.windows": "PowerShell (MEGADESK)",
     "terminal.integrated.profiles.windows": {
         "PowerShell (MEGADESK)": {
@@ -8,7 +11,7 @@
             "args": [
                 "-NoExit",
                 "-Command",
-                "& 'C:\\Users\\GoodSirington\\anaconda3\\shell\\condabin\\conda-hook.ps1' ; conda activate 'MEGADESK'"
+                "& 'C:\\Users\\CLAM1\\miniconda3\\shell\\condabin\\conda-hook.ps1' ; conda activate 'MEGADESK'"
             ],
             "icon": "terminal-powershell"
         },
@@ -16,7 +19,7 @@
             "path": "C:\\Windows\\System32\\cmd.exe",
             "args": [
                 "/K",
-                "call C:\\Users\\GoodSirington\\anaconda3\\condabin\\conda.bat activate MEGADESK"
+                "call C:\\Users\\CLAM1\\miniconda3\\condabin\\conda.bat activate MEGADESK"
             ],
             "icon": "terminal-cmd"
         },
@@ -24,7 +27,7 @@
             "path": "C:\\Program Files\\Git\\bin\\bash.exe",
             "args": [
                 "-c",
-                "source 'C:/Users/GoodSirington/anaconda3/etc/profile.d/conda.sh' && conda activate MEGADESK; exec bash --login -i"
+                "source 'C:/Users/CLAM1/miniconda3/etc/profile.d/conda.sh' && conda activate MEGADESK; exec bash --login -i"
             ],
             "icon": "terminal-bash"
         }

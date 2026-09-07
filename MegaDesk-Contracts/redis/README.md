@@ -22,7 +22,7 @@ status vocabulary they both report in.
 | Setting | Convention |
 |---------|------------|
 | Env var | **`REDIS_URL`** (required standard for all clients) |
-| Default | `redis://localhost:6379/0` (`DEFAULT_REDIS_URL` in `megadesk_contracts`) |
+| Default | `redis://127.0.0.1:6379/0` (`DEFAULT_REDIS_URL` in `megadesk_contracts`) |
 | Resolve helper | `resolve_redis_url()` — explicit arg → `REDIS_URL` → default |
 | Pair helper | `resolve_redis_pair()` — live `(0, 1)`; otherwise even `N` → `(N, N+1)` |
 | DB selection | Same URL; pass `db=resolve_ephemeral_db(url)` / `resolve_persistent_db(url)` to `Redis.from_url` |

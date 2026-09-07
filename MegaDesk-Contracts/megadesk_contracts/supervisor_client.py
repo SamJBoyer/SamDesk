@@ -5,12 +5,13 @@ hashes. The live pair is always ``(0, 1)``. ``REDIS_URL`` names the ephemeral
 index of *this* process; persistent is ephemeral + 1, except URLs that name
 db 0 or 1 stay on the live pair. See ``resolve_redis_pair``.
 
-Connection standard: ``REDIS_URL`` (default ``redis://localhost:6379/0``).
+Connection standard: ``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
 Ephemeral vs persistent is selected via the ``db`` argument on ``Redis.from_url``.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -21,8 +22,10 @@ from urllib.parse import urlparse, urlunparse
 
 import redis
 
+_log = logging.getLogger("megadesk.redis")
 
-DEFAULT_REDIS_URL = "redis://localhost:6379/0"
+DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
+_localhost_redis_warned = False
 REDIS_DB_EPHEMERAL = 0
 REDIS_DB_PERSISTENT = 1
 HOST_PYTEST_EPHEMERAL_DB = 14
@@ -40,11 +43,34 @@ NODEEXIT_STREAM = "NODEEXIT"
 RUNNINGNODES_PREFIX = "RUNNINGNODES:"
 
 
+def _maybe_warn_localhost_redis(url: str) -> None:
+    """Log once when ``REDIS_URL`` uses ``localhost`` on Windows.
+
+    Docker-published MegaDesk Redis binds ``127.0.0.1`` only. Windows often
+    resolves ``localhost`` to ``::1`` first, so each new client pays a ~2s
+    connect timeout before IPv4 fallback.
+    """
+    global _localhost_redis_warned
+    if _localhost_redis_warned or sys.platform != "win32":
+        return
+    host, _ = redis_url_host_port(url)
+    if host.lower() != "localhost":
+        return
+    _localhost_redis_warned = True
+    _log.warning(
+        "REDIS_URL uses localhost; on Windows use 127.0.0.1 instead — "
+        "Docker Redis binds IPv4 only and each client may wait ~2s on ::1. "
+        "Set REDIS_URL=redis://127.0.0.1:6379/0"
+    )
+
+
 def resolve_redis_url(redis_url: Optional[str] = None) -> str:
     """Resolve the Redis URL: explicit arg, else ``REDIS_URL``, else default."""
     raw = redis_url if redis_url is not None else os.environ.get("REDIS_URL")
     text = (raw or DEFAULT_REDIS_URL).strip()
-    return text or DEFAULT_REDIS_URL
+    url = text or DEFAULT_REDIS_URL
+    _maybe_warn_localhost_redis(url)
+    return url
 
 
 def resolve_factory_redis_url(redis_url: Optional[str] = None) -> str:

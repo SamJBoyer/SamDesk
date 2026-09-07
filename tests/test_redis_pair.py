@@ -1,7 +1,10 @@
 """REDIS_URL names a pair, not a single database."""
 
+import logging
+
 import pytest
 from megadesk_contracts import (
+    DEFAULT_REDIS_URL,
     HOST_PYTEST_EPHEMERAL_DB,
     HOST_PYTEST_PERSISTENT_DB,
     REDIS_DB_EPHEMERAL,
@@ -14,7 +17,41 @@ from megadesk_contracts import (
     resolve_factory_redis_url,
     resolve_persistent_db,
     resolve_redis_pair,
+    resolve_redis_url,
 )
+
+
+def test_default_redis_url_uses_ipv4_loopback() -> None:
+    assert DEFAULT_REDIS_URL == "redis://127.0.0.1:6379/0"
+
+
+def test_warns_on_localhost_redis_on_windows(monkeypatch, caplog) -> None:
+    import megadesk_contracts.supervisor_client as sc
+
+    monkeypatch.setattr(sc, "_localhost_redis_warned", False)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr(sc.sys, "platform", "win32")
+
+    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+        assert resolve_redis_url() == "redis://localhost:6379/0"
+    assert "127.0.0.1" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+        resolve_redis_url()
+    assert "127.0.0.1" not in caplog.text
+
+
+def test_no_localhost_warning_off_windows(monkeypatch, caplog) -> None:
+    import megadesk_contracts.supervisor_client as sc
+
+    monkeypatch.setattr(sc, "_localhost_redis_warned", False)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr(sc.sys, "platform", "linux")
+
+    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+        resolve_redis_url()
+    assert "127.0.0.1" not in caplog.text
 
 
 def test_live_urls_stay_on_zero_and_one() -> None:

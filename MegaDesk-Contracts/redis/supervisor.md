@@ -266,7 +266,7 @@ this key on DB 1.
 
 | Setting | Convention |
 |---------|------------|
-| Connection | **`REDIS_URL`** (default `redis://localhost:6379/0`) |
+| Connection | **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`) |
 | Prefer | Attach to existing Redis at that URL |
 | Else (loopback host only) | Docker container `megadesk-redis` (`redis:7`, host port from URL) + optional `megadesk-redis-insight` on port `5540` |
 

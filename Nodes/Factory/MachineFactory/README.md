@@ -59,7 +59,7 @@ gone.
 ## Prerequisites
 
 - Python 3.12+, Git, Docker
-- Redis reachable at `REDIS_URL` (default `redis://localhost:6379/0`; this project
+- Redis reachable at `REDIS_URL` (default `redis://127.0.0.1:6379/0`; this project
   never starts Redis for you)
 - `CURSOR_API_KEY` in the process environment, set User-level so MegaDesk and
   Supervisor inherit it:
