@@ -236,18 +236,13 @@ def git_floor(tmp_path: Path):
 
 
 @pytest.fixture
-def fake_gh(
-    monkeypatch: pytest.MonkeyPatch,
-    work_dispatcher_module: ModuleType,
-    auto_integrate_module: ModuleType,
-    pr_manager_module: ModuleType,
-):
-    """Swap every GitHub poller's ``run_gh`` for canned answers — no network, no auth."""
+def fake_gh(monkeypatch: pytest.MonkeyPatch):
+    """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
+    import megadesk_contracts.human_gate as human_gate
     from megadesk_contracts.testing import FakeGh
 
     gh = FakeGh()
-    for module in (work_dispatcher_module, auto_integrate_module, pr_manager_module):
-        monkeypatch.setattr(module, "run_gh", gh)
+    monkeypatch.setattr(human_gate, "github_request", gh)
     return gh
 
 

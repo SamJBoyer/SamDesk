@@ -26,7 +26,6 @@ from megadesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
     relabel_issue,
-    run_gh,
 )
 from megadesk_contracts.wire.cloud import (
     CLOUDORDER_CHANNEL,
@@ -475,7 +474,7 @@ class WorkDispatcher:
         slug = f"{owner}/{repo}"
         if self._labels_for == slug:
             return
-        ok, labels, _err = list_repo_labels(owner, repo, gh=run_gh)
+        ok, labels, _err = list_repo_labels(owner, repo)
         if not ok:
             return
         self._labels_for = slug
@@ -484,13 +483,13 @@ class WorkDispatcher:
     def _fetch_labeled(
         self, owner: str, repo: str, label: str
     ) -> tuple[bool, list[IssueTicket], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
         self._refresh_labels(owner, repo)
 
-        ok, issues, err = list_labeled_issues(owner, repo, label, gh=run_gh)
+        ok, issues, err = list_labeled_issues(owner, repo, label)
         if not ok:
             return False, [], err
 
@@ -780,7 +779,6 @@ class WorkDispatcher:
                 issue_id,
                 add=LABEL_IN_PROGRESS,
                 remove=tracked_label,
-                gh=run_gh,
             )
             if not ok:
                 note = f"{note}; label update failed: {err}"

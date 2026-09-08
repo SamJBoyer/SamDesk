@@ -28,7 +28,9 @@ same conflict; the stale mark drops if the PR leaves the fail list.
 The GitHub reading half is shared code — `megadesk_contracts.human_gate` —
 because "which labels does this repo have", "which issues carry this one", and
 "which PRs did merge-check mark mergeable / conflicting" should each have one
-answer. The deciding half is not shared, and there is no base class: these are
+answer. Those reads use GitHub's REST API (`GH_TOKEN` / `GITHUB_TOKEN`) so a
+poll can pull a page of issue bodies in one HTTP call instead of shelling out
+to `gh`. The deciding half is not shared, and there is no base class: these are
 the same idea wearing two different backends, and forcing them through one
 would only move the difference somewhere less visible.
 

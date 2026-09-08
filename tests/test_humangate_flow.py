@@ -210,12 +210,16 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
     gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)
     gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13")
 
-    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, gh=gh)
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh
+    )
     assert ok and not err
     assert [pr.number for pr in success] == [12]
     assert success[0].branch == BRANCH
 
-    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, gh=gh)
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh
+    )
     assert ok and not err
     assert [pr.number for pr in failed] == [13]
 

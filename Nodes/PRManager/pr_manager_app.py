@@ -21,7 +21,6 @@ from megadesk_contracts.human_gate import (
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
-    run_gh,
 )
 from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
 
@@ -290,13 +289,11 @@ class PRManager:
     def _fetch_merge_success(
         self, owner: str, repo: str
     ) -> tuple[bool, list[MergeIssue], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
-        ok, listed, err = list_merge_prs(
-            owner, repo, MERGE_CHECK_SUCCESS, gh=run_gh
-        )
+        ok, listed, err = list_merge_prs(owner, repo, MERGE_CHECK_SUCCESS)
         if not ok:
             return False, [], err
 

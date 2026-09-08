@@ -11,8 +11,9 @@ Related: [`Docs/node_protocol.md`](node_protocol.md),
 
 The harness lives in
 [`MegaDesk-Contracts/megadesk_contracts/testing/`](../MegaDesk-Contracts/megadesk_contracts/testing/).
-It imports nothing from any node — node-specific pieces (which `run_gh` to
-patch, which wire helpers to build payloads with) are injected by `conftest`.
+It imports nothing from any node — node-specific pieces (which wire helpers to
+build payloads with) are injected by `conftest`. GitHub REST is swapped on
+`megadesk_contracts.human_gate.github_request`.
 
 ---
 
@@ -151,9 +152,10 @@ with as many of `(sender, app_data, user_data)` as their signature accepts.
 
 ### Fixtures
 
-**`FakeGh`** — monkeypatches `run_gh` on both human gates and on
-`pr_manager_app` for `gh repo view`, `gh label list`, `gh issue list --label …`,
-`gh issue close`, `gh pr list` and `gh pr view`. Issue lists are filtered by
+**`FakeGh`** — monkeypatches `github_request` on `megadesk_contracts.human_gate`
+for the human gates and PRManager. It answers GitHub REST: repo GET, label
+list/create, `GET /issues?labels=…`, issue label add/remove, `GET /pulls`, and
+commit check-runs. Issue lists are filtered by
 label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
 `add_merge_success` / `add_merge_fail` register open PRs with a `mergeable`
 check, the signal merge-check posts.
@@ -179,7 +181,7 @@ conftest honors it.
 | T1 | Click a ticket row. Assert `CLOUDORDER` gained one entry with the canonical fields (`order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr="true"`, `issue`). | Field renames |
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
 | T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
-| T2b | `gh repo view` failing surfaces on `status_text` | Errors swallowed |
+| T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
 | T4 | Seed a mergeable PR, pump. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
 | T5 | An unchecked or conflicting PR is not listed on PRManager | Status filter inverted |

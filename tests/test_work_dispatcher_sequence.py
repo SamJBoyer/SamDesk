@@ -60,7 +60,7 @@ def test_a_drag_does_not_dispatch_the_ticket() -> None:
 def test_relabel_issue_swaps_agent_ready_for_in_progress() -> None:
     gh = FakeGh()
     gh.add_issue(41, "x")
-    ok, err = relabel_issue("acme", "widgets", 41, gh=gh)
+    ok, err = relabel_issue("acme", "widgets", 41, api=gh)
     assert ok and not err
     assert LABEL_IN_PROGRESS in gh.issues[0].labels
     assert LABEL_AGENT_READY not in gh.issues[0].labels

@@ -37,6 +37,7 @@ from megadesk_contracts import (
 | [`megadesk_contracts/repo.py`](megadesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`megadesk_contracts/agent_errors.py`](megadesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
 | [`megadesk_contracts/factory.py`](megadesk_contracts/factory.py) | `AgentFactory` — the launch / poll / cancel surface, plus `RunHandle` / `RunStatus` |
+| [`megadesk_contracts/human_gate.py`](megadesk_contracts/human_gate.py) | GitHub REST reads shared by WorkDispatcher, AutoIntegrate, and PRManager (issues, labels, merge-check PRs) |
 | [`megadesk_contracts/testing/`](megadesk_contracts/testing/) | `CanvasHarness`, `NodeDriver`, `GitFloor`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, DB split, encoding rules, package index |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams (DB 0), `RUNNINGNODES` / singleton / alive (DB 1) |

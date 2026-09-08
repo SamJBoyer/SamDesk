@@ -125,14 +125,14 @@ def test_t2_per_row_model_combo_reaches_the_payload(
     assert fields["issue"] == "42"
 
 
-def test_t2b_gh_failure_surfaces_in_the_status_widget(fake_gh, harness) -> None:
+def test_t2b_github_failure_surfaces_in_the_status_widget(fake_gh, harness) -> None:
     fake_gh.repo_error = "could not resolve to a Repository"
 
     dispatcher = connect_dispatcher(harness)
 
     harness.wait_until(
         lambda: fake_gh.repo_error in dispatcher.get("status_text"),
-        message="the gh error to reach the status widget",
+        message="the GitHub error to reach the status widget",
     )
     assert not dispatcher.exists("ticket_btn_1")
 

@@ -29,7 +29,6 @@ from megadesk_contracts.human_gate import (
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
-    run_gh,
 )
 from megadesk_contracts.wire.cloud import (
     CLOUDORDER_CHANNEL,
@@ -301,13 +300,11 @@ class AutoIntegrate:
     def _fetch_rows(
         self, owner: str, repo: str
     ) -> tuple[bool, list[GateRow], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
-        ok, prs, err = list_merge_prs(
-            owner, repo, MERGE_CHECK_FAILURE, gh=run_gh
-        )
+        ok, prs, err = list_merge_prs(owner, repo, MERGE_CHECK_FAILURE)
         if not ok:
             return False, [], err
 

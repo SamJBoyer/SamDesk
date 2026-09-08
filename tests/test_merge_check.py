@@ -16,6 +16,21 @@ from megadesk_contracts.human_gate import (
 )
 
 
+def test_a_rest_check_run_is_success() -> None:
+    assert (
+        merge_check_verdict(
+            [
+                {
+                    "name": MERGE_CHECK_CONTEXT,
+                    "conclusion": "success",
+                    "completed_at": "2026-01-01T00:00:00Z",
+                }
+            ]
+        )
+        == MERGE_CHECK_SUCCESS
+    )
+
+
 def test_a_success_status_is_success() -> None:
     assert (
         merge_check_verdict(
