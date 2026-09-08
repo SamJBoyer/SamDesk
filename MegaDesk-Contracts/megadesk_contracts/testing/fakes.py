@@ -51,6 +51,7 @@ class PullRequest:
     state: str = "open"
     merge_check: str = ""
     sha: str = ""
+    mergeable: Optional[bool] = None
 
 
 class FakeGh:
@@ -60,8 +61,9 @@ class FakeGh:
     issue label add/remove, pulls, and commit check-runs. Fails loudly on
     anything else so a changed path surfaces as a test failure rather than a
     hang. Issue lists filter by ``labels`` / ``state`` the way GitHub does;
-    pull lists filter by ``base`` / ``state`` and check-runs return a
-    ``mergeable`` conclusion matching merge-check.
+    pull lists filter by ``base`` / ``state`` and omit ``mergeable`` the way
+    GitHub's list endpoint does; ``GET /pulls/{n}`` returns it. Check-runs
+    return a ``mergeable`` conclusion matching merge-check.
     """
 
     def __init__(
@@ -151,6 +153,7 @@ class FakeGh:
         title: str = "",
         merge_check: str = "",
         state: str = "open",
+        mergeable: Optional[bool] = None,
     ) -> PullRequest:
         n = int(number)
         pr = PullRequest(
@@ -162,6 +165,7 @@ class FakeGh:
             state=state,
             merge_check=(merge_check or "").strip().lower(),
             sha=f"sha-{n}",
+            mergeable=mergeable,
         )
         self.pull_requests = [p for p in self.pull_requests if p.number != pr.number]
         self.pull_requests.append(pr)
@@ -401,6 +405,7 @@ class FakeGh:
                         "head": {"ref": pr.head, "sha": self._pr_sha(pr)},
                         "base": {"ref": pr.base},
                         "title": pr.title,
+                        "mergeable": pr.mergeable,
                     },
                     "",
                 )

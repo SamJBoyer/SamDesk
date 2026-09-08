@@ -80,8 +80,8 @@ plus `test_first_node_on_an_empty_board_still_updates` in
 WorkDispatcher → CloudFactory → PRManager. Factory pipeline traffic is on
 the process **ephemeral** Redis DB (0 on the live pair; 14 when host pytest
 isolates). Supervisor keys live on the persistent half and are not involved.
-PRManager does not read Redis: it lists open PRs whose merge-check `mergeable`
-status succeeded.
+PRManager does not read Redis: it lists open PRs that merge-check marked
+`mergeable` (or, with no check yet, GitHub's native `mergeable` field).
 
 The middle of the chain is not testable in a fast loop: `CloudFactoryManager`
 talks to Cursor's cloud API. **Cut at the VM boundary.** `FakeCloudFactory`
@@ -96,8 +96,8 @@ Writers emit canonical field names only. Tests assert that set — see
 [`tests/test_wire_contract.py`](../tests/test_wire_contract.py).
 
 `CLOUDORDER` fields: `order_id`, `repo_url`, `ref`, `title`, `instructions`,
-`model`, `auto_pr`, `pictures`, `issue`. PRManager shows and opens PRs whose
-merge-check `mergeable` status succeeded; it does not consume `CLOUDFINISHED`.
+`model`, `auto_pr`, `pictures`, `issue`. PRManager shows and opens mergeable
+PRs; it does not consume `CLOUDFINISHED`.
 
 ---
 
@@ -184,7 +184,8 @@ conftest honors it.
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
 | T4 | Seed a mergeable PR, pump. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
-| T5 | An unchecked or conflicting PR is not listed on PRManager | Status filter inverted |
+| T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
+| T5c | An open PR GitHub already marks mergeable (no merge-check run) is listed | Cloud PRs on repos without Actions |
 | T7 | Click dismiss. Row gone, GitHub PR still open | Local hide vs GUI teardown |
 | T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
@@ -200,6 +201,7 @@ conftest honors it.
 | H2d | A clicked AutoIntegrate PR leaves the bar and stays gone on the next poll | Two agents sent at the same conflict |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
+| H4c | A conflict GitHub already marks (`mergeable: false`, no merge-check run) is on AutoIntegrate | Cloud PRs on repos without Actions |
 | H5 | WorkDispatcher leaves `ref` empty, so the factory falls back to `dev` | A default branch quietly becoming mandatory |
 
 Failure artifacts: `wait_until` writes a screenshot on timeout into

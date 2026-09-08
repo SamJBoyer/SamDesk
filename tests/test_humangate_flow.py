@@ -224,6 +224,24 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
     assert [pr.number for pr in failed] == [13]
 
 
+def test_h4c_native_mergeable_failure_reaches_auto_integrate(
+    fake_gh, harness
+) -> None:
+    fake_gh.add_pull_request(
+        12, title="stuck", url=PR_URL, head=BRANCH, mergeable=False
+    )
+    fake_gh.add_pull_request(
+        13,
+        title="clean",
+        url="https://github.com/acme/widgets/pull/13",
+        mergeable=True,
+    )
+
+    gate = connect_gate(harness, "auto_integrate")
+    harness.wait_for_widget(gate, "issue_btn_12")
+    assert not gate.exists("issue_btn_13")
+
+
 # --- H5: the default branch stays the default -------------------------------
 
 

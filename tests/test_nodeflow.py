@@ -6,7 +6,8 @@ VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
 PRManager does not read Redis. It connects to the same ``git_url`` WorkDispatcher
-uses and lists open PRs whose merge-check ``mergeable`` status succeeded.
+uses and lists open PRs that are mergeable (merge-check success, or GitHub's
+native ``mergeable`` field when that check has not spoken).
 
 Scenario numbers match the table in `Docs/integration_testing.md`.
 """
@@ -171,7 +172,7 @@ def test_t4b_agent_ready_issue_is_not_shown(fake_gh, harness) -> None:
 
 
 def test_t5_a_pr_without_a_mergeable_status_is_not_listed(fake_gh, harness) -> None:
-    """Merge-check has to have spoken; an open PR is not enough."""
+    """GitHub has to have scored it; an open PR with unknown mergeability is not enough."""
     fake_gh.add_pull_request(5, title="t5-ticket")
     fake_gh.add_merge_fail(6, "stuck", "https://github.com/acme/widgets/pull/6")
     manager = connect_manager(harness)
@@ -181,6 +182,22 @@ def test_t5_a_pr_without_a_mergeable_status_is_not_listed(fake_gh, harness) -> N
         message="PRManager to connect and list mergeable PRs",
     )
     assert manager.suffixes(r"^name::") == []
+
+
+def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
+    fake_gh, harness
+) -> None:
+    """Cursor cloud PRs land on repos that do not run merge-check.yml."""
+    pr_url = "https://github.com/acme/widgets/pull/176"
+    fake_gh.add_pull_request(
+        176, title="Create a file called faq.txt", url=pr_url, mergeable=True
+    )
+    manager = connect_manager(harness)
+
+    harness.wait_for_widget(manager, "name::176")
+    label = manager.get("name::176")
+    assert "faq.txt" in label
+    assert manager.enabled("open_pr::176")
 
 
 def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:

@@ -198,3 +198,42 @@ def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
+
+
+def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
+    """A cloud PR on a repo without merge-check still belongs on a gate."""
+    gh = FakeGh()
+    gh.add_pull_request(176, title="faq", mergeable=True, head="cursor/faq")
+    gh.add_pull_request(175, title="help", mergeable=False, head="cursor/help")
+    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, api=gh)
+    assert ok and not err
+    assert [pr.number for pr in success] == [176]
+    assert success[0].branch == "cursor/faq"
+    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
+    assert ok and not err
+    assert [pr.number for pr in failed] == [175]
+    assert any(
+        method == "GET" and path.endswith("/pulls/176")
+        for method, path, _query, _body in gh.calls
+    )
+
+
+def test_list_merge_prs_prefers_merge_check_over_native_mergeable() -> None:
+    gh = FakeGh()
+    gh.add_pull_request(
+        12,
+        title="looks-clean",
+        merge_check=MERGE_CHECK_FAILURE,
+        mergeable=True,
+        head="stuck",
+    )
+    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, api=gh)
+    assert ok and not err
+    assert success == []
+    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
+    assert ok and not err
+    assert [pr.number for pr in failed] == [12]
+    assert not any(
+        method == "GET" and path.endswith("/pulls/12")
+        for method, path, _query, _body in gh.calls
+    )

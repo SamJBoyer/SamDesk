@@ -68,7 +68,7 @@ what `scripts/refresh_nodes.py` / `refresh_contracts.py` do on the host.
 ## Environment
 
 Compose interpolates a worktree `.env` if present (see `.env.example`). Useful
-keys: `CURSOR_API_KEY`, `GH_TOKEN`, `OPENAI_API_KEY`, `DEV_FLUSH_MODE`,
+keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE`,
 `SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080),
 `VNC_PASSWORD` (blank = no VNC password, local loopback only).
 

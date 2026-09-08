@@ -56,4 +56,5 @@ AutoIntegrate learns the branch from the PR itself.
 `.github/workflows/merge-check.yml` posts a check named
 `mergeable` onto each PR head (and re-posts when `dev` moves).
 `list_merge_prs` in `megadesk_contracts.human_gate` is how AutoIntegrate and
-PRManager both read that signal.
+PRManager both read that signal. If the check is missing, they fall back to
+the pull's native `mergeable` field so a new cloud PR still appears.

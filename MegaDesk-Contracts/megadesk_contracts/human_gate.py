@@ -7,7 +7,10 @@ different enough that the two are separate nodes with separate wiring — see
 ``Nodes/HumanGates/README.md``. WorkDispatcher still reads issue labels.
 AutoIntegrate and PRManager read the ``mergeable`` check
 ``.github/workflows/merge-check.yml`` posts on each PR head: failure is
-AutoIntegrate's queue, success is PRManager's.
+AutoIntegrate's queue, success is PRManager's. When that check has not
+spoken yet (a repo without the workflow, or a PR GitHub has not scored),
+``list_merge_prs`` falls back to the pull's native ``mergeable`` field so a
+new cloud PR is not invisible until Actions is installed.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
@@ -397,7 +400,12 @@ def list_merge_prs(
     base: str = DEFAULT_STARTING_REF,
     limit: int = ISSUE_LIST_LIMIT,
 ) -> tuple[bool, list[GatePullRequest], str]:
-    """Open PRs into ``base`` whose latest ``mergeable`` status is ``verdict``."""
+    """Open PRs into ``base`` whose latest mergeability is ``verdict``.
+
+    The merge-check ``mergeable`` check-run wins when it exists. GitHub's
+    pull list omits ``mergeable``, so an unchecked PR is scored with
+    ``GET /pulls/{number}``.
+    """
     wanted = (verdict or "").strip().lower()
     if wanted not in (MERGE_CHECK_SUCCESS, MERGE_CHECK_FAILURE):
         return False, [], f"Unknown merge-check verdict {verdict!r}"
@@ -430,7 +438,12 @@ def list_merge_prs(
         rollup = _check_runs_for_sha(client, owner, repo, sha)
         if rollup is None:
             return False, [], f"Failed to read mergeable check for PR #{int(number)}"
-        if merge_check_verdict(rollup) != wanted:
+        scored = merge_check_verdict(rollup)
+        if scored is None:
+            scored = _native_merge_verdict(item)
+        if scored is None:
+            scored = _pull_native_merge_verdict(client, owner, repo, int(number))
+        if scored != wanted:
             continue
         n = int(number)
         prs.append(
@@ -481,6 +494,31 @@ def _get_pages(
             break
         page += 1
     return True, collected[:cap], ""
+
+
+def _native_merge_verdict(payload: Any) -> Optional[str]:
+    """GitHub's own mergeability: ``true`` / ``false`` / not yet computed."""
+    if not isinstance(payload, dict):
+        return None
+    flag = payload.get("mergeable")
+    if flag is True:
+        return MERGE_CHECK_SUCCESS
+    if flag is False:
+        return MERGE_CHECK_FAILURE
+    return None
+
+
+def _pull_native_merge_verdict(
+    api: GitHubRequest, owner: str, repo: str, number: int
+) -> Optional[str]:
+    """``GET /pulls/{n}`` — the list endpoint leaves ``mergeable`` null."""
+    ok, payload, _err = api(
+        "GET",
+        _api_path("repos", owner, repo, "pulls", str(int(number))),
+    )
+    if not ok:
+        return None
+    return _native_merge_verdict(payload)
 
 
 def _check_runs_for_sha(

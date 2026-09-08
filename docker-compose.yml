@@ -61,7 +61,6 @@ services:
       CURSOR_API_KEY: ${CURSOR_API_KEY:-}
       GH_TOKEN: ${GH_TOKEN:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       VNC_PASSWORD: ${VNC_PASSWORD:-}
     volumes:
       - ./Graphs:/workspace/Graphs
