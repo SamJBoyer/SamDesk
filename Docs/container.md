@@ -4,8 +4,8 @@ The operator Canvas (Dear PyGui) and Redis pair run inside Docker. **Selkies**
 (WebRTC, with a websocket fallback) publishes the Xvfb desktop so a browser
 can drive it.
 
-MachineFactory sandboxes (`.cursor/Dockerfile`, `Nodes/Factory/MachineFactory/Dockerfile`)
-are separate images. Do not mix their build contexts or users with this one.
+MachineFactory sandboxes (`Nodes/Factory/MachineFactory/Dockerfile`)
+are a separate image. Do not mix their build context or users with this one.
 
 ## Run
 
@@ -91,4 +91,3 @@ wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
 
 - **MachineFactory sandboxes** need the host Docker engine. This compose file
   does not mount `docker.sock`.
-- **Cloud Agent VMs** keep using `.cursor/Dockerfile` + `install.sh` / `start.sh`.

@@ -7,7 +7,7 @@ MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end no
 Read /Docs and Docs/glossary for information about specific terms. For how Nodes are discovered, hosted, and launched (FE/BE), read Docs/node_protocol.md — it is the single authority. Canvas-package layout and DPG chrome: MegaDesk-Canvas/docs/canvas.md.
 
 
-Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis. Do not add pytest-xdist.
+`pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs Xvfb and Redis. Do not add pytest-xdist.
 
 Operator desktop in Docker: `python scripts/up.py` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`. Do not pip-install MegaDesk into the host conda env — packaging is baked at image build.
 

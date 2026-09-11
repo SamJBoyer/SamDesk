@@ -260,9 +260,9 @@ Pinch points, cycles, god objects / shared state:
 - **`supervisor_client.py` is a god file** (URL pair + Supervisor keys + client + flush + spawn `python -m supervisor`).
 - **`frame_pump` is a process-global singleton.** Same for catalog `_FRONTENDS`, `NodeRuntime._CURRENT`, and each FE’s `_LIVE` dict.
 - **Cycles / reverse deps:** `node_runtime` ↔ `supervisor_client`; `paths.resolve_canvas_root` may `import supervisor` (contracts → canvas); `testing.harness` imports canvas `main`/`engine` (contracts → canvas at test time); `ensure_supervisor_running` (contracts) Popen’s the canvas Supervisor package.
-- **Host layout is assumed:** worktree contains `MegaDesk-Canvas/`, `Nodes/`, `Logs/`, `Graphs/`. GraphModel and `paths.py` both walk that shape. Discovery requires editable installs in the operator image (`docker/Dockerfile`) and Cloud Agent (`.cursor/install.sh`).
+- **Host layout is assumed:** worktree contains `MegaDesk-Canvas/`, `Nodes/`, `Logs/`, `Graphs/`. GraphModel and `paths.py` both walk that shape. Discovery requires editable installs in the operator image (`docker/Dockerfile`).
 - **Three GitHub URL parsers** (`human_gate.parse_github_repo`, `repo.parse_github_clone_url`, `CloudFactoryManager.runtime.canonical_github_repo`) — overlapping, not a shared SEAM.
 - **No production import cycle among nodes.** HumanGates/ and Factory/ are grouping folders only. WorkDispatcher / AutoIntegrate / PRManager share `human_gate` and similar list-UI patterns, not a common widget module.
 - **Not a SEAM:** `DisplayEngine` is the canvas god object (drop, delete, launch, catalog, selection). Treat it as the host, not a cut line.
 
-Ops around the product (not FUNCTIONAL_MODULEs): `scripts/` (`up.py` / `down.py` / Redis compose helpers), `docker-compose.yml` + `docker/Dockerfile` (operator desktop via Selkies), `.cursor/Dockerfile` (Cloud agent image). Proof for compose bind/loopback: `tests/test_docker_stack.py`.
+Ops around the product (not FUNCTIONAL_MODULEs): `scripts/` (`up.py` / `down.py` / Redis compose helpers), `docker-compose.yml` + `docker/Dockerfile` (operator desktop via Selkies). Proof for compose bind/loopback: `tests/test_docker_stack.py`.

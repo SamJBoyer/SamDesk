@@ -47,11 +47,11 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Tests
 
-`pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` (Cloud Agent Xvfb) and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
+`pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
 
 ## Environment
 
-Project env for pytest / Cloud Agents is the conda env `MEGADESK` (Python 3.13). `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal. Operator Canvas is Docker, not that host env — rebuild with `python scripts/up.py`.
+Project env for pytest is the conda env `MEGADESK` (Python 3.13). `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal. Operator Canvas is Docker, not that host env — rebuild with `python scripts/up.py`.
 
 Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `localhost` — Docker Redis binds IPv4 only and `localhost` often resolves to `::1` first, adding ~2s per client connect. Set `DEV_FLUSH_MODE=0` to skip flushing Redis on every canvas boot when you do not need a clean database.
 

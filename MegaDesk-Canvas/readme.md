@@ -8,8 +8,7 @@ collapsible the same way — Nodes and Logs tabs, not a Catalog / `MegaDesk.node
 entry. Managed BE logs land under worktree `Logs/{session}/{endpoint}.md`
 (read `Logs/CURRENT`).
 
-Install is `pip install -e` in `docker/Dockerfile` (operator image) and
-`.cursor/install.sh` (Cloud Agent). Operator run is `python scripts/up.py`
+Install is `pip install -e` in `docker/Dockerfile`. Operator run is `python scripts/up.py`
 from the worktree root — see [`Docs/container.md`](../Docs/container.md).
 
 See [`Docs/node_protocol.md`](../Docs/node_protocol.md) for the node protocol

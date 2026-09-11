@@ -1,9 +1,6 @@
 # MegaDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
 #
-# X11 / conda MEGADESK layer stays aligned with .cursor/Dockerfile (Cloud Agent
-# host). This image COPYs the worktree and editable-installs packages; the
-# Cloud Agent image does not — Cursor clones into /workspace later.
-#
+# This image COPYs the worktree and editable-installs packages.
 # Selkies (WebRTC) needs CPython 3.12 wheels; MegaDesk stays on conda 3.13.
 # MachineFactory's sandbox Dockerfile is a different image (agent isolation).
 

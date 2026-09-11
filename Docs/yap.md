@@ -51,11 +51,11 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Tests
 
-`pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` (Cloud Agent Xvfb) and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
+`pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
 
 ## Environment
 
-Project env for pytest / Cloud Agents is the conda env `MEGADESK` (Python 3.13). Operator Canvas is Docker — rebuild with `python scripts/up.py`.
+Project env for pytest is the conda env `MEGADESK` (Python 3.13). Operator Canvas is Docker — rebuild with `python scripts/up.py`.
 
 ## Scripts (`scripts/`)
 

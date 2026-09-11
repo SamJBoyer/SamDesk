@@ -19,10 +19,9 @@ build payloads with) are injected by `conftest`. GitHub REST is swapped on
 
 ## Running
 
-Canvas tests need a display. That is Xvfb (`DISPLAY=:99`) from
-[`.cursor/start.sh`](../.cursor/start.sh) in the Cloud Agent image — not a
-Windows desktop, and not the live `megadesk-canvas` compose process (one DPG
-context per process). `pytest -m "not canvas"` needs no display.
+Canvas tests need a display (`DISPLAY`) and Redis, and must not share the live
+`megadesk-canvas` compose process (one DPG context per process).
+`pytest -m "not canvas"` needs no display.
 
 ```bash
 conda activate MEGADESK

@@ -219,9 +219,9 @@ Canvas-side install (also summarized in `MegaDesk-Canvas/readme.md`):
 python scripts/up.py   # operator Canvas + Redis + Selkies; Supervisor starts with the canvas
 ```
 
-Packaging is `pip install -e` inside `docker/Dockerfile` (operator image) and
-`.cursor/install.sh` (Cloud Agent). Add a new node to both, then rebuild with
-`python scripts/up.py`. Do not install MegaDesk into a host conda env.
+Packaging is `pip install -e` inside `docker/Dockerfile`. Add a new node there,
+then rebuild with `python scripts/up.py`. Do not install MegaDesk into a host
+conda env.
 
 ### Hosted shell (`MegaDeskMember`)
 
@@ -318,6 +318,6 @@ Typical Redis path after an FE drop that also has a BE:
 1. Create `Nodes/<Name>/` with `pyproject.toml` depending on `megadesk-contracts`.
 2. Add `<name>_node.py` with `get_fe_spec()` / `get_be_spec()` returning `FeSpec` and/or `BeSpec`.
 3. Register `[project.entry-points."MegaDesk.nodes"]`.
-4. Add `pip install -e Nodes/<Name>` (add `[canvas]` / Dear PyGui if the node has an FE) to `docker/Dockerfile` and `.cursor/install.sh`.
+4. Add `pip install -e Nodes/<Name>` (add `[canvas]` / Dear PyGui if the node has an FE) to `docker/Dockerfile`.
 5. Rebuild with `python scripts/up.py` so entry points are re-scanned (Supervisor BE starts with the canvas).
 6. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive.

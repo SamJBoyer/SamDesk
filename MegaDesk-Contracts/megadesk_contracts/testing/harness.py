@@ -6,8 +6,8 @@ same code a click would: it addresses widgets by tag, invokes their real bound
 callbacks, and advances frames itself instead of handing control to
 ``while dpg.is_dearpygui_running()``.
 
-The viewport is shown on the framebuffer origin (Xvfb in the Cloud Agent
-image). A minimized viewport renders nothing and ``output_frame_buffer``
+The viewport is shown on the framebuffer origin (Xvfb). A minimized viewport
+renders nothing and ``output_frame_buffer``
 writes an empty PNG. These tests need a display; they are not headless.
 """
 
