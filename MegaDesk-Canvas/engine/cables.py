@@ -31,7 +31,13 @@ log = logging.getLogger("megadesk.canvas")
 
 NODE_EDITOR = "graph_editor"
 
-_KIND_COLOR = {"signal": SIGNAL, "color": COLOR, "gate": GATE, "work": SIGNAL}
+_KIND_COLOR = {
+    "signal": SIGNAL,
+    "color": COLOR,
+    "gate": GATE,
+    "work": SIGNAL,
+    "git": SIGNAL,
+}
 
 
 @dataclass
@@ -74,6 +80,7 @@ class CableGraph:
         self.pin_themes["color"] = self._pin_theme(COLOR)
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(SIGNAL)
+        self.pin_themes["git"] = self._pin_theme(SIGNAL)
 
     def _pin_theme(self, color):
         with dpg.theme() as theme:
@@ -332,6 +339,9 @@ class CableGraph:
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
             elif link.kind == "work":
                 color = SIGNAL
+            elif link.kind == "git":
+                live = 1.0 if str(value or "").strip() else 0.0
+                color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
             else:
                 rgb = value if isinstance(value, tuple) else COLOR
                 color = (*as_rgb(rgb), 255)

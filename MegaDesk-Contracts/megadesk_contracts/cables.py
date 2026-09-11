@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work.
+"""Typed graph cables: signal / color / gate / work / git.
 
 The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
 nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
@@ -6,13 +6,16 @@ The host must not import a node package by name to rewire a patch.
 
 WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
 sink tells the source to publish on that sink's member id.
+
+GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
+and treats that string as its ``GIT_URL``.
 """
 
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
-PIN_KINDS = ("signal", "color", "gate", "work")
+PIN_KINDS = ("signal", "color", "gate", "work", "git")
 
 # (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
 DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
@@ -28,6 +31,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "color": None,
     "gate": None,
     "work": None,
+    "git": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
@@ -51,6 +55,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["color"] = dpg.mvNode_PinShape_TriangleFilled
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
     return _PIN_SHAPES[kind]
 
 
@@ -97,12 +102,14 @@ def member_id_from_pin(pin: str) -> str:
     return ""
 
 
-def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
-    """Attach a WORK source (out) or sink (in) to an already-built hosted node."""
+def _add_kind_pin(
+    node_tag: str, *, name: str, role: str, kind: str, node: str
+) -> str:
+    """Attach a typed pin to an already-built hosted node."""
     import dearpygui.dearpygui as dpg
     from megadesk_contracts.chrome import SIGNAL
 
-    tag = pin_tag(node_tag, "work", role)
+    tag = pin_tag(node_tag, name, role)
     if dpg.does_item_exist(tag):
         return tag
     attr_type = dpg.mvNode_Attr_Output if role == "out" else dpg.mvNode_Attr_Input
@@ -110,14 +117,24 @@ def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
         parent=node_tag,
         tag=tag,
         attribute_type=attr_type,
-        shape=pin_shape("work"),
-        user_data=pin_meta(node=node, name="work", role=role, kind="work"),
+        shape=pin_shape(kind),
+        user_data=pin_meta(node=node, name=name, role=role, kind=kind),
     )
     bus = current_graph()
     if bus is not None:
-        dpg.bind_item_theme(tag, bus.pin_theme("work"))
-    dpg.add_text("work", parent=tag, color=SIGNAL)
+        dpg.bind_item_theme(tag, bus.pin_theme(kind))
+    dpg.add_text(name, parent=tag, color=SIGNAL)
     return tag
+
+
+def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
+    """Attach a WORK source (out) or sink (in) to an already-built hosted node."""
+    return _add_kind_pin(node_tag, name="work", role=role, kind="work", node=node)
+
+
+def add_git_pin(node_tag: str, *, role: str, node: str) -> str:
+    """Attach a GIT source (out) or sink (in) to an already-built hosted node."""
+    return _add_kind_pin(node_tag, name="git", role=role, kind="git", node=node)
 
 
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
@@ -127,6 +144,32 @@ def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
     if bus is None or not callable(getter):
         return []
     return list(getter(pin_tag(source_node_tag, "work", "out")))
+
+
+def connected_git_url(sink_node_tag: str) -> str | None:
+    """Cabled GIT URL into this node's ``git.in``, or ``None`` if unconnected."""
+    bus = current_graph()
+    pin = pin_tag(sink_node_tag, "git", "in")
+    if bus is None or not bus.connected(pin):
+        return None
+    return str(bus.read(pin, "") or "").strip()
+
+
+def apply_connected_git_url(sink_node_tag: str, widget: str) -> bool:
+    """Copy a cabled GIT URL into ``widget``. Returns whether ``git.in`` is linked.
+
+    While cabled the widget is locked so the GIT source owns the URL. Unlinking
+    re-enables it and leaves the last value in place.
+    """
+    import dearpygui.dearpygui as dpg
+
+    url = connected_git_url(sink_node_tag)
+    cabled = url is not None
+    if dpg.does_item_exist(widget):
+        dpg.configure_item(widget, enabled=not cabled)
+        if cabled and dpg.get_value(widget) != url:
+            dpg.set_value(widget, url)
+    return cabled
 
 
 @runtime_checkable

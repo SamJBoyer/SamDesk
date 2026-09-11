@@ -31,7 +31,15 @@ from engine.megadesk_registry import (
     parse_palette_key,
 )
 from engine.theme import apply_theme_zoom
-from engine.zoom import scale_point, scaled_size, zoom_after_wheel
+from engine.zoom import (
+    display_to_world,
+    pan_after_zoom,
+    scaled_span,
+    screen_to_grid,
+    snap_point_to_unit,
+    world_to_display,
+    zoom_after_wheel,
+)
 
 log = logging.getLogger("megadesk.canvas")
 
@@ -43,7 +51,6 @@ CANVAS_BODY_TAG = "canvas_body"
 EDITOR_HOST_TAG = "graph_editor_host"
 REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "MEGADESK_NODE"
-NODE_PADDING = (10, 8)
 SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
@@ -72,30 +79,93 @@ class DisplayEngine:
         self.display_size: Optional[tuple[int, int]] = None
         self._display_check_at = 0.0
         self.zoom = 1.0
+        self.pan = [0.0, 0.0]
+        self._pointer: Optional[list[float]] = None
         self.cables = CableGraph()
         self._last_tick = time.perf_counter()
 
-    # --- drop position (Canvas2 REF_NODE technique) ---
+    def on_pointer_move(self, sender, app_data, user_data=None) -> None:
+        """Cache viewport pointer so wheel zoom can follow the live cursor."""
+        try:
+            mouse = dpg.get_mouse_pos(local=False)
+            if mouse is not None and len(mouse) >= 2:
+                self._pointer = [float(mouse[0]), float(mouse[1])]
+                return
+        except Exception:
+            pass
+        if app_data is None:
+            return
+        try:
+            self._pointer = [float(app_data[0]), float(app_data[1])]
+        except (TypeError, ValueError, IndexError):
+            pass
+
+    def _viewport_pointer(self) -> list[float]:
+        if self._pointer is not None:
+            return list(self._pointer)
+        try:
+            mouse = dpg.get_mouse_pos(local=False)
+        except Exception:
+            mouse = None
+        if mouse is not None and len(mouse) >= 2:
+            return [float(mouse[0]), float(mouse[1])]
+        return [0.0, 0.0]
+
+    def _item_alias(self, tag) -> str:
+        try:
+            alias = dpg.get_item_alias(tag)
+            if alias:
+                return str(alias)
+        except Exception:
+            pass
+        return str(tag)
+
+    def _grid_sample(self, tag) -> Optional[tuple[list[float], list[float]]]:
+        """Screen top-left + editor-grid pos for a laid-out node, or None."""
+        if not tag or not dpg.does_item_exist(tag):
+            return None
+        try:
+            if not dpg.is_item_shown(tag):
+                return None
+        except Exception:
+            return None
+        try:
+            screen = dpg.get_item_rect_min(tag)
+            grid = dpg.get_item_pos(tag)
+        except Exception:
+            return None
+        if screen is None or grid is None or len(screen) < 2 or len(grid) < 2:
+            return None
+        return [float(screen[0]), float(screen[1])], [float(grid[0]), float(grid[1])]
+
+    def _editor_grid_sample(self) -> Optional[tuple[list[float], list[float]]]:
+        """A live screen↔grid pair. Hidden REF_NODE rects are not usable."""
+        for member in self.model.members.values():
+            sample = self._grid_sample(member.hosted_tag())
+            if sample is not None:
+                return sample
+        if dpg.does_item_exist(NODE_EDITOR):
+            for child in dpg.get_item_children(NODE_EDITOR, slot=1) or []:
+                if self._item_alias(child) == REF_NODE:
+                    continue
+                sample = self._grid_sample(child)
+                if sample is not None:
+                    return sample
+        return self._grid_sample(REF_NODE)
 
     def editor_drop_pos(self) -> list[float]:
-        """Map global mouse to node_editor grid coordinates."""
-        mouse = dpg.get_mouse_pos(local=False)
-        children = dpg.get_item_children(NODE_EDITOR, slot=1) or []
-        ref = children[0] if children else REF_NODE
-        if ref == REF_NODE:
-            dpg.show_item(REF_NODE)
-            dpg.split_frame()
-            ref_screen = dpg.get_item_rect_min(REF_NODE)
-            ref_grid = dpg.get_item_pos(REF_NODE)
-            dpg.hide_item(REF_NODE)
-        else:
-            ref_screen = dpg.get_item_rect_min(ref)
-            ref_grid = dpg.get_item_pos(ref)
-
-        return [
-            mouse[0] - (ref_screen[0] - NODE_PADDING[0]) + ref_grid[0],
-            mouse[1] - (ref_screen[1] - NODE_PADDING[1]) + ref_grid[1],
-        ]
+        """Map the live pointer to node_editor grid coordinates."""
+        mouse = self._viewport_pointer()
+        sample = self._editor_grid_sample()
+        if sample is not None:
+            return screen_to_grid(mouse, sample[0], sample[1])
+        try:
+            origin = dpg.get_item_rect_min(NODE_EDITOR)
+        except Exception:
+            origin = None
+        if origin is not None and len(origin) >= 2:
+            return [mouse[0] - float(origin[0]), mouse[1] - float(origin[1])]
+        return mouse
 
     # --- selection / delete ---
 
@@ -161,13 +231,16 @@ class DisplayEngine:
         megadesk_name = parse_palette_key(str(key)) if key else None
         if megadesk_name is None:
             return
-        pos = self.editor_drop_pos()
+        display = self.editor_drop_pos()
+        world = snap_point_to_unit(
+            display_to_world(display, self.zoom, self.pan), self.zoom
+        )
         member = self.model.add_megadesk_node(
-            megadesk_name, position=(float(pos[0]), float(pos[1]))
+            megadesk_name, position=(float(world[0]), float(world[1]))
         )
         self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
-        self._apply_zoom_to_member(member)
+        self.apply_member_view(member)
         self._notify_graph_changed()
 
     def _maybe_launch_backend(self, member: Optional[MegaDeskMember]) -> None:
@@ -222,7 +295,7 @@ class DisplayEngine:
 
     def host_member(self, member: MegaDeskMember) -> None:
         member.open_on_graph(parent=NODE_EDITOR)
-        self._apply_zoom_to_member(member)
+        self.apply_member_view(member)
 
     def host_all_members(self) -> None:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
@@ -239,11 +312,11 @@ class DisplayEngine:
                 pending_delete.append(member.member_id)
                 continue
             if member.is_hosted():
-                member.sync_position_from_node()
+                self._sync_member_world_position(member)
             elif dpg.does_item_exist(member.hosted_tag()):
                 # Stale binding — re-attach or destroy.
                 member._node_tag = member.hosted_tag()
-                member.sync_position_from_node()
+                self._sync_member_world_position(member)
 
         for member_id in pending_delete:
             if member_id == self._selected_member_id:
@@ -584,53 +657,82 @@ class DisplayEngine:
                 return True
         return True
 
-    def zoom_by(self, wheel_delta: float) -> None:
+    def zoom_by(self, wheel_delta: float, origin=None) -> None:
         old = self.zoom
         new = zoom_after_wheel(old, wheel_delta)
         if abs(new - old) < 1e-6:
             return
-        origin = self.editor_drop_pos()
-        ratio = new / old
+        if origin is None:
+            origin = self.editor_drop_pos()
+        self.pan = pan_after_zoom(self.pan, old, new, origin)
         self.zoom = new
         self.cables.zoom = new
         apply_theme_zoom(new)
-        font = node_font_tag(new)
         for member in self.model.members.values():
-            tag = member.hosted_tag()
-            if not dpg.does_item_exist(tag):
-                continue
-            try:
-                pos = dpg.get_item_pos(tag)
-            except Exception:
-                pos = None
-            if pos is not None:
-                dpg.set_item_pos(tag, scale_point(pos, origin, ratio))
-            self._scale_member_content(member, new)
-            if font:
-                bind_font_tree(tag, font)
+            self.apply_member_view(member)
         self.cables.apply_zoom_hooks(new)
         self.note(f"zoom {new:.0%}")
         if self.graph_bar is not None:
             self.graph_bar.update_live_stats()
 
-    def _scale_member_content(self, member: MegaDeskMember, zoom: float) -> None:
+    def apply_member_view(self, member: MegaDeskMember) -> None:
+        """Place and size a hosted node from its canonical world rect."""
+        tag = member.hosted_tag()
+        if dpg.does_item_exist(tag):
+            try:
+                dpg.set_item_pos(
+                    tag, world_to_display(member.position, self.zoom, self.pan)
+                )
+            except Exception:
+                pass
+        self._scale_member_content(member)
+        font = node_font_tag(self.zoom)
+        if font and dpg.does_item_exist(tag):
+            bind_font_tree(tag, font)
+
+    def _scale_member_content(self, member: MegaDeskMember) -> None:
         content = member.content_tag()
         if not dpg.does_item_exist(content):
             return
         dpg.configure_item(
             content,
-            width=scaled_size(member.width, zoom),
-            height=scaled_size(member.height, zoom),
+            width=scaled_span(member.position[0], member.width, self.zoom, self.pan[0]),
+            height=scaled_span(
+                member.position[1], member.height, self.zoom, self.pan[1]
+            ),
         )
 
-    def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
-        if abs(self.zoom - 1.0) < 1e-6:
+    def _sync_member_world_position(self, member: MegaDeskMember) -> None:
+        """Write a user drag back into world units; snap once the node is idle."""
+        tag = member._node_tag or member.hosted_tag()
+        if not dpg.does_item_exist(tag):
             return
-        self._scale_member_content(member, self.zoom)
-        font = node_font_tag(self.zoom)
-        tag = member.hosted_tag()
-        if font and dpg.does_item_exist(tag):
-            bind_font_tree(tag, font)
+        try:
+            display = dpg.get_item_pos(tag)
+        except Exception:
+            return
+        if display is None or len(display) < 2:
+            return
+        expected = world_to_display(member.position, self.zoom, self.pan)
+        moved = (
+            abs(float(display[0]) - expected[0]) > 0.5
+            or abs(float(display[1]) - expected[1]) > 0.5
+        )
+        if moved:
+            world = snap_point_to_unit(
+                display_to_world(display, self.zoom, self.pan), self.zoom
+            )
+            member.position[0] = world[0]
+            member.position[1] = world[1]
+        try:
+            active = bool(dpg.is_item_active(tag))
+        except Exception:
+            active = False
+        if not active and moved:
+            self.apply_member_view(member)
+
+    def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
         apply_theme_zoom(self.zoom)
 

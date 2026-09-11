@@ -307,6 +307,10 @@ class CanvasHarness:
         if member is None:
             return
         member.position = [x, y]
+        apply = getattr(self.engine, "apply_member_view", None)
+        if callable(apply):
+            apply(member)
+            return
         tag = member.hosted_tag()
         if dpg.does_item_exist(tag):
             dpg.set_item_pos(tag, [x, y])

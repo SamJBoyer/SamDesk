@@ -15,6 +15,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import coerce_parameters, frame_pump
+from megadesk_contracts.cables import add_git_pin, apply_connected_git_url
 from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
@@ -580,6 +581,7 @@ class PRManager:
                 border=True,
             )
 
+        add_git_pin(tag_prefix, role="in", node="pr_manager")
         self._apply_layout()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
@@ -600,6 +602,7 @@ class PRManager:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
 

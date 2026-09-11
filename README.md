@@ -20,6 +20,7 @@ Have get_fe_spec(), get_be_spec(). Methods that are called by the Canvas or Supe
 Implementation of what the methods due is left to node-based implementation. 
 
 Nodes I use:
+- Git: holds a git URL and broadcasts it on a GIT source pin to every node it is cabled to
 - WorkDispatcher: probes a git remote for a target label and turns issues into tickets. Pressing the tickets publishes them as CLOUDORDERs for CloudFactory
 - CloudFactory: deploys a cloud agent with Cursor.
 - PrManager: pull request manager to quickly validate agent's work and merge.
@@ -37,6 +38,7 @@ Individual modules:
   - Supervisor (`MegaDesk-Canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
 
 - Nodes (`Nodes/`): productivity nodes installed via `pip install -e Nodes/<name>` (or `.[canvas]` where noted).
+  - Git (`Nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
   - CloudFactory (`Nodes/Factory/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`Nodes/Factory/README.md`](Nodes/Factory/README.md).
   - PRManager: FE-only Dear PyGui tool that lists open PRs whose merge-check `mergeable` status succeeded, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
   - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).

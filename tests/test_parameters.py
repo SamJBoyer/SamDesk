@@ -31,6 +31,7 @@ def test_load_parameter_names_is_empty_when_the_file_is_missing(tmp_path: Path) 
 
 def test_human_gates_declare_their_parameters() -> None:
     import auto_integrate_node
+    import git_node
     import pr_manager_node
     import work_dispatcher_node
 
@@ -47,6 +48,7 @@ def test_human_gates_declare_their_parameters() -> None:
         "GIT_URL",
         "MAX_DEPTH",
     )
+    assert load_parameter_names(git_node.__file__) == ("GIT_URL",)
 
 
 def test_normalize_parameters_keeps_declared_names_only() -> None:

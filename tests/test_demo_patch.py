@@ -95,7 +95,7 @@ def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
     content = driver.content_tag
     width_before = dpg.get_item_configuration(content)["width"]
 
-    harness.engine.zoom_by(1)
+    harness.engine.zoom_by(1, origin=(800.0, 600.0))
     harness.pump(2)
 
     assert harness.engine.zoom > 1.0
@@ -104,3 +104,16 @@ def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
     width_after = dpg.get_item_configuration(content)["width"]
     assert width_after > width_before
     assert "zoom" in harness.engine.cables.last_note
+
+
+def test_wheel_zoom_stays_under_the_cursor(harness) -> None:
+    driver = harness.drop("work_dispatcher", position=(80.0, 80.0))
+    tag = driver.tag_prefix
+    before = list(dpg.get_item_pos(tag))
+
+    harness.engine.zoom_by(1, origin=before)
+    harness.pump(2)
+
+    after = list(dpg.get_item_pos(tag))
+    assert after[0] == pytest.approx(before[0], abs=1)
+    assert after[1] == pytest.approx(before[1], abs=1)

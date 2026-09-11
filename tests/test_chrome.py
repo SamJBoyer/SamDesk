@@ -12,6 +12,9 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "FACTORY" in factory.title
     review = costume_for("pr_manager")
     assert "review" in review.caption
+    git = costume_for("git")
+    assert git.title.strip() == "GIT"
+    assert "remote" in git.caption
     pulse = costume_for("pulse")
     assert pulse.title.strip() == "PULSE"
     assert "source" in pulse.caption

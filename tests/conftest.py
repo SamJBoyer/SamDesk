@@ -29,6 +29,7 @@ sys.path[:0] = [
         "Nodes/PRManager",
         "Nodes/Factory/CloudFactory",
         "Nodes/Demo",
+        "Nodes/Git",
     )
 ]
 
@@ -137,6 +138,7 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
     import auto_integrate_app
+    import git_app
     import pr_manager_app
     import work_dispatcher_app
     from cloud_factory_frontend import app as cloud_factory_app
@@ -146,6 +148,7 @@ def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
         auto_integrate_app,
         pr_manager_app,
         cloud_factory_app,
+        git_app,
     ):
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
 

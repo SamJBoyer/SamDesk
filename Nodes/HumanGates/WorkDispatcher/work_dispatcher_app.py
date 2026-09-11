@@ -34,7 +34,7 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
     relabel_issue,
 )
-from megadesk_contracts.cables import add_work_pin
+from megadesk_contracts.cables import add_git_pin, add_work_pin, apply_connected_git_url
 from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 
 POLL_INTERVAL_SEC = 3.0
@@ -247,6 +247,7 @@ class WorkDispatcher:
             self._sync_sequence_hint()
 
         add_work_pin(tag_prefix, role="out", node="work_dispatcher")
+        add_git_pin(tag_prefix, role="in", node="work_dispatcher")
         self._apply_layout()
         self._install_drag_handlers()
         dpg.set_item_user_data(parent, self.shutdown)
@@ -288,6 +289,7 @@ class WorkDispatcher:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
         if self._clear_drag:

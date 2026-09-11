@@ -66,6 +66,7 @@ Examples in-repo:
 | PRManager | `pr_manager` | FE only |
 | WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
+| Git (`Nodes/Git`) | `git` | FE only, GIT source |
 | Pulse / Chroma / Stage (`Nodes/Demo`) | `pulse`, `chroma`, `stage` | FE only, native-graph demos |
 
 Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
@@ -208,7 +209,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
-3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes, positions around the pointer). Demo FEs expose typed pins (signal / color / gate); mismatched cables are refused. Delete removes selected cables, then selected node(s).
+3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up).
 
 Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
@@ -244,7 +245,7 @@ A node that takes parameters ships `parameters.yaml` next to its entry-point mod
 - MAX_DEPTH # how many tickets the columns fit without scrolling
 ```
 
-Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business — WorkDispatcher and PRManager seed the repo URL field from `GIT_URL`.
+Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business — WorkDispatcher and PRManager seed the repo URL field from `GIT_URL`. A Git node broadcasts that URL on a GIT source pin; any node with a GIT sink copies the cabled URL into its `GIT_URL` field.
 
 A Supervisor-launched BE reads the same packet from `MEGADESK_PARAMETERS` (JSON object, or empty).
 
@@ -258,7 +259,7 @@ Members are serialized into a graph `.json` (default `Graphs/default.json`; the 
 | `type` | Always `"megadesk"` |
 | `nickname` | Display name (from `FeSpec.name`) |
 | `node_name` | Discovery / FeSpec name |
-| `position` | Editor-grid `(x, y)` |
+| `position` | World-grid `(x, y)` (zoom-independent; canvas pixel-snaps the display mapping) |
 | `parameters` | String kvps for names declared in the node's `parameters.yaml` |
 | `data` | FE payload: `width`, `height`, `node_name`, … |
 
@@ -266,7 +267,7 @@ Members are serialized into a graph `.json` (default `Graphs/default.json`; the 
 
 ### Engine interaction (brief)
 
-`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (editor-grid coords via a hidden reference node), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
+`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
 
 ---
 

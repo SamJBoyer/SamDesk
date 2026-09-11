@@ -16,6 +16,8 @@ def test_be_nodes_declare_their_launch_endpoints() -> None:
 def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from auto_integrate_node import get_be_spec as ai_be
     from auto_integrate_node import get_fe_spec as ai_fe
+    from git_node import get_be_spec as git_be
+    from git_node import get_fe_spec as git_fe
     from pr_manager_node import get_be_spec as pm_be
     from pr_manager_node import get_fe_spec as pm_fe
     from pulse_node import get_be_spec as pulse_be
@@ -34,6 +36,11 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     assert wd_fe().default_width >= 700
     assert callable(read_sequence)
     assert wd_be() is None
+    assert git_fe().backends == ()
+    assert git_fe().parameters == ("GIT_URL",)
+    assert git_fe().read_parameters is not None
+    assert git_fe().native_graph is True
+    assert git_be() is None
     assert ai_fe().backends == ()
     assert ai_fe().parameters == ("GIT_URL", "MAX_DEPTH")
     assert ai_fe().read_parameters is not None
@@ -55,6 +62,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
     import auto_integrate_node
     import chroma_node
     import cloud_factory_node
+    import git_node
     import pr_manager_node
     import pulse_node
     import stage_node
@@ -64,6 +72,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
         auto_integrate_node,
         chroma_node,
         cloud_factory_node,
+        git_node,
         pr_manager_node,
         pulse_node,
         stage_node,

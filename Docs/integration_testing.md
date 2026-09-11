@@ -118,6 +118,7 @@ tests/
   conftest.py
   test_frame_pump.py
   test_canvas_harness.py
+  test_git_node.py              # GIT source → cabled GIT_URL sinks
   test_nodeflow.py              # WorkDispatcher → PRManager seams
   test_humangate_flow.py        # AutoIntegrate: conflicting PR → order ref
   test_merge_check.py           # mergeable status rollup (no canvas)
@@ -173,6 +174,15 @@ the Canvas container is up.
 ---
 
 ## Scenarios
+
+[`tests/test_git_node.py`](../tests/test_git_node.py):
+
+| # | Scenario | Catches |
+|---|---|---|
+| G1 | Cable GIT out to WorkDispatcher and PRManager. Type a URL on Git. Both sinks show that URL and lock their fields. | GIT source does not fan out |
+| G2 | GIT out refuses a WORK in | Kind check inverted |
+| G3 | Git lamp goes live on a reachable repo and warns when `check_repo` fails | Status light stuck / swallowed errors |
+
 
 [`tests/test_nodeflow.py`](../tests/test_nodeflow.py):
 

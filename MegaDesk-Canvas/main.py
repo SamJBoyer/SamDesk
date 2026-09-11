@@ -75,6 +75,7 @@ def build_canvas(
 
     with dpg.handler_registry():
         dpg.add_key_press_handler(callback=engine.on_key_press)
+        dpg.add_mouse_move_handler(callback=engine.on_pointer_move)
         dpg.add_mouse_wheel_handler(callback=engine.on_wheel)
 
     with dpg.theme() as ref_theme:
@@ -82,6 +83,21 @@ def build_canvas(
             dpg.add_theme_style(
                 dpg.mvNodeStyleVar_NodePadding, 0, 0, category=dpg.mvThemeCat_Nodes
             )
+            dpg.add_theme_style(
+                dpg.mvNodeStyleVar_NodeBorderThickness,
+                0,
+                category=dpg.mvThemeCat_Nodes,
+            )
+            for color in (
+                dpg.mvNodeCol_NodeBackground,
+                dpg.mvNodeCol_NodeBackgroundHovered,
+                dpg.mvNodeCol_NodeBackgroundSelected,
+                dpg.mvNodeCol_TitleBar,
+                dpg.mvNodeCol_TitleBarHovered,
+                dpg.mvNodeCol_TitleBarSelected,
+                dpg.mvNodeCol_NodeOutline,
+            ):
+                dpg.add_theme_color(color, (0, 0, 0, 0), category=dpg.mvThemeCat_Nodes)
 
     with dpg.window(
         label="MEGADESK",
@@ -172,7 +188,7 @@ def build_canvas(
                         minimap=True,
                         minimap_location=MINIMAP_LOCATION,
                     ):
-                        dpg.add_node(tag=REF_NODE, label="", show=False)
+                        dpg.add_node(tag=REF_NODE, label="", pos=(0, 0))
                         dpg.bind_item_theme(REF_NODE, ref_theme)
             if supervisor_panel:
                 with dpg.child_window(

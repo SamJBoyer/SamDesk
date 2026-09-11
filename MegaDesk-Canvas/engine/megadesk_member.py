@@ -152,7 +152,11 @@ class MegaDeskMember:
         return normalize_parameters(values, self.spec.parameters)
 
     def sync_position_from_node(self) -> None:
-        """Read editor-grid position from the live node into ``member.position``."""
+        """Read the live node's display position into ``member.position``.
+
+        This writes editor-grid pixels, not world units. The canvas host
+        converts through zoom + pan via ``DisplayEngine._sync_member_world_position``.
+        """
         tag = self._node_tag or self.hosted_tag()
         if not dpg.does_item_exist(tag):
             return

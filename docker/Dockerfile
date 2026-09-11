@@ -176,6 +176,7 @@ RUN python -m pip install -e /workspace/MegaDesk-Contracts \
     && python -m pip install -e /workspace/Nodes/PRManager \
     && python -m pip install -e "/workspace/Nodes/Factory/CloudFactory[canvas]" \
     && python -m pip install -e /workspace/Nodes/Demo \
+    && python -m pip install -e /workspace/Nodes/Git \
     && mkdir -p /workspace/Graphs /workspace/Logs
 
 EXPOSE 8080 59000

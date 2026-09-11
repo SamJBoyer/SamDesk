@@ -37,7 +37,7 @@ from megadesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
 )
-from megadesk_contracts.cables import add_work_pin
+from megadesk_contracts.cables import add_git_pin, add_work_pin, apply_connected_git_url
 from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
 
@@ -186,6 +186,7 @@ class AutoIntegrate:
             )
 
         add_work_pin(tag_prefix, role="out", node="auto_integrate")
+        add_git_pin(tag_prefix, role="in", node="auto_integrate")
         self._apply_layout()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
@@ -206,6 +207,7 @@ class AutoIntegrate:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
 

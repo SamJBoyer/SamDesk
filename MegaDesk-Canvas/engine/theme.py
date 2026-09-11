@@ -28,12 +28,14 @@ from megadesk_contracts.chrome import (
 )
 
 from engine import fonts
+from engine.zoom import GRID_BASE, grid_spacing, snap_style
 
 log = logging.getLogger("megadesk.canvas")
 
 LIVE_BTN_THEME = "theme::live_btn"
 _NODE_THEMES: dict[str, int | str] = {}
 _STYLE_ZOOM: list[tuple[object, float, float | None]] = []
+_GRID_SPACING_ITEM: object | None = None
 FONT_PATH: str | None = None
 
 
@@ -72,13 +74,21 @@ def apply_theme_zoom(zoom: float) -> None:
         if not dpg.does_item_exist(item):
             continue
         if y is None:
-            dpg.set_value(item, [x * zoom, x * zoom])
+            snapped = snap_style(x * zoom, x)
+            dpg.set_value(item, [snapped, snapped])
         else:
-            dpg.set_value(item, [x * zoom, y * zoom])
+            dpg.set_value(
+                item,
+                [snap_style(x * zoom, x), snap_style(y * zoom, y)],
+            )
+    if _GRID_SPACING_ITEM is not None and dpg.does_item_exist(_GRID_SPACING_ITEM):
+        spacing = float(grid_spacing(zoom))
+        dpg.set_value(_GRID_SPACING_ITEM, [spacing, spacing])
 
 
 def apply_global_theme() -> None:
     """Ink navy workbench. Anti-aliased lines belong to the caller."""
+    global _GRID_SPACING_ITEM
     with dpg.theme() as theme:
         with dpg.theme_component(dpg.mvAll):
             dpg.add_theme_color(dpg.mvThemeCol_WindowBg, INK)
@@ -156,8 +166,10 @@ def apply_global_theme() -> None:
             dpg.add_theme_color(
                 dpg.mvNodesCol_MiniMapLink, SIGNAL, category=dpg.mvThemeCat_Nodes
             )
-            dpg.add_theme_style(
-                dpg.mvNodeStyleVar_GridSpacing, 28, category=dpg.mvThemeCat_Nodes
+            _GRID_SPACING_ITEM = dpg.add_theme_style(
+                dpg.mvNodeStyleVar_GridSpacing,
+                GRID_BASE,
+                category=dpg.mvThemeCat_Nodes,
             )
             zoomable_style(
                 dpg.mvNodeStyleVar_NodeCornerRounding, 7, category=dpg.mvThemeCat_Nodes
@@ -264,5 +276,7 @@ def node_theme_for(name: str):
 
 
 def reset_node_themes() -> None:
+    global _GRID_SPACING_ITEM
     _NODE_THEMES.clear()
     _STYLE_ZOOM.clear()
+    _GRID_SPACING_ITEM = None

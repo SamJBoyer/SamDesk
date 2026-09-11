@@ -47,6 +47,22 @@
         "height": 160.0,
         "node_name": "cloud_factory"
       }
+    },
+    "5762be21-2a99-4402-b43d-fdb0956b7a69": {
+      "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+      "type": "megadesk",
+      "nickname": "git",
+      "node_name": "git",
+      "position": [
+        344.0,
+        -27.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 280.0,
+        "height": 72.0,
+        "node_name": "git"
+      }
     }
   }
 }

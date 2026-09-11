@@ -120,6 +120,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (112, 36, 92, 255),
         (168, 58, 132, 255),
     ),
+    "git": NodeCostume(
+        "  GIT",
+        "05   remote",
+        (32, 56, 52, 255),
+        (52, 92, 84, 255),
+    ),
     "pulse": NodeCostume(
         "  PULSE",
         "01   source",

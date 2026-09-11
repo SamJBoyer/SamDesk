@@ -51,6 +51,14 @@ def test_work_pins_only_patch_work() -> None:
     assert kinds_compatible(src, signal) is False
 
 
+def test_git_pins_only_patch_git() -> None:
+    src = pin_meta(node="git", name="git", role="out", kind="git")
+    dst = pin_meta(node="work_dispatcher", name="git", role="in", kind="git")
+    work = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+    assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(src, work) is False
+
+
 def test_member_id_parses_from_hosted_tags() -> None:
     assert member_id_from_node("megadesk::abc-123") == "abc-123"
     assert member_id_from_pin("megadesk::abc-123::work.in") == "abc-123"
