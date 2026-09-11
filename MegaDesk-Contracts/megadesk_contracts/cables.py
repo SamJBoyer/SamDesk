@@ -1,15 +1,18 @@
-"""Typed graph cables: signal / color / gate.
+"""Typed graph cables: signal / color / gate / work.
 
 The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
 nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
+
+WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
+sink tells the source to publish on that sink's member id.
 """
 
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
-PIN_KINDS = ("signal", "color", "gate")
+PIN_KINDS = ("signal", "color", "gate", "work")
 
 # (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
 DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
@@ -24,6 +27,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
     "color": None,
     "gate": None,
+    "work": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
@@ -46,6 +50,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["signal"] = dpg.mvNode_PinShape_CircleFilled
         _PIN_SHAPES["color"] = dpg.mvNode_PinShape_TriangleFilled
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
+        _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
     return _PIN_SHAPES[kind]
 
 
@@ -72,6 +77,56 @@ def kinds_compatible(src_meta: dict[str, Any], dst_meta: dict[str, Any]) -> bool
 
 def pin_meta(*, node: str, name: str, role: str, kind: str) -> dict[str, str]:
     return {"role": role, "kind": kind, "name": name, "node": node}
+
+
+def member_id_from_node(node_tag: str) -> str:
+    """``megadesk::{member_id}`` → member id. Bare ids pass through."""
+    text = str(node_tag or "")
+    prefix = "megadesk::"
+    if text.startswith(prefix):
+        return text[len(prefix) :].split("::", 1)[0]
+    return text
+
+
+def member_id_from_pin(pin: str) -> str:
+    """``megadesk::{member_id}::work.in`` → member id."""
+    text = str(pin or "")
+    parts = text.split("::")
+    if len(parts) >= 2 and parts[0] == "megadesk":
+        return parts[1]
+    return ""
+
+
+def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
+    """Attach a WORK source (out) or sink (in) to an already-built hosted node."""
+    import dearpygui.dearpygui as dpg
+    from megadesk_contracts.chrome import SIGNAL
+
+    tag = pin_tag(node_tag, "work", role)
+    if dpg.does_item_exist(tag):
+        return tag
+    attr_type = dpg.mvNode_Attr_Output if role == "out" else dpg.mvNode_Attr_Input
+    dpg.add_node_attribute(
+        parent=node_tag,
+        tag=tag,
+        attribute_type=attr_type,
+        shape=pin_shape("work"),
+        user_data=pin_meta(node=node, name="work", role=role, kind="work"),
+    )
+    bus = current_graph()
+    if bus is not None:
+        dpg.bind_item_theme(tag, bus.pin_theme("work"))
+    dpg.add_text("work", parent=tag, color=SIGNAL)
+    return tag
+
+
+def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
+    """Sink member ids (and graphtype) currently cabled to this node's WORK out."""
+    bus = current_graph()
+    getter = getattr(bus, "work_sinks", None)
+    if bus is None or not callable(getter):
+        return []
+    return list(getter(pin_tag(source_node_tag, "work", "out")))
 
 
 @runtime_checkable

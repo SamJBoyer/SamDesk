@@ -30,7 +30,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="work_dispatcher",
-        description="Dispatch labeled GitHub issues to CloudFactory.",
+        description="Dispatch labeled GitHub issues on a WORK source pin.",
         icon=icon,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

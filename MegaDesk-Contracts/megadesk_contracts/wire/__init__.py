@@ -10,16 +10,18 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
 
     from megadesk_contracts import wire
 
-    wire.cloud.cloudorder_fields(...)
+    wire.work.dispatch_work(...)
     wire.factory.normalize_status(...)
 
-``wire.factory`` holds the run statuses CloudFactory reports.
+``wire.work`` is the order contract (hash + sink-addressed PUBLISH).
+``wire.cloud`` is CloudFactory's run registry. ``wire.factory`` holds statuses.
 """
 
 from megadesk_contracts.wire import (
     cloud,
     factory,
     signal,
+    work,
 )
 from megadesk_contracts.wire._fields import BOOL_FALSE, BOOL_TRUE, bool_field, is_true
 
@@ -31,4 +33,5 @@ __all__ = [
     "factory",
     "is_true",
     "signal",
+    "work",
 ]

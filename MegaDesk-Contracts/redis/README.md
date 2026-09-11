@@ -7,7 +7,7 @@ the database named by that URL.
 Two families share that database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — Canvas-owned Supervisor BE and launched BE nodes
-2. **CloudFactory** (CLOUDORDER / CLOUDFINISHED streams; CLOUDRUN hashes) — WorkDispatcher / AutoIntegrate → CloudFactory
+2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<sink_id>`` pub/sub) and **CloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the sink; leftover hashes do not start work
 
 ## Connection
 
@@ -38,7 +38,8 @@ The Canvas container on the compose network uses `REDIS_URL=redis://redis:6379/0
 | `RUNNINGNODES` | hash | `RUNNINGNODES:<unique_id>` | [supervisor.md](supervisor.md#runningnodesunique_id) |
 | Supervisor singleton | string | `SUPERVISOR:SINGLETON` | [supervisor.md](supervisor.md#supervisorsingleton) |
 | Supervisor alive | string (TTL) | `SUPERVISOR:ALIVE` | [supervisor.md](supervisor.md#supervisoralive) |
-| `CLOUDORDER` | pub/sub + stream | `CLOUDORDER` | `megadesk_contracts.wire.cloud` |
+| `WORK` | hash | `WORK:<order_id>` | `megadesk_contracts.wire.work` |
+| `WORK` | pub/sub | `WORK:<sink_id>` | `megadesk_contracts.wire.work` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `megadesk_contracts.wire.cloud` |
 | Cloud run | hash | `CLOUDRUN:<agent_id>` | `megadesk_contracts.wire.cloud` |
 
@@ -55,7 +56,8 @@ Every package above is defined exactly once, and every writer imports it from
 there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 
 - `MegaDesk-Contracts/megadesk_contracts/wire/factory.py` — status vocabulary
-- `MegaDesk-Contracts/megadesk_contracts/wire/cloud.py` — `CLOUDORDER`, `CLOUDFINISHED`, `CLOUDRUN`
+- `MegaDesk-Contracts/megadesk_contracts/wire/work.py` — `WORK` hash + sink PUBLISH
+- `MegaDesk-Contracts/megadesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
 
 Supervisor keys/streams (Canvas-owned BE):
 

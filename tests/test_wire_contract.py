@@ -1,8 +1,7 @@
-"""The CLOUDORDER / CLOUDFINISHED / CLOUDRUN wire format, independent of any GUI.
+"""WORK hash + sink PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
 
-WorkDispatcher, AutoIntegrate, and CloudFactory write to this family, and all
-import it from ``megadesk_contracts.wire.cloud``. Tests assert the canonical
-field set so a writer drifting off it fails here.
+Gates write a WORK hash and publish the Redis key on the sink's channel.
+CloudFactory's run registry stays in ``wire.cloud``.
 """
 
 from __future__ import annotations
@@ -10,26 +9,29 @@ from __future__ import annotations
 import pytest
 from conftest import (
     CLOUDFINISHED_CANONICAL_FIELDS,
-    CLOUDORDER_CANONICAL_FIELDS,
     CLOUDRUN_CANONICAL_FIELDS,
+    WORK_CONTRACT_FIELDS,
 )
-from megadesk_contracts.wire import cloud, factory as factory_wire
+from megadesk_contracts.wire import cloud, factory as factory_wire, work
 
 
-CLOUDORDER_SAMPLE = {
+WORK_SAMPLE = {
     "order_id": "order-1",
     "repo_url": "https://github.com/acme/widgets",
     "title": "add-widget-tests",
     "instructions": "Cover the widget module with tests.",
     "model": "grok-4.6",
     "auto_pr": True,
+    "issue": "41",
+    "graphtype": "cloud_factory",
 }
 
 
-def test_cloudorder_writer_emits_only_canonical_fields() -> None:
-    fields = cloud.cloudorder_fields(**CLOUDORDER_SAMPLE)
-    assert set(fields) == set(CLOUDORDER_CANONICAL_FIELDS)
-    assert all(isinstance(v, str) for v in fields.values()), "Redis takes strings only"
+def test_work_hash_keeps_extra_keys() -> None:
+    fields = work.stringify_work({**WORK_SAMPLE, "custom": "ok"})
+    assert {"order_id", "repo_url", "title", "instructions", "model"} <= set(fields)
+    assert fields["custom"] == "ok"
+    assert all(isinstance(v, str) for v in fields.values())
 
 
 def test_cloudfinished_writer_emits_only_canonical_fields() -> None:
@@ -57,33 +59,32 @@ def test_cloudrun_writer_emits_only_canonical_fields() -> None:
 
 
 def test_every_writer_shares_one_definition() -> None:
-    """The nodes on this stream family must import the same module."""
     import auto_integrate_app
     import work_dispatcher_app
 
-    assert work_dispatcher_app.CLOUDORDER_CHANNEL == cloud.CLOUDORDER_CHANNEL
-    assert work_dispatcher_app.cloudorder_fields is cloud.cloudorder_fields
-    assert work_dispatcher_app.publish_cloudorder is cloud.publish_cloudorder
-    assert auto_integrate_app.CLOUDORDER_CHANNEL == cloud.CLOUDORDER_CHANNEL
-    assert auto_integrate_app.cloudorder_fields is cloud.cloudorder_fields
-    assert auto_integrate_app.publish_cloudorder is cloud.publish_cloudorder
+    assert work_dispatcher_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
+    assert auto_integrate_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
 
 
-def test_cloudorder_signal_round_trips_through_json() -> None:
+def test_work_reference_round_trips_through_json() -> None:
     from megadesk_contracts.wire.signal import decode_fields, encode_fields
 
-    fields = cloud.cloudorder_fields(**CLOUDORDER_SAMPLE)
-    assert decode_fields(encode_fields(fields)) == fields
+    ref = work.work_ref_fields(key=work.work_key("order-1"))
+    assert decode_fields(encode_fields(ref)) == ref
+    assert work.parse_work_ref(ref) == "WORK:order-1"
 
 
-def test_cloudorder_round_trips_through_the_parser() -> None:
-    parsed = cloud.parse_cloudorder(cloud.cloudorder_fields(**CLOUDORDER_SAMPLE))
+def test_cloud_order_from_work_accepts_repo_alias() -> None:
+    parsed = work.cloud_order_from_work(
+        work.stringify_work({**WORK_SAMPLE, "repo": WORK_SAMPLE["repo_url"]})
+    )
     assert parsed["repo_url"] == "https://github.com/acme/widgets"
     assert parsed["auto_pr"] is True
     assert parsed["title"] == "add-widget-tests"
     assert parsed["model"] == "grok-4.6"
     assert parsed["pictures"] == []
     assert parsed["ref"] == ""
+    assert parsed["graphtype"] == "cloud_factory"
 
 
 def test_prompt_payload_stays_a_string_without_pictures() -> None:
@@ -92,7 +93,7 @@ def test_prompt_payload_stays_a_string_without_pictures() -> None:
     assert prompt_payload("do the work") == "do the work"
 
 
-def test_pictures_round_trip_on_a_cloudorder() -> None:
+def test_pictures_round_trip_on_a_work_hash() -> None:
     from megadesk_contracts.human_gate import extract_issue_pictures
 
     urls = [
@@ -105,18 +106,18 @@ def test_pictures_round_trip_on_a_cloudorder() -> None:
     )
     assert extract_issue_pictures(body) == urls
 
-    parsed = cloud.parse_cloudorder(
-        cloud.cloudorder_fields(**CLOUDORDER_SAMPLE, pictures=urls)
+    parsed = work.cloud_order_from_work(
+        work.stringify_work({**WORK_SAMPLE, "pictures": urls})
     )
     assert parsed["pictures"] == urls
     assert extract_issue_pictures("no images here") == []
 
 
-def test_cloudorder_parser_requires_canonical_field_names() -> None:
-    fields = cloud.cloudorder_fields(**CLOUDORDER_SAMPLE)
+def test_cloud_order_from_work_requires_the_fields_it_launches_with() -> None:
+    fields = work.stringify_work(WORK_SAMPLE)
     fields.pop("repo_url")
     with pytest.raises(ValueError):
-        cloud.parse_cloudorder(fields)
+        work.cloud_order_from_work(fields)
 
 
 def test_cloudfinished_requires_agent_id_except_startup_or_cancel() -> None:

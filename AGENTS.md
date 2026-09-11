@@ -62,7 +62,8 @@ All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see
 - **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via `MegaDesk.nodes` → `BeSpec`; `Popen` with `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
-- CloudFactory `CLOUDORDER` (pub/sub signal + reference stream) / `CLOUDFINISHED`
+- **WORK:<order_id>** — work-order hash (repo, ticket, title, model, instructions, graphtype, …). Dispatch is HSET then PUBLISH the Redis key on **WORK:<sink_id>** (the graph member that owns the WORK sink). Leftover hashes do not start work.
+- CloudFactory `CLOUDFINISHED` (failure / cancel only)
 - **SUPERVISOR:SINGLETON** — one-BE lock
 - **SUPERVISOR:ALIVE** — heartbeat (TTL ~5s)
 - **RUNNINGNODES:<unique_id>** — hash registry (`status`, PID, `log_path`, …) for **alive** nodes only

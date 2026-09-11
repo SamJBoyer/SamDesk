@@ -37,12 +37,8 @@ from megadesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
 )
-from megadesk_contracts.wire.cloud import (
-    CLOUDORDER_CHANNEL,
-    cloudorder_fields,
-    new_order_id,
-    publish_cloudorder,
-)
+from megadesk_contracts.cables import add_work_pin
+from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
 
 POLL_INTERVAL_SEC = 3.0
@@ -189,6 +185,7 @@ class AutoIntegrate:
                 border=True,
             )
 
+        add_work_pin(tag_prefix, role="out", node="auto_integrate")
         self._apply_layout()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
@@ -468,21 +465,15 @@ class AutoIntegrate:
             detail=(row.name or "").strip(),
         )
 
-        try:
-            channel = CLOUDORDER_CHANNEL
-            fields = cloudorder_fields(
-                order_id=new_order_id(),
-                repo_url=repo_url,
-                ref=branch,
-                title=ticket_name,
-                instructions=instructions,
-                model=model,
-                auto_pr=True,
-            )
-            publish = publish_cloudorder
-        except ValueError as exc:
-            self._set_status(f"Cannot dispatch #{issue_id}: {exc}", COLOR_RED)
-            return
+        contract = {
+            "repo_url": repo_url,
+            "ref": branch,
+            "title": ticket_name,
+            "instructions": instructions,
+            "model": model,
+            "auto_pr": True,
+            "issue": str(issue_id),
+        }
 
         if self._redis is None:
             self._connect_redis()
@@ -491,7 +482,15 @@ class AutoIntegrate:
             return
 
         try:
-            publish(self._redis, fields)
+            order_ids = dispatch_to_connected_sinks(
+                self._redis, self._root_tag, contract
+            )
+        except WorkUnrouted:
+            self._set_status("no WORK sink", COLOR_RED)
+            return
+        except ValueError as exc:
+            self._set_status(f"Cannot dispatch #{issue_id}: {exc}", COLOR_RED)
+            return
         except redis.RedisError as exc:
             self._set_status(f"Redis publish failed: {exc}", COLOR_RED)
             self._redis = None
@@ -500,7 +499,7 @@ class AutoIntegrate:
         self._stale.add(issue_id)
         self._drop_row(issue_id)
         self._apply_layout()
-        self._set_status(f"Dispatched {branch} → {channel}", COLOR_BLUE)
+        self._set_status(f"Dispatched {branch} → {len(order_ids)} WORK", COLOR_BLUE)
 
 
 def build_ui(

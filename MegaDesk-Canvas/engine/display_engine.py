@@ -165,23 +165,28 @@ class DisplayEngine:
         member = self.model.add_megadesk_node(
             megadesk_name, position=(float(pos[0]), float(pos[1]))
         )
-        self._maybe_launch_backend(member.spec)
+        self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
         self._apply_zoom_to_member(member)
         self._notify_graph_changed()
 
-    def _maybe_launch_backend(self, spec: Optional[FeSpec]) -> None:
+    def _maybe_launch_backend(self, member: Optional[MegaDeskMember]) -> None:
         """XADD LAUNCHREQUEST for each BE the hosted FeSpec lists.
 
         The spec is the member's own — built around its graph parameters — so
         ``backend_parameters`` is whatever subset that node wants its BE to
-        start with.
+        start with. ``MEMBER_ID`` is always the graph member id so a WORK
+        sink BE can subscribe to ``WORK:<member_id>``.
         """
+        if member is None:
+            return
+        spec = member.spec
         endpoints = tuple(spec.backends) if spec is not None else ()
-        if not endpoints or spec is None:
+        if not endpoints:
             return
         node_name = spec.name
         parameters = dict(spec.backend_parameters or {})
+        parameters["MEMBER_ID"] = member.member_id
         try:
             from megadesk_contracts import SupervisorClient
 
@@ -223,7 +228,7 @@ class DisplayEngine:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
         for member in self.model.members.values():
             self.host_member(member)
-            self._maybe_launch_backend(member.spec)
+            self._maybe_launch_backend(member)
         apply_theme_zoom(self.zoom)
 
     def sync_members(self) -> None:
