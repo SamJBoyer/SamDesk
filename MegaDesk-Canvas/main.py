@@ -58,7 +58,7 @@ def build_canvas(
 
     Everything from ``create_context()`` up to (but excluding) the render loop.
     Callers own discovery, ``model.load()``, the loop, and ``destroy_context()``.
-    ``viewport_pos`` places the viewport off-screen for harnessed runs — it must
+    ``viewport_pos`` pins a harnessed viewport on the framebuffer. It must
     still be shown, since a minimized viewport renders nothing.
     """
     engine = DisplayEngine(model)

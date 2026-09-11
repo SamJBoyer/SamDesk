@@ -19,19 +19,23 @@ build payloads with) are injected by `conftest`. GitHub REST is swapped on
 
 ## Running
 
+Canvas tests need a display. That is Xvfb (`DISPLAY=:99`) from
+[`.cursor/start.sh`](../.cursor/start.sh) in the Cloud Agent image — not a
+Windows desktop, and not the live `megadesk-canvas` compose process (one DPG
+context per process). `pytest -m "not canvas"` needs no display.
+
 ```bash
 conda activate MEGADESK
 pip install -r requirements-dev.txt
-redis-server            # any local instance; tests use DBs 14/15
-pytest                  # from the repo root
+pytest                  # from the repo root; canvas tests need DISPLAY + Redis
 ```
 
-Needs a desktop session (Dear PyGui renders; it is not headless) and a local
-Redis. Roughly 30 seconds. Selecting subsets:
+Redis is whatever `REDIS_URL` names; tests use DBs 14/15. Roughly 30 seconds.
+Selecting subsets:
 
 ```bash
 pytest tests/test_wire_contract.py   # no GUI, no Redis, no git
-pytest -m "not canvas"               # everything that needs no desktop session
+pytest -m "not canvas"               # everything that needs no display
 pytest tests/test_nodeflow.py -k t6  # one seam
 ```
 
@@ -58,11 +62,11 @@ code a click would — no OS-level input injection, no pixel matching.
 | Advance time | `dpg.render_dearpygui_frame()` in a controlled loop |
 | See the screen | `dpg.output_frame_buffer(path)` |
 
-`show_viewport(minimized=True)` renders nothing. Position the viewport
-off-screen instead:
+`show_viewport(minimized=True)` renders nothing. Show the viewport on the
+framebuffer origin (Xvfb):
 
 ```python
-dpg.create_viewport(width=1280, height=800, x_pos=-2400, y_pos=0)
+dpg.create_viewport(width=1280, height=800, x_pos=0, y_pos=0)
 dpg.setup_dearpygui()
 dpg.show_viewport()
 ```
@@ -78,7 +82,7 @@ plus `test_first_node_on_an_empty_board_still_updates` in
 ## Cloud pipeline under test
 
 WorkDispatcher → CloudFactory → PRManager. Factory pipeline traffic is on
-the process **ephemeral** Redis DB (0 on the live pair; 14 when host pytest
+the process **ephemeral** Redis DB (0 on the live pair; 14 when pytest
 isolates). Supervisor keys live on the persistent half and are not involved.
 PRManager does not read Redis: it lists open PRs that merge-check marked
 `mergeable` (or, with no check yet, GitHub's native `mergeable` field).
@@ -126,7 +130,7 @@ tests/
 
 | Method | Behavior |
 |---|---|
-| `boot()` | `build_canvas(model)` with `GraphModel(path=<tmp>)`, off-screen viewport, no Supervisor panel |
+| `boot()` | `build_canvas(model)` with `GraphModel(path=<tmp>)`, viewport at `(0, 0)`, no Supervisor panel |
 | `drop(node_name, position="auto")` | Catalog drop; returns a `NodeDriver` |
 | `pump(n)` | `engine.sync_members()` + `render_dearpygui_frame()`, n times |
 | `wait_until(pred, timeout=10)` | Pumps until true or raises `HarnessTimeout` with a screenshot |
@@ -165,7 +169,7 @@ pushes, so the fixture includes a pushable local `origin`.
 
 ### Redis isolation
 
-Host pytest points at the **14/15** pair via `REDIS_URL`, set in `conftest`
+Pytest points at the **14/15** pair via `REDIS_URL`, set in `conftest`
 before any node is imported, and flushes both halves around every test. The
 fixtures refuse to flush live 0/1. If `REDIS_URL` already names a non-live pair,
 conftest honors it.
@@ -214,7 +218,7 @@ Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 
 ## Constraints
 
-- Needs a real desktop session. Off-screen viewport works; minimized does not render.
-- One DPG context at a time per process.
+- Needs a display (Xvfb). A shown viewport at `(0, 0)` renders; minimized does not.
+- One DPG context at a time per process. Do not `docker exec` pytest into the live canvas container.
 - Requires Redis at `REDIS_URL` (tests set 14/15 in `conftest`).
 - Do not fire `_on_vscode` / `_on_cursor` (they launch the real editor CLIs).

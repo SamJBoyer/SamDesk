@@ -1,0 +1,2 @@
+We added a redis policy that has 2 dbs 0/1 for persistent and 14/15 for debugging. 
+We no longer need thi.s 

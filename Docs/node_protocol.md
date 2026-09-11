@@ -223,7 +223,7 @@ pip install -e MegaDesk-Canvas
 pip install -e Nodes/HumanGates/WorkDispatcher   # FE example
 pip install -e Nodes/PRManager          # FE example
 pip install -e Nodes/Factory/CloudFactory[canvas]   # FE + BE example, nested
-python main.py   # from MegaDesk-Canvas/ — starts Supervisor BE on launch
+docker compose up --build   # operator Canvas + Redis + Selkies; Supervisor starts with the canvas
 ```
 
 To reinstall every node from scratch, run `python scripts/refresh_nodes.py` from the MEGADESK env — it uninstalls and editable-reinstalls every node under `Nodes/`, at any depth, then verifies discovery. It skips anything inside a nested git checkout. Before changing the Supervisor or a BE, run `python scripts/down_nodes.py`. To refresh contracts + canvas, run `python scripts/refresh_contracts.py`. `python scripts/master_refresh.py` runs down → contracts → nodes.

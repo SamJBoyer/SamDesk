@@ -13,10 +13,10 @@ start_xvfb() {
     return 0
   fi
   if ! command -v Xvfb >/dev/null 2>&1; then
-    echo "warning: Xvfb is not installed; canvas tests need a desktop session" >&2
+    echo "warning: Xvfb is not installed; canvas tests need DISPLAY" >&2
     return 0
   fi
-  # 1280x800 matches the off-screen viewport in Docs/integration_testing.md.
+  # 1280x800 matches the CanvasHarness viewport.
   Xvfb "$DISPLAY" -screen 0 1280x800x24 -ac +extension GLX +render -noreset \
     >/tmp/xvfb.log 2>&1 &
   for _ in $(seq 1 50); do

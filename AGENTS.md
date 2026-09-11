@@ -11,7 +11,7 @@ Always use the **MEGADESK** conda environment (`conda activate MEGADESK`). Do no
 
 Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis DBs 14/15. Do not add pytest-xdist.
 
-Operator desktop in Docker: `docker compose up --build` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis-only for a native host Canvas is `python scripts/start_redis.py`. See `Docs/container.md`.
+Operator desktop in Docker: `docker compose up --build` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`.
 
 Before working, always make sure the supervisor is down by running. 
 
@@ -47,7 +47,7 @@ Overview of code implementation:
 </entry-point>
 <testing>
 
-Most breakage here is at the seam between two modules, not inside one, so verify changes by running the integration suite rather than by reasoning about it: `pytest` from the repo root (needs a desktop session and a local Redis; ~30s). It boots the real canvas, presses real buttons and asserts the real Redis payloads. If you change a stream field, a widget tag, a callback wiring, or anything in `frame_pump`, that suite is the check. Read Docs/integration_testing.md before adding to it.
+Most breakage here is at the seam between two modules, not inside one, so verify changes by running the integration suite rather than by reasoning about it: `pytest` from the repo root (Xvfb + Redis; ~30s). It boots the real canvas, presses real buttons and asserts the real Redis payloads. If you change a stream field, a widget tag, a callback wiring, or anything in `frame_pump`, that suite is the check. Read Docs/integration_testing.md before adding to it.
 
 </testing>
 <logging>
@@ -75,7 +75,7 @@ Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and
 - **NODE:SHUTDOWN** / **NODE:SHUTDOWN:<unique_id>** — kill switch (`1` stops the BE; Redis down also stops it)
 - **CLOUDRUN:<agent_id>** — CloudFactory run registry that must outlive its stream
 
-Host pytest owns **14/15** and is never handed to an agent. Live 0/1 is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis_pair()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on empty DBs. Pytest and `python -m supervisor` alone still refuse 0/1.
+Pytest owns **14/15** and is never handed to an agent. Live 0/1 is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis_pair()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on empty DBs. Pytest and `python -m supervisor` alone still refuse 0/1.
 
 </Redis-policy>
 <FE-Design>

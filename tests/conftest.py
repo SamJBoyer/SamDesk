@@ -34,7 +34,7 @@ sys.path[:0] = [
 
 from megadesk_contracts.supervisor_client import (
     DEFAULT_REDIS_URL,
-    HOST_PYTEST_EPHEMERAL_DB,
+    PYTEST_EPHEMERAL_DB,
     REDIS_DB_EPHEMERAL,
     REDIS_DB_PERSISTENT,
     redis_url_db,
@@ -43,12 +43,12 @@ from megadesk_contracts.supervisor_client import (
 )
 
 # Redis pair dedicated to tests. Live 0/1 is never flushed. If REDIS_URL already
-# names a non-live pair, honor it. Host pytest uses 14/15.
+# names a non-live pair, honor it. Pytest uses 14/15.
 def _isolate_pytest_redis_url() -> str:
     raw = (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
     db = redis_url_db(raw)
     if db in (REDIS_DB_EPHEMERAL, REDIS_DB_PERSISTENT):
-        return redis_url_with_db(raw, HOST_PYTEST_EPHEMERAL_DB)
+        return redis_url_with_db(raw, PYTEST_EPHEMERAL_DB)
     ephemeral, _persistent = resolve_redis_pair(raw)
     return redis_url_with_db(raw, ephemeral)
 
@@ -151,7 +151,7 @@ def redis_client():
 
 @pytest.fixture
 def persistent_client():
-    """A flushed client on the test persistent DB (15 when host pytest owns 14/15)."""
+    """A flushed client on the test persistent DB (15 when pytest owns 14/15)."""
     import redis as redis_lib
 
     client = redis_lib.Redis.from_url(

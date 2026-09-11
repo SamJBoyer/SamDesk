@@ -28,14 +28,14 @@ FRAMES = 30
 
 @contextlib.contextmanager
 def dpg_session(*, width: int = 320, height: int = 240) -> Iterator[None]:
-    """A minimal shown-but-off-screen DPG context.
+    """A minimal shown DPG context on the framebuffer origin.
 
-    Off-screen rather than minimized: a minimized viewport renders no frames at
+    Shown rather than minimized: a minimized viewport renders no frames at
     all, which would make every measurement here read as zero.
     """
     dpg.create_context()
     dpg.create_viewport(
-        title="frame pump probe", width=width, height=height, x_pos=-2400, y_pos=0
+        title="frame pump probe", width=width, height=height, x_pos=0, y_pos=0
     )
     dpg.setup_dearpygui()
     dpg.show_viewport()

@@ -47,7 +47,7 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Tests
 
-`pytest` from the repo root. The suite boots the real canvas off-screen, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. It needs a desktop session (Dear PyGui renders; it is not headless) and a local Redis, and uses DBs 14/15. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
+`pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` (Cloud Agent Xvfb) and a local Redis, and use DBs 14/15. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
 
 ## Environment
 

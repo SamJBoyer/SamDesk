@@ -1,9 +1,8 @@
 # Containerized MegaDesk
 
-MegaDesk's native home is Windows plus the `MEGADESK` conda env. This stack
-runs the same Canvas (Dear PyGui) and Redis pair inside Docker and publishes
-the desktop through **Selkies** (WebRTC, with a websocket fallback) so a
-browser can drive it.
+The operator Canvas (Dear PyGui) and Redis pair run inside Docker. **Selkies**
+(WebRTC, with a websocket fallback) publishes the Xvfb desktop so a browser
+can drive it.
 
 MachineFactory sandboxes (`.cursor/Dockerfile`, `Nodes/Factory/MachineFactory/Dockerfile`)
 are separate images. Do not mix their build contexts or users with this one.
@@ -22,10 +21,9 @@ so the graph fills the frame (no window manager — `maximize` is a no-op).
 
 Stop with `Ctrl+C` in that terminal, or `docker compose down`.
 
-Redis-only (host Canvas still uses the `MEGADESK` env):
+Redis-only (no Canvas / Selkies):
 
 ```bash
-conda activate MEGADESK
 python scripts/start_redis.py
 ```
 
@@ -70,11 +68,12 @@ Selkies listens on container port `8080`; compose maps it to host `8082`.
 
 `Graphs/` and `Logs/` bind-mount from the worktree so graphs and Supervisor
 session transcripts survive container recreation. `Logs/CURRENT` is the live
-session pointer, same as a native run.
+session pointer for a live run.
 
 Code changes require `docker compose build` (packages are editable-installed
 at image build). Reinstall after node/contracts packaging changes is already
-what `scripts/refresh_nodes.py` / `refresh_contracts.py` do on the host.
+what `scripts/refresh_nodes.py` / `refresh_contracts.py` do in this worktree
+before `docker compose build`.
 
 ## Environment
 
@@ -94,7 +93,7 @@ wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
 
 - **MachineFactory sandboxes** need the host Docker engine. This compose file
   does not mount `docker.sock`.
-- **Host pytest** still owns Redis DBs 14/15 on whatever `REDIS_URL` the test
+- **Pytest** owns Redis DBs 14/15 on whatever `REDIS_URL` the test
   process uses. Do not hand the compose Redis live pair (0/1) to pytest; the
   suite remaps live URLs to 14/15 itself.
 - **Cloud Agent VMs** keep using `.cursor/Dockerfile` + `install.sh` / `start.sh`.

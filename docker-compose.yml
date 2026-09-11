@@ -3,7 +3,7 @@
 #   docker compose up --build
 #   http://127.0.0.1:8082
 #
-# Redis-only (native Windows canvas still on the host):
+# Redis-only (no Canvas / Selkies):
 #   python scripts/start_redis.py
 #
 # See Docs/container.md.

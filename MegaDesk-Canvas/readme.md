@@ -8,13 +8,14 @@ collapsible the same way — Nodes and Logs tabs, not a Catalog / `MegaDesk.node
 entry. Managed BE logs land under worktree `Logs/{session}/{endpoint}.md`
 (read `Logs/CURRENT`).
 
-Install and run from this directory (after installing contracts):
+Install into the `MEGADESK` env (Cloud Agent image and `docker compose build`
+do this). Operator run is `docker compose up --build` from the worktree root —
+see [`Docs/container.md`](../Docs/container.md).
 
 ```bash
 conda activate MEGADESK
 pip install -e ../MegaDesk-Contracts
 pip install -e .
-python main.py
 ```
 
 See [`Docs/node_protocol.md`](../Docs/node_protocol.md) for the node protocol

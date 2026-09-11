@@ -30,7 +30,6 @@ from megadesk_contracts.factory import RunHandle, RunStatus
 from megadesk_contracts.testing.gitfloor import GitError, GitFloor, git
 from megadesk_contracts.testing.harness import (
     DEFAULT_TIMEOUT_SEC,
-    OFFSCREEN_VIEWPORT_POS,
     CanvasHarness,
     HarnessTimeout,
     PumpProbe,
@@ -47,7 +46,6 @@ __all__ = [
     "HarnessTimeout",
     "Issue",
     "NodeDriver",
-    "OFFSCREEN_VIEWPORT_POS",
     "PullRequest",
     "PumpProbe",
     "RunHandle",

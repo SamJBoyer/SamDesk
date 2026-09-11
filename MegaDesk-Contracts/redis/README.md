@@ -33,13 +33,13 @@ The Canvas container on the compose network uses `REDIS_URL=redis://redis:6379/0
 
 ## Databases
 
-Default Redis has indexes 0–15. Live MegaDesk never leaves 0/1. Host pytest owns 14/15.
+Default Redis has indexes 0–15. Live MegaDesk never leaves 0/1. Pytest owns 14/15.
 
 | DB | Use | Constants |
 |----|-----|-----------|
 | **0** (live ephemeral) | Default realtime traffic: Supervisor streams `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `NODEEXIT`; CloudFactory `CLOUDORDER` / `CLOUDFINISHED` | `REDIS_DB_EPHEMERAL` |
 | **1** (live persistent) | `SUPERVISOR:SINGLETON`, `SUPERVISOR:ALIVE`, `RUNNINGNODES:<unique_id>`, `CLOUDRUN:<agent_id>` | `REDIS_DB_PERSISTENT` |
-| **14/15** | Host pytest pair. Never handed to an agent. | `HOST_PYTEST_EPHEMERAL_DB` / `HOST_PYTEST_PERSISTENT_DB` |
+| **14/15** | Pytest pair. Never handed to an agent. | `PYTEST_EPHEMERAL_DB` / `PYTEST_PERSISTENT_DB` |
 
 ## Encoding
 

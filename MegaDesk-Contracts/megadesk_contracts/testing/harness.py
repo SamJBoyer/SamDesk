@@ -6,9 +6,9 @@ same code a click would: it addresses widgets by tag, invokes their real bound
 callbacks, and advances frames itself instead of handing control to
 ``while dpg.is_dearpygui_running()``.
 
-The viewport is positioned off-screen rather than minimized: a minimized
-viewport renders nothing and ``output_frame_buffer`` writes an empty PNG. That
-means these tests need a desktop session; they are not headless.
+The viewport is shown on the framebuffer origin (Xvfb in the Cloud Agent
+image). A minimized viewport renders nothing and ``output_frame_buffer``
+writes an empty PNG. These tests need a display; they are not headless.
 """
 
 from __future__ import annotations
@@ -22,8 +22,6 @@ import dearpygui.dearpygui as dpg
 from megadesk_contracts import frame_pump
 from megadesk_contracts.testing.driver import NodeDriver
 
-# Far enough left to be off any real monitor, but still a shown viewport.
-OFFSCREEN_VIEWPORT_POS = (-2400, 0)
 DEFAULT_TIMEOUT_SEC = 10.0
 
 
@@ -85,7 +83,7 @@ class CanvasHarness:
         graph_path: Path,
         width: int = 1280,
         height: int = 800,
-        viewport_pos: Optional[tuple[int, int]] = OFFSCREEN_VIEWPORT_POS,
+        viewport_pos: Optional[tuple[int, int]] = (0, 0),
         supervisor_panel: bool = False,
         graph_bar: bool = True,
         artifacts_dir: Optional[Path] = None,

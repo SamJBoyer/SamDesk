@@ -5,8 +5,8 @@ import logging
 import pytest
 from megadesk_contracts import (
     DEFAULT_REDIS_URL,
-    HOST_PYTEST_EPHEMERAL_DB,
-    HOST_PYTEST_PERSISTENT_DB,
+    PYTEST_EPHEMERAL_DB,
+    PYTEST_PERSISTENT_DB,
     REDIS_DB_EPHEMERAL,
     REDIS_DB_PERSISTENT,
     dev_flush_mode_enabled,
@@ -63,8 +63,8 @@ def test_live_urls_stay_on_zero_and_one() -> None:
 def test_even_index_is_ephemeral_of_the_pair() -> None:
     assert resolve_redis_pair("redis://localhost:6379/4") == (4, 5)
     assert resolve_redis_pair("redis://localhost:6379/14") == (
-        HOST_PYTEST_EPHEMERAL_DB,
-        HOST_PYTEST_PERSISTENT_DB,
+        PYTEST_EPHEMERAL_DB,
+        PYTEST_PERSISTENT_DB,
     )
 
 
