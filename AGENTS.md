@@ -37,6 +37,8 @@ Overview of code implementation:
 
 Most breakage here is at the seam between two modules, not inside one, so verify changes by running the integration suite rather than by reasoning about it: `pytest` from the repo root (Xvfb + Redis; ~30s). It boots the real canvas, presses real buttons and asserts the real Redis payloads. If you change a stream field, a widget tag, a callback wiring, or anything in `frame_pump`, that suite is the check. Read Docs/integration_testing.md before adding to it.
 
+Stream / layout: after changes that affect what Selkies shows, `python scripts/preview.py` captures the framebuffer (Playwright, then X11) and scores letterboxing. Follow `.cursor/skills/visual-qa/SKILL.md`.
+
 </testing>
 <logging>
 

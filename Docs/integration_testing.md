@@ -34,6 +34,7 @@ Selecting subsets:
 
 ```bash
 pytest tests/test_wire_contract.py   # no GUI, no Redis, no git
+pytest tests/test_preview.py         # Selkies aesthetic scorer; no display
 pytest -m "not canvas"               # everything that needs no display
 pytest tests/test_nodeflow.py -k t6  # one seam
 ```
