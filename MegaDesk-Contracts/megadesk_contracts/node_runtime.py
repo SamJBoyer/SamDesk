@@ -2,7 +2,7 @@
 
 Install one ``NodeRuntime`` at BE process start (see ``from_env``). It:
 
-1. Writes ``NODEHB:<unique_id>`` on the process persistent DB every 5s with the real
+1. Writes ``NODEHB:<unique_id>`` on Redis every 5s with the real
    ``os.getpid()`` and status, so Supervisor can tell a live node from a stale
    ``RUNNINGNODES`` hash.
 2. Polls ``NODE:SHUTDOWN`` (global) and ``NODE:SHUTDOWN:<unique_id>``. A value
@@ -28,7 +28,6 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from megadesk_contracts.supervisor_client import (
-    resolve_persistent_db,
     redis_connect,
     resolve_redis_url,
 )
@@ -108,7 +107,7 @@ def _launched_age_sec(launched_at: str) -> Optional[float]:
 
 def is_reported_node_alive(
     entry: dict[str, str],
-    persistent: object,
+    client: object,
     *,
     now: Optional[float] = None,
 ) -> bool:
@@ -119,9 +118,9 @@ def is_reported_node_alive(
     """
     _ = now
     uid = (entry.get("unique_id") or "").strip()
-    if uid and persistent is not None:
+    if uid and client is not None:
         try:
-            if persistent.exists(heartbeat_key(uid)):  # type: ignore[union-attr]
+            if client.exists(heartbeat_key(uid)):  # type: ignore[union-attr]
                 return True
         except Exception:
             pass
@@ -133,26 +132,26 @@ def is_reported_node_alive(
     return False
 
 
-def request_shutdown(persistent: object, unique_id: Optional[str] = None) -> None:
+def request_shutdown(client: object, unique_id: Optional[str] = None) -> None:
     """Set the kill switch. ``unique_id=None`` stops every NodeRuntime."""
     if unique_id:
-        persistent.set(shutdown_key(unique_id), "1")  # type: ignore[union-attr]
+        client.set(shutdown_key(unique_id), "1")  # type: ignore[union-attr]
     else:
-        persistent.set(NODE_SHUTDOWN_KEY, "1")  # type: ignore[union-attr]
+        client.set(NODE_SHUTDOWN_KEY, "1")  # type: ignore[union-attr]
 
 
-def clear_shutdown(persistent: object, unique_id: Optional[str] = None) -> None:
+def clear_shutdown(client: object, unique_id: Optional[str] = None) -> None:
     if unique_id:
-        persistent.delete(shutdown_key(unique_id))  # type: ignore[union-attr]
+        client.delete(shutdown_key(unique_id))  # type: ignore[union-attr]
     else:
-        persistent.delete(NODE_SHUTDOWN_KEY)  # type: ignore[union-attr]
+        client.delete(NODE_SHUTDOWN_KEY)  # type: ignore[union-attr]
 
 
-def shutdown_is_set(persistent: object, unique_id: str = "") -> bool:
+def shutdown_is_set(client: object, unique_id: str = "") -> bool:
     try:
-        if persistent.get(NODE_SHUTDOWN_KEY) == "1":  # type: ignore[union-attr]
+        if client.get(NODE_SHUTDOWN_KEY) == "1":  # type: ignore[union-attr]
             return True
-        if unique_id and persistent.get(shutdown_key(unique_id)) == "1":  # type: ignore[union-attr]
+        if unique_id and client.get(shutdown_key(unique_id)) == "1":  # type: ignore[union-attr]
             return True
     except Exception:
         return True
@@ -183,9 +182,7 @@ class NodeRuntime:
         self.interval = interval
         self.force_exit = force_exit
         self.redis_url = resolve_redis_url(redis_url)
-        self.persistent = redis_connect(
-            self.redis_url, db=resolve_persistent_db(self.redis_url)
-        )
+        self.redis = redis_connect(self.redis_url)
         self._stop = threading.Event()
         self._should_stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -227,7 +224,7 @@ class NodeRuntime:
             self._thread = None
         if self.unique_id:
             try:
-                self.persistent.delete(heartbeat_key(self.unique_id))
+                self.redis.delete(heartbeat_key(self.unique_id))
             except Exception:
                 pass
         if _CURRENT is self:
@@ -246,7 +243,7 @@ class NodeRuntime:
     def beat(self) -> None:
         if not self.unique_id:
             return
-        self.persistent.hset(
+        self.redis.hset(
             heartbeat_key(self.unique_id),
             mapping={
                 "pid": str(self.pid),
@@ -256,7 +253,7 @@ class NodeRuntime:
                 "ts": datetime.now(timezone.utc).isoformat(),
             },
         )
-        self.persistent.expire(heartbeat_key(self.unique_id), HEARTBEAT_TTL_SEC)
+        self.redis.expire(heartbeat_key(self.unique_id), HEARTBEAT_TTL_SEC)
 
     def _mark_stop(self, reason: str) -> None:
         if self._should_stop.is_set():
@@ -269,8 +266,8 @@ class NodeRuntime:
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
-                self.persistent.ping()
-                if shutdown_is_set(self.persistent, self.unique_id):
+                self.redis.ping()
+                if shutdown_is_set(self.redis, self.unique_id):
                     self._mark_stop("shutdown flag")
                 else:
                     self.beat()

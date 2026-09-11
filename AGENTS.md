@@ -9,7 +9,7 @@ Read /Docs and Docs/glossary for information about specific terms. For how Nodes
 
 Always use the **MEGADESK** conda environment (`conda activate MEGADESK`). Do not run MegaDesk, pytest, or pip against any other interpreter.
 
-Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis DBs 14/15. Do not add pytest-xdist.
+Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis. Do not add pytest-xdist.
 
 Operator desktop in Docker: `docker compose up --build` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`.
 
@@ -57,25 +57,22 @@ Most breakage here is at the seam between two modules, not inside one, so verify
 </logging>
 <Redis-policy>
 
-We use a Redis **pair** per MegaDesk process. DB 0 is the live ephemeral bus and DB 1 is live persistent state. All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `resolve_redis_pair()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. `REDIS_URL` names the ephemeral index; persistent is that index + 1, except URLs that name db 0 or 1 stay on the live pair.
+All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
 
-**DB 0 (live ephemeral)** — streams / default node traffic:
 - **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via `MegaDesk.nodes` → `BeSpec`; `Popen` with `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
-- CloudFactory `CLOUDORDER` (pub/sub signal + reference stream) / `CLOUDFINISHED` also live here (same `REDIS_URL`, db 0)
-
-Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory reports statuses from `wire/factory.py` and implements `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel).
-
-**DB 1 (live persistent):**
+- CloudFactory `CLOUDORDER` (pub/sub signal + reference stream) / `CLOUDFINISHED`
 - **SUPERVISOR:SINGLETON** — one-BE lock
 - **SUPERVISOR:ALIVE** — heartbeat (TTL ~5s)
 - **RUNNINGNODES:<unique_id>** — hash registry (`status`, PID, `log_path`, …) for **alive** nodes only
 - **NODEHB:<unique_id>** — node heartbeat (`pid`, `status`, TTL ~15s)
 - **NODE:SHUTDOWN** / **NODE:SHUTDOWN:<unique_id>** — kill switch (`1` stops the BE; Redis down also stops it)
-- **CLOUDRUN:<agent_id>** — CloudFactory run registry that must outlive its stream
+- **CLOUDRUN:<agent_id>** — CloudFactory run registry
 
-Pytest owns **14/15** and is never handed to an agent. Live 0/1 is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis_pair()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on empty DBs. Pytest and `python -m supervisor` alone still refuse 0/1.
+Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory reports statuses from `wire/factory.py` and implements `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel).
+
+Live Redis is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on an empty DB. `python -m supervisor` alone does not flush. Pytest flushes the same database via fixtures. Pytest and live Canvas should not share a Redis instance.
 
 </Redis-policy>
 <FE-Design>

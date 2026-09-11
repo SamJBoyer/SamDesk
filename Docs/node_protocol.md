@@ -201,7 +201,7 @@ Installed entry points are scanned via `importlib.metadata` group `MegaDesk.node
 
 Keys prefer `spec.name`, falling back to the entry-point name.
 
-Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_running`, `configure_node_logging`, `frame_pump`, `resolve_redis_url`, `resolve_redis_pair`. Redis connection / DB constants: `DEFAULT_REDIS_URL`, `REDIS_DB_EPHEMERAL`, `REDIS_DB_PERSISTENT`, `SUPERVISOR_SINGLETON_KEY`, `SUPERVISOR_ALIVE_KEY`. All Redis clients honor **`REDIS_URL`** and select ephemeral/persistent via `resolve_redis_pair()`. Auto-provisioned Docker Redis (and Redis Insight, if `MEGADESK_REDIS_INSIGHT=1`) bind **loopback only** (`127.0.0.1`), not `0.0.0.0`. See [`MegaDesk-Contracts/redis/README.md`](../MegaDesk-Contracts/redis/README.md).
+Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_running`, `configure_node_logging`, `frame_pump`, `resolve_redis_url`, `redis_connect`. Redis connection constants: `DEFAULT_REDIS_URL`, `SUPERVISOR_SINGLETON_KEY`, `SUPERVISOR_ALIVE_KEY`. All Redis clients honor **`REDIS_URL`**. Auto-provisioned Docker Redis (and Redis Insight, if `MEGADESK_REDIS_INSIGHT=1`) bind **loopback only** (`127.0.0.1`), not `0.0.0.0`. See [`MegaDesk-Contracts/redis/README.md`](../MegaDesk-Contracts/redis/README.md).
 
 ---
 
@@ -278,8 +278,8 @@ Members are serialized into a graph `.json` (default `Graphs/default.json`; the 
 ## How the BE uses nodes (Supervisor)
 
 1. The Supervisor BE refreshes backends with `discover_backends()`.
-2. On `SUPERVISOR:LAUNCHREQUEST` (Redis DB 0), it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `Logs/{session}/{endpoint}.md`, injects `MEGADESK_*` env, and writes `RUNNINGNODES:<unique_id>` on DB 1 (`status=running`, PID, `log_path`, …).
-3. A reaper marks natural exits as `status=exited`, publishes `NODEEXIT` (DB 0), and keeps the hash until Stop. `SUPERVISOR:KILLREQUEST` tears down (if needed) and `DEL`s the hash. See `MegaDesk-Contracts/redis/supervisor.md`.
+2. On `SUPERVISOR:LAUNCHREQUEST`, it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `Logs/{session}/{endpoint}.md`, injects `MEGADESK_*` env, and writes `RUNNINGNODES:<unique_id>` (`status=running`, PID, `log_path`, …).
+3. A reaper marks natural exits as `status=exited`, publishes `NODEEXIT`, and keeps the hash until Stop. `SUPERVISOR:KILLREQUEST` tears down (if needed) and `DEL`s the hash. See `MegaDesk-Contracts/redis/supervisor.md`.
 
 Callers outside the canvas can use `megadesk_contracts.SupervisorClient` (`launch_node`, `kill_node`, `list_running`, `get_running`, `kill_all_running`, `redis_ok`, `backend_ok`).
 
@@ -312,8 +312,8 @@ Do **not** put log line bodies on Redis streams.
 
 Typical Redis path after an FE drop that also has a BE:
 
-1. Caller `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `node_endpoint` and `parameters` (JSON object of `FeSpec.backend_parameters`, or `""` when empty) (DB 0)
-2. Supervisor BE consumes the stream, injects `MEGADESK_PARAMETERS`, and registers `RUNNINGNODES:<unique_id>` (DB 1)
+1. Caller `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `node_endpoint` and `parameters` (JSON object of `FeSpec.backend_parameters`, or `""` when empty)
+2. Supervisor BE consumes the stream, injects `MEGADESK_PARAMETERS`, and registers `RUNNINGNODES:<unique_id>`
 3. There is no ack channel — observe `RUNNINGNODES:*` if confirmation is needed
 
 ---

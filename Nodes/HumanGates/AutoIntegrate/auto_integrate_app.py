@@ -20,7 +20,6 @@ from megadesk_contracts import (
     coerce_parameters,
     frame_pump,
     redis_connect,
-    resolve_ephemeral_db,
     resolve_redis_url,
 )
 from megadesk_contracts.chrome import (
@@ -121,7 +120,6 @@ class AutoIntegrate:
         try:
             self._redis = redis_connect(
                 self.redis_url,
-                db=resolve_ephemeral_db(self.redis_url),
                 socket_connect_timeout=2,
             )
             self._redis.ping()

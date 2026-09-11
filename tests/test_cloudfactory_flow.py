@@ -1,8 +1,8 @@
 """CloudFactory end to end, without spending money or opening a real PR.
 
 ``FakeCloudFactory`` stands in for Cursor's VM; everything either side of it is
-real — the CLOUDORDER pub/sub signal, the reference stream, the run registry on
-db 1, failure CLOUDFINISHED payloads, and the canvas widgets that list queued
+real — the CLOUDORDER pub/sub signal, the reference stream, the run registry,
+failure CLOUDFINISHED payloads, and the canvas widgets that list queued
 orders and live agents.
 
 The assertions cluster around one risk. Every other failure here is cosmetic, but
@@ -80,7 +80,7 @@ def store_order(
 
 
 def seed_run(
-    persistent_client,
+    redis_client,
     *,
     agent_id: str = "bc-seeded01",
     status: str = wire.STATUS_RUNNING,
@@ -88,7 +88,7 @@ def seed_run(
     title: str = TITLE,
     order_id: str = "",
 ) -> str:
-    persistent_client.hset(
+    redis_client.hset(
         wire.cloudrun_key(agent_id),
         mapping=wire.cloudrun_fields(
             order_id=order_id or wire.new_order_id(),
@@ -101,10 +101,10 @@ def seed_run(
     return agent_id
 
 
-def runs_on(persistent_client) -> dict[str, dict[str, str]]:
+def runs_on(redis_client) -> dict[str, dict[str, str]]:
     return {
-        wire.agent_id_from_key(key): persistent_client.hgetall(key)
-        for key in persistent_client.scan_iter(match=f"{wire.CLOUDRUN_PREFIX}*")
+        wire.agent_id_from_key(key): redis_client.hgetall(key)
+        for key in redis_client.scan_iter(match=f"{wire.CLOUDRUN_PREFIX}*")
     }
 
 
@@ -120,7 +120,7 @@ def pending_orders(cloud_factory) -> int:
 
 
 def test_an_order_launches_one_agent_and_registers_it(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
 
@@ -132,7 +132,7 @@ def test_an_order_launches_one_agent_and_registers_it(
     assert launch["auto_pr"] is True
     assert INSTRUCTIONS in launch["instructions"]
 
-    registered = runs_on(persistent_client)
+    registered = runs_on(redis_client)
     assert list(registered) == [launch["agent_id"]]
     fields = registered[launch["agent_id"]]
     assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS)
@@ -144,7 +144,7 @@ def test_an_order_launches_one_agent_and_registers_it(
 
 
 def test_the_same_order_twice_still_launches_once(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client
+    cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     """Two launches for one order means two pull requests for one request."""
     order_id = place_order(redis_client)
@@ -153,7 +153,7 @@ def test_the_same_order_twice_still_launches_once(
     cloud_factory.poll_orders()
 
     assert len(fake_cloud_factory.launches) == 1
-    assert len(runs_on(persistent_client)) == 1
+    assert len(runs_on(redis_client)) == 1
 
 
 def test_an_unusable_order_is_stored_rather_than_retried_forever(
@@ -196,7 +196,7 @@ def test_a_stale_stream_entry_does_not_launch_an_agent(
 
 
 def test_a_launch_that_never_started_is_reported_with_no_agent(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """No agent id exists, so the report cannot carry one — and must not invent one."""
     fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
@@ -210,12 +210,12 @@ def test_a_launch_that_never_started_is_reported_with_no_agent(
     assert reports[0]["status"] == wire.STATUS_STARTUP_ERROR
     assert reports[0]["order_id"] == order_id
     assert reports[0]["agent_id"] == ""
-    assert runs_on(persistent_client) == {}
+    assert runs_on(redis_client) == {}
     assert pending_orders(cloud_factory) == 0
 
 
 def test_a_retryable_failure_is_retried_and_still_launches_only_once(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """Cursor's own advice decides this; a blind retry could double-launch."""
     fake_cloud_factory.startup_error = "rate limited"
@@ -230,7 +230,7 @@ def test_a_retryable_failure_is_retried_and_still_launches_only_once(
     assert cloud_factory.poll_orders() == 1
 
     assert len(fake_cloud_factory.launches) == 1
-    assert len(runs_on(persistent_client)) == 1
+    assert len(runs_on(redis_client)) == 1
 
 
 def test_a_retryable_failure_gives_up_and_reports(
@@ -250,7 +250,7 @@ def test_a_retryable_failure_gives_up_and_reports(
 
 
 def test_a_run_that_ran_and_failed_is_not_a_startup_error(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """Different fix, different retry advice: the transcript is what to look at."""
     fake_cloud_factory.run_error = "the agent could not find the file"
@@ -266,14 +266,14 @@ def test_a_run_that_ran_and_failed_is_not_a_startup_error(
     assert reports[0]["agent_id"].startswith(wire.CLOUD_AGENT_ID_PREFIX)
     assert reports[0]["pr_url"] == ""
     agent_id = reports[0]["agent_id"]
-    assert runs_on(persistent_client)[agent_id]["status"] == wire.STATUS_ERROR
+    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_ERROR
 
 
 # --- following a run to its pull request -----------------------------------
 
 
 def test_a_finished_run_is_reported_once_with_its_pr_link(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """A PR URL hands the run to GitHub: cancel the VM, do not declare finished."""
     place_order(redis_client)
@@ -282,13 +282,13 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
 
     # Still working: the registry updates, but nothing is announced.
     assert cloud_factory.poll_runs() == 0
-    assert runs_on(persistent_client)[agent_id]["status"] == wire.STATUS_RUNNING
+    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
     assert finished(read_stream) == []
 
     cloud_factory.poll_runs()
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    stored = runs_on(persistent_client)[agent_id]
+    stored = runs_on(redis_client)[agent_id]
     assert stored["status"] == wire.STATUS_RUNNING
     assert "/pull/" in stored["pr_url"]
     assert finished(read_stream) == [], "handoff must not publish success CLOUDFINISHED"
@@ -300,22 +300,22 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
 
 
 def test_only_unfinished_runs_are_polled(
-    cloud_factory, fake_cloud_factory, persistent_client
+    cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     """A handed-off or failed run asked about again is a rate limit spent on old news."""
-    seed_run(persistent_client, agent_id="bc-done01", status=wire.STATUS_ERROR)
+    seed_run(redis_client, agent_id="bc-done01", status=wire.STATUS_ERROR)
     seed_run(
-        persistent_client,
+        redis_client,
         agent_id="bc-pr01",
         pr_url="https://github.com/acme/widgets/pull/1",
     )
-    live = seed_run(persistent_client, agent_id="bc-live01")
+    live = seed_run(redis_client, agent_id="bc-live01")
 
     assert [agent_id for agent_id, _run in cloud_factory.live_runs()] == [live]
 
 
 def test_cancelling_a_run_stops_it_and_says_so(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     place_order(redis_client)
     cloud_factory.poll_orders()
@@ -324,13 +324,13 @@ def test_cancelling_a_run_stops_it_and_says_so(
     assert cloud_factory.cancel(agent_id) is True
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(persistent_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
     assert cloud_factory.poll_runs() == 0, "a cancelled run is already accounted for"
 
 
 def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
 
@@ -338,7 +338,7 @@ def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
     assert cloud_factory.poll_orders() == 0
 
     assert fake_cloud_factory.launches == []
-    assert runs_on(persistent_client) == {}
+    assert runs_on(redis_client) == {}
     reports = finished(read_stream)
     assert len(reports) == 1
     assert reports[0]["status"] == wire.STATUS_CANCELLED
@@ -348,7 +348,7 @@ def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
 
 
 def test_rejecting_a_live_run_cancels_the_agent(
-    cloud_factory, fake_cloud_factory, redis_client, persistent_client, read_stream
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
     cloud_factory.poll_orders()
@@ -356,7 +356,7 @@ def test_rejecting_a_live_run_cancels_the_agent(
 
     assert cloud_factory.reject(order_id) is True
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(persistent_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
 
 
@@ -862,10 +862,10 @@ def test_work_dispatcher_publishes_a_canonical_cloudorder(
 
 @pytest.mark.canvas
 def test_processed_orders_and_live_agents_share_the_factory_layout(
-    harness, redis_client, persistent_client
+    harness, redis_client
 ) -> None:
     store_order(redis_client)
-    seed_run(persistent_client)
+    seed_run(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
@@ -894,10 +894,10 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
 
 @pytest.mark.canvas
 def test_a_run_shows_its_status_in_the_queue(
-    harness, redis_client, persistent_client
+    harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
-    agent_id = seed_run(persistent_client, order_id=order_id)
+    agent_id = seed_run(redis_client, order_id=order_id)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
@@ -906,7 +906,7 @@ def test_a_run_shows_its_status_in_the_queue(
     )
 
     pr_url = "https://github.com/acme/widgets/pull/7"
-    persistent_client.hset(
+    redis_client.hset(
         wire.cloudrun_key(agent_id),
         mapping={"status": wire.STATUS_RUNNING, "pr_url": pr_url},
     )

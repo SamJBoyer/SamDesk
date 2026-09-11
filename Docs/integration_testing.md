@@ -30,7 +30,7 @@ pip install -r requirements-dev.txt
 pytest                  # from the repo root; canvas tests need DISPLAY + Redis
 ```
 
-Redis is whatever `REDIS_URL` names; tests use DBs 14/15. Roughly 30 seconds.
+Redis is whatever `REDIS_URL` names. Roughly 30 seconds.
 Selecting subsets:
 
 ```bash
@@ -82,8 +82,7 @@ plus `test_first_node_on_an_empty_board_still_updates` in
 ## Cloud pipeline under test
 
 WorkDispatcher → CloudFactory → PRManager. Factory pipeline traffic is on
-the process **ephemeral** Redis DB (0 on the live pair; 14 when pytest
-isolates). Supervisor keys live on the persistent half and are not involved.
+the same Redis database as Supervisor keys (`REDIS_URL`).
 PRManager does not read Redis: it lists open PRs that merge-check marked
 `mergeable` (or, with no check yet, GitHub's native `mergeable` field).
 
@@ -167,12 +166,11 @@ check, the signal merge-check posts.
 **`GitFloor`** — a real git Floor in a temp dir. A successful merge test always
 pushes, so the fixture includes a pushable local `origin`.
 
-### Redis isolation
+### Redis
 
-Pytest points at the **14/15** pair via `REDIS_URL`, set in `conftest`
-before any node is imported, and flushes both halves around every test. The
-fixtures refuse to flush live 0/1. If `REDIS_URL` already names a non-live pair,
-conftest honors it.
+Pytest uses `REDIS_URL` (default `redis://127.0.0.1:6379/0`) and flushes that
+database around every test. Do not run the suite against compose Redis while
+the Canvas container is up.
 
 ---
 
@@ -220,5 +218,5 @@ Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 
 - Needs a display (Xvfb). A shown viewport at `(0, 0)` renders; minimized does not.
 - One DPG context at a time per process. Do not `docker exec` pytest into the live canvas container.
-- Requires Redis at `REDIS_URL` (tests set 14/15 in `conftest`).
+- Requires Redis at `REDIS_URL`.
 - Do not fire `_on_vscode` / `_on_cursor` (they launch the real editor CLIs).

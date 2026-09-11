@@ -93,7 +93,4 @@ wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
 
 - **MachineFactory sandboxes** need the host Docker engine. This compose file
   does not mount `docker.sock`.
-- **Pytest** owns Redis DBs 14/15 on whatever `REDIS_URL` the test
-  process uses. Do not hand the compose Redis live pair (0/1) to pytest; the
-  suite remaps live URLs to 14/15 itself.
 - **Cloud Agent VMs** keep using `.cursor/Dockerfile` + `install.sh` / `start.sh`.

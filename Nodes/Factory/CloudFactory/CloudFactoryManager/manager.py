@@ -2,8 +2,8 @@
 
 Two loops, because the two halves have very different clocks. Orders arrive in
 bursts and launch in under a second; the runs they start take minutes, and the
-BE may be restarted while they are still going. So the registry on the persistent
-DB is the source of truth rather than anything held in memory:
+BE may be restarted while they are still going. So the registry on Redis
+is the source of truth rather than anything held in memory:
 
 * ``poll_orders`` reads the CLOUDORDER pub/sub channel, XADDs the stream as a
   reference, launches, and writes ``CLOUDRUN:<agent_id>`` before it does
@@ -31,8 +31,6 @@ import time
 from typing import Any, Optional
 
 from megadesk_contracts import (
-    resolve_ephemeral_db,
-    resolve_persistent_db,
     redis_connect,
     AgentError,
     AgentStartupError,
@@ -58,8 +56,7 @@ class CloudFactoryManager:
         self,
         *,
         redis_url: Optional[str] = None,
-        ephemeral: Any = None,
-        persistent: Any = None,
+        redis: Any = None,
         runtime: Any = None,
         group: str = wire.CLOUDORDER_GROUP,
         consumer: Optional[str] = None,
@@ -73,8 +70,7 @@ class CloudFactoryManager:
         self.poll_interval = float(poll_interval)
         self.run_poll_interval = float(run_poll_interval)
         self.retry_delay = float(retry_delay)
-        self._ephemeral = ephemeral
-        self._persistent = persistent
+        self._redis = redis
         self._runtime = runtime
         self._inbox: FieldInbox | None = None
         self._pending: list[tuple[str, dict[str, Any]]] = []
@@ -85,21 +81,10 @@ class CloudFactoryManager:
     # --- Redis ---
 
     @property
-    def ephemeral(self) -> Any:
-        if self._ephemeral is None:
-            self._ephemeral = redis_connect(
-                self.redis_url, db=resolve_ephemeral_db(self.redis_url)
-            )
-        return self._ephemeral
-
-    @property
-    def persistent(self) -> Any:
-        """Runs live on the persistent DB: they outlive both this process and the stream."""
-        if self._persistent is None:
-            self._persistent = redis_connect(
-                self.redis_url, db=resolve_persistent_db(self.redis_url)
-            )
-        return self._persistent
+    def redis(self) -> Any:
+        if self._redis is None:
+            self._redis = redis_connect(self.redis_url)
+        return self._redis
 
     @property
     def runtime(self) -> Any:
@@ -111,7 +96,7 @@ class CloudFactoryManager:
 
     def ensure_listen(self) -> None:
         if self._inbox is None:
-            self._inbox = FieldInbox(self.ephemeral, wire.CLOUDORDER_CHANNEL)
+            self._inbox = FieldInbox(self.redis, wire.CLOUDORDER_CHANNEL)
         self._inbox.listen()
 
     def ensure_group(self) -> None:
@@ -129,7 +114,7 @@ class CloudFactoryManager:
         self.ensure_listen()
         assert self._inbox is not None
         for fields in self._inbox.drain():
-            entry_id = str(self.ephemeral.xadd(wire.CLOUDORDER_STREAM, fields))
+            entry_id = str(self.redis.xadd(wire.CLOUDORDER_STREAM, fields))
             self._pending.append((entry_id, fields))
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
@@ -199,7 +184,7 @@ class CloudFactoryManager:
 
         # Registered as soon as Cursor mints an id, so a crash leaves a visible
         # run rather than an order that silently launched nothing.
-        self.persistent.hset(
+        self.redis.hset(
             wire.cloudrun_key(handle.run_key),
             mapping=wire.cloudrun_fields(
                 order_id=order_id,
@@ -243,7 +228,7 @@ class CloudFactoryManager:
 
     def _finish_without_agent(self, order: dict[str, Any], detail: str) -> None:
         """Report a launch that produced no agent, so the FE stops waiting."""
-        self.ephemeral.xadd(
+        self.redis.xadd(
             wire.CLOUDFINISHED_STREAM,
             wire.cloudfinished_fields(
                 order_id=order["order_id"], status=wire.STATUS_STARTUP_ERROR
@@ -284,7 +269,7 @@ class CloudFactoryManager:
         except AgentError as exc:
             log.warning("Could not cancel rejected agent %s: %s", agent_id, exc)
             return False
-        self.persistent.hset(
+        self.redis.hset(
             wire.cloudrun_key(agent_id), "status", wire.STATUS_CANCELLED
         )
         log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
@@ -307,7 +292,7 @@ class CloudFactoryManager:
             # CLOUDFINISHED — success lives on GitHub. Call runtime.cancel,
             # not self.cancel: the manager method writes cancelled and would
             # look like the operator killed a successful run.
-            self.persistent.hset(
+            self.redis.hset(
                 wire.cloudrun_key(agent_id),
                 mapping={"pr_url": pr_url},
             )
@@ -324,7 +309,7 @@ class CloudFactoryManager:
 
         changed = status != run["status"]
         if changed:
-            self.persistent.hset(
+            self.redis.hset(
                 wire.cloudrun_key(agent_id),
                 mapping={"status": status},
             )
@@ -341,7 +326,7 @@ class CloudFactoryManager:
             except AgentError as exc:
                 log.warning("Could not cancel failed agent %s: %s", agent_id, exc)
 
-        self.ephemeral.xadd(
+        self.redis.xadd(
             wire.CLOUDFINISHED_STREAM,
             wire.cloudfinished_fields(
                 agent_id=agent_id,
@@ -355,10 +340,10 @@ class CloudFactoryManager:
     def live_runs(self) -> list[tuple[str, dict[str, str]]]:
         """Runs still on a Cursor VM: not failed, not cancelled, not handed off."""
         out: list[tuple[str, dict[str, str]]] = []
-        for key in self.persistent.scan_iter(
+        for key in self.redis.scan_iter(
             match=f"{wire.CLOUDRUN_PREFIX}*", count=100
         ):
-            fields = self.persistent.hgetall(key)
+            fields = self.redis.hgetall(key)
             try:
                 run = wire.parse_cloudrun(fields)
             except ValueError as exc:
@@ -371,16 +356,16 @@ class CloudFactoryManager:
 
     def run_for_order(self, order_id: str) -> Optional[str]:
         """The agent id launched for an order, if one already was."""
-        for key in self.persistent.scan_iter(
+        for key in self.redis.scan_iter(
             match=f"{wire.CLOUDRUN_PREFIX}*", count=100
         ):
-            if self.persistent.hget(key, "order_id") == order_id:
+            if self.redis.hget(key, "order_id") == order_id:
                 return wire.agent_id_from_key(key)
         return None
 
     def _finished_by_order(self) -> dict[str, dict[str, str]]:
         by_order: dict[str, dict[str, str]] = {}
-        entries = self.ephemeral.xrevrange(wire.CLOUDFINISHED_STREAM, count=200)
+        entries = self.redis.xrevrange(wire.CLOUDFINISHED_STREAM, count=200)
         for _entry_id, fields in entries or []:
             try:
                 parsed = wire.parse_cloudfinished(fields)
@@ -403,7 +388,7 @@ class CloudFactoryManager:
         agent_id = self.run_for_order(order_id)
         if agent_id:
             return self.cancel(agent_id)
-        self.ephemeral.xadd(
+        self.redis.xadd(
             wire.CLOUDFINISHED_STREAM,
             wire.cloudfinished_fields(
                 order_id=order_id, status=wire.STATUS_CANCELLED
@@ -414,16 +399,16 @@ class CloudFactoryManager:
 
     def cancel(self, agent_id: str) -> bool:
         key = wire.cloudrun_key(agent_id)
-        if not self.persistent.exists(key):
+        if not self.redis.exists(key):
             return False
         try:
             self.runtime.cancel(agent_id)
         except AgentError as exc:
             log.warning("Could not cancel %s: %s", agent_id, exc)
             return False
-        run = wire.parse_cloudrun(self.persistent.hgetall(key))
-        self.persistent.hset(key, "status", wire.STATUS_CANCELLED)
-        self.ephemeral.xadd(
+        run = wire.parse_cloudrun(self.redis.hgetall(key))
+        self.redis.hset(key, "status", wire.STATUS_CANCELLED)
+        self.redis.xadd(
             wire.CLOUDFINISHED_STREAM,
             wire.cloudfinished_fields(
                 agent_id=agent_id,

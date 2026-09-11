@@ -51,18 +51,18 @@ def main() -> int:
         print("Redis is not reachable — nodes that cannot ping Redis will exit on their own.")
         return 0
 
-    request_shutdown(client.persistent)
+    request_shutdown(client.redis)
     n = client.kill_all_running()
     print(f"shutdown flag set; KILLREQUEST queued for {n} running node(s)")
 
     deadline = time.time() + 8
     while time.time() < deadline:
-        leftover = list(client.persistent.scan_iter(match=f"{NODE_HEARTBEAT_PREFIX}*", count=50))
+        leftover = list(client.redis.scan_iter(match=f"{NODE_HEARTBEAT_PREFIX}*", count=50))
         if not leftover and not client.list_running():
             break
         time.sleep(0.25)
 
-    owner = client.persistent.get(SUPERVISOR_SINGLETON_KEY) or ""
+    owner = client.redis.get(SUPERVISOR_SINGLETON_KEY) or ""
     try:
         supervisor_pid = int(str(owner).strip() or "0")
     except ValueError:
@@ -70,9 +70,9 @@ def main() -> int:
     if supervisor_pid:
         print(f"stopping supervisor pid={supervisor_pid}")
         _terminate(supervisor_pid)
-    client.persistent.delete(SUPERVISOR_ALIVE_KEY)
-    client.persistent.delete(SUPERVISOR_SINGLETON_KEY)
-    clear_shutdown(client.persistent)
+    client.redis.delete(SUPERVISOR_ALIVE_KEY)
+    client.redis.delete(SUPERVISOR_SINGLETON_KEY)
+    clear_shutdown(client.redis)
     print("nodes and supervisor are down; shutdown flag cleared")
     return 0
 

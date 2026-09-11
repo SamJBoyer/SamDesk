@@ -1,12 +1,7 @@
 """Thin Redis stream client for Supervisor LAUNCHREQUEST / KILLREQUEST.
 
-A MegaDesk process occupies a Redis *pair*: ephemeral streams and persistent
-hashes. The live pair is always ``(0, 1)``. ``REDIS_URL`` names the ephemeral
-index of *this* process; persistent is ephemeral + 1, except URLs that name
-db 0 or 1 stay on the live pair. See ``resolve_redis_pair``.
-
 Connection standard: ``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
-Ephemeral vs persistent is selected via the ``db`` argument on ``Redis.from_url``.
+Streams and hashes share the database named by that URL.
 """
 
 from __future__ import annotations
@@ -26,10 +21,6 @@ _log = logging.getLogger("megadesk.redis")
 
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
 _localhost_redis_warned = False
-REDIS_DB_EPHEMERAL = 0
-REDIS_DB_PERSISTENT = 1
-PYTEST_EPHEMERAL_DB = 14
-PYTEST_PERSISTENT_DB = 15
 ENV_FACTORY_REDIS_URL = "MEGADESK_FACTORY_REDIS_URL"
 ENV_DEV_FLUSH_MODE = "DEV_FLUSH_MODE"
 _DEV_FLUSH_MODE_TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -129,41 +120,14 @@ def redis_url_with_auth(redis_url: str, username: str, password: str) -> str:
     return urlunparse(parsed._replace(netloc=netloc))
 
 
-def resolve_redis_pair(redis_url: Optional[str] = None) -> tuple[int, int]:
-    """Ephemeral and persistent DB indexes for this process.
-
-    Live URLs (db 0 or 1) stay ``(0, 1)``. Any other even index ``N`` is the
-    pair ``(N, N+1)``; an odd index snaps to ``(N-1, N)``.
-    """
-    db = redis_url_db(resolve_redis_url(redis_url))
-    if db in (REDIS_DB_EPHEMERAL, REDIS_DB_PERSISTENT):
-        return (REDIS_DB_EPHEMERAL, REDIS_DB_PERSISTENT)
-    if db % 2 == 1:
-        return (db - 1, db)
-    return (db, db + 1)
-
-
-def resolve_ephemeral_db(redis_url: Optional[str] = None) -> int:
-    return resolve_redis_pair(redis_url)[0]
-
-
-def resolve_persistent_db(redis_url: Optional[str] = None) -> int:
-    return resolve_redis_pair(redis_url)[1]
-
-
 def redis_connect(
     redis_url: Optional[str] = None,
     *,
-    db: int,
     decode_responses: bool = True,
     **kwargs: object,
 ):
-    """``Redis.from_url`` with the path rewritten to ``db``.
-
-    redis-py 8 ignores the ``db=`` keyword when the URL already names a
-    database, so callers must not pass ``db=`` and a path together.
-    """
-    url = redis_url_with_db(resolve_redis_url(redis_url), db)
+    """``Redis.from_url`` on the database named by ``REDIS_URL``."""
+    url = resolve_redis_url(redis_url)
     return redis.Redis.from_url(url, decode_responses=decode_responses, **kwargs)
 
 
@@ -181,19 +145,17 @@ def dev_flush_mode_enabled() -> bool:
     return raw in _DEV_FLUSH_MODE_TRUTHY
 
 
-def flush_live_redis_pair(redis_url: Optional[str] = None) -> None:
-    """FLUSHDB live DBs 0 then 1. The only allowed live-pair flush.
+def flush_live_redis(redis_url: Optional[str] = None) -> None:
+    """FLUSHDB the database named by ``REDIS_URL``.
 
-    Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default). Pytest,
-    ``python -m supervisor`` alone, and agent sandboxes must not call this.
+    Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default).
+    ``python -m supervisor`` alone does not.
     """
-    url = resolve_redis_url(redis_url)
-    for db in (REDIS_DB_EPHEMERAL, REDIS_DB_PERSISTENT):
-        client = redis_connect(url, db=db)
-        try:
-            client.flushdb()
-        finally:
-            client.close()
+    client = redis_connect(redis_url)
+    try:
+        client.flushdb()
+    finally:
+        client.close()
 
 
 def running_nodes_key(unique_id: str) -> str:
@@ -203,19 +165,17 @@ def running_nodes_key(unique_id: str) -> str:
 class SupervisorClient:
     def __init__(self, redis_url: Optional[str] = None) -> None:
         self.redis_url = resolve_redis_url(redis_url)
-        ephemeral_db, persistent_db = resolve_redis_pair(self.redis_url)
-        self.ephemeral = redis_connect(self.redis_url, db=ephemeral_db)
-        self.persistent = redis_connect(self.redis_url, db=persistent_db)
+        self.redis = redis_connect(self.redis_url)
 
     def redis_ok(self) -> bool:
         try:
-            return bool(self.ephemeral.ping())
+            return bool(self.redis.ping())
         except Exception:
             return False
 
     def backend_ok(self) -> bool:
         try:
-            return self.persistent.exists(SUPERVISOR_ALIVE_KEY) == 1
+            return self.redis.exists(SUPERVISOR_ALIVE_KEY) == 1
         except Exception:
             return False
 
@@ -224,7 +184,7 @@ class SupervisorClient:
         node_endpoint: str,
         parameters: "str | Mapping[str, str]" = "",
     ) -> str:
-        """Fire-and-forget XADD to LAUNCHREQUEST (db0). Returns stream entry id.
+        """Fire-and-forget XADD to LAUNCHREQUEST. Returns stream entry id.
 
         ``parameters`` may be the graph values a node declared, in which case
         they cross the stream as a JSON object.
@@ -232,7 +192,7 @@ class SupervisorClient:
         from megadesk_contracts.parameters import parameters_to_json
 
         payload = parameters if isinstance(parameters, str) else parameters_to_json(parameters)
-        return self.ephemeral.xadd(
+        return self.redis.xadd(
             LAUNCHREQUEST_STREAM,
             {
                 "node_endpoint": node_endpoint,
@@ -241,8 +201,8 @@ class SupervisorClient:
         )
 
     def kill_node(self, node_endpoint: str, unique_id: str) -> str:
-        """Fire-and-forget XADD to KILLREQUEST (db0). Returns stream entry id."""
-        return self.ephemeral.xadd(
+        """Fire-and-forget XADD to KILLREQUEST. Returns stream entry id."""
+        return self.redis.xadd(
             KILLREQUEST_STREAM,
             {
                 "node_endpoint": node_endpoint,
@@ -258,8 +218,8 @@ class SupervisorClient:
         )
 
         by_uid: dict[str, dict[str, str]] = {}
-        for key in self.persistent.scan_iter(match=f"{NODE_HEARTBEAT_PREFIX}*", count=100):
-            hb = self.persistent.hgetall(key) or {}
+        for key in self.redis.scan_iter(match=f"{NODE_HEARTBEAT_PREFIX}*", count=100):
+            hb = self.redis.hgetall(key) or {}
             if not hb:
                 continue
             uid = (hb.get("unique_id") or "").strip()
@@ -269,7 +229,7 @@ class SupervisorClient:
                     uid = text[len(NODE_HEARTBEAT_PREFIX) :]
             if not uid:
                 continue
-            stored = self.persistent.hgetall(running_nodes_key(uid)) or {}
+            stored = self.redis.hgetall(running_nodes_key(uid)) or {}
             entry = dict(stored)
             entry["unique_id"] = stored.get("unique_id") or uid
             node = (hb.get("node") or "").strip()
@@ -282,8 +242,8 @@ class SupervisorClient:
                 entry.setdefault("status", hb["status"])
             by_uid[uid] = entry
 
-        for key in self.persistent.scan_iter(match=f"{RUNNINGNODES_PREFIX}*", count=100):
-            data = self.persistent.hgetall(key)
+        for key in self.redis.scan_iter(match=f"{RUNNINGNODES_PREFIX}*", count=100):
+            data = self.redis.hgetall(key)
             if not data:
                 continue
             uid = (data.get("unique_id") or "").strip()
@@ -299,7 +259,7 @@ class SupervisorClient:
                     merged["node_pid"] = by_uid[uid]["node_pid"]
                 by_uid[uid] = merged
                 continue
-            if is_reported_node_alive(data, self.persistent):
+            if is_reported_node_alive(data, self.redis):
                 by_uid[uid] = data
 
         out = list(by_uid.values())
@@ -307,7 +267,7 @@ class SupervisorClient:
         return out
 
     def get_running(self, unique_id: str) -> Optional[dict[str, str]]:
-        data = self.persistent.hgetall(running_nodes_key(unique_id))
+        data = self.redis.hgetall(running_nodes_key(unique_id))
         return data or None
 
     def kill_all_running(self) -> int:
@@ -318,7 +278,7 @@ class SupervisorClient:
             endpoint = entry.get("node_endpoint") or ""
             uid = entry.get("unique_id") or ""
             if uid:
-                request_shutdown(self.persistent, uid)
+                request_shutdown(self.redis, uid)
             if endpoint and uid:
                 self.kill_node(endpoint, uid)
         return len(running)
@@ -338,7 +298,7 @@ def ensure_supervisor_running(
 ) -> bool:
     """Spawn the Canvas-owned Supervisor BE if it is not already alive.
 
-    Canvas launches ``python -m supervisor`` on startup. Redis db1 holds the
+    Canvas launches ``python -m supervisor`` on startup. Redis holds the
     singleton flag so a second BE cannot start while one is alive.
 
     A new log session is created only when this function actually spawns a

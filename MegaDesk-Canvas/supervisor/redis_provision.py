@@ -1,11 +1,7 @@
 """Attach to Redis via REDIS_URL or provision Docker Redis + Insights.
 
-Redis databases:
-  ephemeral — control plane (LAUNCHREQUEST / KILLREQUEST / NODEEXIT, node streams)
-  persistent — supervisor state (singleton, RUNNINGNODES, alive heartbeat)
-  Live pair is (0, 1); ``resolve_redis_pair`` selects the pair for this process.
-
 Connection standard: ``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
+Streams and hashes share the database named by that URL.
 """
 
 from __future__ import annotations
@@ -23,8 +19,6 @@ from megadesk_contracts.supervisor_client import (
     LAUNCHREQUEST_STREAM,
     SUPERVISOR_ALIVE_KEY,
     SUPERVISOR_SINGLETON_KEY,
-    resolve_ephemeral_db,
-    resolve_persistent_db,
     resolve_redis_url,
     redis_url_host_port,
     redis_connect,
@@ -48,7 +42,6 @@ def ping_redis(redis_url: Optional[str] = None, timeout: float = 1.0) -> bool:
     try:
         client = redis_connect(
             url,
-            db=resolve_ephemeral_db(url),
             decode_responses=False,
             socket_connect_timeout=timeout,
         )
@@ -122,18 +115,16 @@ def _ensure_container(name: str, run_args: list[str]) -> None:
 
 @dataclass
 class RedisHandles:
-    """Ephemeral + persistent clients on the same Redis server (process pair)."""
+    """One Redis client for the URL this process occupies."""
 
-    ephemeral: redis.Redis
-    persistent: redis.Redis
+    client: redis.Redis
     redis_url: str = DEFAULT_REDIS_URL
 
 
 def connect_handles(redis_url: Optional[str] = None) -> RedisHandles:
     url = resolve_redis_url(redis_url)
     return RedisHandles(
-        ephemeral=redis_connect(url, db=resolve_ephemeral_db(url)),
-        persistent=redis_connect(url, db=resolve_persistent_db(url)),
+        client=redis_connect(url),
         redis_url=url,
     )
 
@@ -182,87 +173,86 @@ def provision_redis(redis_url: Optional[str] = None) -> RedisHandles:
     raise RuntimeError(f"Docker Redis started but {url} never became reachable")
 
 
-def mark_supervisor_alive(persistent: redis.Redis, ttl: int = ALIVE_TTL_SECONDS) -> None:
-    persistent.set(SUPERVISOR_ALIVE_KEY, "1", ex=ttl)
+def mark_supervisor_alive(client: redis.Redis, ttl: int = ALIVE_TTL_SECONDS) -> None:
+    client.set(SUPERVISOR_ALIVE_KEY, "1", ex=ttl)
 
 
-def clear_supervisor_alive(persistent: Optional[redis.Redis]) -> None:
-    if persistent is None:
+def clear_supervisor_alive(client: Optional[redis.Redis]) -> None:
+    if client is None:
         return
     try:
-        persistent.delete(SUPERVISOR_ALIVE_KEY)
+        client.delete(SUPERVISOR_ALIVE_KEY)
     except Exception:
         pass
 
 
-def is_supervisor_alive(persistent: Optional[redis.Redis] = None) -> bool:
+def is_supervisor_alive(client: Optional[redis.Redis] = None) -> bool:
     try:
-        url = resolve_redis_url()
-        c = persistent or redis_connect(url, db=resolve_persistent_db(url))
+        c = client or redis_connect()
         return c.exists(SUPERVISOR_ALIVE_KEY) == 1
     except Exception:
         return False
 
 
 def acquire_supervisor_singleton(
-    persistent: redis.Redis,
+    client: redis.Redis,
     *,
     owner: Optional[str] = None,
     ttl: int = SINGLETON_TTL_SECONDS,
 ) -> bool:
-    """Claim the supervisor singleton on db1. Only one BE may hold it.
+    """Claim the supervisor singleton. Only one BE may hold it.
 
     If the key exists but the alive heartbeat is gone, the lock is treated as
     stale and stolen (crash recovery).
     """
     token = owner or str(os.getpid())
-    if persistent.set(SUPERVISOR_SINGLETON_KEY, token, nx=True, ex=ttl):
+    if client.set(SUPERVISOR_SINGLETON_KEY, token, nx=True, ex=ttl):
         return True
-    if is_supervisor_alive(persistent):
+    if is_supervisor_alive(client):
         return False
     # Stale lock — previous supervisor died without clearing.
-    persistent.set(SUPERVISOR_SINGLETON_KEY, token, ex=ttl)
+    client.set(SUPERVISOR_SINGLETON_KEY, token, ex=ttl)
     return True
 
 
 def refresh_supervisor_singleton(
-    persistent: redis.Redis,
+    client: redis.Redis,
     *,
     owner: Optional[str] = None,
     ttl: int = SINGLETON_TTL_SECONDS,
 ) -> bool:
     """Refresh singleton TTL if we still own it. Returns False if ownership lost."""
     token = owner or str(os.getpid())
-    current = persistent.get(SUPERVISOR_SINGLETON_KEY)
+    current = client.get(SUPERVISOR_SINGLETON_KEY)
     if current is None:
-        return bool(persistent.set(SUPERVISOR_SINGLETON_KEY, token, nx=True, ex=ttl))
+        return bool(client.set(SUPERVISOR_SINGLETON_KEY, token, nx=True, ex=ttl))
     if current != token:
         return False
-    persistent.expire(SUPERVISOR_SINGLETON_KEY, ttl)
+    client.expire(SUPERVISOR_SINGLETON_KEY, ttl)
     return True
 
 
 def release_supervisor_singleton(
-    persistent: Optional[redis.Redis],
+    client: Optional[redis.Redis],
     *,
     owner: Optional[str] = None,
 ) -> None:
-    if persistent is None:
+    if client is None:
         return
     token = owner or str(os.getpid())
     try:
-        current = persistent.get(SUPERVISOR_SINGLETON_KEY)
+        current = client.get(SUPERVISOR_SINGLETON_KEY)
         if current == token:
-            persistent.delete(SUPERVISOR_SINGLETON_KEY)
+            client.delete(SUPERVISOR_SINGLETON_KEY)
     except Exception:
         pass
 
 
-def ensure_consumer_groups(ephemeral: redis.Redis) -> None:
-    """Create LAUNCHREQUEST / KILLREQUEST consumer groups on db0 if missing."""
+def ensure_consumer_groups(client: redis.Redis) -> None:
+    """Create LAUNCHREQUEST / KILLREQUEST consumer groups if missing."""
     for stream in (LAUNCHREQUEST_STREAM, KILLREQUEST_STREAM):
         try:
-            ephemeral.xgroup_create(stream, CONSUMER_GROUP, id="0", mkstream=True)
+            client.xgroup_create(stream, CONSUMER_GROUP, id="0", mkstream=True)
         except redis.ResponseError as exc:
             if "BUSYGROUP" not in str(exc):
                 raise

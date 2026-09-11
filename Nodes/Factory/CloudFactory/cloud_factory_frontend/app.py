@@ -11,8 +11,6 @@ import redis
 from megadesk_contracts import (
     frame_pump,
     redis_connect,
-    resolve_ephemeral_db,
-    resolve_persistent_db,
     resolve_redis_url,
 )
 from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_OFF, STATUS_WARN
@@ -71,7 +69,6 @@ class CloudFactoryFE:
         self._has_error = False
         self._starting = False
         self._redis: Optional[redis.Redis] = None
-        self._persistent: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
         self._live: list[LiveRow] = []
 
@@ -79,35 +76,23 @@ class CloudFactoryFE:
         return f"{self._root_tag}::{suffix}"
 
     def _connect_redis(self) -> bool:
-        if self._redis is not None and self._persistent is not None:
+        if self._redis is not None:
             try:
                 self._redis.ping()
-                self._persistent.ping()
                 return True
             except (RedisConnectionError, RedisTimeoutError, OSError, RedisError):
                 self._redis = None
-                self._persistent = None
         try:
             client = redis_connect(
                 self.redis_url,
-                db=resolve_ephemeral_db(self.redis_url),
                 socket_connect_timeout=1.5,
                 socket_timeout=2.0,
             )
             client.ping()
-            persistent = redis_connect(
-                self.redis_url,
-                db=resolve_persistent_db(self.redis_url),
-                socket_connect_timeout=1.5,
-                socket_timeout=2.0,
-            )
-            persistent.ping()
             self._redis = client
-            self._persistent = persistent
             return True
         except (RedisConnectionError, RedisTimeoutError, OSError, RedisError, ValueError):
             self._redis = None
-            self._persistent = None
             return False
 
     def build_ui(
@@ -175,18 +160,17 @@ class CloudFactoryFE:
             frame_pump.unregister(self._on_frame)
             self._frame_registered = False
         self._redis = None
-        self._persistent = None
         _LIVE.pop(self._root_tag, None)
 
-    def _scan_runs(self, persistent: redis.Redis) -> dict[str, dict[str, str]]:
+    def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         runs: dict[str, dict[str, str]] = {}
         try:
-            for key in persistent.scan_iter(
+            for key in client.scan_iter(
                 match=f"{wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
             ):
                 try:
                     agent_id = wire.agent_id_from_key(key)
-                    parsed = wire.parse_cloudrun(persistent.hgetall(key))
+                    parsed = wire.parse_cloudrun(client.hgetall(key))
                 except ValueError:
                     continue
                 runs[agent_id] = parsed
@@ -297,11 +281,10 @@ class CloudFactoryFE:
             return
 
         client = self._redis
-        persistent = self._persistent
-        assert client is not None and persistent is not None
+        assert client is not None
 
         try:
-            runs = self._scan_runs(persistent)
+            runs = self._scan_runs(client)
             finished = self._finished_by_order(client)
             runs_by_order = {run["order_id"]: run for run in runs.values()}
             self._orders = self._recent_orders(client, runs_by_order, finished)
@@ -316,7 +299,6 @@ class CloudFactoryFE:
             self._starting = any(o.order_id and not o.status for o in self._orders)
         except RedisError:
             self._redis = None
-            self._persistent = None
             self._has_error = True
             self._starting = False
 
@@ -387,7 +369,6 @@ class CloudFactoryFE:
             )
         except RedisError:
             self._redis = None
-            self._persistent = None
             self._has_error = True
             self._paint_lamp()
             return

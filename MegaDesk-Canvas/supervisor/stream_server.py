@@ -1,4 +1,4 @@
-"""Stream consumer for LAUNCHREQUEST and KILLREQUEST (db0)."""
+"""Stream consumer for LAUNCHREQUEST and KILLREQUEST."""
 
 from __future__ import annotations
 
@@ -30,15 +30,13 @@ _REAP_INTERVAL_S = 1.0
 class SupervisorServer:
     def __init__(
         self,
-        ephemeral: redis.Redis,
-        persistent: redis.Redis,
+        redis: redis.Redis,
         engine: ExecutionEngine,
         *,
         consumer_name: str = "supervisor-be",
         singleton_owner: Optional[str] = None,
     ) -> None:
-        self.ephemeral = ephemeral
-        self.persistent = persistent
+        self.redis = redis
         self.engine = engine
         self.consumer_name = consumer_name
         self.singleton_owner = singleton_owner or str(os.getpid())
@@ -51,8 +49,8 @@ class SupervisorServer:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        ensure_consumer_groups(self.ephemeral)
-        mark_supervisor_alive(self.persistent)
+        ensure_consumer_groups(self.redis)
+        mark_supervisor_alive(self.redis)
         self._heartbeat = threading.Thread(
             target=self._heartbeat_loop, name="megadesk-supervisor-heartbeat", daemon=True
         )
@@ -69,8 +67,8 @@ class SupervisorServer:
 
     def stop(self) -> None:
         self._stop.set()
-        clear_supervisor_alive(self.persistent)
-        release_supervisor_singleton(self.persistent, owner=self.singleton_owner)
+        clear_supervisor_alive(self.redis)
+        release_supervisor_singleton(self.redis, owner=self.singleton_owner)
         if self._thread:
             self._thread.join(timeout=3)
         if self._heartbeat:
@@ -81,9 +79,9 @@ class SupervisorServer:
     def _heartbeat_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                mark_supervisor_alive(self.persistent, ttl=ALIVE_TTL_SECONDS)
+                mark_supervisor_alive(self.redis, ttl=ALIVE_TTL_SECONDS)
                 if not refresh_supervisor_singleton(
-                    self.persistent, owner=self.singleton_owner
+                    self.redis, owner=self.singleton_owner
                 ):
                     log.error("Lost supervisor singleton — shutting down")
                     self._stop.set()
@@ -107,7 +105,7 @@ class SupervisorServer:
         }
         while not self._stop.is_set():
             try:
-                results = self.ephemeral.xreadgroup(
+                results = self.redis.xreadgroup(
                     CONSUMER_GROUP,
                     self.consumer_name,
                     streams,
@@ -116,7 +114,7 @@ class SupervisorServer:
                 )
             except redis.ResponseError as exc:
                 if "NOGROUP" in str(exc):
-                    ensure_consumer_groups(self.ephemeral)
+                    ensure_consumer_groups(self.redis)
                     continue
                 log.exception("xreadgroup failed: %s", exc)
                 self._stop.wait(0.5)
@@ -141,7 +139,7 @@ class SupervisorServer:
                             fields,
                         )
                     try:
-                        self.ephemeral.xack(stream_name, CONSUMER_GROUP, msg_id)
+                        self.redis.xack(stream_name, CONSUMER_GROUP, msg_id)
                     except Exception as exc:
                         log.warning("xack failed for %s %s: %s", stream_name, msg_id, exc)
 
