@@ -12,6 +12,13 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "FACTORY" in factory.title
     review = costume_for("pr_manager")
     assert "review" in review.caption
+    pulse = costume_for("pulse")
+    assert pulse.title.strip() == "PULSE"
+    assert "source" in pulse.caption
+    chroma = costume_for("chroma")
+    assert "alchemy" in chroma.caption
+    stage = costume_for("stage")
+    assert stage.title.strip() == "STAGE"
 
 
 def test_unknown_node_still_gets_a_costume() -> None:

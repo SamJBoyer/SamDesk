@@ -8,12 +8,12 @@ Package-local notes. Discovery, `FeSpec` / `BeSpec`, hosted-shell contract, grap
 MegaDesk-Canvas/
   main.py                  # viewport, build_canvas(), render loop
   engine/
-    display_engine.py      # Catalog drop, node_editor, Delete, BE launch on drop
+    display_engine.py      # Catalog drop, node_editor, cables, zoom, Delete, BE launch
     megadesk_member.py     # native dpg.node host around FeSpec.build
     graph_model.py         # Graphs/*.json load/save; GraphError
     graph_bar.py           # HUD: pick / save / save-as / capture / delete
     megadesk_registry.py   # in-process FE catalog
-    theme.py / display.py / fonts.py
+    theme.py / display.py / fonts.py / zoom.py / cables.py
     icons.py
   supervisor/              # Canvas-owned BE (`python -m supervisor`) + collapsible panel
 ```
@@ -33,7 +33,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `catalog_sidebar::toggle` | Collapse / expand Catalog |
 | `catalog_sidebar::body` | Catalog palette; drag payload type `MEGADESK_NODE`, key `megadesk:<name>` |
 | `graph_editor_host` | Center pane wrapping the node editor |
-| `graph_editor` | `dpg.node_editor` |
+| `graph_editor` | `dpg.node_editor` (link / delink callbacks; wheel zoom on the host) |
 | `graph_ref_node` | Hidden node used to map screen mouse → editor-grid on drop |
 | `supervisor_panel_window` | Right Supervisor pane; collapsible (not a Catalog entry) |
 | `supervisor_panel_window::toggle` | Collapse / expand Supervisor |
@@ -41,4 +41,4 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `supervisor_panel_window::tabs` | nodes / logs tab bar |
 | `bottom_bar` | Status strip + keymap |
 
-Hosted FE tags: `megadesk::{member_id}` (the `dpg.node`) and `megadesk::{member_id}::content` (`tag_prefix` passed to `FeSpec.build`).
+Hosted FE tags: `megadesk::{member_id}` (the `dpg.node`) and `megadesk::{member_id}::content` (scrolling shell for productivity FEs). Native-graph demo FEs build pins on the node; `tag_prefix` is still the node tag. Pin tags: `megadesk::{member_id}::{name}.{role}`.

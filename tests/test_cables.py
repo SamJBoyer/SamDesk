@@ -1,0 +1,41 @@
+from megadesk_contracts.cables import (
+    DEMO_PATCH,
+    kinds_compatible,
+    orient_ends,
+    pin_meta,
+    pin_tag,
+)
+
+
+def test_orient_requires_an_output_into_an_input() -> None:
+    src = pin_meta(node="pulse", name="signal", role="out", kind="signal")
+    dst = pin_meta(node="chroma", name="signal", role="in", kind="signal")
+    forward = orient_ends("a", "b", src, dst)
+    assert forward is not None
+    assert forward[0] == "a" and forward[1] == "b"
+    flipped = orient_ends("a", "b", dst, src)
+    assert flipped is not None
+    assert flipped[0] == "b" and flipped[1] == "a"
+    assert orient_ends("a", "b", src, src) is None
+    assert orient_ends("a", "b", None, dst) is None
+
+
+def test_mismatched_kinds_cannot_patch() -> None:
+    src = pin_meta(node="pulse", name="signal", role="out", kind="signal")
+    gate = pin_meta(node="chroma", name="flash", role="in", kind="gate")
+    color = pin_meta(node="chroma", name="tint", role="in", kind="color")
+    assert kinds_compatible(src, src) is True
+    assert kinds_compatible(src, gate) is False
+    assert kinds_compatible(src, color) is False
+
+
+def test_demo_patch_is_five_typed_cables() -> None:
+    assert len(DEMO_PATCH) == 5
+    kinds = {(src_n, dst_n) for src_n, _, _, dst_n, _, _ in DEMO_PATCH}
+    assert ("pulse", "chroma") in kinds
+    assert ("chroma", "stage") in kinds
+    assert ("pulse", "stage") in kinds
+
+
+def test_pin_tags_are_stable_under_the_hosted_node() -> None:
+    assert pin_tag("megadesk::abc", "signal", "out") == "megadesk::abc::signal.out"

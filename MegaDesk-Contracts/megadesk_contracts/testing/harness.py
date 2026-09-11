@@ -149,7 +149,18 @@ class CanvasHarness:
             self.clear_board()
         finally:
             self._drivers.clear()
+            if self.engine is not None:
+                try:
+                    self.engine.shutdown_bus()
+                except Exception:
+                    pass
             frame_pump.reset()
+            try:
+                from engine.theme import reset_node_themes
+
+                reset_node_themes()
+            except Exception:
+                pass
             try:
                 dpg.destroy_context()
             except Exception:

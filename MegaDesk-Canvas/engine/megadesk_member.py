@@ -204,6 +204,7 @@ class MegaDeskMember:
 
         costume = costume_for(self.name)
         pos = [float(self.position[0]), float(self.position[1])]
+        native = bool(getattr(self.spec, "native_graph", False))
 
         with dpg.node(label=costume.title, pos=pos, tag=tag, parent=parent):
             dpg.bind_item_theme(tag, node_theme_for(self.name))
@@ -218,19 +219,21 @@ class MegaDeskMember:
                         callback=lambda: self._on_close_clicked(),
                         tag=f"{tag}::close",
                     )
-                dpg.add_child_window(
-                    tag=content,
-                    width=width,
-                    height=height,
-                    border=False,
-                    no_scrollbar=False,
-                )
+                if not native:
+                    dpg.add_child_window(
+                        tag=content,
+                        width=width,
+                        height=height,
+                        border=False,
+                        no_scrollbar=False,
+                    )
 
         self._node_tag = tag
+        build_parent = tag if native else content
 
         try:
             self.spec.build(
-                content,
+                build_parent,
                 tag_prefix=tag,
                 width=width,
                 height=height,
@@ -270,8 +273,9 @@ class MegaDeskMember:
             return
 
         fe_cleanup = None
-        if dpg.does_item_exist(content):
-            fe_cleanup = dpg.get_item_user_data(content)
+        cleanup_slot = tag if native else content
+        if dpg.does_item_exist(cleanup_slot):
+            fe_cleanup = dpg.get_item_user_data(cleanup_slot)
 
         closing = False
 

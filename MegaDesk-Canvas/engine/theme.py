@@ -33,10 +33,14 @@ log = logging.getLogger("megadesk.canvas")
 
 LIVE_BTN_THEME = "theme::live_btn"
 _NODE_THEMES: dict[str, int | str] = {}
+_STYLE_ZOOM: list[tuple[object, float, float | None]] = []
+FONT_PATH: str | None = None
 
 
 def bind_ui_fonts() -> None:
+    global FONT_PATH
     regular, bold = fonts.resolve_ui_fonts()
+    FONT_PATH = regular
     if regular is None:
         return
     try:
@@ -44,9 +48,33 @@ def bind_ui_fonts() -> None:
             with dpg.font_registry(tag="font_registry"):
                 dpg.add_font(regular, 16, tag="font_body")
                 dpg.add_font(bold or regular, 18, tag="font_title")
+                for size in range(8, 41):
+                    dpg.add_font(regular, size, tag=f"font_node_{size}")
         dpg.bind_font("font_body")
     except Exception:
         log.exception("could not load fonts")
+        FONT_PATH = None
+
+
+def zoomable_style(target, x, y=None, category=0):
+    """Theme style whose value scales with graph zoom."""
+    if y is None:
+        item = dpg.add_theme_style(target, x, category=category)
+        _STYLE_ZOOM.append((item, float(x), None))
+    else:
+        item = dpg.add_theme_style(target, x, y, category=category)
+        _STYLE_ZOOM.append((item, float(x), float(y)))
+    return item
+
+
+def apply_theme_zoom(zoom: float) -> None:
+    for item, x, y in _STYLE_ZOOM:
+        if not dpg.does_item_exist(item):
+            continue
+        if y is None:
+            dpg.set_value(item, [x * zoom, x * zoom])
+        else:
+            dpg.set_value(item, [x * zoom, y * zoom])
 
 
 def apply_global_theme() -> None:
@@ -131,22 +159,41 @@ def apply_global_theme() -> None:
             dpg.add_theme_style(
                 dpg.mvNodeStyleVar_GridSpacing, 28, category=dpg.mvThemeCat_Nodes
             )
-            dpg.add_theme_style(
+            zoomable_style(
                 dpg.mvNodeStyleVar_NodeCornerRounding, 7, category=dpg.mvThemeCat_Nodes
             )
-            dpg.add_theme_style(
+            zoomable_style(
                 dpg.mvNodeStyleVar_NodePadding, 10, 8, category=dpg.mvThemeCat_Nodes
             )
-            dpg.add_theme_style(
-                dpg.mvNodeStyleVar_NodeBorderThickness, 1.4, category=dpg.mvThemeCat_Nodes
+            zoomable_style(
+                dpg.mvNodeStyleVar_NodeBorderThickness,
+                1.4,
+                category=dpg.mvThemeCat_Nodes,
             )
-            dpg.add_theme_style(
+            zoomable_style(
                 dpg.mvNodeStyleVar_LinkThickness, 2.6, category=dpg.mvThemeCat_Nodes
             )
             dpg.add_theme_style(
                 dpg.mvNodeStyleVar_LinkLineSegmentsPerLength,
                 0.15,
                 category=dpg.mvThemeCat_Nodes,
+            )
+            zoomable_style(
+                dpg.mvNodeStyleVar_PinCircleRadius, 6.5, category=dpg.mvThemeCat_Nodes
+            )
+            zoomable_style(
+                dpg.mvNodeStyleVar_PinQuadSideLength, 8.5, category=dpg.mvThemeCat_Nodes
+            )
+            zoomable_style(
+                dpg.mvNodeStyleVar_PinTriangleSideLength,
+                11,
+                category=dpg.mvThemeCat_Nodes,
+            )
+            zoomable_style(
+                dpg.mvNodeStyleVar_PinHoverRadius, 12, category=dpg.mvThemeCat_Nodes
+            )
+            zoomable_style(
+                dpg.mvNodeStyleVar_PinOffset, 4, category=dpg.mvThemeCat_Nodes
             )
 
         with dpg.theme_component(dpg.mvPlot):
@@ -209,12 +256,13 @@ def node_theme_for(name: str):
             dpg.add_theme_color(
                 dpg.mvNodeCol_NodeOutline, costume.title_color, category=dpg.mvThemeCat_Nodes
             )
-            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 5)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 4, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
+            zoomable_style(dpg.mvStyleVar_ItemSpacing, 8, 5)
+            zoomable_style(dpg.mvStyleVar_FramePadding, 4, 3)
+            zoomable_style(dpg.mvStyleVar_FrameRounding, 4)
     _NODE_THEMES[name] = theme
     return theme
 
 
 def reset_node_themes() -> None:
     _NODE_THEMES.clear()
+    _STYLE_ZOOM.clear()

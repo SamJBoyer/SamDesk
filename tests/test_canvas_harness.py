@@ -40,7 +40,7 @@ def test_catalog_offers_the_installed_frontends(harness) -> None:
     from engine.megadesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "pr_manager", "cloud_factory"} <= names
+    assert {"work_dispatcher", "pr_manager", "cloud_factory", "pulse", "chroma", "stage"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:

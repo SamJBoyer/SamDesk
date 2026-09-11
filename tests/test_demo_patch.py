@@ -1,0 +1,93 @@
+"""Aether demo nodes + typed cables on the real canvas."""
+
+from __future__ import annotations
+
+import dearpygui.dearpygui as dpg
+import pytest
+from megadesk_contracts.cables import pin_tag
+
+pytestmark = pytest.mark.canvas
+
+
+def test_catalog_offers_the_aether_demo_nodes(harness) -> None:
+    from engine.megadesk_registry import all_fe_specs
+
+    names = {spec.name for spec in all_fe_specs()}
+    assert {"pulse", "chroma", "stage"} <= names
+    specs = {spec.name: spec for spec in all_fe_specs()}
+    assert specs["pulse"].native_graph is True
+    assert specs["chroma"].backends == ()
+
+
+def test_demo_pins_exist_on_the_hosted_node(harness) -> None:
+    pulse = harness.drop("pulse")
+    chroma = harness.drop("chroma")
+    assert pulse.exists("signal.out")
+    assert pulse.exists("gate.out")
+    assert pulse.exists("wave")
+    assert chroma.exists("signal.in")
+    assert chroma.exists("flash.in")
+    assert chroma.exists("color.out")
+
+
+def test_typed_cables_accept_a_match_and_refuse_a_mismatch(harness) -> None:
+    pulse = harness.drop("pulse")
+    chroma = harness.drop("chroma")
+    src = pin_tag(pulse.tag_prefix, "signal", "out")
+    dst = pin_tag(chroma.tag_prefix, "signal", "in")
+    flash = pin_tag(chroma.tag_prefix, "flash", "in")
+
+    harness.engine.on_link("graph_editor", (src, dst))
+    assert harness.engine.cables.connected(dst)
+    assert len(harness.engine.cables.links) == 1
+    assert "linked" in harness.engine.cables.last_note
+
+    before = len(harness.engine.cables.links)
+    harness.engine.on_link("graph_editor", (src, flash))
+    assert len(harness.engine.cables.links) == before
+    assert not harness.engine.cables.connected(flash)
+    assert "blocked" in harness.engine.cables.last_note
+
+
+def test_rewire_demo_patch_moves_signal_into_chroma(harness) -> None:
+    pulse = harness.drop("pulse")
+    chroma = harness.drop("chroma")
+    stage = harness.drop("stage")
+    harness.engine.rewire_demo()
+    harness.pump(12)
+
+    chroma_in = pin_tag(chroma.tag_prefix, "signal", "in")
+    stage_sig = pin_tag(stage.tag_prefix, "signal", "in")
+    assert harness.engine.cables.connected(chroma_in)
+    assert harness.engine.cables.connected(stage_sig)
+    assert len(harness.engine.cables.links) == 5
+
+    pulse_out = pin_tag(pulse.tag_prefix, "signal", "out")
+    signal = harness.engine.cables.values.get(pulse_out)
+    assert isinstance(signal, float)
+    envelope = harness.engine.cables.values.get(
+        pin_tag(chroma.tag_prefix, "envelope", "out")
+    )
+    assert isinstance(envelope, float)
+    color = harness.engine.cables.values.get(pin_tag(chroma.tag_prefix, "color", "out"))
+    assert isinstance(color, tuple) and len(color) >= 3
+    assert stage.exists("readout")
+    assert dpg.get_value(stage.tag("readout")).startswith("in")
+
+
+def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
+    driver = harness.drop("work_dispatcher", position=(80.0, 80.0))
+    tag = driver.tag_prefix
+    before = list(dpg.get_item_pos(tag))
+    content = driver.content_tag
+    width_before = dpg.get_item_configuration(content)["width"]
+
+    harness.engine.zoom_by(1)
+    harness.pump(2)
+
+    assert harness.engine.zoom > 1.0
+    after = list(dpg.get_item_pos(tag))
+    assert after != before
+    width_after = dpg.get_item_configuration(content)["width"]
+    assert width_after > width_before
+    assert "zoom" in harness.engine.cables.last_note

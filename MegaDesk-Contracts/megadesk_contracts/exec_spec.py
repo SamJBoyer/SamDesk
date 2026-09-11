@@ -22,6 +22,10 @@ class FeSpec:
     widgets under ``parent``. Store cleanup on the parent with
     ``dpg.set_item_user_data(parent, cleanup_fn)``.
 
+    ``native_graph`` FEs skip the scrolling content window and build pin
+    attributes directly onto the hosted ``dpg.node`` (``parent`` is the node
+    tag, same as ``tag_prefix``). Productivity FEs leave this false.
+
     ``kind`` is ``machine`` (process on this computer, Supervisor-launched BE)
     or ``cloud`` (process elsewhere; this FE is a client). Catalog groups by it.
     Default ``machine``. Cloud nodes return no ``BeSpec`` and empty ``backends``.
@@ -51,6 +55,7 @@ class FeSpec:
     backend_parameters: Mapping[str, str] = field(default_factory=dict)
     read_parameters: Callable[[str], Mapping[str, str]] | None = None
     kind: str = KIND_MACHINE
+    native_graph: bool = False
 
 
 @dataclass(frozen=True)

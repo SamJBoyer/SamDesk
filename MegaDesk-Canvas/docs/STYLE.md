@@ -49,6 +49,9 @@ line in `GATE`. Off / down is `MUTED`.
 
 | Node | Title | Caption | Title hue |
 |---|---|---|---|
+| Pulse | `  PULSE` | `01   source` | teal |
+| Chroma | `  CHROMA` | `02   alchemy` | magenta |
+| Stage | `  STAGE` | `03   cinema` | indigo |
 | WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | teal |
 | CloudFactory | `  CLOUDFACTORY` | `02   factory` | indigo |
 | AutoIntegrate | `  AUTOINTEGRATE` | `03   splice` | amber |
@@ -66,7 +69,7 @@ the FE. Close is a quiet `cut` (Delete also removes the member).
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │
 ├──────────┴─────────────────────────────────────┴─────────────┤
-│ status note                    del cut node  ·  drag catalog │
+│ status note                    del cut  ·  wheel zoom  ·  drag catalog │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -77,7 +80,7 @@ black is a layout failure.
 ## Voice
 
 - `infinite canvas`
-- `del cut node  ·  drag catalog onto the graph`
+- `del cut  ·  wheel zoom  ·  drag catalog onto the graph`
 - `N nodes seated`
 - `blocked — …` / `error — …  (see logs)`
 
@@ -87,6 +90,6 @@ board. Allocate list space as rows populate (two slots to start).
 ## Porting a new node
 
 1. Register a costume in `megadesk_contracts.chrome` (dark/bright pair in one hue).
-2. Build into the host content parent only.
+2. Build into the host content parent only (unless `FeSpec.native_graph` — then pins go on the hosted node).
 3. Use `PAPER` / `MUTED` / typed colors. Ticket rows sit on `NODE_BG`.
 4. Keep widget tags stable — tests address them.

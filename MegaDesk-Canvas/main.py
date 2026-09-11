@@ -75,6 +75,7 @@ def build_canvas(
 
     with dpg.handler_registry():
         dpg.add_key_press_handler(callback=engine.on_key_press)
+        dpg.add_mouse_wheel_handler(callback=engine.on_wheel)
 
     with dpg.theme() as ref_theme:
         with dpg.theme_component(dpg.mvNode):
@@ -113,6 +114,9 @@ def build_canvas(
                     label="Delete graph",
                     callback=lambda: engine.graph_bar and engine.graph_bar._on_delete(),
                 )
+                dpg.add_separator()
+                dpg.add_menu_item(label="Rewire demo patch", callback=engine.rewire_demo)
+                dpg.add_menu_item(label="Clear cables", callback=engine.clear_cables)
                 dpg.add_separator()
                 dpg.add_menu_item(label="Quit", callback=lambda: dpg.stop_dearpygui())
             with dpg.menu(label="View"):
@@ -163,6 +167,8 @@ def build_canvas(
                 ):
                     with dpg.node_editor(
                         tag=NODE_EDITOR,
+                        callback=engine.on_link,
+                        delink_callback=engine.on_delink,
                         minimap=True,
                         minimap_location=MINIMAP_LOCATION,
                     ):
@@ -217,7 +223,7 @@ def build_canvas(
     if dpg.does_item_exist(BOTTOM_BAR_TAG):
         dpg.add_spacer(width=24, parent=BOTTOM_BAR_TAG)
         dpg.add_text(
-            "del cut node  ·  drag catalog onto the graph  ·  middle-drag pan",
+            "del cut  ·  wheel zoom  ·  drag catalog onto the graph  ·  middle-drag pan",
             parent=BOTTOM_BAR_TAG,
             color=HINT,
         )
@@ -225,6 +231,7 @@ def build_canvas(
         engine.on_member_selected = show_logs_for_canvas_node
         build_supervisor_panel(SUPERVISOR_BODY_TAG)
     engine.on_viewport_resize()
+    engine.bind()
     engine.host_all_members()
 
     def _on_resize(*_args: object) -> None:
@@ -316,6 +323,7 @@ def main() -> None:
     if engine.graph_bar is not None:
         engine.graph_bar.shutdown()
     model.save()
+    engine.shutdown_bus()
     frame_pump.reset()
     theme.reset_node_themes()
     dpg.destroy_context()

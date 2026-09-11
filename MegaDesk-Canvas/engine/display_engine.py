@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
 import dearpygui.dearpygui as dpg
 
 from megadesk_contracts import KIND_CLOUD, KIND_MACHINE, FeSpec
+from megadesk_contracts.cables import bind_graph
 from megadesk_contracts.chrome import MUTED
 
+from engine.cables import CableGraph
 from engine.display import editor_host_height
+from engine.fonts import bind_font_tree, node_font_tag
 from engine.graph_model import GraphModel, available_graphs, remember_last_graph
 from engine.icons import ICON_PX, get_icon_texture_for_path
 from engine.megadesk_member import (
@@ -26,6 +30,8 @@ from engine.megadesk_registry import (
     palette_key,
     parse_palette_key,
 )
+from engine.theme import apply_theme_zoom
+from engine.zoom import scale_point, scaled_size, zoom_after_wheel
 
 log = logging.getLogger("megadesk.canvas")
 
@@ -65,6 +71,9 @@ class DisplayEngine:
         self.fill_display = False
         self.display_size: Optional[tuple[int, int]] = None
         self._display_check_at = 0.0
+        self.zoom = 1.0
+        self.cables = CableGraph()
+        self._last_tick = time.perf_counter()
 
     # --- drop position (Canvas2 REF_NODE technique) ---
 
@@ -94,6 +103,15 @@ class DisplayEngine:
         if not dpg.does_item_exist(NODE_EDITOR):
             return
         try:
+            selected_links = list(dpg.get_selected_links(NODE_EDITOR) or [])
+        except Exception:
+            selected_links = []
+        for item in selected_links:
+            self.cables.on_delink(NODE_EDITOR, item)
+        if selected_links:
+            self.note(self.cables.last_note)
+
+        try:
             selected = list(dpg.get_selected_nodes(NODE_EDITOR) or [])
         except Exception:
             selected = []
@@ -109,8 +127,10 @@ class DisplayEngine:
                 to_delete.append(member_id)
 
         for member_id in to_delete:
+            node_tag = hosted_node_tag(member_id)
+            self.cables.forget_node(node_tag)
             self.model.delete_node(member_id)
-            destroy_hosted_node(hosted_node_tag(member_id))
+            destroy_hosted_node(node_tag)
 
         try:
             dpg.clear_selected_nodes(NODE_EDITOR)
@@ -147,6 +167,7 @@ class DisplayEngine:
         )
         self._maybe_launch_backend(member.spec)
         member.open_on_graph(parent=NODE_EDITOR)
+        self._apply_zoom_to_member(member)
         self._notify_graph_changed()
 
     def _maybe_launch_backend(self, spec: Optional[FeSpec]) -> None:
@@ -196,12 +217,14 @@ class DisplayEngine:
 
     def host_member(self, member: MegaDeskMember) -> None:
         member.open_on_graph(parent=NODE_EDITOR)
+        self._apply_zoom_to_member(member)
 
     def host_all_members(self) -> None:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
         for member in self.model.members.values():
             self.host_member(member)
             self._maybe_launch_backend(member.spec)
+        apply_theme_zoom(self.zoom)
 
     def sync_members(self) -> None:
         """Sync node positions into the model; process close-button deletes."""
@@ -220,11 +243,14 @@ class DisplayEngine:
         for member_id in pending_delete:
             if member_id == self._selected_member_id:
                 self._selected_member_id = None
+            node_tag = hosted_node_tag(member_id)
+            self.cables.forget_node(node_tag)
             self.model.delete_node(member_id)
-            destroy_hosted_node(hosted_node_tag(member_id))
+            destroy_hosted_node(node_tag)
         if pending_delete:
             self._notify_graph_changed()
         self._sync_canvas_selection()
+        self.tick()
         self.follow_display()
 
     # --- graph file operations (driven by the graph bar) ---
@@ -255,6 +281,7 @@ class DisplayEngine:
         the open graph is still intact when it does.
         """
         self.model.load_from(path)
+        self.cables.reset()
         remember_last_graph(self.model.path)
         self.host_all_members()
         self._notify_graph_changed()
@@ -282,6 +309,7 @@ class DisplayEngine:
             self.load_graph(remaining[0])
             return
         self.model.close_all()
+        self.cables.reset()
         self._notify_graph_changed()
 
     def capture_parameters(self) -> dict[str, dict[str, str]]:
@@ -487,3 +515,137 @@ class DisplayEngine:
 
     def on_viewport_resize(self) -> None:
         self.relayout_chrome()
+
+    # --- cables / zoom ---
+
+    def bind(self) -> None:
+        bind_graph(self.cables)
+        self.cables.ensure_themes()
+
+    def shutdown_bus(self) -> None:
+        bind_graph(None)
+        self.cables.reset()
+
+    def note(self, text: str) -> None:
+        self.cables.last_note = text
+        bar = self.graph_bar
+        if bar is not None:
+            bar.note(text)
+
+    def on_link(self, sender, app_data, user_data=None) -> None:
+        note = self.cables.on_link(sender, app_data)
+        if note:
+            self.note(note)
+
+    def on_delink(self, sender, app_data, user_data=None) -> None:
+        note = self.cables.on_delink(sender, app_data)
+        self.note(note)
+
+    def clear_cables(self) -> None:
+        self.note(self.cables.clear_links())
+
+    def rewire_demo(self) -> None:
+        self.note(self.cables.rewire_demo(self.model.members))
+
+    def on_wheel(self, sender, app_data, user_data=None) -> None:
+        try:
+            if self._canvas_hovered():
+                self.zoom_by(float(app_data or 0))
+            self._clamp_scroll()
+        except Exception:
+            log.exception("zoom failed")
+            self.note("error — zoom failed  (see logs)")
+
+    def _item_state(self, tag) -> dict:
+        if not dpg.does_item_exist(tag):
+            return {}
+        try:
+            return dpg.get_item_state(tag) or {}
+        except Exception:
+            return {}
+
+    def _is_hovered(self, tag) -> bool:
+        return bool(self._item_state(tag).get("hovered"))
+
+    def _canvas_hovered(self) -> bool:
+        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
+            if self._is_hovered(tag):
+                return False
+        for tag in (EDITOR_HOST_TAG, NODE_EDITOR):
+            if self._is_hovered(tag):
+                return True
+        for member in self.model.members.values():
+            if self._is_hovered(member.hosted_tag()):
+                return True
+        return True
+
+    def zoom_by(self, wheel_delta: float) -> None:
+        old = self.zoom
+        new = zoom_after_wheel(old, wheel_delta)
+        if abs(new - old) < 1e-6:
+            return
+        origin = self.editor_drop_pos()
+        ratio = new / old
+        self.zoom = new
+        self.cables.zoom = new
+        apply_theme_zoom(new)
+        font = node_font_tag(new)
+        for member in self.model.members.values():
+            tag = member.hosted_tag()
+            if not dpg.does_item_exist(tag):
+                continue
+            try:
+                pos = dpg.get_item_pos(tag)
+            except Exception:
+                pos = None
+            if pos is not None:
+                dpg.set_item_pos(tag, scale_point(pos, origin, ratio))
+            self._scale_member_content(member, new)
+            if font:
+                bind_font_tree(tag, font)
+        self.cables.apply_zoom_hooks(new)
+        self.note(f"zoom {new:.0%}")
+        if self.graph_bar is not None:
+            self.graph_bar.update_live_stats()
+
+    def _scale_member_content(self, member: MegaDeskMember, zoom: float) -> None:
+        content = member.content_tag()
+        if not dpg.does_item_exist(content):
+            return
+        dpg.configure_item(
+            content,
+            width=scaled_size(member.width, zoom),
+            height=scaled_size(member.height, zoom),
+        )
+
+    def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        if abs(self.zoom - 1.0) < 1e-6:
+            return
+        self._scale_member_content(member, self.zoom)
+        font = node_font_tag(self.zoom)
+        tag = member.hosted_tag()
+        if font and dpg.does_item_exist(tag):
+            bind_font_tree(tag, font)
+        self.cables.apply_zoom_hooks(self.zoom)
+        apply_theme_zoom(self.zoom)
+
+    def tick(self) -> None:
+        now = time.perf_counter()
+        dt = min(now - self._last_tick, 0.05)
+        self._last_tick = now
+        self.cables.tick(dt)
+        self._clamp_scroll()
+        if self.graph_bar is not None:
+            self.graph_bar.update_live_stats()
+
+    def _clamp_scroll(self) -> None:
+        for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):
+            if not dpg.does_item_exist(tag):
+                continue
+            try:
+                if dpg.get_y_scroll(tag) != 0:
+                    dpg.set_y_scroll(tag, 0)
+                if dpg.get_x_scroll(tag) != 0:
+                    dpg.set_x_scroll(tag, 0)
+            except Exception:
+                pass

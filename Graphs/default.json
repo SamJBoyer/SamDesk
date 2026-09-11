@@ -1,29 +1,13 @@
 {
   "members": {
-    "81c33ce3-597d-41ee-9b4f-d5b67dbb301c": {
-      "member_id": "81c33ce3-597d-41ee-9b4f-d5b67dbb301c",
-      "type": "megadesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
-      "position": [
-        597.0,
-        10.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 420.0,
-        "height": 160.0,
-        "node_name": "cloud_factory"
-      }
-    },
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "megadesk",
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
-        598.0,
-        -190.0
+        723.0,
+        -20.0
       ],
       "parameters": {},
       "data": {
@@ -38,8 +22,8 @@
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
-        1064.0,
-        18.0
+        996.0,
+        106.0
       ],
       "parameters": {},
       "data": {
@@ -54,8 +38,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        600.0,
-        468.0
+        724.0,
+        106.0
       ],
       "parameters": {},
       "data": {

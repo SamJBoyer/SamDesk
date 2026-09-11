@@ -6,6 +6,7 @@ this module instead of inventing a fourth palette.
 
 from __future__ import annotations
 
+import colorsys
 from dataclasses import dataclass
 
 INK = (10, 12, 18, 255)
@@ -67,6 +68,22 @@ def scale_rgb(color, amount: float, alpha: int | None = None):
     )
 
 
+def as_rgb(color) -> tuple[int, int, int]:
+    if len(color) >= 3 and color[0] <= 1.0 and color[1] <= 1.0 and color[2] <= 1.0:
+        return (int(color[0] * 255), int(color[1] * 255), int(color[2] * 255))
+    return (int(color[0]), int(color[1]), int(color[2]))
+
+
+def shift_hue(rgb, degrees: float, saturation: float = 1.0, value: float = 1.0):
+    r, g, b = [c / 255.0 for c in rgb[:3]]
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    h = (h + degrees / 360.0) % 1.0
+    s = clamp(s * saturation)
+    v = clamp(v * value)
+    nr, ng, nb = colorsys.hsv_to_rgb(h, s, v)
+    return (int(nr * 255), int(ng * 255), int(nb * 255), 255)
+
+
 @dataclass(frozen=True)
 class NodeCostume:
     """Identity on the title bar — costume, not a new cable language."""
@@ -102,6 +119,24 @@ _COSTUMES: dict[str, NodeCostume] = {
         "04   review",
         (112, 36, 92, 255),
         (168, 58, 132, 255),
+    ),
+    "pulse": NodeCostume(
+        "  PULSE",
+        "01   source",
+        (18, 92, 110, 255),
+        (28, 130, 150, 255),
+    ),
+    "chroma": NodeCostume(
+        "  CHROMA",
+        "02   alchemy",
+        (112, 36, 92, 255),
+        (168, 58, 132, 255),
+    ),
+    "stage": NodeCostume(
+        "  STAGE",
+        "03   cinema",
+        (36, 48, 118, 255),
+        (72, 92, 190, 255),
     ),
 }
 

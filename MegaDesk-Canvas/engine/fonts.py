@@ -47,3 +47,82 @@ def resolve_ui_fonts() -> tuple[str | None, str | None]:
     if bold is None:
         bold = regular
     return regular, bold
+
+
+# Node attributes live in slot 1, so zoom must walk every child slot. Drawlists,
+# plots, and themes are not text widgets; their children are also rebuilt every
+# frame and will raise "Item not found" if we bind fonts onto stale ids.
+_FONT_CONTAINERS = frozenset(
+    {
+        "mvAppItemType::mvNode",
+        "mvAppItemType::mvNodeAttribute",
+        "mvAppItemType::mvGroup",
+        "mvAppItemType::mvChildWindow",
+        "mvAppItemType::mvWindowAppItem",
+    }
+)
+
+
+def skips_font_bind(itype: str) -> bool:
+    if not itype:
+        return True
+    if itype.startswith("mvAppItemType::mvDraw"):
+        return True
+    if itype.startswith("mvAppItemType::mvPlot"):
+        return True
+    if itype.endswith("Series"):
+        return True
+    if "Theme" in itype or "Handler" in itype:
+        return True
+    return False
+
+
+def item_children(item) -> list:
+    import dearpygui.dearpygui as dpg
+
+    try:
+        if not dpg.does_item_exist(item):
+            return []
+        children = dpg.get_item_children(item)
+    except Exception:
+        return []
+    if not children:
+        return []
+    if isinstance(children, dict):
+        kids = []
+        for slot_kids in children.values():
+            if slot_kids:
+                kids.extend(list(slot_kids))
+        return kids
+    return list(children)
+
+
+def node_font_tag(zoom: float) -> str | None:
+    import dearpygui.dearpygui as dpg
+
+    size = max(8, int(round(16 * zoom)))
+    tag = f"font_node_{size}"
+    if dpg.does_item_exist(tag):
+        return tag
+    return "font_body" if dpg.does_item_exist("font_body") else None
+
+
+def bind_font_tree(item, font) -> None:
+    import dearpygui.dearpygui as dpg
+
+    if not item or not dpg.does_item_exist(item):
+        return
+    try:
+        itype = dpg.get_item_type(item) or ""
+    except Exception:
+        return
+    if skips_font_bind(itype):
+        return
+    try:
+        dpg.bind_item_font(item, font)
+    except Exception:
+        pass
+    if itype not in _FONT_CONTAINERS:
+        return
+    for child in item_children(item):
+        bind_font_tree(child, font)

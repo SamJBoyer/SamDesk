@@ -165,19 +165,33 @@ class GraphBar:
         current_label = current.stem if current.parent == GRAPHS_DIR else str(current)
         dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
         dpg.set_value(SELECT_TAG, current_label)
-        if dpg.does_item_exist(STATS_TAG):
-            dpg.set_value(
-                STATS_TAG,
-                f"  {self._member_count()} nodes    {current.stem}",
-            )
+        self.update_live_stats()
 
     def _status(self, text: str, color: tuple[int, int, int, int] = MUTED) -> None:
         if dpg.does_item_exist(STATUS_TAG):
             dpg.set_value(STATUS_TAG, text)
             dpg.configure_item(STATUS_TAG, color=color)
 
+    def note(self, text: str, color: tuple[int, int, int, int] = MUTED) -> None:
+        self._status(text, color)
+
     def _member_count(self) -> int:
         return len(self.engine.model.members)
+
+    def update_live_stats(self) -> None:
+        if not dpg.does_item_exist(STATS_TAG):
+            return
+        current = self.engine.graph_path()
+        bus = getattr(self.engine, "cables", None)
+        cables = len(bus.links) if bus is not None else 0
+        zoom = getattr(self.engine, "zoom", 1.0)
+        text = (
+            f"  {self._member_count()} nodes    {cables} cables    "
+            f"{zoom:.0%}    {current.stem}"
+        )
+        if dpg.get_value(STATS_TAG) == text:
+            return
+        dpg.set_value(STATS_TAG, text)
 
     # --- callbacks ---
 

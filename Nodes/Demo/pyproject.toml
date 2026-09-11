@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-demo"
+version = "0.1.0"
+description = "MegaDesk demo FEs ported from Aether: pulse, chroma, stage"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+pulse = "pulse_node"
+chroma = "chroma_node"
+stage = "stage_node"
+
+[tool.setuptools]
+packages = ["demo"]
+py-modules = ["pulse_node", "chroma_node", "stage_node"]

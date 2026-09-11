@@ -66,6 +66,7 @@ Examples in-repo:
 | PRManager | `pr_manager` | FE only |
 | WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
+| Pulse / Chroma / Stage (`Nodes/Demo`) | `pulse`, `chroma`, `stage` | FE only, native-graph demos |
 
 Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
 CloudFactory, `Nodes/HumanGates/` the two gates — and
@@ -107,6 +108,7 @@ Front-end description for MegaDesk graph hosting:
 | `backend_parameters` | `Mapping[str, str]` | Packet dropped onto `SUPERVISOR:LAUNCHREQUEST` `parameters` (subset or rewrite of the graph values). Empty = `""` on the wire. |
 | `read_parameters` | `callable \| None` | `(tag_prefix) -> mapping` so the graph bar can Capture live sub-GUI values |
 | `kind` | `str` | `"machine"` (default) or `"cloud"`. Catalog groups by this. |
+| `native_graph` | `bool` | `True` = FE builds pin attributes onto the hosted `dpg.node` (no scrolling content window). Demo nodes (pulse / chroma / stage). Default `False`. |
 
 `build` signature:
 
@@ -207,7 +209,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
-3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; there is no graph zoom. Delete removes the selected node(s).
+3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes, positions around the pointer). Demo FEs expose typed pins (signal / color / gate); mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up).
 
 Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
@@ -232,7 +234,7 @@ FEs are hosted inside native Dear PyGui `dpg.node` items in a `dpg.node_editor` 
 
 | Owner | Responsibility |
 | --- | --- |
-| **Canvas** | `dpg.node` + static `node_attribute`, content parent, editor-grid position, delete |
+| **Canvas** | `dpg.node` + caption / cut, content parent **or** native pin attributes, editor-grid position, typed cables, wheel zoom, delete |
 | **FE `build()`** | Widgets inside the host content parent only — no `dpg.window`, no standalone viewport |
 
 Closing via the node **x** (or Delete) removes the member from the board and from the open graph file.
@@ -269,7 +271,7 @@ Members are serialized into a graph `.json` (default `Graphs/default.json`; the 
 
 ### Engine interaction (brief)
 
-`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (editor-grid coords via a hidden reference node), BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks.
+`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (editor-grid coords via a hidden reference node), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
 
 ---
 

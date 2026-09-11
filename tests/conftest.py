@@ -28,6 +28,7 @@ sys.path[:0] = [
         "Nodes/HumanGates/AutoIntegrate",
         "Nodes/PRManager",
         "Nodes/Factory/CloudFactory",
+        "Nodes/Demo",
     )
 ]
 
