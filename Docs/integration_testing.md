@@ -87,19 +87,21 @@ PRManager does not read Redis: it lists open PRs that merge-check marked
 
 The middle of the chain is not testable in a fast loop: `CloudFactoryManager`
 talks to Cursor's cloud API. **Cut at the VM boundary.** `FakeCloudFactory`
-returns `bc-` ids and a canned PR URL. WorkDispatcher publishes a `CLOUDORDER`
-pub/sub signal. PRManager is fed mergeable PRs through `FakeGh`, not
-`CLOUDFINISHED`. Everything on both sides of that cut stays real.
+returns `bc-` ids and a canned PR URL. WorkDispatcher posts a `WORK` hash and
+publishes that Redis key on the cabled factory sink. PRManager is fed
+mergeable PRs through `FakeGh`, not `CLOUDFINISHED`. Everything on both sides
+of that cut stays real.
 
 The real CloudFactory BE is never launched from the dispatcher tests: with no
 Supervisor alive, `DisplayEngine._maybe_launch_backend` logs and skips.
 
-Writers emit canonical field names only. Tests assert that set — see
+WORK hashes keep extra keys. Tests assert the contract names are present — see
 [`tests/test_wire_contract.py`](../tests/test_wire_contract.py).
 
-`CLOUDORDER` fields: `order_id`, `repo_url`, `ref`, `title`, `instructions`,
-`model`, `auto_pr`, `pictures`, `issue`. PRManager shows and opens mergeable
-PRs; it does not consume `CLOUDFINISHED`.
+`WORK` contract names: `order_id`, `repo_url`, `issue`, `title`, `model`,
+`instructions`, `graphtype`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
+CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
+and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
 
 ---
 
@@ -175,7 +177,7 @@ the Canvas container is up.
 
 | # | Scenario | Catches |
 |---|---|---|
-| T1 | Click a ticket row. Assert `CLOUDORDER` gained one entry with the canonical fields (`order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr="true"`, `issue`). | Field renames |
+| T1 | Cable WORK to CloudFactory. Click a ticket row. Assert a `WORK:<order_id>` hash carries the contract (`repo_url`, `issue`, `title`, `model`, `instructions`, `graphtype`, `sink_id`). | Unrouted dispatch / field drops |
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
 | T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
@@ -186,7 +188,7 @@ the Canvas container is up.
 | T7 | Click dismiss. Row gone, GitHub PR still open | Local hide vs GUI teardown |
 | T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
-| T8 | Full chain in one canvas: dispatch a CLOUDORDER, mergeable PR row | Two FEs sharing the pump |
+| T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
 
 [`tests/test_humangate_flow.py`](../tests/test_humangate_flow.py):
 
@@ -194,7 +196,7 @@ the Canvas container is up.
 |---|---|---|
 | H1 | The target-label dropdown offers the repo's own labels | A gate that can only ever watch its default |
 | H1c | An issue that loses the target label disappears on the next poll | Dead tickets staying on the board |
-| H2 | AutoIntegrate reads the PR branch off a failed `mergeable` status and dispatches a `CLOUDORDER` whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
+| H2 | AutoIntegrate reads the PR branch off a failed `mergeable` status and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
 | H2d | A clicked AutoIntegrate PR leaves the bar and stays gone on the next poll | Two agents sent at the same conflict |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |

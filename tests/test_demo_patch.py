@@ -75,6 +75,19 @@ def test_rewire_demo_patch_moves_signal_into_chroma(harness) -> None:
     assert dpg.get_value(stage.tag("readout")).startswith("in")
 
 
+def test_work_pins_cable_a_gate_to_a_factory(harness) -> None:
+    dispatcher = harness.drop("work_dispatcher")
+    factory = harness.drop("cloud_factory")
+    src = pin_tag(dispatcher.tag_prefix, "work", "out")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
+    assert dispatcher.exists("work.out")
+    assert factory.exists("work.in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    assert harness.engine.cables.connected(dst)
+    sinks = harness.engine.cables.work_sinks(src)
+    assert sinks == [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
+
+
 def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
     driver = harness.drop("work_dispatcher", position=(80.0, 80.0))
     tag = driver.tag_prefix

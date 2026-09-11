@@ -42,13 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="CloudFactoryManager",
         description=(
-            "CloudFactoryManager: listen for CLOUDORDER signals, run Cursor "
-            "cloud agents, and hand a GitHub PR off without publishing success "
-            "CLOUDFINISHED."
+            "CloudFactoryManager: listen for WORK on this member's sink id, "
+            "run Cursor cloud agents, and hand a GitHub PR off without "
+            "publishing success CLOUDFINISHED."
         ),
     )
     sub = parser.add_subparsers(dest="command")
-    run = sub.add_parser("run", help="Start the CLOUDORDER poller (default)")
+    run = sub.add_parser("run", help="Start the WORK poller (default)")
     run.set_defaults(func=cmd_run)
     models = sub.add_parser("models", help="List available model ids and exit")
     models.set_defaults(func=cmd_models)

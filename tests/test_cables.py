@@ -1,6 +1,8 @@
 from megadesk_contracts.cables import (
     DEMO_PATCH,
     kinds_compatible,
+    member_id_from_node,
+    member_id_from_pin,
     orient_ends,
     pin_meta,
     pin_tag,
@@ -39,3 +41,16 @@ def test_demo_patch_is_five_typed_cables() -> None:
 
 def test_pin_tags_are_stable_under_the_hosted_node() -> None:
     assert pin_tag("megadesk::abc", "signal", "out") == "megadesk::abc::signal.out"
+
+
+def test_work_pins_only_patch_work() -> None:
+    src = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
+    dst = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+    signal = pin_meta(node="pulse", name="signal", role="in", kind="signal")
+    assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(src, signal) is False
+
+
+def test_member_id_parses_from_hosted_tags() -> None:
+    assert member_id_from_node("megadesk::abc-123") == "abc-123"
+    assert member_id_from_pin("megadesk::abc-123::work.in") == "abc-123"

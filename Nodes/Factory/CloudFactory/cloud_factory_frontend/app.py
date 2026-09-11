@@ -1,4 +1,4 @@
-"""CloudFactory canvas monitor — queued CLOUDORDERs and live agents."""
+"""CloudFactory canvas monitor — queued WORK hashes and live agents."""
 
 from __future__ import annotations
 
@@ -13,15 +13,17 @@ from megadesk_contracts import (
     redis_connect,
     resolve_redis_url,
 )
+from megadesk_contracts.cables import add_work_pin, member_id_from_node
 from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_OFF, STATUS_WARN
 from megadesk_contracts.wire import cloud as wire
+from megadesk_contracts.wire import work as work_wire
 from megadesk_contracts.wire.factory import TERMINAL_STATUSES, is_terminal
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 POLL_INTERVAL_SEC = 1.5
-CLOUDORDER_RECENT = 12
+WORK_RECENT = 12
 FINISHED_RECENT = 12
 HASH_SCAN_COUNT = 100
 LAMP_BLINK_SEC = 0.45
@@ -141,6 +143,7 @@ class CloudFactoryFE:
                         width=-1,
                     )
 
+        add_work_pin(tag_prefix, role="in", node="cloud_factory")
         dpg.set_item_user_data(parent, self.shutdown)
         self._poll(force=True)
         if not self._frame_registered:
@@ -198,23 +201,39 @@ class CloudFactoryFE:
         runs_by_order: dict[str, dict[str, str]],
         finished_by_order: dict[str, dict[str, str]],
     ) -> list[OrderRow]:
+        sink_id = member_id_from_node(self._root_tag)
         try:
-            entries = client.xrevrange(wire.CLOUDORDER_STREAM, count=CLOUDORDER_RECENT)
+            hashes = work_wire.list_work(client, sink_id=sink_id)
         except RedisError:
             return []
+        # Seeds without a sink_id still show on this monitor (tests / leftovers).
+        if sink_id:
+            extras = [
+                fields
+                for fields in work_wire.list_work(client)
+                if not str(fields.get("sink_id") or "").strip()
+            ]
+            seen = {str(item.get("order_id") or "") for item in hashes}
+            for fields in extras:
+                oid = str(fields.get("order_id") or "")
+                if oid and oid not in seen:
+                    hashes.append(fields)
+                    seen.add(oid)
+        hashes = hashes[:WORK_RECENT]
         rows: list[OrderRow] = []
-        for entry_id, fields in entries:
+        for fields in hashes:
             try:
-                parsed = wire.parse_cloudorder(fields)
+                parsed = work_wire.cloud_order_from_work(fields)
             except ValueError:
+                order_id = str(fields.get("order_id") or "")
                 rows.append(
                     OrderRow(
-                        entry_id=entry_id,
-                        order_id="",
+                        entry_id=order_id or "?",
+                        order_id=order_id,
                         title="?",
                         model="",
                         status="",
-                        label=f"{entry_id}  (unparseable)",
+                        label=f"{order_id or '?'}  (unparseable)",
                     )
                 )
                 continue
@@ -231,13 +250,13 @@ class CloudFactoryFE:
                 wire.STATUS_STARTUP_ERROR,
             }:
                 status = ""
-            short_id = entry_id if len(entry_id) <= 14 else entry_id[:14]
+            short_id = order_id if len(order_id) <= 14 else order_id[:14]
             label = f"{short_id}  {parsed['title']}  {parsed['model']}"
             if status:
                 label = f"{label}  {status}"
             rows.append(
                 OrderRow(
-                    entry_id=entry_id,
+                    entry_id=order_id,
                     order_id=order_id,
                     title=parsed["title"],
                     model=parsed["model"],
@@ -332,7 +351,7 @@ class CloudFactoryFE:
 
         queue = self._tag("queue_list")
         if dpg.does_item_exist(queue):
-            items = [w.label for w in self._orders] or ["(no CLOUDORDER entries)"]
+            items = [w.label for w in self._orders] or ["(no WORK entries)"]
             dpg.configure_item(queue, items=items)
 
         live = self._tag("live_list")

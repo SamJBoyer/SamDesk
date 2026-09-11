@@ -31,7 +31,7 @@ log = logging.getLogger("megadesk.canvas")
 
 NODE_EDITOR = "graph_editor"
 
-_KIND_COLOR = {"signal": SIGNAL, "color": COLOR, "gate": GATE}
+_KIND_COLOR = {"signal": SIGNAL, "color": COLOR, "gate": GATE, "work": SIGNAL}
 
 
 @dataclass
@@ -73,6 +73,7 @@ class CableGraph:
         self.pin_themes["signal"] = self._pin_theme(SIGNAL)
         self.pin_themes["color"] = self._pin_theme(COLOR)
         self.pin_themes["gate"] = self._pin_theme(GATE)
+        self.pin_themes["work"] = self._pin_theme(SIGNAL)
 
     def _pin_theme(self, color):
         with dpg.theme() as theme:
@@ -102,6 +103,29 @@ class CableGraph:
         if src is None:
             return default
         return self.values.get(src, default)
+
+    def work_sinks(self, src_pin: str) -> list[dict[str, str]]:
+        """WORK sinks cabled from ``src_pin``: sink member id + graphtype."""
+        from megadesk_contracts.cables import member_id_from_pin
+
+        out: list[dict[str, str]] = []
+        for item in self.outgoing.get(src_pin, []):
+            link = self.links.get(item)
+            if link is None or link.kind != "work":
+                continue
+            meta = {}
+            if dpg.does_item_exist(link.dst):
+                meta = dpg.get_item_user_data(link.dst) or {}
+            sink_id = member_id_from_pin(str(link.dst))
+            if not sink_id:
+                continue
+            out.append(
+                {
+                    "sink_id": sink_id,
+                    "graphtype": str(meta.get("node") or ""),
+                }
+            )
+        return out
 
     def _source_of(self, dst: str):
         item = self.incoming.get(dst)
@@ -306,6 +330,8 @@ class CableGraph:
             elif link.kind == "gate":
                 on = 1.0 if (value or 0) > 0.5 else 0.0
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
+            elif link.kind == "work":
+                color = SIGNAL
             else:
                 rgb = value if isinstance(value, tuple) else COLOR
                 color = (*as_rgb(rgb), 255)

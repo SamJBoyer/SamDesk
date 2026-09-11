@@ -49,17 +49,16 @@ def _isolate_megadesk_logs(tmp_path, monkeypatch):
     monkeypatch.delenv("MEGADESK_LOGS_DIR", raising=False)
 
 
-CLOUDORDER_CANONICAL_FIELDS = frozenset(
+WORK_CONTRACT_FIELDS = frozenset(
     {
         "order_id",
         "repo_url",
-        "ref",
-        "title",
-        "instructions",
-        "model",
-        "auto_pr",
-        "pictures",
         "issue",
+        "title",
+        "model",
+        "instructions",
+        "graphtype",
+        "sink_id",
     }
 )
 CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
@@ -69,7 +68,7 @@ CLOUDRUN_CANONICAL_FIELDS = frozenset(
     {"order_id", "repo_url", "title", "status", "pr_url", "run_id"}
 )
 
-CLOUDORDER_GROUP = "cloud_factory"
+TEST_SINK_ID = "test-factory"
 
 # Background poll intervals, shortened so a test does not wait on production
 # cadence. Patched per test; module defaults are untouched.
@@ -206,7 +205,7 @@ def cloud_factory(redis_client, fake_cloud_factory):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        group=CLOUDORDER_GROUP,
+        sink_id=TEST_SINK_ID,
         consumer="test-cloud-factory",
         run_poll_interval=0.0,
         retry_delay=0.0,
@@ -236,15 +235,34 @@ def _published_orders(redis_client, channel: str):
 
 
 @pytest.fixture
-def cloudorders(redis_client):
-    """Collect published CLOUDORDER signals as (index, fields) in arrival order."""
-    from megadesk_contracts.wire.cloud import CLOUDORDER_CHANNEL
+def workorders(redis_client):
+    """WORK hashes posted by a dispatch, as (order_id, fields)."""
+    from megadesk_contracts.wire import work as work_wire
 
-    inbox, _read = _published_orders(redis_client, CLOUDORDER_CHANNEL)
-    try:
-        yield _read
-    finally:
-        inbox.close()
+    def _read() -> list[tuple[str, dict[str, str]]]:
+        rows = work_wire.list_work(redis_client)
+        return [(str(fields.get("order_id") or ""), fields) for fields in rows]
+
+    return _read
+
+
+def wire_work(harness, source, sink, manager=None):
+    """Cable WORK out → WORK in. Optionally retarget a test factory manager."""
+    from megadesk_contracts.cables import pin_tag
+
+    src = pin_tag(source.tag_prefix, "work", "out")
+    dst = pin_tag(sink.tag_prefix, "work", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    if manager is not None:
+        manager.set_sink_id(sink.member_id)
+        manager.ensure_listen()
+    return sink
+
+
+def attach_factory(harness, source, manager=None):
+    """Drop CloudFactory, cable WORK, and optionally rebind the test manager."""
+    factory = harness.drop("cloud_factory")
+    return wire_work(harness, source, factory, manager=manager)
 
 
 @pytest.fixture

@@ -15,9 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import (
-    CLOUDORDER_CANONICAL_FIELDS,
-)
+from conftest import WORK_CONTRACT_FIELDS, attach_factory
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -27,9 +25,11 @@ PR_URL = "https://github.com/acme/widgets/pull/12"
 BRANCH = "cursor/add-widget-tests-ed2e"
 
 
-def connect_gate(harness, node: str, url: str = REPO_URL):
+def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     driver = harness.drop(node)
     driver.type_into("git_url", url)
+    if factory:
+        attach_factory(harness, driver)
     return driver
 
 
@@ -103,18 +103,18 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
 
 
 def test_h2_auto_integrate_orders_a_fix_on_the_pull_requests_branch(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     """The whole point: the agent has to start on the branch that is stuck."""
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "auto_integrate", factory=True)
     press_row(harness, gate, 12)
 
-    entries = cloudorders()
-    assert len(entries) == 1, f"expected one CLOUDORDER, got {entries}"
-    _entry_id, fields = entries[0]
-    assert set(fields) == set(CLOUDORDER_CANONICAL_FIELDS)
+    entries = workorders()
+    assert len(entries) == 1, f"expected one WORK hash, got {entries}"
+    _order_id, fields = entries[0]
+    assert WORK_CONTRACT_FIELDS <= set(fields)
     assert fields["ref"] == BRANCH
     assert fields["repo_url"] == REPO_URL
     assert "12" in fields["title"]
@@ -136,7 +136,7 @@ def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
 
 
 def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     """A dispatched PR must drop off so a later poll cannot send a second agent."""
     from auto_integrate_app import _LIVE
@@ -146,10 +146,10 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
         13, "also-stuck", "https://github.com/acme/widgets/pull/13"
     )
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "auto_integrate", factory=True)
     press_row(harness, gate, 12)
 
-    assert len(cloudorders()) == 1
+    assert len(workorders()) == 1
     harness.wait_until(
         lambda: not gate.exists("issue_btn_12"),
         message="the clicked ticket to leave the bar",
@@ -165,14 +165,14 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     harness.pump(2)
     assert not gate.exists("issue_btn_12"), "a still-failing PR came back after dispatch"
     assert gate.exists("issue_btn_13")
-    assert len(cloudorders()) == 1
+    assert len(workorders()) == 1
 
 
 # --- H3: a PR with no head branch is not dispatchable ----------------------
 
 
 def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     fake_gh.add_pull_request(
         12, head="", url=PR_URL, title="stuck", merge_check="failure"
@@ -183,7 +183,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
     harness.pump(3)
 
     assert not gate.enabled("issue_btn_12")
-    assert cloudorders() == []
+    assert workorders() == []
 
 
 # --- H4: success and failure are opposite queues ---------------------------
@@ -246,19 +246,19 @@ def test_h4c_native_mergeable_failure_reaches_auto_integrate(
 
 
 def test_h5_work_dispatcher_leaves_the_ref_empty(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     """An empty ``ref`` is what makes ``dev`` the fallback for every other order."""
-    from megadesk_contracts.wire.cloud import parse_cloudorder
     from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
+    from megadesk_contracts.wire.work import cloud_order_from_work
 
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
 
-    gate = connect_gate(harness, "work_dispatcher")
+    gate = connect_gate(harness, "work_dispatcher", factory=True)
     harness.wait_for_widget(gate, "ticket_btn_41")
     gate.click("ticket_btn_41")
 
-    entries = cloudorders()
+    entries = workorders()
     assert len(entries) == 1
-    assert parse_cloudorder(entries[0][1])["ref"] == ""
+    assert cloud_order_from_work(entries[0][1])["ref"] == ""
     assert DEFAULT_STARTING_REF == "dev"

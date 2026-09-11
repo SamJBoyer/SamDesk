@@ -1,13 +1,14 @@
-"""Consume CLOUDORDER signals, launch cloud agents, hand a PR off to GitHub.
+"""Consume WORK signals, launch cloud agents, hand a PR off to GitHub.
 
 Two loops, because the two halves have very different clocks. Orders arrive in
 bursts and launch in under a second; the runs they start take minutes, and the
 BE may be restarted while they are still going. So the registry on Redis
 is the source of truth rather than anything held in memory:
 
-* ``poll_orders`` reads the CLOUDORDER pub/sub channel, XADDs the stream as a
-  reference, launches, and writes ``CLOUDRUN:<agent_id>`` before it does
-  anything else it could fail at. Leftover stream entries do not start work.
+* ``poll_orders`` reads ``WORK:<sink_id>`` pub/sub (the factory member id),
+  loads the ``WORK:<order_id>`` hash from that reference, launches, and writes
+  ``CLOUDRUN:<agent_id>`` before it does anything else it could fail at.
+  Leftover hashes do not start work.
 * ``poll_runs`` walks that registry, asks Cursor where each run got to, and
   either hands off (first PR URL: store it, cancel the VM, no stream entry) or
   publishes CLOUDFINISHED for a real failure. Success for a cloud order lives
@@ -31,12 +32,14 @@ import time
 from typing import Any, Optional
 
 from megadesk_contracts import (
+    parameters_from_env,
     redis_connect,
     AgentError,
     AgentStartupError,
     resolve_redis_url,
 )
 from megadesk_contracts.wire import cloud as wire
+from megadesk_contracts.wire import work as work_wire
 from megadesk_contracts.wire.signal import FieldInbox
 
 log = logging.getLogger("cloud_factory.manager")
@@ -58,13 +61,15 @@ class CloudFactoryManager:
         redis_url: Optional[str] = None,
         redis: Any = None,
         runtime: Any = None,
-        group: str = wire.CLOUDORDER_GROUP,
+        sink_id: Optional[str] = None,
+        group: str = "cloud_factory",
         consumer: Optional[str] = None,
         poll_interval: float = POLL_INTERVAL_SEC,
         run_poll_interval: float = RUN_POLL_INTERVAL_SEC,
         retry_delay: float = RECONNECT_WAIT_SEC,
     ) -> None:
         self.redis_url = resolve_redis_url(redis_url)
+        self.sink_id = str(sink_id or "").strip() or _sink_id_from_env()
         self.group = group
         self.consumer = consumer or f"{socket.gethostname()}-{os.getpid()}"
         self.poll_interval = float(poll_interval)
@@ -94,9 +99,18 @@ class CloudFactoryManager:
             self._runtime = CursorCloudFactory()
         return self._runtime
 
+    def set_sink_id(self, sink_id: str) -> None:
+        """Retarget the WORK channel. Tests rebind after a factory FE is dropped."""
+        self.sink_id = str(sink_id or "").strip()
+        if self._inbox is not None:
+            self._inbox.close()
+            self._inbox = None
+
     def ensure_listen(self) -> None:
+        if not self.sink_id:
+            raise ValueError("CloudFactory WORK sink_id is not set")
         if self._inbox is None:
-            self._inbox = FieldInbox(self.redis, wire.CLOUDORDER_CHANNEL)
+            self._inbox = FieldInbox(self.redis, work_wire.work_channel(self.sink_id))
         self._inbox.listen()
 
     def ensure_group(self) -> None:
@@ -110,12 +124,17 @@ class CloudFactoryManager:
     # --- orders ---
 
     def poll_orders(self) -> int:
-        """Drain published CLOUDORDER signals. Returns how many launched."""
+        """Drain WORK references published on this sink. Returns how many launched."""
         self.ensure_listen()
         assert self._inbox is not None
-        for fields in self._inbox.drain():
-            entry_id = str(self.redis.xadd(wire.CLOUDORDER_STREAM, fields))
-            self._pending.append((entry_id, fields))
+        for ref in self._inbox.drain(timeout=0.2):
+            try:
+                key = work_wire.parse_work_ref(ref)
+                fields = work_wire.load_work(self.redis, key)
+            except ValueError as exc:
+                log.error("Unusable WORK reference: %s", exc)
+                continue
+            self._pending.append((key, fields))
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
         for entry_id, fields in self._pending:
@@ -123,7 +142,7 @@ class CloudFactoryManager:
                 launched += 1
                 continue
             try:
-                order_id = wire.parse_cloudorder(fields)["order_id"]
+                order_id = work_wire.cloud_order_from_work(fields)["order_id"]
             except ValueError:
                 continue
             if order_id in self._attempts and self._attempts[order_id] < MAX_LAUNCH_ATTEMPTS:
@@ -134,9 +153,9 @@ class CloudFactoryManager:
     def handle_order(self, entry_id: str, fields: dict[str, Any]) -> bool:
         """Launch one order. Returns whether an agent now exists for it."""
         try:
-            order = wire.parse_cloudorder(fields)
+            order = work_wire.cloud_order_from_work(fields)
         except ValueError as exc:
-            log.error("Unusable CLOUDORDER %s: %s", entry_id, exc)
+            log.error("Unusable WORK %s: %s", entry_id, exc)
             return False
 
         order_id = order["order_id"]
@@ -425,9 +444,8 @@ class CloudFactoryManager:
 
     def run_forever(self) -> None:
         log.info(
-            "CloudFactoryManager up: listening on %s (stream %s is reference only)",
-            wire.CLOUDORDER_CHANNEL,
-            wire.CLOUDORDER_STREAM,
+            "CloudFactoryManager up: listening on %s (WORK hashes are the contract)",
+            work_wire.work_channel(self.sink_id) if self.sink_id else "(no sink)",
         )
         from megadesk_contracts import node_should_stop
 
@@ -452,6 +470,15 @@ class CloudFactoryManager:
             if self._inbox is not None:
                 self._inbox.close()
                 self._inbox = None
+
+
+def _sink_id_from_env() -> str:
+    params = parameters_from_env()
+    member = str(params.get("MEMBER_ID") or "").strip()
+    if member:
+        return member
+    unique = str(os.environ.get("MEGADESK_UNIQUE_ID") or "").strip()
+    return unique
 
 
 def main() -> None:

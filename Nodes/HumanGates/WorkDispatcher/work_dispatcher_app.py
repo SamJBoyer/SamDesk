@@ -34,12 +34,8 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
     relabel_issue,
 )
-from megadesk_contracts.wire.cloud import (
-    CLOUDORDER_CHANNEL,
-    cloudorder_fields,
-    new_order_id,
-    publish_cloudorder,
-)
+from megadesk_contracts.cables import add_work_pin
+from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 
 POLL_INTERVAL_SEC = 3.0
 DEFAULT_LABEL = LABEL_AGENT_READY
@@ -250,6 +246,7 @@ class WorkDispatcher:
             dpg.bind_item_theme(self._tag("sequence_scroll"), ticket_theme)
             self._sync_sequence_hint()
 
+        add_work_pin(tag_prefix, role="out", node="work_dispatcher")
         self._apply_layout()
         self._install_drag_handlers()
         dpg.set_item_user_data(parent, self.shutdown)
@@ -739,24 +736,15 @@ class WorkDispatcher:
         instructions = ticket.body or ticket.name
         pictures = extract_issue_pictures(ticket.body)
         issue = str(issue_id)
-        try:
-            channel = CLOUDORDER_CHANNEL
-            fields = cloudorder_fields(
-                order_id=new_order_id(),
-                repo_url=repo_url,
-                title=ticket.name,
-                instructions=instructions,
-                model=model,
-                auto_pr=True,
-                pictures=pictures,
-                issue=issue,
-            )
-            publish = publish_cloudorder
-        except ValueError as exc:
-            if dpg.does_item_exist(status):
-                dpg.set_value(status, f"Cannot dispatch #{issue_id}: {exc}")
-                dpg.configure_item(status, color=COLOR_RED)
-            return
+        contract = {
+            "repo_url": repo_url,
+            "title": ticket.name,
+            "instructions": instructions,
+            "model": model,
+            "auto_pr": True,
+            "pictures": pictures,
+            "issue": issue,
+        }
 
         if self._redis is None:
             self._connect_redis()
@@ -768,8 +756,20 @@ class WorkDispatcher:
             return
 
         try:
-            publish(self._redis, fields)
+            order_ids = dispatch_to_connected_sinks(
+                self._redis, self._root_tag, contract
+            )
             self._dispatched.add(issue_id)
+        except WorkUnrouted:
+            if dpg.does_item_exist(status):
+                dpg.set_value(status, "no WORK sink")
+                dpg.configure_item(status, color=COLOR_RED)
+            return
+        except ValueError as exc:
+            if dpg.does_item_exist(status):
+                dpg.set_value(status, f"Cannot dispatch #{issue_id}: {exc}")
+                dpg.configure_item(status, color=COLOR_RED)
+            return
         except redis.RedisError as exc:
             if dpg.does_item_exist(status):
                 dpg.set_value(status, f"Redis publish failed: {exc}")
@@ -777,7 +777,7 @@ class WorkDispatcher:
             self._redis = None
             return
 
-        note = f"Dispatched #{issue_id} → {channel}"
+        note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
         if owner and repo:
             ok, err = relabel_issue(
                 owner,

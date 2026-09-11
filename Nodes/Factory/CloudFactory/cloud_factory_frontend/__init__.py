@@ -1,4 +1,4 @@
-"""CloudFactory FE: queued CLOUDORDERs and live agents."""
+"""CloudFactory FE: queued WORK hashes and live agents."""
 
 from cloud_factory_frontend.app import build_ui
 

@@ -1,9 +1,8 @@
 """CloudFactory end to end, without spending money or opening a real PR.
 
 ``FakeCloudFactory`` stands in for Cursor's VM; everything either side of it is
-real — the CLOUDORDER pub/sub signal, the reference stream, the run registry,
-failure CLOUDFINISHED payloads, and the canvas widgets that list queued
-orders and live agents.
+real — the WORK hash + sink PUBLISH, the run registry, failure CLOUDFINISHED
+payloads, and the canvas widgets that list queued orders and live agents.
 
 The assertions cluster around one risk. Every other failure here is cosmetic, but
 launching twice for one order means two pull requests, so duplicate suppression
@@ -15,11 +14,14 @@ from __future__ import annotations
 import pytest
 from conftest import (
     CLOUDFINISHED_CANONICAL_FIELDS,
-    CLOUDORDER_CANONICAL_FIELDS,
     CLOUDRUN_CANONICAL_FIELDS,
+    TEST_SINK_ID,
+    WORK_CONTRACT_FIELDS,
+    attach_factory,
 )
 from megadesk_contracts import AgentStartupError
 from megadesk_contracts.wire import cloud as wire
+from megadesk_contracts.wire import work as work_wire
 from megadesk_contracts.wire.signal import publish_fields
 
 pytestmark = pytest.mark.redis
@@ -40,17 +42,19 @@ def place_order(
     title: str = TITLE,
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
+    sink_id: str = TEST_SINK_ID,
 ) -> str:
     order_id = order_id or wire.new_order_id()
-    wire.publish_cloudorder(
+    work_wire.dispatch_work(
         redis_client,
-        wire.cloudorder_fields(
-            order_id=order_id,
-            repo_url=repo_url,
-            title=title,
-            instructions=instructions,
-            auto_pr=auto_pr,
-        ),
+        sink_id,
+        {
+            "order_id": order_id,
+            "repo_url": repo_url,
+            "title": title,
+            "instructions": instructions,
+            "auto_pr": auto_pr,
+        },
     )
     return order_id
 
@@ -64,18 +68,18 @@ def store_order(
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
 ) -> str:
-    """Seed the CLOUDORDER stream without signalling execution."""
+    """Seed a WORK hash without signalling execution."""
     order_id = order_id or wire.new_order_id()
-    redis_client.xadd(
-        wire.CLOUDORDER_STREAM,
-        wire.cloudorder_fields(
-            order_id=order_id,
-            repo_url=repo_url,
-            title=title,
-            instructions=instructions,
-            auto_pr=auto_pr,
-        ),
+    fields = work_wire.stringify_work(
+        {
+            "order_id": order_id,
+            "repo_url": repo_url,
+            "title": title,
+            "instructions": instructions,
+            "auto_pr": auto_pr,
+        }
     )
+    redis_client.hset(work_wire.work_key(order_id), mapping=fields)
     return order_id
 
 
@@ -160,13 +164,12 @@ def test_an_unusable_order_is_stored_rather_than_retried_forever(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     publish_fields(
-        redis_client, wire.CLOUDORDER_CHANNEL, {"order_id": "", "repo_url": ""}
+        redis_client, work_wire.work_channel(TEST_SINK_ID), {"key": "WORK:missing"}
     )
 
     assert cloud_factory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
     assert pending_orders(cloud_factory) == 0
-    assert redis_client.xlen(wire.CLOUDORDER_STREAM) == 1
 
 
 def test_a_resubscribe_still_receives_new_orders(
@@ -834,28 +837,30 @@ def test_launch_attaches_order_pictures_to_the_prompt(
 
 
 @pytest.mark.canvas
-def test_work_dispatcher_publishes_a_canonical_cloudorder(
-    harness, redis_client, fake_gh, cloudorders, cloud_factory, fake_cloud_factory
+def test_work_dispatcher_publishes_a_work_hash(
+    harness, redis_client, fake_gh, workorders, cloud_factory, fake_cloud_factory
 ) -> None:
     fake_gh.add_issue(41, TITLE, INSTRUCTIONS)
     dispatcher = harness.drop("work_dispatcher")
+    factory = attach_factory(harness, dispatcher, manager=cloud_factory)
     dispatcher.type_into("git_url", REPO_URL)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
-    orders = cloudorders()
+    orders = workorders()
     assert len(orders) == 1
-    _entry_id, order = orders[0]
-    assert set(order) == set(CLOUDORDER_CANONICAL_FIELDS)
+    _order_id, order = orders[0]
+    assert WORK_CONTRACT_FIELDS <= set(order)
     assert order["repo_url"] == REPO_URL
     assert order["instructions"] == INSTRUCTIONS
     assert order["title"] == TITLE
     assert order["auto_pr"] == "true"
+    assert order["sink_id"] == factory.member_id
+    assert order["graphtype"] == "cloud_factory"
 
     assert cloud_factory.poll_orders() == 1
-    fe = harness.drop("cloud_factory")
     harness.wait_until(
-        lambda: any(TITLE in item for item in fe.items("queue_list")),
+        lambda: any(TITLE in item for item in factory.items("queue_list")),
         message="the processed order to reach the CloudFactory queue",
     )
 

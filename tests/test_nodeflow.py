@@ -15,7 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import CLOUDORDER_CANONICAL_FIELDS
+from conftest import WORK_CONTRACT_FIELDS, attach_factory
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -23,10 +23,12 @@ REPO_URL = "https://github.com/acme/widgets"
 PR_URL = "https://github.com/acme/widgets/pull/1"
 
 
-def connect_dispatcher(harness, url: str = REPO_URL):
+def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
     """Drop WorkDispatcher and point it at a repo, as an operator would."""
     dispatcher = harness.drop("work_dispatcher")
     dispatcher.type_into("git_url", url)
+    if factory:
+        attach_factory(harness, dispatcher)
     return dispatcher
 
 
@@ -51,21 +53,21 @@ def dispatch(
     dispatcher.click(f"ticket_btn_{issue_id}")
 
 
-def test_t1_dispatch_writes_the_canonical_cloudorder(
-    fake_gh, harness, cloudorders
+def test_t1_dispatch_writes_the_work_contract(
+    fake_gh, harness, workorders
 ) -> None:
-    """Catches field renames and extra or missing CLOUDORDER keys."""
+    """Catches a dispatch that never reached a WORK hash."""
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
 
-    dispatcher = connect_dispatcher(harness)
+    dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 41)
 
-    entries = cloudorders()
-    assert len(entries) == 1, f"expected one CLOUDORDER, got {entries}"
-    _entry_id, fields = entries[0]
+    entries = workorders()
+    assert len(entries) == 1, f"expected one WORK hash, got {entries}"
+    _order_id, fields = entries[0]
 
-    assert set(fields) == set(CLOUDORDER_CANONICAL_FIELDS), (
-        "CLOUDORDER must carry exactly the canonical field names; "
+    assert WORK_CONTRACT_FIELDS <= set(fields), (
+        "WORK hash must carry the contract names; "
         f"got {sorted(fields)}"
     )
     assert fields["repo_url"] == REPO_URL
@@ -79,10 +81,10 @@ def test_t1_dispatch_writes_the_canonical_cloudorder(
     assert "agent-ready" not in issued.labels
 
 
-def test_t1d_issue_pictures_travel_on_the_cloudorder(
-    fake_gh, harness, cloudorders
+def test_t1d_issue_pictures_travel_on_the_work_hash(
+    fake_gh, harness, workorders
 ) -> None:
-    from megadesk_contracts.wire.cloud import parse_cloudorder
+    from megadesk_contracts.wire.work import cloud_order_from_work
 
     shot = "https://github.com/user-attachments/assets/demo-shot"
     fake_gh.add_issue(
@@ -91,39 +93,53 @@ def test_t1d_issue_pictures_travel_on_the_cloudorder(
         f"Build this. ![mock]({shot})",
     )
 
-    dispatcher = connect_dispatcher(harness)
+    dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 41)
 
-    entries = cloudorders()
+    entries = workorders()
     assert len(entries) == 1
-    parsed = parse_cloudorder(entries[0][1])
+    parsed = cloud_order_from_work(entries[0][1])
     assert parsed["pictures"] == [shot]
 
 
 def test_t1b_issue_without_a_body_falls_back_to_its_title(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     fake_gh.add_issue(7, "bodyless-ticket", "")
 
-    dispatcher = connect_dispatcher(harness)
+    dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 7)
 
-    _entry_id, fields = cloudorders()[0]
+    _order_id, fields = workorders()[0]
     assert fields["instructions"] == "bodyless-ticket"
 
 
 def test_t2_per_row_model_combo_reaches_the_payload(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
     """Catches per-row widget → payload wiring."""
     fake_gh.add_issue(42, "pick-a-model", "Use the fast model.")
 
-    dispatcher = connect_dispatcher(harness)
+    dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 42, model="high")
 
-    _entry_id, fields = cloudorders()[0]
+    _order_id, fields = workorders()[0]
     assert fields["model"] == "claude-opus-5"
     assert fields["issue"] == "42"
+
+
+def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> None:
+    fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
+
+    dispatcher = connect_dispatcher(harness)
+    dispatch(harness, dispatcher, 41)
+
+    assert workorders() == []
+    assert dispatcher.exists("ticket_btn_41")
+    harness.wait_until(
+        lambda: "no WORK sink" in dispatcher.get("status_text"),
+        message="an unrouted dispatch to say so",
+    )
 
 
 def test_t2b_github_failure_surfaces_in_the_status_widget(fake_gh, harness) -> None:
@@ -219,9 +235,9 @@ def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
 
 
 def test_t8_full_chain_from_dispatch_to_mergeable_pr(
-    fake_gh, harness, cloudorders
+    fake_gh, harness, workorders
 ) -> None:
-    """Dispatch a CLOUDORDER, and a mergeable PR row, with both FEs hosted.
+    """Dispatch WORK, and a mergeable PR row, with both FEs hosted.
 
     The only scenario where two FEs share pump state, which is the exact
     condition under which the frame-pump blockers manifest. PRManager reads
@@ -231,11 +247,11 @@ def test_t8_full_chain_from_dispatch_to_mergeable_pr(
     fake_gh.add_issue(88, "t8-ticket", "Do the thing.")
     fake_gh.add_merge_success(12, "t8-pr", "https://github.com/acme/widgets/pull/12")
 
-    dispatcher = connect_dispatcher(harness)
+    dispatcher = connect_dispatcher(harness, factory=True)
     manager = connect_manager(harness)
 
     dispatch(harness, dispatcher, 88)
-    assert len(cloudorders()) == 1
+    assert len(workorders()) == 1
 
     harness.wait_for_widget(manager, "name::12")
 
