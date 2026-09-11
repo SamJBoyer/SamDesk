@@ -6,7 +6,7 @@
 
 Uses the ``redis`` service in docker-compose.yml when Docker Compose is
 available; otherwise falls back to the same provision path the Canvas
-Supervisor uses. Does not start the Canvas / noVNC service.
+Supervisor uses. Does not start the Canvas / Selkies service.
 Set MEGADESK_REDIS_INSIGHT=1 to also start Redis Insight on :5540.
 """
 

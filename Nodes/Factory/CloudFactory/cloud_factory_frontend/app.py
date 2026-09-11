@@ -15,6 +15,7 @@ from megadesk_contracts import (
     resolve_persistent_db,
     resolve_redis_url,
 )
+from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_OFF, STATUS_WARN
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire.factory import TERMINAL_STATUSES, is_terminal
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -27,11 +28,11 @@ FINISHED_RECENT = 12
 HASH_SCAN_COUNT = 100
 LAMP_BLINK_SEC = 0.45
 
-COLOR_OK = (80, 200, 80, 255)
-COLOR_ERR = (220, 70, 70, 255)
-COLOR_DIM = (140, 140, 140, 255)
-COLOR_BLUE = (70, 140, 230, 255)
-COLOR_BLUE_DIM = (28, 58, 110, 255)
+COLOR_OK = STATUS_LIVE
+COLOR_ERR = STATUS_WARN
+COLOR_DIM = MUTED
+COLOR_BLUE = SIGNAL
+COLOR_BLUE_DIM = STATUS_OFF
 
 LAMP_ERROR = True
 LAMP_STARTING = "starting"
@@ -124,7 +125,7 @@ class CloudFactoryFE:
         with dpg.group(parent=parent):
             with dpg.group(horizontal=True):
                 with dpg.group():
-                    dpg.add_text("Queue", color=COLOR_DIM)
+                    dpg.add_text("queue", color=COLOR_DIM)
                     dpg.add_listbox(
                         items=["(loading…)"],
                         tag=self._tag("queue_list"),
@@ -147,7 +148,7 @@ class CloudFactoryFE:
                         tag=self._tag("error_lamp"),
                     )
                 with dpg.group():
-                    dpg.add_text("Live", color=COLOR_DIM)
+                    dpg.add_text("live", color=COLOR_DIM)
                     dpg.add_listbox(
                         items=["(loading…)"],
                         tag=self._tag("live_list"),

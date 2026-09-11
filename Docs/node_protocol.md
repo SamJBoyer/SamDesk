@@ -98,7 +98,7 @@ Front-end description for MegaDesk graph hosting:
 |-------|------|------|
 | `name` | `str` | Node nickname (palette / graph / Redis launch) |
 | `description` | `str` | Short blurb for Catalog |
-| `icon` | `str \| None` | Path to an icon image, or `None` (Catalog uses a black square if empty/invalid) |
+| `icon` | `str \| None` | Path to an icon image, or `None` (Catalog uses an ink-navy square if empty/invalid) |
 | `default_width` | `int` | Initial window width |
 | `default_height` | `int` | Initial window height |
 | `build` | callable | Builds the Dear PyGui UI into the host content parent |

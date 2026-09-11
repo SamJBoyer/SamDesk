@@ -1,10 +1,26 @@
-# MegaDesk operator desktop: Canvas + Supervisor on Xvfb, published with noVNC.
+# MegaDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
 #
 # X11 / conda MEGADESK layer stays aligned with .cursor/Dockerfile (Cloud Agent
 # host). This image COPYs the worktree and editable-installs packages; the
 # Cloud Agent image does not — Cursor clones into /workspace later.
 #
+# Selkies (WebRTC) needs CPython 3.12 wheels; MegaDesk stays on conda 3.13.
 # MachineFactory's sandbox Dockerfile is a different image (agent isolation).
+
+FROM node:22-bookworm-slim AS selkies-web
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 https://github.com/selkies-project/selkies.git /src \
+    && cd /src/addons/selkies-web-core \
+    && npm install \
+    && npm run build \
+    && test -f dist/index.html \
+    && mkdir -p /opt/selkies_web \
+    && cp -a dist/. /opt/selkies_web/
 
 FROM ubuntu:24.04
 
@@ -17,7 +33,30 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
     MESA_GL_VERSION_OVERRIDE=3.3 \
-    REDIS_URL=redis://redis:6379/0
+    REDIS_URL=redis://redis:6379/0 \
+    MEGADESK_SCREEN=1920x1080x24 \
+    MEGADESK_FILL_DISPLAY=1 \
+    MEGADESK_VIEWPORT_DECORATED=0 \
+    XDG_RUNTIME_DIR=/tmp \
+    PULSE_RUNTIME_PATH=/tmp/pulse \
+    PULSE_SERVER=unix:/tmp/pulse/native \
+    SELKIES_PORT=8080 \
+    SELKIES_MODE=webrtc \
+    SELKIES_ENABLE_HTTPS=false \
+    SELKIES_ENABLE_BASIC_AUTH=false \
+    SELKIES_ENABLE_DUAL_MODE=true \
+    SELKIES_USE_CPU=true \
+    SELKIES_ENCODER=h264enc \
+    SELKIES_ENABLE_RESIZE=true \
+    SELKIES_AUDIO_ENABLED=false \
+    SELKIES_SECOND_SCREEN=false \
+    SELKIES_GAMEPAD_ENABLED=false \
+    SELKIES_WEBRTC_UDP_MUX_PORT=59000 \
+    SELKIES_WEBRTC_TCP_MUX_PORT=59000 \
+    SELKIES_WEBRTC_ICE_LITE=true \
+    SELKIES_WEBRTC_PUBLIC_IP=127.0.0.1 \
+    SELKIES_WEB_ROOT=/opt/selkies_web \
+    SELKIES_BIN=/opt/selkies-venv/bin/selkies
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -29,16 +68,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         tini \
         xvfb \
         x11-utils \
-        x11vnc \
         x11-xserver-utils \
-        novnc \
-        websockify \
-        openbox \
+        python3 \
+        python3-venv \
+        python3-pip \
+        pulseaudio \
         libgl1 \
         libgl1-mesa-dri \
         libglib2.0-0 \
         libx11-6 \
         libx11-xcb1 \
+        libxcb-dri3-0 \
         libxext6 \
         libxrender1 \
         libxi6 \
@@ -49,7 +89,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxkbcommon0 \
         libxkbcommon-x11-0 \
         libglu1-mesa \
+        libxfixes3 \
+        libxdamage1 \
+        libxtst6 \
+        libglx-mesa0 \
+        libegl1 \
+        libgbm1 \
+        libglfw3 \
+        libdrm2 \
+        libva2 \
+        libwayland-server0 \
+        libpixman-1-0 \
+        libpulse0 \
+        libopus0 \
+        mesa-utils \
+        libx264-164 \
         fonts-dejavu-core \
+        fonts-dejavu-extra \
         gnupg \
         openssh-client \
     && rm -rf /var/lib/apt/lists/*
@@ -66,7 +122,7 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \
       amd64|"") MF_ARCH=x86_64 ;; \
-      arm64) MF_ARCH=aarch64 ;; \
+      arm64) echo "selkies pixelflux wheels are amd64-only" >&2; exit 1 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl -fsSL -o /tmp/miniforge.sh \
@@ -85,11 +141,27 @@ RUN "${CONDA_DIR}/envs/${ENV_NAME}/bin/python" -m pip install --no-cache-dir \
         "redis>=5.0.0" \
         "cursor-sdk>=0.1.0"
 
+COPY --from=selkies-web /src /tmp/selkies
+COPY --from=selkies-web /opt/selkies_web /opt/selkies_web
+# pixelflux/pcmflux 2.1.0 are not on PyPI; Selkies needs SOFTWARE_H264_ENCODER from 2.1.
+RUN python3 -m venv /opt/selkies-venv \
+    && /opt/selkies-venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/selkies-venv/bin/pip install --no-cache-dir \
+        https://github.com/selkies-project/pixelflux/releases/download/a3290fd/pixelflux-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl \
+        https://github.com/selkies-project/pcmflux/releases/download/a489f79/pcmflux-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl \
+    && python3 -c "from pathlib import Path; p=Path('/tmp/selkies/pyproject.toml'); t=p.read_text(); t=t.replace('cryptography>=50.0.0','cryptography>=44.0.0'); p.write_text(t)" \
+    && /opt/selkies-venv/bin/pip install --no-cache-dir /tmp/selkies \
+    && rm -rf /tmp/selkies \
+    && test -f /opt/selkies_web/index.html \
+    && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_H264_ENCODER')" \
+    && /opt/selkies-venv/bin/selkies --help >/dev/null
+
 ENV PATH="/opt/conda/envs/MEGADESK/bin:/opt/conda/bin:${PATH}" \
     CONDA_PREFIX=/opt/conda/envs/MEGADESK \
     CONDA_DEFAULT_ENV=MEGADESK \
     MEGADESK_WORKSPACE=/workspace \
-    MEGADESK_CANVAS_ROOT=/workspace/MegaDesk-Canvas
+    MEGADESK_CANVAS_ROOT=/workspace/MegaDesk-Canvas \
+    MEGADESK_PYTHON=/opt/conda/envs/MEGADESK/bin/python
 
 WORKDIR /workspace
 
@@ -98,16 +170,12 @@ COPY MegaDesk-Canvas /workspace/MegaDesk-Canvas
 COPY Nodes /workspace/Nodes
 COPY scripts /workspace/scripts
 COPY Graphs/default.json /workspace/Graphs/default.json
-COPY docker/entrypoint.sh /usr/local/bin/megadesk-entrypoint
-COPY docker/novnc-index.html /usr/share/novnc/index.html
-COPY docker/novnc-index.html /usr/share/novnc/vnc.html
+COPY docker/entrypoint.py /usr/local/bin/megadesk-entrypoint.py
 
-RUN sed -i 's/\r$//' /usr/local/bin/megadesk-entrypoint \
-    && chmod 0755 /usr/local/bin/megadesk-entrypoint \
-    && python /workspace/scripts/refresh_contracts.py \
+RUN python /workspace/scripts/refresh_contracts.py \
     && python /workspace/scripts/refresh_nodes.py \
     && mkdir -p /workspace/Graphs /workspace/Logs
 
-EXPOSE 6080
+EXPOSE 8080 59000
 
-ENTRYPOINT ["tini", "--", "/usr/local/bin/megadesk-entrypoint"]
+ENTRYPOINT ["tini", "--", "/opt/conda/envs/MEGADESK/bin/python", "/usr/local/bin/megadesk-entrypoint.py"]

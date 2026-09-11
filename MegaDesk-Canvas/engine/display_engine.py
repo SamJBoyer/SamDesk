@@ -9,7 +9,9 @@ from typing import Callable, Optional
 import dearpygui.dearpygui as dpg
 
 from megadesk_contracts import KIND_CLOUD, KIND_MACHINE, FeSpec
+from megadesk_contracts.chrome import MUTED
 
+from engine.display import editor_host_height
 from engine.graph_model import GraphModel, available_graphs, remember_last_graph
 from engine.icons import ICON_PX, get_icon_texture_for_path
 from engine.megadesk_member import (
@@ -35,15 +37,17 @@ CANVAS_BODY_TAG = "canvas_body"
 EDITOR_HOST_TAG = "graph_editor_host"
 REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "MEGADESK_NODE"
-NODE_PADDING = (8, 8)
+NODE_PADDING = (10, 8)
 SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
+BOTTOM_BAR_TAG = "bottom_bar"
 
-CATALOG_WIDTH = 240
-SUPERVISOR_WIDTH = 360
+CATALOG_WIDTH = 196
+SUPERVISOR_WIDTH = 300
 COLLAPSED_PANEL_WIDTH = 22
-_WINDOW_PAD = 16
+_WINDOW_PAD = 0
+MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 
 
 class DisplayEngine:
@@ -57,6 +61,10 @@ class DisplayEngine:
         self.supervisor_enabled = False
         self.on_member_selected: Optional[Callable[[str, tuple[str, ...]], None]] = None
         self._selected_member_id: Optional[str] = None
+        self.minimap = True
+        self.fill_display = False
+        self.display_size: Optional[tuple[int, int]] = None
+        self._display_check_at = 0.0
 
     # --- drop position (Canvas2 REF_NODE technique) ---
 
@@ -217,6 +225,7 @@ class DisplayEngine:
         if pending_delete:
             self._notify_graph_changed()
         self._sync_canvas_selection()
+        self.follow_display()
 
     # --- graph file operations (driven by the graph bar) ---
 
@@ -329,6 +338,11 @@ class DisplayEngine:
         self.supervisor_expanded = not self.supervisor_expanded
         self.relayout_chrome()
 
+    def toggle_minimap(self) -> None:
+        self.minimap = not self.minimap
+        if dpg.does_item_exist(NODE_EDITOR):
+            dpg.configure_item(NODE_EDITOR, minimap=self.minimap)
+
     def relayout_chrome(self) -> None:
         """Size Catalog, editor, and Supervisor as one chrome row."""
         vp_w = dpg.get_viewport_client_width() or 1280
@@ -344,14 +358,7 @@ class DisplayEngine:
                 SUPERVISOR_WIDTH if self.supervisor_expanded else COLLAPSED_PANEL_WIDTH
             )
         editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD)
-
-        bar_h = 0
-        if dpg.does_item_exist("graph_bar"):
-            try:
-                bar_h = int(dpg.get_item_height("graph_bar") or 0)
-            except Exception:
-                bar_h = 32
-        body_h = max(120, int(vp_h) - bar_h - _WINDOW_PAD)
+        body_h = editor_host_height(vp_h)
 
         if dpg.does_item_exist(SIDEBAR_TAG):
             dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h)
@@ -395,20 +402,11 @@ class DisplayEngine:
         cols = 3
         cell_w = ICON_PX + 16
 
-        dpg.add_text("Catalog", parent=parent, color=(40, 45, 55, 255))
-        dpg.add_text(
-            "Drag an icon onto the graph",
-            parent=parent,
-            wrap=220,
-            color=(90, 95, 105, 255),
-        )
-        dpg.add_separator(parent=parent)
-
         with dpg.child_window(
             parent=parent,
             width=-1,
             height=-1,
-            border=True,
+            border=False,
             autosize_x=False,
             autosize_y=False,
         ):
@@ -427,7 +425,7 @@ class DisplayEngine:
         cols: int,
         cell_w: int,
     ) -> None:
-        dpg.add_text(kind.title(), color=(90, 95, 105, 255))
+        dpg.add_text(kind, color=MUTED)
         if not specs:
             dpg.add_spacer(height=4)
             return
@@ -455,21 +453,37 @@ class DisplayEngine:
                             drag_data=key,
                             payload_type=PAYLOAD_TYPE,
                         ):
-                            dpg.add_text(f"Drop: {label}")
-                        dpg.add_text(
-                            label,
-                            wrap=cell_w - 4,
-                            color=(40, 40, 45, 255),
-                        )
+                            dpg.add_text(label)
                         with dpg.tooltip(btn):
                             dpg.add_text(label)
                             if description:
                                 dpg.add_text(
                                     description,
                                     wrap=220,
-                                    color=(90, 90, 95, 255),
+                                    color=MUTED,
                                 )
             dpg.add_spacer(height=6)
+
+    def follow_display(self) -> None:
+        """When filling Xvfb, follow RandR (Selkies resize)."""
+        if not self.fill_display:
+            return
+        import time
+
+        from engine import display
+
+        now = time.perf_counter()
+        if now - self._display_check_at < 0.5:
+            return
+        self._display_check_at = now
+        size = display.read_display_size()
+        if not size or size == self.display_size:
+            return
+        self.display_size = size
+        dpg.set_viewport_width(size[0])
+        dpg.set_viewport_height(size[1])
+        dpg.set_viewport_pos([0, 0])
+        self.relayout_chrome()
 
     def on_viewport_resize(self) -> None:
         self.relayout_chrome()

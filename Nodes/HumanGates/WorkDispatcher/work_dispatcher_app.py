@@ -16,6 +16,14 @@ from megadesk_contracts import (
     resolve_ephemeral_db,
     resolve_redis_url,
 )
+from megadesk_contracts.chrome import (
+    BUTTON,
+    MUTED,
+    PAPER,
+    SIGNAL,
+    STATUS_LIVE,
+    STATUS_WARN,
+)
 from megadesk_contracts.human_gate import (
     LABEL_AGENT_READY,
     LABEL_IN_PROGRESS,
@@ -50,10 +58,10 @@ PARAM_GIT_URL = "GIT_URL"
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
-COLOR_GREEN = (80, 200, 80, 255)
-COLOR_RED = (220, 70, 70, 255)
-COLOR_BLUE = (70, 140, 230, 255)
-COLOR_DIM = (90, 90, 90, 255)
+COLOR_GREEN = STATUS_LIVE
+COLOR_RED = STATUS_WARN
+COLOR_BLUE = SIGNAL
+COLOR_DIM = MUTED
 
 # Dear PyGui payload_type must be < 32 characters.
 TICKET_PAYLOAD = "WD_TICKET"
@@ -175,11 +183,11 @@ class WorkDispatcher:
         if not dpg.does_item_exist(ticket_theme):
             with dpg.theme(tag=ticket_theme):
                 with dpg.theme_component(dpg.mvButton):
-                    dpg.add_theme_color(dpg.mvThemeCol_Button, (210, 215, 225, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (190, 198, 210, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (175, 185, 200, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, (30, 32, 38, 255))
-                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
                 with dpg.theme_component(dpg.mvChildWindow):
                     dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 6)
@@ -223,7 +231,7 @@ class WorkDispatcher:
                     callback=self._on_depth_changed,
                 )
                 dpg.add_text(
-                    "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                    "Idle", tag=self._tag("status_text"), color=MUTED
                 )
             with dpg.group(horizontal=True):
                 dpg.add_child_window(
@@ -319,7 +327,7 @@ class WorkDispatcher:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Retarget the gate: a different label is a different queue of work."""
@@ -327,7 +335,7 @@ class WorkDispatcher:
         with self._state_lock:
             self._label = chosen
         self._clear_rows()
-        self._ui_queue.put(("status", f"Tracking {chosen}…", (180, 180, 100)))
+        self._ui_queue.put(("status", f"Tracking {chosen}…", STATUS_WARN))
 
     def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
         depth = _clamp_depth(
@@ -388,7 +396,7 @@ class WorkDispatcher:
         if dpg.does_item_exist(hint):
             return
         dpg.add_text(
-            "Drag tickets here",
+            "drag tickets here",
             parent=scroll,
             tag=hint,
             color=COLOR_DIM,
@@ -429,7 +437,7 @@ class WorkDispatcher:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue

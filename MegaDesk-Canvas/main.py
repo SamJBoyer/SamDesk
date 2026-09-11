@@ -15,8 +15,10 @@ from megadesk_contracts import (
     flush_live_redis_pair,
     frame_pump,
 )
+from megadesk_contracts.chrome import HINT
 from megadesk_contracts.log_session import attach_log_session, session_log_path
 
+from engine import display, theme
 from engine.display_engine import (
     CATALOG_BODY_TAG,
     CATALOG_TOGGLE_TAG,
@@ -24,6 +26,7 @@ from engine.display_engine import (
     CANVAS_BODY_TAG,
     EDITOR_HOST_TAG,
     GRAPH_WINDOW,
+    MINIMAP_LOCATION,
     NODE_EDITOR,
     PAYLOAD_TYPE,
     REF_NODE,
@@ -32,42 +35,13 @@ from engine.display_engine import (
     SUPERVISOR_PANEL_TAG,
     SUPERVISOR_TOGGLE_TAG,
     SUPERVISOR_WIDTH,
+    BOTTOM_BAR_TAG,
     DisplayEngine,
 )
 from engine.graph_bar import BAR_HEIGHT, GRAPH_BAR_TAG, build_graph_bar
 from engine.graph_model import GraphError, GraphModel, remember_last_graph
 from engine.megadesk_registry import discover_megadesk_frontends
 from supervisor.panel import build_supervisor_panel, show_logs_for_canvas_node
-
-
-def _apply_daytime_theme() -> None:
-    """White / light-gray daytime chrome for panels and widgets."""
-    with dpg.theme() as theme:
-        with dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_color(dpg.mvThemeCol_WindowBg, (245, 247, 250, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_ChildBg, (250, 251, 253, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_PopupBg, (255, 255, 255, 250))
-            dpg.add_theme_color(dpg.mvThemeCol_Border, (200, 205, 215, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_Text, (30, 32, 38, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_TextDisabled, (130, 135, 145, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBg, (255, 255, 255, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBgHovered, (235, 240, 248, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, (220, 228, 240, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_TitleBg, (230, 234, 240, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_TitleBgActive, (220, 226, 235, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_Button, (235, 238, 244, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (220, 228, 240, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (200, 214, 235, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_Header, (220, 228, 240, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_HeaderHovered, (210, 220, 235, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_HeaderActive, (190, 205, 230, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_CheckMark, (50, 110, 200, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_ScrollbarBg, (240, 242, 246, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_ScrollbarGrab, (190, 195, 205, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_Separator, (200, 205, 215, 255))
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_WindowRounding, 4)
-    dpg.bind_theme(theme)
 
 
 def build_canvas(
@@ -78,6 +52,7 @@ def build_canvas(
     viewport_pos: tuple[int, int] | None = None,
     supervisor_panel: bool = True,
     graph_bar: bool = True,
+    fill_display: bool | None = None,
 ) -> DisplayEngine:
     """Construct the canvas UI for ``model`` and return its engine.
 
@@ -88,9 +63,15 @@ def build_canvas(
     """
     engine = DisplayEngine(model)
     engine.supervisor_enabled = supervisor_panel
+    if fill_display is None:
+        fill_display = display.should_fill_display() and viewport_pos is None
+    engine.fill_display = bool(fill_display)
 
     dpg.create_context()
-    _apply_daytime_theme()
+    dpg.configure_app(anti_aliased_lines=True, anti_aliased_fill=True)
+    theme.reset_node_themes()
+    theme.bind_ui_fonts()
+    theme.apply_global_theme()
 
     with dpg.handler_registry():
         dpg.add_key_press_handler(callback=engine.on_key_press)
@@ -102,7 +83,7 @@ def build_canvas(
             )
 
     with dpg.window(
-        label="Graph",
+        label="MEGADESK",
         tag=GRAPH_WINDOW,
         no_title_bar=True,
         no_move=True,
@@ -114,18 +95,46 @@ def build_canvas(
         width=width,
         height=height,
     ):
+        with dpg.menu_bar():
+            with dpg.menu(label="Graph"):
+                dpg.add_menu_item(
+                    label="Save",
+                    callback=lambda: engine.graph_bar and engine.graph_bar._on_save(),
+                )
+                dpg.add_menu_item(
+                    label="Save as",
+                    callback=lambda: engine.graph_bar and engine.graph_bar._on_save_as(),
+                )
+                dpg.add_menu_item(
+                    label="Capture parameters",
+                    callback=lambda: engine.graph_bar and engine.graph_bar._on_capture(),
+                )
+                dpg.add_menu_item(
+                    label="Delete graph",
+                    callback=lambda: engine.graph_bar and engine.graph_bar._on_delete(),
+                )
+                dpg.add_separator()
+                dpg.add_menu_item(label="Quit", callback=lambda: dpg.stop_dearpygui())
+            with dpg.menu(label="View"):
+                dpg.add_menu_item(label="Catalog", callback=engine.toggle_catalog)
+                dpg.add_menu_item(
+                    label="Supervisor", callback=engine.toggle_supervisor
+                )
+                dpg.add_menu_item(label="Minimap", callback=engine.toggle_minimap)
+
         if graph_bar:
             dpg.add_child_window(
                 tag=GRAPH_BAR_TAG,
                 height=BAR_HEIGHT,
-                border=True,
+                border=False,
                 no_scrollbar=True,
             )
+        dpg.add_separator()
         with dpg.group(horizontal=True, tag=CANVAS_BODY_TAG):
             with dpg.child_window(
                 tag=SIDEBAR_TAG,
                 width=CATALOG_WIDTH,
-                border=True,
+                border=False,
                 no_scrollbar=True,
             ):
                 dpg.add_button(
@@ -144,8 +153,9 @@ def build_canvas(
             with dpg.child_window(
                 tag=EDITOR_HOST_TAG,
                 width=-1,
-                border=True,
+                border=False,
                 no_scrollbar=True,
+                no_scroll_with_mouse=True,
             ):
                 with dpg.group(
                     drop_callback=engine.on_graph_drop,
@@ -154,7 +164,7 @@ def build_canvas(
                     with dpg.node_editor(
                         tag=NODE_EDITOR,
                         minimap=True,
-                        minimap_location=dpg.mvNodeMiniMap_Location_BottomRight,
+                        minimap_location=MINIMAP_LOCATION,
                     ):
                         dpg.add_node(tag=REF_NODE, label="", show=False)
                         dpg.bind_item_theme(REF_NODE, ref_theme)
@@ -162,7 +172,7 @@ def build_canvas(
                 with dpg.child_window(
                     tag=SUPERVISOR_PANEL_TAG,
                     width=SUPERVISOR_WIDTH,
-                    border=True,
+                    border=False,
                     no_scrollbar=True,
                 ):
                     dpg.add_button(
@@ -178,31 +188,39 @@ def build_canvas(
                         border=False,
                         no_scrollbar=False,
                     )
+        dpg.add_separator()
+        with dpg.group(horizontal=True, tag=BOTTOM_BAR_TAG):
+            dpg.add_spacer(width=1)
 
     viewport_kwargs: dict[str, object] = {}
     if viewport_pos is not None:
         viewport_kwargs = {"x_pos": int(viewport_pos[0]), "y_pos": int(viewport_pos[1])}
-    elif not _viewport_decorated():
-        # DPG defaults to (250, 250); that leaves a black Xvfb frame in noVNC.
+    elif engine.fill_display:
         viewport_kwargs = {"x_pos": 0, "y_pos": 0}
     dpg.create_viewport(
-        title="MegaDesk Canvas",
+        title="MEGADESK  ·  infinite canvas",
         width=width,
         height=height,
-        decorated=_viewport_decorated(),
+        decorated=not engine.fill_display and _viewport_decorated(),
         **viewport_kwargs,
     )
     dpg.setup_dearpygui()
     dpg.show_viewport()
-    if viewport_pos is None and not _viewport_decorated():
-        maximize = getattr(dpg, "maximize_viewport", None)
-        if callable(maximize):
-            maximize()
+    if engine.fill_display:
+        dpg.set_viewport_pos([0, 0])
+        engine.display_size = (width, height)
     dpg.set_primary_window(GRAPH_WINDOW, True)
 
     engine.build_sidebar()
     if graph_bar:
         build_graph_bar(engine, GRAPH_BAR_TAG)
+    if dpg.does_item_exist(BOTTOM_BAR_TAG):
+        dpg.add_spacer(width=24, parent=BOTTOM_BAR_TAG)
+        dpg.add_text(
+            "del cut node  ·  drag catalog onto the graph  ·  middle-drag pan",
+            parent=BOTTOM_BAR_TAG,
+            color=HINT,
+        )
     if supervisor_panel:
         engine.on_member_selected = show_logs_for_canvas_node
         build_supervisor_panel(SUPERVISOR_BODY_TAG)
@@ -227,26 +245,8 @@ def _env_flag(name: str, default: bool) -> bool:
     return default
 
 
-def _env_dim(name: str, default: int) -> int:
-    raw = (os.environ.get(name) or "").strip()
-    if not raw:
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        return default
-    return value if value >= 640 else default
-
-
-def _viewport_size() -> tuple[int, int]:
-    """Viewport size. Container sets MEGADESK_VIEWPORT_WIDTH / HEIGHT to match Xvfb."""
-    return _env_dim("MEGADESK_VIEWPORT_WIDTH", 1280), _env_dim(
-        "MEGADESK_VIEWPORT_HEIGHT", 800
-    )
-
-
 def _viewport_decorated() -> bool:
-    """OS window chrome. The noVNC framebuffer sets MEGADESK_VIEWPORT_DECORATED=0."""
+    """OS window chrome. Selkies / Xvfb sets MEGADESK_VIEWPORT_DECORATED=0."""
     return _env_flag("MEGADESK_VIEWPORT_DECORATED", True)
 
 
@@ -296,7 +296,7 @@ def main() -> None:
         # Start empty rather than not at all: the graph bar can pick another file.
         log.error("Graph %s not loaded: %s", model.path, exc)
 
-    width, height = _viewport_size()
+    width, height = display.viewport_size()
     engine = build_canvas(model, width=width, height=height)
 
     # Xvfb has no vsync; the container sets MEGADESK_FRAME_PACE_MS so software
@@ -313,8 +313,11 @@ def main() -> None:
         if pace:
             time.sleep(pace)
 
+    if engine.graph_bar is not None:
+        engine.graph_bar.shutdown()
     model.save()
     frame_pump.reset()
+    theme.reset_node_themes()
     dpg.destroy_context()
 
 

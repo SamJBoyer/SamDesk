@@ -57,7 +57,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 ## Containers
 
-`docker compose up --build` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through noVNC at [http://127.0.0.1:6080](http://127.0.0.1:6080). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+`docker compose up --build` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
 
 ## Scripts (`scripts/`)
 
@@ -66,5 +66,5 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 - `master_refresh.py` — down_nodes → refresh_contracts → refresh_nodes.
 - `down_nodes.py` — stops live Supervisor and managed BEs so locks do not interfere with local work.
 - `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
-- `stop_redis.py` — removes Redis containers without `compose down` of Canvas / noVNC.
+- `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `push_dev_local.sh` — pushes local `dev` to `origin/dev`, the branch factories start work from.

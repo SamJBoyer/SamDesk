@@ -15,6 +15,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import coerce_parameters, frame_pump
+from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -37,10 +38,10 @@ DEFAULT_WIDTH = 560
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * ROW_H + 10
 MAX_DEPTH_LIMIT = 20
 
-COLOR_OK = (80, 200, 80, 255)
-COLOR_ERR = (220, 70, 70, 255)
-COLOR_DIM = (140, 140, 140, 255)
-COLOR_INFO = (70, 140, 230, 255)
+COLOR_OK = STATUS_LIVE
+COLOR_ERR = STATUS_WARN
+COLOR_DIM = MUTED
+COLOR_INFO = SIGNAL
 
 # Keep live instances alive while their embed windows exist.
 _LIVE: dict[str, "PRManager"] = {}
@@ -227,7 +228,7 @@ class PRManager:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _poll_loop(self) -> None:
         last_list = 0.0
@@ -254,7 +255,7 @@ class PRManager:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 continue
 
@@ -570,7 +571,7 @@ class PRManager:
                 )
 
             dpg.add_text(
-                "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                "Idle", tag=self._tag("status_text"), color=MUTED
             )
             dpg.add_child_window(
                 tag=self._tag("issue_scroll"),

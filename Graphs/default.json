@@ -6,8 +6,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        688.0,
-        304.0
+        597.0,
+        10.0
       ],
       "parameters": {},
       "data": {
@@ -22,8 +22,8 @@
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
-        678.0,
-        -135.0
+        598.0,
+        -190.0
       ],
       "parameters": {},
       "data": {
@@ -38,14 +38,30 @@
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
-        1618.0,
-        431.0
+        1064.0,
+        18.0
       ],
       "parameters": {},
       "data": {
         "width": 560.0,
         "height": 160.0,
         "node_name": "pr_manager"
+      }
+    },
+    "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
+      "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+      "type": "megadesk",
+      "nickname": "cloud_factory",
+      "node_name": "cloud_factory",
+      "position": [
+        600.0,
+        468.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 420.0,
+        "height": 160.0,
+        "node_name": "cloud_factory"
       }
     }
   }

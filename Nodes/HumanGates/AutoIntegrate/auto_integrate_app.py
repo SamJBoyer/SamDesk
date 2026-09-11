@@ -23,6 +23,14 @@ from megadesk_contracts import (
     resolve_ephemeral_db,
     resolve_redis_url,
 )
+from megadesk_contracts.chrome import (
+    BUTTON,
+    MUTED,
+    PAPER,
+    SIGNAL,
+    STATUS_LIVE,
+    STATUS_WARN,
+)
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -52,10 +60,10 @@ DEFAULT_WIDTH = 520
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * ROW_H + 10
 MAX_DEPTH_LIMIT = 20
 
-COLOR_GREEN = (80, 200, 80, 255)
-COLOR_RED = (220, 70, 70, 255)
-COLOR_BLUE = (70, 140, 230, 255)
-COLOR_DIM = (90, 90, 90, 255)
+COLOR_GREEN = STATUS_LIVE
+COLOR_RED = STATUS_WARN
+COLOR_BLUE = SIGNAL
+COLOR_DIM = MUTED
 
 FIX_INSTRUCTIONS = """Pull request #{pr} on branch `{branch}` no longer merges into `{base}`.
 
@@ -137,11 +145,11 @@ class AutoIntegrate:
         if not dpg.does_item_exist(theme_tag):
             with dpg.theme(tag=theme_tag):
                 with dpg.theme_component(dpg.mvButton):
-                    dpg.add_theme_color(dpg.mvThemeCol_Button, (210, 215, 225, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (190, 198, 210, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (175, 185, 200, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, (30, 32, 38, 255))
-                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 3)
 
         with dpg.group(parent=parent):
@@ -174,7 +182,7 @@ class AutoIntegrate:
                 )
 
             dpg.add_text(
-                "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                "Idle", tag=self._tag("status_text"), color=MUTED
             )
             dpg.add_child_window(
                 tag=self._tag("issue_scroll"),
@@ -232,7 +240,7 @@ class AutoIntegrate:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _drop_row(self, rid: int) -> None:
         tag = self._tag(f"issue_row_{rid}")
@@ -261,7 +269,7 @@ class AutoIntegrate:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue

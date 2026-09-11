@@ -11,13 +11,14 @@ MegaDesk-Canvas/
     display_engine.py      # Catalog drop, node_editor, Delete, BE launch on drop
     megadesk_member.py     # native dpg.node host around FeSpec.build
     graph_model.py         # Graphs/*.json load/save; GraphError
-    graph_bar.py           # pick / save / save-as / Capture / delete
+    graph_bar.py           # HUD: pick / save / save-as / capture / delete
     megadesk_registry.py   # in-process FE catalog
+    theme.py / display.py / fonts.py
     icons.py
   supervisor/              # Canvas-owned BE (`python -m supervisor`) + collapsible panel
 ```
 
-`build_canvas(model, …)` is the construction seam shared by `main()` and the integration harness. `main()` sets `MEGADESK_CANVAS_ROOT`; unless `DEV_FLUSH_MODE` is explicitly off (`0` / `false` / `no` / `off`, case-insensitive; default on) it FLUSHDB's live Redis DB 0 then DB 1 (`flush_live_redis_pair`) so the new supervisor recreates consumer groups and hashes on a fresh pair; then starts Supervisor, loads the graph (empty board on `GraphError`), runs the loop, then `model.save()` and `frame_pump.reset()`. Disable with `set DEV_FLUSH_MODE=0` (Windows) or `export DEV_FLUSH_MODE=0` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. `python -m supervisor` alone does not flush. `MEGADESK_VIEWPORT_WIDTH` / `MEGADESK_VIEWPORT_HEIGHT` size the GLFW window (defaults 1280×800); `MEGADESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and maximizes so the noVNC framebuffer can fill. Operator desktop: [`Docs/container.md`](../../Docs/container.md).
+`build_canvas(model, …)` is the construction seam shared by `main()` and the integration harness. `main()` sets `MEGADESK_CANVAS_ROOT`; unless `DEV_FLUSH_MODE` is explicitly off (`0` / `false` / `no` / `off`, case-insensitive; default on) it FLUSHDB's live Redis DB 0 then DB 1 (`flush_live_redis_pair`) so the new supervisor recreates consumer groups and hashes on a fresh pair; then starts Supervisor, loads the graph (empty board on `GraphError`), runs the loop, then `model.save()` and `frame_pump.reset()`. Disable with `set DEV_FLUSH_MODE=0` (Windows) or `export DEV_FLUSH_MODE=0` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. `python -m supervisor` alone does not flush. Viewport size prefers the live X display (`xdpyinfo`), then `MEGADESK_SCREEN` / `MEGADESK_VIEWPORT_WIDTH` × `HEIGHT` (defaults 1280×800). `MEGADESK_FILL_DISPLAY=1` or `MEGADESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and sizes it to the framebuffer so Selkies has no letterbox (`maximize_viewport` is a no-op without a window manager). Visual language: [`docs/STYLE.md`](STYLE.md). Operator desktop: [`Docs/container.md`](../../Docs/container.md).
 
 Boot opens the last graph recorded in `Graphs/CURRENT` when that file still points at a valid graph; otherwise `Graphs/default.json`. Switching or Save As updates the pointer.
 
@@ -26,7 +27,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | Tag | Role |
 | --- | --- |
 | `graph_window` | Primary window (no title bar) |
-| `graph_bar` | 32px bar above Catalog + editor |
+| `graph_bar` | HUD: brand, LIVE, graph combo, save / capture / delete |
 | `canvas_body` | Horizontal row: Catalog + editor + Supervisor |
 | `catalog_sidebar` | Left Catalog pane; collapsible |
 | `catalog_sidebar::toggle` | Collapse / expand Catalog |
@@ -37,6 +38,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `supervisor_panel_window` | Right Supervisor pane; collapsible (not a Catalog entry) |
 | `supervisor_panel_window::toggle` | Collapse / expand Supervisor |
 | `supervisor_panel_window::body` | Supervisor tab contents |
-| `supervisor_panel_window::tabs` | Nodes / Logs tab bar |
+| `supervisor_panel_window::tabs` | nodes / logs tab bar |
+| `bottom_bar` | Status strip + keymap |
 
 Hosted FE tags: `megadesk::{member_id}` (the `dpg.node`) and `megadesk::{member_id}::content` (`tag_prefix` passed to `FeSpec.build`).

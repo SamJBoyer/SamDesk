@@ -19,7 +19,7 @@ python main.py
 
 See [`Docs/node_protocol.md`](../Docs/node_protocol.md) for the node protocol
 (`MegaDesk.nodes` / `FeSpec` / `BeSpec` / graph hosting).
-Package layout and DPG chrome: [`docs/canvas.md`](docs/canvas.md).
+Package layout, DPG chrome, and visual language: [`docs/canvas.md`](docs/canvas.md), [`docs/STYLE.md`](docs/STYLE.md).
 Shared importable APIs live in the `megadesk-contracts` package (`MegaDesk-Contracts/`).
 Supervisor Redis packages: [`MegaDesk-Contracts/redis/supervisor.md`](../MegaDesk-Contracts/redis/supervisor.md).
 Graphs live under `Graphs/` (default `default.json`); the graph bar loads any `.json`.

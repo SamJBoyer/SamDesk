@@ -8,8 +8,10 @@ from typing import Any, Mapping, Optional
 from uuid import uuid4
 
 import dearpygui.dearpygui as dpg
-
 from megadesk_contracts import FeSpec, normalize_parameters
+from megadesk_contracts.chrome import MUTED, STATUS_WARN, costume_for
+
+from engine.theme import node_theme_for
 
 log = logging.getLogger("megadesk.canvas")
 
@@ -200,17 +202,18 @@ class MegaDeskMember:
         self.width = float(width)
         self.height = float(height)
 
-        label = self.nickname or self.name
+        costume = costume_for(self.name)
         pos = [float(self.position[0]), float(self.position[1])]
 
-        with dpg.node(label=label, pos=pos, tag=tag, parent=parent):
+        with dpg.node(label=costume.title, pos=pos, tag=tag, parent=parent):
+            dpg.bind_item_theme(tag, node_theme_for(self.name))
             with dpg.node_attribute(attribute_type=dpg.mvNode_Attr_Static):
                 with dpg.group(horizontal=True):
-                    dpg.add_text(label, color=(40, 45, 55, 255))
+                    dpg.add_text(costume.caption, color=MUTED)
                     dpg.add_spacer(width=8)
                     dpg.add_button(
-                        label="x",
-                        width=22,
+                        label="cut",
+                        width=36,
                         height=18,
                         callback=lambda: self._on_close_clicked(),
                         tag=f"{tag}::close",
@@ -245,13 +248,13 @@ class MegaDeskMember:
                         f"FE build failed: {exc}",
                         parent=content,
                         wrap=max(120, width - 20),
-                        color=(200, 60, 60, 255),
+                        color=STATUS_WARN,
                     )
                     dpg.add_text(
                         traceback.format_exc()[-1500:],
                         parent=content,
                         wrap=max(120, width - 20),
-                        color=(120, 120, 130, 255),
+                        color=MUTED,
                     )
                 except Exception:
                     destroy_hosted_node(tag)

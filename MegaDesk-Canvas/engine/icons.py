@@ -1,7 +1,7 @@
 """Icon textures for the Catalog panel.
 
 Every catalog FE entry gets a Dear PyGui texture. If the icon path is empty
-or does not resolve to a loadable image file, a solid black square is used.
+or does not resolve to a loadable image file, a solid ink-navy square is used.
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ def _ensure_registry() -> None:
         dpg.add_texture_registry(tag=_REGISTRY_TAG)
 
 
-def _black_square_data(size: int = ICON_PX) -> list[float]:
-    # RGBA floats in [0, 1] — solid black, fully opaque.
-    pixel = (0.0, 0.0, 0.0, 1.0)
+def _ink_square_data(size: int = ICON_PX) -> list[float]:
+    # RGBA floats in [0, 1] — lifted navy so a missing icon still reads on INK.
+    pixel = (28.0 / 255.0, 34.0 / 255.0, 48.0 / 255.0, 1.0)
     out: list[float] = []
     for _ in range(size * size):
         out.extend(pixel)
@@ -39,7 +39,7 @@ def _ensure_default_texture() -> int | str:
     dpg.add_static_texture(
         ICON_PX,
         ICON_PX,
-        _black_square_data(ICON_PX),
+        _ink_square_data(ICON_PX),
         tag=_DEFAULT_TAG,
         parent=_REGISTRY_TAG,
     )
@@ -48,7 +48,7 @@ def _ensure_default_texture() -> int | str:
 
 
 def get_icon_texture_for_path(path: str | None, *, tag_suffix: str) -> int | str:
-    """Return a texture for an image path (cached; falls back to black square)."""
+    """Return a texture for an image path (cached; falls back to ink square)."""
     cache_key = path or "__default__"
     existing = _CACHE.get(cache_key)
     if existing is not None and dpg.does_item_exist(existing):
@@ -67,7 +67,7 @@ def get_icon_texture_for_path(path: str | None, *, tag_suffix: str) -> int | str
         width, height, _channels, data = dpg.load_image(path)
     except Exception:
         logger.warning(
-            "Failed to load icon %r (%s); using default black square",
+            "Failed to load icon %r (%s); using default ink square",
             path,
             tag_suffix,
         )

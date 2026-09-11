@@ -78,5 +78,8 @@ SMOKETESTREPO/
 # Integration-test screenshots and failure artifacts
 tests/_artifacts/
 
+# Selkies/layout preview captures
+preview/
+
 # Docker / local runtime leftovers
 .docker/

@@ -17,7 +17,7 @@ CONTAINERS = ("megadesk-redis", "megadesk-redis-insight")
 
 def main() -> int:
     if COMPOSE_FILE.is_file():
-        # Only the redis service — never `compose down` the Canvas / noVNC stack.
+        # Only the redis service — never `compose down` the Canvas / Selkies stack.
         # redis-insight is profile-gated; the named-container fallback below
         # removes it when it exists.
         subprocess.run(

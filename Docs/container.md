@@ -2,7 +2,8 @@
 
 MegaDesk's native home is Windows plus the `MEGADESK` conda env. This stack
 runs the same Canvas (Dear PyGui) and Redis pair inside Docker and publishes
-the desktop through **noVNC** (VNC over a websocket) so a browser can drive it.
+the desktop through **Selkies** (WebRTC, with a websocket fallback) so a
+browser can drive it.
 
 MachineFactory sandboxes (`.cursor/Dockerfile`, `Nodes/Factory/MachineFactory/Dockerfile`)
 are separate images. Do not mix their build contexts or users with this one.
@@ -15,9 +16,9 @@ From the worktree root, with Docker Desktop running:
 docker compose up --build
 ```
 
-Then open [http://127.0.0.1:6080](http://127.0.0.1:6080). The page autoconnects
-and stretches the Canvas framebuffer to fill the browser window, mapping
-pointer coordinates on the same X/Y scales.
+Then open [http://127.0.0.1:8082](http://127.0.0.1:8082). Selkies streams the
+Xvfb framebuffer. The Canvas viewport is undecorated and sized to the display
+so the graph fills the frame (no window manager — `maximize` is a no-op).
 
 Stop with `Ctrl+C` in that terminal, or `docker compose down`.
 
@@ -39,13 +40,23 @@ auto-provision), remove it once before the first compose up:
 docker rm -f megadesk-redis
 ```
 
+Score whether the stream fills the display (after the stack is up):
+
+```bash
+python scripts/preview.py
+```
+
+That writes `preview/preview.png` and `preview/preview.json`. Exit `0` means
+aligned (no true-black letterbox).
+
 ## Ports
 
 All publishes bind **loopback only**, same rule as Supervisor auto-provision.
 
 | Port | Service |
 |------|---------|
-| `127.0.0.1:6080` | noVNC (browser) |
+| `127.0.0.1:8082` | Selkies (browser) |
+| `127.0.0.1:59000` | Selkies WebRTC ICE mux (UDP + TCP) |
 | `127.0.0.1:6379` | Redis (host clients: `REDIS_URL=redis://127.0.0.1:6379/0`) |
 | `127.0.0.1:5540` | Redis Insight, opt-in: `docker compose --profile insight up` |
 
@@ -53,7 +64,7 @@ Inside the Canvas container, `REDIS_URL` is `redis://redis:6379/0` (compose
 DNS). Do not point that container at `127.0.0.1` — that is its own loopback,
 not the Redis service.
 
-Raw VNC (`5900`) stays inside the Canvas container; only websockify is published.
+Selkies listens on container port `8080`; compose maps it to host `8082`.
 
 ## Volumes
 
@@ -69,12 +80,15 @@ what `scripts/refresh_nodes.py` / `refresh_contracts.py` do on the host.
 
 Compose interpolates a worktree `.env` if present (see `.env.example`). Useful
 keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE`,
-`SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080),
-`VNC_PASSWORD` (blank = no VNC password, local loopback only).
+`SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080).
 
-The Canvas container sets `MEGADESK_VIEWPORT_DECORATED=0` so the GLFW window
-fills the framebuffer under the window manager, and `MEGADESK_FRAME_PACE_MS=33`
-because Xvfb has no vsync.
+The Canvas container sets `MEGADESK_FILL_DISPLAY=1` and
+`MEGADESK_VIEWPORT_DECORATED=0` so the GLFW window fills the framebuffer, and
+`MEGADESK_FRAME_PACE_MS=33` because Xvfb has no vsync. Selkies resize
+(`SELKIES_ENABLE_RESIZE`) updates Xvfb via RandR; the canvas follows that size.
+
+Selkies runs in a Python 3.12 venv (`/opt/selkies-venv`) because its encoder
+wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
 
 ## What this does not do
 
