@@ -51,20 +51,19 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Environment
 
-Project env is the conda env `MEGADESK` (Python 3.13, at `anaconda3/envs/MEGADESK`) with all packages pip-installed `-e`. `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal (PowerShell, Command Prompt, Git Bash) — new terminals start with `(MEGADESK)` already active. To activate it manually elsewhere: `conda activate MEGADESK`. To reinstall all Nodes from scratch, run `python scripts/refresh_nodes.py` from the MEGADESK env.
+Project env for pytest / Cloud Agents is the conda env `MEGADESK` (Python 3.13). `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal. Operator Canvas is Docker, not that host env — rebuild with `python scripts/up.py`.
 
 Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `localhost` — Docker Redis binds IPv4 only and `localhost` often resolves to `::1` first, adding ~2s per client connect. Set `DEV_FLUSH_MODE=0` to skip flushing Redis on every canvas boot when you do not need a clean database.
 
 ## Containers
 
-`docker compose up --build` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+`python scripts/up.py` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
 
 ## Scripts (`scripts/`)
 
-- `refresh_nodes.py` — uninstalls every node under `Nodes/` (at any depth) from `MEGADESK` and reinstalls it editable, then verifies entry-point discovery.
-- `refresh_contracts.py` — reinstalls megadesk-contracts and megadesk-canvas.
-- `master_refresh.py` — down_nodes → refresh_contracts → refresh_nodes.
-- `down_nodes.py` — stops live Supervisor and managed BEs so locks do not interfere with local work.
+- `up.py` — `docker compose up --build -d` (Canvas + Redis + Selkies).
+- `down.py` — `docker compose down`.
 - `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
 - `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
-- `push_dev_local.sh` — pushes local `dev` to `origin/dev`, the branch factories start work from.
+- `preview.py` — capture/score the Selkies framebuffer.
+- `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.

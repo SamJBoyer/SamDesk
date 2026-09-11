@@ -12,14 +12,14 @@ are separate images. Do not mix their build contexts or users with this one.
 From the worktree root, with Docker Desktop running:
 
 ```bash
-docker compose up --build
+python scripts/up.py
 ```
 
 Then open [http://127.0.0.1:8082](http://127.0.0.1:8082). Selkies streams the
 Xvfb framebuffer. The Canvas viewport is undecorated and sized to the display
 so the graph fills the frame (no window manager — `maximize` is a no-op).
 
-Stop with `Ctrl+C` in that terminal, or `docker compose down`.
+Stop with `python scripts/down.py`.
 
 Redis-only (no Canvas / Selkies):
 
@@ -70,10 +70,8 @@ Selkies listens on container port `8080`; compose maps it to host `8082`.
 session transcripts survive container recreation. `Logs/CURRENT` is the live
 session pointer for a live run.
 
-Code changes require `docker compose build` (packages are editable-installed
-at image build). Reinstall after node/contracts packaging changes is already
-what `scripts/refresh_nodes.py` / `refresh_contracts.py` do in this worktree
-before `docker compose build`.
+Code changes require `python scripts/up.py` (compose `--build`). Packages are
+editable-installed in the image at build, not on the host.
 
 ## Environment
 

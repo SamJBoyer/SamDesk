@@ -3,8 +3,7 @@
 # Bakes the official host env: conda MEGADESK (Python 3.13), native Redis,
 # and the X11/OpenGL stack Dear PyGui needs so `import dearpygui` works.
 # Editable packages are NOT installed here — Cursor clones the commit, then
-# `.cursor/install.sh` runs refresh_contracts / refresh_nodes against that
-# worktree.
+# `.cursor/install.sh` pip install -e this worktree.
 #
 # Do not COPY the repo; Cursor owns /workspace.
 
@@ -62,8 +61,7 @@ RUN id -u ubuntu >/dev/null 2>&1 || useradd -m -s /bin/bash ubuntu \
     && echo "ubuntu ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu \
     && chmod 0440 /etc/sudoers.d/ubuntu
 
-# Miniforge at /opt/conda so refresh_nodes.py / refresh_contracts.py find
-# MEGADESK without depending on $HOME (they already search this path).
+# Miniforge at /opt/conda so MEGADESK does not depend on $HOME.
 RUN curl -fsSL -o /tmp/miniforge.sh \
         "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh" \
     && bash /tmp/miniforge.sh -b -p "${CONDA_DIR}" \

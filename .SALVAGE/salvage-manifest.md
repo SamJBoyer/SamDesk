@@ -41,7 +41,7 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 - **Identity / path**: `MegaDesk-Canvas/supervisor/` — `__main__.py` (`python -m supervisor` / console script `megadesk-supervisor`), `engine.py` (`ExecutionEngine`), `stream_server.py`, `process_registry.py`, `redis_provision.py`. Canvas infrastructure, not a Catalog / `MegaDesk.nodes` entry.
 - **Responsibility**: Singleton BE that consumes launch/kill streams, `Popen`s `BeSpec.argv`, tees stdout/stderr into `Logs/{session}/{endpoint}.md`, writes `RUNNINGNODES:<unique_id>`, reaps, and may Docker-provision loopback Redis.
 - **Inbound / outbound**:
-  - Inbound: canvas boot (`ensure_supervisor_running`), operator panel Start, `scripts/down_nodes.py` (kill path).
+  - Inbound: canvas boot (`ensure_supervisor_running`), operator panel Start, `scripts/down.py` (compose down).
   - Outbound: `discover_backends` / `get_backend`, `NodeRuntime` heartbeat/shutdown keys, log session, Redis pair, `subprocess.Popen`. Launched BEs get `MEGADESK_UNIQUE_ID`, `MEGADESK_NODE`, `MEGADESK_LOG_PATH`, `MEGADESK_PARAMETERS`.
 - **Coupling notes**: Redis provision lives here (`REDIS_CONTAINER`, loopback bind, optional Insight). Singleton `SUPERVISOR:SINGLETON` and TTL heartbeat `SUPERVISOR:ALIVE` (~5s) on DB 1. Consumer group `"supervisor"` on launch/kill streams. Process identity: Supervisor records `Popen.pid`; heartbeat pid is the node’s `os.getpid()` — trusted when they differ. `ensure_supervisor_running` lives in **contracts**, not this package, and spawns `python -m supervisor` with cwd from `resolve_canvas_root()`. Layout probe: a canvas is a directory with `supervisor/` and `main.py`.
 - **Seams**:
@@ -56,7 +56,7 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 - **Identity / path**: `MegaDesk-Contracts/megadesk_contracts/supervisor_client.py`; docs `MegaDesk-Contracts/redis/README.md`, `redis/supervisor.md`.
 - **Responsibility**: One Redis **pair** per MegaDesk process (ephemeral streams, persistent hashes), plus the client that writes Supervisor streams and the helper that boots the Supervisor BE.
 - **Inbound / outbound**:
-  - Inbound: canvas, Supervisor BE, every Redis-speaking node, pytest (`conftest` forces DBs 14/15), `scripts/down_nodes.py`.
+  - Inbound: canvas, Supervisor BE, every Redis-speaking node, pytest (`conftest` forces DBs 14/15), `scripts/down.py`.
   - Outbound: `redis` package, `subprocess` for `ensure_supervisor_running`, lazy imports of `parameters`, `node_runtime`, `paths`, `log_session`.
 - **Coupling notes**: **God file.** Mixes URL/pair helpers (`REDIS_URL`, `resolve_redis_pair`, `redis_connect`), Supervisor stream **names**, `SupervisorClient`, live-pair `flush_live_redis_pair`, and spawning the canvas Supervisor. Config/env: `REDIS_URL` (default `redis://127.0.0.1:6379/0`), `MEGADESK_FACTORY_REDIS_URL`, `DEV_FLUSH_MODE` (default on for canvas boot). Live pair is always `(0, 1)`; pytest owns `(14, 15)` and must never be handed live 0/1. Windows `localhost` → `::1` timeout is a documented footgun. `ensure_supervisor_running` is a reverse dependency: contracts starts a module that lives in `megadesk-canvas`. Cyclic import with `node_runtime` (runtime imports this module; this module lazy-imports runtime).
 - **Seams**:
@@ -172,7 +172,7 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 
 - **Identity / path**: `MegaDesk-Contracts/megadesk_contracts/node_runtime.py` (+ `node_logging.py` for stdout config).
 - **Responsibility**: Every Python BE heartbeats `NODEHB:<unique_id>` (~5s, TTL ~15s) and exits when `NODE:SHUTDOWN` / `NODE:SHUTDOWN:<unique_id>` is `1` or Redis is gone.
-- **Inbound / outbound**: Inbound CloudFactory `__main__` (`NodeRuntime.from_env`), Supervisor reaper/`is_reported_node_alive`, `scripts/down_nodes.py`. Outbound: persistent Redis via `supervisor_client.redis_connect`. Process-global `_CURRENT`.
+- **Inbound / outbound**: Inbound CloudFactory `__main__` (`NodeRuntime.from_env`), Supervisor reaper/`is_reported_node_alive`. Outbound: persistent Redis via `supervisor_client.redis_connect`. Process-global `_CURRENT`.
 - **Coupling notes**: Env `MEGADESK_UNIQUE_ID`, `MEGADESK_NODE`, `MEGADESK_LOG_PATH`. Cycle with `supervisor_client`. Losing Redis is an informal kill-all.
 - **Seams**:
   - **Heartbeat hash + shutdown keys** (event / message + process / service). Separable as a sidecar contract any BE can wrap `main` with.
@@ -260,9 +260,9 @@ Pinch points, cycles, god objects / shared state:
 - **`supervisor_client.py` is a god file** (URL pair + Supervisor keys + client + flush + spawn `python -m supervisor`).
 - **`frame_pump` is a process-global singleton.** Same for catalog `_FRONTENDS`, `NodeRuntime._CURRENT`, and each FE’s `_LIVE` dict.
 - **Cycles / reverse deps:** `node_runtime` ↔ `supervisor_client`; `paths.resolve_canvas_root` may `import supervisor` (contracts → canvas); `testing.harness` imports canvas `main`/`engine` (contracts → canvas at test time); `ensure_supervisor_running` (contracts) Popen’s the canvas Supervisor package.
-- **Host layout is assumed:** worktree contains `MegaDesk-Canvas/`, `Nodes/`, `Logs/`, `Graphs/`. GraphModel and `paths.py` both walk that shape. Discovery requires editable installs (`scripts/refresh_nodes.py`).
+- **Host layout is assumed:** worktree contains `MegaDesk-Canvas/`, `Nodes/`, `Logs/`, `Graphs/`. GraphModel and `paths.py` both walk that shape. Discovery requires editable installs in the operator image (`docker/Dockerfile`) and Cloud Agent (`.cursor/install.sh`).
 - **Three GitHub URL parsers** (`human_gate.parse_github_repo`, `repo.parse_github_clone_url`, `CloudFactoryManager.runtime.canonical_github_repo`) — overlapping, not a shared SEAM.
 - **No production import cycle among nodes.** HumanGates/ and Factory/ are grouping folders only. WorkDispatcher / AutoIntegrate / PRManager share `human_gate` and similar list-UI patterns, not a common widget module.
 - **Not a SEAM:** `DisplayEngine` is the canvas god object (drop, delete, launch, catalog, selection). Treat it as the host, not a cut line.
 
-Ops around the product (not FUNCTIONAL_MODULEs): `scripts/` (refresh / down / Redis compose helpers), `docker-compose.yml` + `docker/Dockerfile` (operator desktop via noVNC), `.cursor/Dockerfile` (Cloud agent image). Proof for compose bind/loopback: `tests/test_docker_stack.py`.
+Ops around the product (not FUNCTIONAL_MODULEs): `scripts/` (`up.py` / `down.py` / Redis compose helpers), `docker-compose.yml` + `docker/Dockerfile` (operator desktop via Selkies), `.cursor/Dockerfile` (Cloud agent image). Proof for compose bind/loopback: `tests/test_docker_stack.py`.

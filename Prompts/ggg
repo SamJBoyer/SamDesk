@@ -4,7 +4,8 @@ worries of deconfliction. If we're testing MegaDesk we are not using it, so we d
 2 channels. 
 
 we have scripts/ that we used when we ran MegaDesk on host. Now that we use the
-container, do we need these scripts still? 
+container, do we need these scripts still? I've seen agents install 
+code to the host machine, run tests on host, etc. 
 
 
 We need to re-add connections, which are currently implemented from Aether_canvas, but are 

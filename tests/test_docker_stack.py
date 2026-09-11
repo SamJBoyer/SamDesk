@@ -11,6 +11,8 @@ ENTRYPOINT = (ROOT / "docker" / "entrypoint.py").read_text(encoding="utf-8")
 CANVAS_MAIN = (ROOT / "MegaDesk-Canvas" / "main.py").read_text(encoding="utf-8")
 START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
 STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
+UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
+DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
 
 
 def test_compose_runs_canvas_and_redis() -> None:
@@ -43,7 +45,9 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "openbox" not in DOCKERFILE
     assert "docker.sock" not in DOCKERFILE
     assert "privileged" not in DOCKERFILE.lower()
-    assert "refresh_nodes.py" in DOCKERFILE
+    assert "pip install -e /workspace/MegaDesk-Contracts" in DOCKERFILE
+    assert "pip install -e /workspace/MegaDesk-Canvas" in DOCKERFILE
+    assert "Nodes/Factory/CloudFactory[canvas]" in DOCKERFILE
     assert "EXPOSE 8080 59000" in DOCKERFILE
 
 
@@ -79,3 +83,11 @@ def test_redis_scripts_target_compose_redis_only() -> None:
     assert "docker-compose.yml" in STOP_REDIS
     assert '"rm", "-sf", "redis"' in STOP_REDIS
     assert '["docker", "compose", "-f", str(COMPOSE_FILE), "down"]' not in STOP_REDIS
+
+
+def test_stack_helpers_target_compose() -> None:
+    assert "docker-compose.yml" in UP
+    assert '"up", "--build", "-d"' in UP
+    assert "docker-compose.yml" in DOWN
+    assert '"down"' in DOWN
+    assert "taskkill" not in DOWN

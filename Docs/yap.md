@@ -55,10 +55,10 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Environment
 
-Project env is the conda env `MEGADESK` (Python 3.13, at `anaconda3/envs/MEGADESK`) with all packages pip-installed `-e`. `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal (PowerShell, Command Prompt, Git Bash) — new terminals start with `(MEGADESK)` already active. To activate it manually elsewhere: `conda activate MEGADESK`. To reinstall all Nodes from scratch, run `python scripts/refresh_nodes.py` from the MEGADESK env.
+Project env for pytest / Cloud Agents is the conda env `MEGADESK` (Python 3.13). Operator Canvas is Docker — rebuild with `python scripts/up.py`.
 
 ## Scripts (`scripts/`)
 
-- `refresh_nodes.py` — uninstalls every node under `Nodes/` (at any depth) from `MEGADESK` and reinstalls it editable, then verifies entry-point discovery. `scripts/refresh_nodes` is a thin wrapper that execs the same file.
-- `down_nodes.py` — stops live Supervisor and managed BEs so locks do not interfere with local work.
-- `push_dev_local.sh` — pushes local `dev` to `origin/dev`, the branch factories start work from.
+- `up.py` — `docker compose up --build -d` (Canvas + Redis + Selkies).
+- `down.py` — `docker compose down`.
+- `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.

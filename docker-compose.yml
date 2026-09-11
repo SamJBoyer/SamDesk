@@ -1,6 +1,6 @@
 # MegaDesk operator stack: Redis + Canvas desktop via Selkies.
 #
-#   docker compose up --build
+#   python scripts/up.py
 #   http://127.0.0.1:8082
 #
 # Redis-only (no Canvas / Selkies):

@@ -119,8 +119,13 @@ if ! grep -q 'DISPLAY=' "${HOME}/.bashrc" 2>/dev/null; then
   printf 'export DISPLAY="${DISPLAY:-:99}"\n' >> "${HOME}/.bashrc"
 fi
 
-python "${ROOT}/scripts/refresh_contracts.py"
-python "${ROOT}/scripts/refresh_nodes.py"
+python -m pip install -e "${ROOT}/MegaDesk-Contracts"
+python -m pip install -e "${ROOT}/MegaDesk-Canvas"
+python -m pip install -e "${ROOT}/Nodes/HumanGates/WorkDispatcher"
+python -m pip install -e "${ROOT}/Nodes/HumanGates/AutoIntegrate"
+python -m pip install -e "${ROOT}/Nodes/PRManager"
+python -m pip install -e "${ROOT}/Nodes/Factory/CloudFactory[canvas]"
+python -m pip install -e "${ROOT}/Nodes/Demo"
 python -m pip install -r "${ROOT}/requirements-dev.txt"
 
 echo "==> cloud install complete ($(python -V) via ${ENV_NAME})"

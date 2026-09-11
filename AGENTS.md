@@ -7,34 +7,24 @@ custom agentic workflows.
 
 Read /Docs and Docs/glossary for information about specific terms. For how Nodes are discovered, hosted, and launched (FE/BE), read Docs/node_protocol.md — it is the single authority. Canvas-package layout and DPG chrome: MegaDesk-Canvas/docs/canvas.md.
 
-Always use the **MEGADESK** conda environment (`conda activate MEGADESK`). Do not run MegaDesk, pytest, or pip against any other interpreter.
+Always use the **MEGADESK** conda environment for pytest (`conda activate MEGADESK`). Do not run pytest or pip against any other interpreter. Operator Canvas is Docker, not a host process.
 
 Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis. Do not add pytest-xdist.
 
-Operator desktop in Docker: `docker compose up --build` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`.
+Operator desktop in Docker: `python scripts/up.py` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`. Do not pip-install MegaDesk into the host conda env — packaging is baked at image build.
 
-Before working, always make sure the supervisor is down by running. 
+Before working, bring the operator stack down:
 
 ```bash
-conda activate MEGADESK
-python scripts/down_nodes.py
+python scripts/down.py
 ```
 
-This will stop live locks from interfering with your workflow. 
+This will stop live Canvas / Supervisor locks from interfering with your workflow.
 
-After changing any node package (`pyproject.toml`, entry points, or installed modules), reinstall from this worktree so the env does not keep a stale install:
-
-```bash
-conda activate MEGADESK
-python scripts/refresh_nodes.py
-```
-
-After changing contracts or canvas packaging:
+After changing any node package, contracts, or canvas packaging, rebuild the operator image:
 
 ```bash
-conda activate MEGADESK
-python scripts/refresh_contracts.py   # megadesk-contracts + megadesk-canvas
-python scripts/master_refresh.py      # down → contracts → nodes
+python scripts/up.py
 ```
 
 Overview of code implementation: 

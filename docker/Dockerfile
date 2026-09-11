@@ -172,8 +172,13 @@ COPY scripts /workspace/scripts
 COPY Graphs/default.json /workspace/Graphs/default.json
 COPY docker/entrypoint.py /usr/local/bin/megadesk-entrypoint.py
 
-RUN python /workspace/scripts/refresh_contracts.py \
-    && python /workspace/scripts/refresh_nodes.py \
+RUN python -m pip install -e /workspace/MegaDesk-Contracts \
+    && python -m pip install -e /workspace/MegaDesk-Canvas \
+    && python -m pip install -e /workspace/Nodes/HumanGates/WorkDispatcher \
+    && python -m pip install -e /workspace/Nodes/HumanGates/AutoIntegrate \
+    && python -m pip install -e /workspace/Nodes/PRManager \
+    && python -m pip install -e "/workspace/Nodes/Factory/CloudFactory[canvas]" \
+    && python -m pip install -e /workspace/Nodes/Demo \
     && mkdir -p /workspace/Graphs /workspace/Logs
 
 EXPOSE 8080 59000

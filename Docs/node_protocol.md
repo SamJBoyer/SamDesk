@@ -69,8 +69,7 @@ Examples in-repo:
 | Pulse / Chroma / Stage (`Nodes/Demo`) | `pulse`, `chroma`, `stage` | FE only, native-graph demos |
 
 Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
-CloudFactory, `Nodes/HumanGates/` the two gates — and
-`scripts/refresh_nodes.py` discovers at any depth. Nesting groups nodes; it does not merge them: each keeps its own
+CloudFactory, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
 `pyproject.toml`, its own entry point and its own identity on the canvas.
 
 ---
@@ -217,16 +216,12 @@ Any `.json` file can be opened as a graph. Files that are not a graph (`members`
 Canvas-side install (also summarized in `MegaDesk-Canvas/readme.md`):
 
 ```bash
-conda activate MEGADESK
-pip install -e MegaDesk-Contracts
-pip install -e MegaDesk-Canvas
-pip install -e Nodes/HumanGates/WorkDispatcher   # FE example
-pip install -e Nodes/PRManager          # FE example
-pip install -e Nodes/Factory/CloudFactory[canvas]   # FE + BE example, nested
-docker compose up --build   # operator Canvas + Redis + Selkies; Supervisor starts with the canvas
+python scripts/up.py   # operator Canvas + Redis + Selkies; Supervisor starts with the canvas
 ```
 
-To reinstall every node from scratch, run `python scripts/refresh_nodes.py` from the MEGADESK env — it uninstalls and editable-reinstalls every node under `Nodes/`, at any depth, then verifies discovery. It skips anything inside a nested git checkout. Before changing the Supervisor or a BE, run `python scripts/down_nodes.py`. To refresh contracts + canvas, run `python scripts/refresh_contracts.py`. `python scripts/master_refresh.py` runs down → contracts → nodes.
+Packaging is `pip install -e` inside `docker/Dockerfile` (operator image) and
+`.cursor/install.sh` (Cloud Agent). Add a new node to both, then rebuild with
+`python scripts/up.py`. Do not install MegaDesk into a host conda env.
 
 ### Hosted shell (`MegaDeskMember`)
 
@@ -323,6 +318,6 @@ Typical Redis path after an FE drop that also has a BE:
 1. Create `Nodes/<Name>/` with `pyproject.toml` depending on `megadesk-contracts`.
 2. Add `<name>_node.py` with `get_fe_spec()` / `get_be_spec()` returning `FeSpec` and/or `BeSpec`.
 3. Register `[project.entry-points."MegaDesk.nodes"]`.
-4. `pip install -e Nodes/<Name>` (add `[canvas]` / Dear PyGui if the node has an FE), or run `python scripts/refresh_nodes.py`, which picks the new node up automatically.
-5. Restart MegaDesk so entry points are re-scanned (Supervisor BE starts with the canvas).
+4. Add `pip install -e Nodes/<Name>` (add `[canvas]` / Dear PyGui if the node has an FE) to `docker/Dockerfile` and `.cursor/install.sh`.
+5. Rebuild with `python scripts/up.py` so entry points are re-scanned (Supervisor BE starts with the canvas).
 6. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive.
