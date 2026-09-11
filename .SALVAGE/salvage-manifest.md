@@ -143,7 +143,7 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 - **Seams**:
   - **FeSpec + parameters.yaml** (package / assembly).
   - **Merge-check success list** (facade) — same `list_merge_prs` as AutoIntegrate, opposite verdict.
-  - **Scope clone** (process / service) — `pull_pr` / `repo.ensure_clone`-style git. Local filesystem; `GitFloor` in tests.
+  - **Scope clone** (process / service) — `pull_pr` / `repo.ensure_clone`-style git. Local filesystem.
 - **Proof it works**: `tests/test_nodeflow.py` (T4/T5/T7/T9), `tests/test_pr_manager_scope.py`, `tests/test_max_depth.py`.
 
 ### Human-gate GitHub reads
@@ -166,7 +166,7 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 - **Inbound / outbound**: Inbound PRManager (+ tests). Outbound: `git` subprocess; `DEFAULT_STARTING_REF` from `wire.factory`. Env `SCOPE_ROOT`.
 - **Coupling notes**: Not used by CloudFactory (Cursor clones on its VM). `safe_repo_name` is the shared directory sanitizer. GitHub URL parse overlaps conceptually with `human_gate.parse_github_repo` / CloudFactory `canonical_github_repo` — three URL parsers exist.
 - **Seams**: **`ensure_clone` / `refresh_clone`** (process / service). Separable git helper; host paths (`Scope/`) are env-configured.
-- **Proof it works**: `tests/test_pr_manager_scope.py` with `GitFloor`.
+- **Proof it works**: `tests/test_pr_manager_scope.py`.
 
 ### NodeRuntime (BE heartbeat / kill switch)
 
@@ -200,12 +200,12 @@ Installable packages today: `megadesk-contracts`, `megadesk-canvas` (owns `engin
 
 ### Integration test harness
 
-- **Identity / path**: `MegaDesk-Contracts/megadesk_contracts/testing/` (`harness.py`, `driver.py`, `fakes.py`, `gitfloor.py`). Suite: `tests/` + `tests/conftest.py`. Doc: `Docs/integration_testing.md`.
+- **Identity / path**: `MegaDesk-Contracts/megadesk_contracts/testing/` (`harness.py`, `driver.py`, `fakes.py`). Suite: `tests/` + `tests/conftest.py`. Doc: `Docs/integration_testing.md`.
 - **Responsibility**: Boot the real canvas in-process, address widgets, fire real callbacks, pump frames, and cut GitHub / Cursor with fakes. Imports **nothing** from any node; callers inject modules.
 - **Inbound / outbound**:
   - Inbound: repo-root pytest.
   - Outbound: **runtime import of canvas** (`engine.display_engine`, `engine.graph_model`, `engine.megadesk_registry`, `main.build_canvas`). `conftest` prepends this worktree’s source dirs to `sys.path` so tests hit the checkout, not a stale editable install. Redis 14/15 only.
-- **Coupling notes**: Reverse dependency: a contracts subpackage constructs the canvas. Off-screen viewport (not minimized) — needs a desktop. `FakeGh` / `FakeCloudFactory` / `GitFloor` are the three cuts. `fast_polling` monkeypatches each FE’s `POLL_INTERVAL_SEC`.
+- **Coupling notes**: Reverse dependency: a contracts subpackage constructs the canvas. Off-screen viewport (not minimized) — needs a desktop. `FakeGh` / `FakeCloudFactory` are the two cuts. `fast_polling` monkeypatches each FE’s `POLL_INTERVAL_SEC`.
 - **Seams**:
   - **`CanvasHarness`** (facade) — construction seam over `build_canvas`.
   - **`FakeGh` / `FakeCloudFactory`** (interface / protocol stand-ins) at `github_request` and `AgentFactory`.

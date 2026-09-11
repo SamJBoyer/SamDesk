@@ -7,6 +7,11 @@ we have scripts/ that we used when we ran MegaDesk on host. Now that we use the
 container, do we need these scripts still? I've seen agents install 
 code to the host machine, run tests on host, etc. 
 
+Canvas tests still run on the host. This seems inappropriate.
+MegaDesk will never touch windows directly. We will always run in a docker
+container that we control via websockets. All tests should be ran inside the
+megadesk container, right? 
+
 
 We need to re-add connections, which are currently implemented from Aether_canvas, but are 
 built for a signal processing and not our work flow. We 

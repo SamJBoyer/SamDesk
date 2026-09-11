@@ -112,7 +112,6 @@ MegaDesk-Contracts/megadesk_contracts/testing/
   harness.py            # CanvasHarness
   driver.py             # NodeDriver
   fakes.py              # FakeGh, FakeCloudFactory
-  gitfloor.py           # real local git Floor fixture
 tests/
   conftest.py
   test_frame_pump.py
@@ -162,9 +161,6 @@ commit check-runs. Issue lists are filtered by
 label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
 `add_merge_success` / `add_merge_fail` register open PRs with a `mergeable`
 check, the signal merge-check posts.
-
-**`GitFloor`** — a real git Floor in a temp dir. A successful merge test always
-pushes, so the fixture includes a pushable local `origin`.
 
 ### Redis
 

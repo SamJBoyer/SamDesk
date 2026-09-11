@@ -2,12 +2,10 @@
 
 This project is named "MegaDesk" 
 
-MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end nodes to create 
-custom agentic workflows. 
+MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end nodes to create custom agentic workflows. 
 
 Read /Docs and Docs/glossary for information about specific terms. For how Nodes are discovered, hosted, and launched (FE/BE), read Docs/node_protocol.md — it is the single authority. Canvas-package layout and DPG chrome: MegaDesk-Canvas/docs/canvas.md.
 
-Always use the **MEGADESK** conda environment for pytest (`conda activate MEGADESK`). Do not run pytest or pip against any other interpreter. Operator Canvas is Docker, not a host process.
 
 Cursor Cloud agents boot from `.cursor/Dockerfile` (conda `MEGADESK` / Python 3.13, Redis, X11 + Xvfb). `.cursor/install.sh` editable-installs this checkout; `.cursor/start.sh` raises Redis and `DISPLAY=:99`. `pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs that Xvfb screen and Redis. Do not add pytest-xdist.
 

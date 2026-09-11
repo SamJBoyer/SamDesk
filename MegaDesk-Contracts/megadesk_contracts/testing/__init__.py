@@ -7,7 +7,7 @@ inspecting failures.
 
 Import from here rather than the submodules::
 
-    from megadesk_contracts.testing import CanvasHarness, FakeGh, GitFloor
+    from megadesk_contracts.testing import CanvasHarness, FakeGh
 
 ``megadesk_contracts.testing`` deliberately imports nothing from any node: the
 node-specific pieces (the module to patch, the wire helpers to build payloads
@@ -27,7 +27,6 @@ from megadesk_contracts.testing.fakes import (
     PullRequest,
 )
 from megadesk_contracts.factory import RunHandle, RunStatus
-from megadesk_contracts.testing.gitfloor import GitError, GitFloor, git
 from megadesk_contracts.testing.harness import (
     DEFAULT_TIMEOUT_SEC,
     CanvasHarness,
@@ -41,8 +40,6 @@ __all__ = [
     "DEFAULT_TIMEOUT_SEC",
     "FakeCloudFactory",
     "FakeGh",
-    "GitError",
-    "GitFloor",
     "HarnessTimeout",
     "Issue",
     "NodeDriver",
@@ -51,6 +48,5 @@ __all__ = [
     "RunHandle",
     "RunStatus",
     "WidgetMissing",
-    "git",
     "invoke_callback",
 ]

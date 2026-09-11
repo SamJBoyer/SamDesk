@@ -172,19 +172,6 @@ def harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
 
 
 @pytest.fixture
-def git_floor(tmp_path: Path):
-    """A real git Floor with a pushable local origin."""
-    from megadesk_contracts.testing import GitFloor
-
-    floor = GitFloor(tmp_path / "floor-root", repo="widgets")
-    floor.create()
-    try:
-        yield floor
-    finally:
-        floor.destroy()
-
-
-@pytest.fixture
 def fake_gh(monkeypatch: pytest.MonkeyPatch):
     """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
     import megadesk_contracts.human_gate as human_gate

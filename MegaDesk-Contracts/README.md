@@ -38,7 +38,7 @@ from megadesk_contracts import (
 | [`megadesk_contracts/agent_errors.py`](megadesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
 | [`megadesk_contracts/factory.py`](megadesk_contracts/factory.py) | `AgentFactory` — the launch / poll / cancel surface, plus `RunHandle` / `RunStatus` |
 | [`megadesk_contracts/human_gate.py`](megadesk_contracts/human_gate.py) | GitHub REST reads shared by WorkDispatcher, AutoIntegrate, and PRManager (issues, labels, merge-check PRs) |
-| [`megadesk_contracts/testing/`](megadesk_contracts/testing/) | `CanvasHarness`, `NodeDriver`, `GitFloor`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
+| [`megadesk_contracts/testing/`](megadesk_contracts/testing/) | `CanvasHarness`, `NodeDriver`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, encoding rules, package index |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams, `RUNNINGNODES` / singleton / alive |
 

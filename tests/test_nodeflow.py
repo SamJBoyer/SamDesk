@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 from conftest import CLOUDORDER_CANONICAL_FIELDS
 
-pytestmark = [pytest.mark.canvas, pytest.mark.redis, pytest.mark.git]
+pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
 REPO_URL = "https://github.com/acme/widgets"
 PR_URL = "https://github.com/acme/widgets/pull/1"
@@ -255,15 +255,15 @@ def test_t8_full_chain_from_dispatch_to_mergeable_pr(
     harness.screenshot("t8-merge-success-pr")
 
 
-def _route_pulls_to_floor(monkeypatch, git_floor) -> None:
-    """Keep the GitHub URL in the GUI; clone from the local Floor origin."""
+def _route_pulls(monkeypatch, origin) -> None:
+    """Keep the GitHub URL in the GUI; clone from the local origin."""
     import pr_manager_app
 
     original = pr_manager_app.pull_pr
 
     def routed(*, url: str, repo: str, pr_number: int, root=None):
         return original(
-            url=str(git_floor.origin),
+            url=str(origin),
             repo=repo,
             pr_number=pr_number,
             root=root,
@@ -273,14 +273,15 @@ def _route_pulls_to_floor(monkeypatch, git_floor) -> None:
 
 
 def test_t9_pull_clones_the_pr_into_scope(
-    fake_gh, harness, git_floor, monkeypatch, pr_scope_root
+    fake_gh, harness, monkeypatch, pr_scope_root, tmp_path
 ) -> None:
     """Catches the pull button wiring to a gitignored Scope checkout."""
-    from test_pr_manager_scope import publish_pull_ref
+    from test_pr_manager_scope import local_origin, publish_pull_ref
 
-    publish_pull_ref(git_floor, 4)
+    origin, work = local_origin(tmp_path / "origin-root")
+    publish_pull_ref(origin, work, 4)
     fake_gh.add_merge_success(4, "t9-ticket", "https://github.com/acme/widgets/pull/4")
-    _route_pulls_to_floor(monkeypatch, git_floor)
+    _route_pulls(monkeypatch, origin)
 
     manager = connect_manager(harness)
     harness.wait_for_widget(manager, "pull::4")
@@ -303,15 +304,15 @@ def test_t9_pull_clones_the_pr_into_scope(
 
 
 def test_t9b_a_second_pull_resets_the_same_checkout(
-    fake_gh, harness, git_floor, monkeypatch, pr_scope_root
+    fake_gh, harness, monkeypatch, pr_scope_root, tmp_path
 ) -> None:
     """A later PR head must replace the files already in Scope."""
-    from megadesk_contracts.testing import git
-    from test_pr_manager_scope import publish_pull_ref
+    from test_pr_manager_scope import local_origin, publish_pull_ref
 
-    publish_pull_ref(git_floor, 4, text="first\n")
+    origin, work = local_origin(tmp_path / "origin-root")
+    publish_pull_ref(origin, work, 4, text="first\n")
     fake_gh.add_merge_success(4, "t9b-ticket", "https://github.com/acme/widgets/pull/4")
-    _route_pulls_to_floor(monkeypatch, git_floor)
+    _route_pulls(monkeypatch, origin)
 
     manager = connect_manager(harness)
     harness.wait_for_widget(manager, "pull::4")
@@ -323,9 +324,7 @@ def test_t9b_a_second_pull_resets_the_same_checkout(
         message="first PR head to land in Scope",
     )
 
-    ticket = git_floor.ticket_dir("pr-4")
-    git_floor.commit(ticket, "pr.txt", "second\n", "pr 4 follow-up")
-    git("push", str(git_floor.origin), "HEAD:refs/pull/4/head", cwd=ticket)
+    publish_pull_ref(origin, work, 4, text="second\n")
 
     manager.click("pull::4")
     harness.wait_until(
