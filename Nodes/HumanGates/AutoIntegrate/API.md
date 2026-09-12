@@ -2,7 +2,6 @@
 
 LIST_TICKETS
 SEND_TICKET
-CHANGE_TARGET_LABEL
 
 </API>
 <connections>
