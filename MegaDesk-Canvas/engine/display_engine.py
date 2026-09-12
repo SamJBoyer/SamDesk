@@ -58,8 +58,12 @@ BOTTOM_BAR_TAG = "bottom_bar"
 
 CATALOG_WIDTH = 196
 SUPERVISOR_WIDTH = 300
-COLLAPSED_PANEL_WIDTH = 22
-_WINDOW_PAD = 0
+CATALOG_TOGGLE_LABEL = "catalog"
+SUPERVISOR_TOGGLE_LABEL = "supervisor"
+PANE_HEADER_HEIGHT = 22
+COLLAPSED_PANEL_WIDTH = 108
+_WINDOW_PAD = 24
+_PANE_GAP = 8
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 
 
@@ -449,6 +453,17 @@ class DisplayEngine:
         if dpg.does_item_exist(NODE_EDITOR):
             dpg.configure_item(NODE_EDITOR, minimap=self.minimap)
 
+    def _configure_pane_toggle(self, tag: str, *, expanded: bool, label: str) -> None:
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(
+            tag,
+            label=label,
+            show=True,
+            width=-1,
+            height=-1 if not expanded else PANE_HEADER_HEIGHT,
+        )
+
     def relayout_chrome(self) -> None:
         """Size Catalog, editor, and Supervisor as one chrome row."""
         vp_w = dpg.get_viewport_client_width() or 1280
@@ -463,17 +478,19 @@ class DisplayEngine:
             sup_w = (
                 SUPERVISOR_WIDTH if self.supervisor_expanded else COLLAPSED_PANEL_WIDTH
             )
-        editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD)
+        gaps = _PANE_GAP + (_PANE_GAP if sup_w else 0)
+        editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD - gaps)
         body_h = editor_host_height(vp_h)
 
         if dpg.does_item_exist(SIDEBAR_TAG):
-            dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h)
+            dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h, show=True)
         if dpg.does_item_exist(CATALOG_BODY_TAG):
             dpg.configure_item(CATALOG_BODY_TAG, show=self.catalog_expanded)
-        if dpg.does_item_exist(CATALOG_TOGGLE_TAG):
-            dpg.configure_item(
-                CATALOG_TOGGLE_TAG, label="<" if self.catalog_expanded else ">"
-            )
+        self._configure_pane_toggle(
+            CATALOG_TOGGLE_TAG,
+            expanded=self.catalog_expanded,
+            label=CATALOG_TOGGLE_LABEL,
+        )
         if dpg.does_item_exist(EDITOR_HOST_TAG):
             dpg.configure_item(EDITOR_HOST_TAG, width=editor_w, height=body_h)
         if dpg.does_item_exist(SUPERVISOR_PANEL_TAG):
@@ -485,11 +502,11 @@ class DisplayEngine:
             )
         if dpg.does_item_exist(SUPERVISOR_BODY_TAG):
             dpg.configure_item(SUPERVISOR_BODY_TAG, show=self.supervisor_expanded)
-        if dpg.does_item_exist(SUPERVISOR_TOGGLE_TAG):
-            dpg.configure_item(
-                SUPERVISOR_TOGGLE_TAG,
-                label=">" if self.supervisor_expanded else "<",
-            )
+        self._configure_pane_toggle(
+            SUPERVISOR_TOGGLE_TAG,
+            expanded=self.supervisor_expanded,
+            label=SUPERVISOR_TOGGLE_LABEL,
+        )
 
     # --- Catalog sidebar ---
 

@@ -48,6 +48,13 @@ def _click(tag: str) -> None:
     invoke_callback(callback, tag, None, None)
 
 
+def _label(tag: str) -> str:
+    try:
+        return str(dpg.get_item_label(tag) or "")
+    except Exception:
+        return str(dpg.get_item_configuration(tag).get("label") or "")
+
+
 def test_supervisor_is_docked_in_the_canvas_row(panel_harness) -> None:
     from engine.display_engine import (
         CANVAS_BODY_TAG,
@@ -84,12 +91,14 @@ def test_supervisor_has_nodes_and_logs_tabs(panel_harness) -> None:
 def test_catalog_and_supervisor_collapse(panel_harness) -> None:
     from engine.display_engine import (
         CATALOG_BODY_TAG,
+        CATALOG_TOGGLE_LABEL,
         CATALOG_TOGGLE_TAG,
         CATALOG_WIDTH,
         COLLAPSED_PANEL_WIDTH,
         SIDEBAR_TAG,
         SUPERVISOR_BODY_TAG,
         SUPERVISOR_PANEL_TAG,
+        SUPERVISOR_TOGGLE_LABEL,
         SUPERVISOR_TOGGLE_TAG,
         SUPERVISOR_WIDTH,
     )
@@ -98,18 +107,27 @@ def test_catalog_and_supervisor_collapse(panel_harness) -> None:
     assert int(dpg.get_item_configuration(SUPERVISOR_PANEL_TAG).get("width") or 0) == SUPERVISOR_WIDTH
     assert dpg.get_item_configuration(CATALOG_BODY_TAG).get("show", True)
     assert dpg.get_item_configuration(SUPERVISOR_BODY_TAG).get("show", True)
+    assert _label(CATALOG_TOGGLE_TAG) == CATALOG_TOGGLE_LABEL
+    assert _label(SUPERVISOR_TOGGLE_TAG) == SUPERVISOR_TOGGLE_LABEL
+    assert "<" not in _label(CATALOG_TOGGLE_TAG)
+    assert ">" not in _label(SUPERVISOR_TOGGLE_TAG)
 
     _click(CATALOG_TOGGLE_TAG)
     panel_harness.pump(1)
     assert panel_harness.engine.catalog_expanded is False
     assert int(dpg.get_item_configuration(SIDEBAR_TAG).get("width") or 0) == COLLAPSED_PANEL_WIDTH
     assert dpg.get_item_configuration(CATALOG_BODY_TAG).get("show") is False
+    assert dpg.get_item_configuration(CATALOG_TOGGLE_TAG).get("show", True) is not False
+    assert _label(CATALOG_TOGGLE_TAG) == CATALOG_TOGGLE_LABEL
 
     _click(SUPERVISOR_TOGGLE_TAG)
     panel_harness.pump(1)
     assert panel_harness.engine.supervisor_expanded is False
     assert int(dpg.get_item_configuration(SUPERVISOR_PANEL_TAG).get("width") or 0) == COLLAPSED_PANEL_WIDTH
     assert dpg.get_item_configuration(SUPERVISOR_BODY_TAG).get("show") is False
+    assert dpg.get_item_configuration(SUPERVISOR_PANEL_TAG).get("show", True) is not False
+    assert dpg.get_item_configuration(SUPERVISOR_TOGGLE_TAG).get("show", True) is not False
+    assert _label(SUPERVISOR_TOGGLE_TAG) == SUPERVISOR_TOGGLE_LABEL
 
     _click(CATALOG_TOGGLE_TAG)
     _click(SUPERVISOR_TOGGLE_TAG)
@@ -118,6 +136,8 @@ def test_catalog_and_supervisor_collapse(panel_harness) -> None:
     assert panel_harness.engine.supervisor_expanded is True
     assert int(dpg.get_item_configuration(SIDEBAR_TAG).get("width") or 0) == CATALOG_WIDTH
     assert int(dpg.get_item_configuration(SUPERVISOR_PANEL_TAG).get("width") or 0) == SUPERVISOR_WIDTH
+    assert _label(CATALOG_TOGGLE_TAG) == CATALOG_TOGGLE_LABEL
+    assert _label(SUPERVISOR_TOGGLE_TAG) == SUPERVISOR_TOGGLE_LABEL
 
 
 def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> None:

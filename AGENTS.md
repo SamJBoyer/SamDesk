@@ -2,7 +2,17 @@
 
 This project is named "MegaDesk" 
 
-MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end nodes to create custom agentic workflows. 
+MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end nodes to create custom agentic workflows. MegaDesk runs inside a docker container and streams UI to a web 
+browser using selkies. 
+
+
+ROBOTS.md is file that explains all current functionalities and 
+
+
+To read a structural overview of this project, read @ROBOTS.md. Agents are always encouraged 
+to add thei
+To read a human-oriented guide to this repo, read HUMANS.md
+
 
 Read /Docs and Docs/glossary for information about specific terms. For how Nodes are discovered, hosted, and launched (FE/BE), read Docs/node_protocol.md — it is the single authority. Canvas-package layout and DPG chrome: MegaDesk-Canvas/docs/canvas.md.
 

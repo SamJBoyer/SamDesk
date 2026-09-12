@@ -21,6 +21,7 @@ from megadesk_contracts.log_session import attach_log_session, session_log_path
 from engine import display, theme
 from engine.display_engine import (
     CATALOG_BODY_TAG,
+    CATALOG_TOGGLE_LABEL,
     CATALOG_TOGGLE_TAG,
     CATALOG_WIDTH,
     CANVAS_BODY_TAG,
@@ -29,10 +30,12 @@ from engine.display_engine import (
     MINIMAP_LOCATION,
     NODE_EDITOR,
     PAYLOAD_TYPE,
+    PANE_HEADER_HEIGHT,
     REF_NODE,
     SIDEBAR_TAG,
     SUPERVISOR_BODY_TAG,
     SUPERVISOR_PANEL_TAG,
+    SUPERVISOR_TOGGLE_LABEL,
     SUPERVISOR_TOGGLE_TAG,
     SUPERVISOR_WIDTH,
     BOTTOM_BAR_TAG,
@@ -150,6 +153,13 @@ def build_canvas(
                 no_scrollbar=True,
             )
         dpg.add_separator()
+        stage_w = max(
+            160,
+            width
+            - CATALOG_WIDTH
+            - (SUPERVISOR_WIDTH if supervisor_panel else 0)
+            - 48,
+        )
         with dpg.group(horizontal=True, tag=CANVAS_BODY_TAG):
             with dpg.child_window(
                 tag=SIDEBAR_TAG,
@@ -159,8 +169,9 @@ def build_canvas(
             ):
                 dpg.add_button(
                     tag=CATALOG_TOGGLE_TAG,
-                    label="<",
-                    width=18,
+                    label=CATALOG_TOGGLE_LABEL,
+                    width=-1,
+                    height=PANE_HEADER_HEIGHT,
                     callback=lambda: engine.toggle_catalog(),
                 )
                 dpg.add_child_window(
@@ -172,7 +183,7 @@ def build_canvas(
                 )
             with dpg.child_window(
                 tag=EDITOR_HOST_TAG,
-                width=-1,
+                width=stage_w,
                 border=False,
                 no_scrollbar=True,
                 no_scroll_with_mouse=True,
@@ -199,8 +210,9 @@ def build_canvas(
                 ):
                     dpg.add_button(
                         tag=SUPERVISOR_TOGGLE_TAG,
-                        label=">",
-                        width=18,
+                        label=SUPERVISOR_TOGGLE_LABEL,
+                        width=-1,
+                        height=PANE_HEADER_HEIGHT,
                         callback=lambda: engine.toggle_supervisor(),
                     )
                     dpg.add_child_window(
@@ -210,6 +222,11 @@ def build_canvas(
                         border=False,
                         no_scrollbar=False,
                     )
+        dpg.bind_item_theme(SIDEBAR_TAG, theme.PANE_RAIL_THEME)
+        dpg.bind_item_theme(CATALOG_TOGGLE_TAG, theme.PANE_TOGGLE_THEME)
+        if supervisor_panel:
+            dpg.bind_item_theme(SUPERVISOR_PANEL_TAG, theme.PANE_RAIL_THEME)
+            dpg.bind_item_theme(SUPERVISOR_TOGGLE_TAG, theme.PANE_TOGGLE_THEME)
         dpg.add_separator()
         with dpg.group(horizontal=True, tag=BOTTOM_BAR_TAG):
             dpg.add_spacer(width=1)

@@ -30,13 +30,13 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `graph_bar` | HUD: brand, LIVE, graph combo, save / capture / delete |
 | `canvas_body` | Horizontal row: Catalog + editor + Supervisor |
 | `catalog_sidebar` | Left Catalog pane; collapsible |
-| `catalog_sidebar::toggle` | Collapse / expand Catalog |
+| `catalog_sidebar::toggle` | `catalog` header — click to collapse / expand; stays visible as a rail |
 | `catalog_sidebar::body` | Catalog palette; drag payload type `MEGADESK_NODE`, key `megadesk:<name>` |
 | `graph_editor_host` | Center pane wrapping the node editor |
 | `graph_editor` | `dpg.node_editor` (link / delink callbacks; wheel zoom on the host) |
 | `graph_ref_node` | Invisible probe node used to map screen mouse → editor-grid (drop / wheel zoom) |
 | `supervisor_panel_window` | Right Supervisor pane; collapsible (not a Catalog entry) |
-| `supervisor_panel_window::toggle` | Collapse / expand Supervisor |
+| `supervisor_panel_window::toggle` | `supervisor` header — click to collapse / expand; stays visible as a rail |
 | `supervisor_panel_window::body` | Supervisor tab contents |
 | `supervisor_panel_window::tabs` | nodes / logs tab bar |
 | `bottom_bar` | Status strip + keymap |
