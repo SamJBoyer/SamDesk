@@ -1,0 +1,13 @@
+<API>
+
+LIST_QUEUED_ORDERS
+LIST_RUNNING_CLOUD_AGENTS
+ABORT_CLOUD_AGENT
+REMOVE_QUEUED_ORDER
+
+</API>
+<connections>
+
+Sink for WORK 
+
+</connections>

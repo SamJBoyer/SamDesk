@@ -5,35 +5,18 @@ This project is named "MegaDesk"
 MegaDesk uses a Dear PyGui canvas that manages modular front-end and back-end nodes to create custom agentic workflows. MegaDesk runs inside a docker container and streams UI to a web 
 browser using selkies. 
 
+</entry-point>
+<files>
 
-ROBOTS.md is file that explains all current functionalities and 
+Obey the doc's rules: 
 
+Docs/ROBOTS.md explains how to programatically use current functionality. Update with new functions and revisions to old functions. It is soley up to agent's discresion on how to mangage this document.
+Docs/HUMANS.md is a human-oriented explaination. Read-only for agents. 
+Docs/Bugs place bugs you notice here. 
 
-To read a structural overview of this project, read @ROBOTS.md. Agents are always encouraged 
-to add thei
-To read a human-oriented guide to this repo, read HUMANS.md
-
-
-Read /Docs and Docs/glossary for information about specific terms. For how Nodes are discovered, hosted, and launched (FE/BE), read Docs/node_protocol.md — it is the single authority. Canvas-package layout and DPG chrome: MegaDesk-Canvas/docs/canvas.md.
-
-
-`pytest tests/test_wire_contract.py` and `pytest -m "not canvas"` need no display; the full canvas suite needs Xvfb and Redis. Do not add pytest-xdist.
-
-Operator desktop in Docker: `python scripts/up.py` (Canvas + Redis + Selkies). Open `http://127.0.0.1:8082`. Redis without Canvas is `python scripts/start_redis.py`. See `Docs/container.md`. Do not pip-install MegaDesk into the host conda env — packaging is baked at image build.
-
-Before working, bring the operator stack down:
-
-```bash
-python scripts/down.py
-```
-
-This will stop live Canvas / Supervisor locks from interfering with your workflow.
-
-After changing any node package, contracts, or canvas packaging, rebuild the operator image:
-
-```bash
-python scripts/up.py
-```
+AGENTS.md you're not allowed to edit this. 
+README.md contains information from both ROBOTS and HUMANS. Don't edit this. 
+TESTING.md contains policy on testing read this document before testing. 
 
 Overview of code implementation: 
 - MegaDesk-Canvas: MegaDesk-Canvas is the folder that contains the code for running the canvas that integrates the Nodes. 
@@ -41,62 +24,13 @@ Overview of code implementation:
 - MegaDesk-Contracts: contains shared contracts between modules to ensure standardization. If a contract is modified or added make sure it is reflected in MegaDesk-Contracts
 - tests: contains unit tests for all implementations 
 - scripts: helper scripts 
+</files>
 
-</entry-point>
-<testing>
-
-Most breakage here is at the seam between two modules, not inside one, so verify changes by running the integration suite rather than by reasoning about it: `pytest` from the repo root (Xvfb + Redis; ~30s). It boots the real canvas, presses real buttons and asserts the real Redis payloads. If you change a stream field, a widget tag, a callback wiring, or anything in `frame_pump`, that suite is the check. Read Docs/integration_testing.md before adding to it.
-
-Stream / layout: after changes that affect what Selkies shows, `python scripts/preview.py` captures the framebuffer (Playwright, then X11) and scores letterboxing. Follow `.cursor/skills/visual-qa/SKILL.md`.
-
-</testing>
 <logging>
 
 **Logs/** is the worktree-root session transcript folder. Read `Logs/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). 
 
 </logging>
-<Redis-policy>
-
-All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
-
-- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via `MegaDesk.nodes` → `BeSpec`; `Popen` with `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
-- **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
-- **NODEEXIT** — published on natural exit (metadata only; no log bodies)
-- **WORK:<order_id>** — work-order hash (repo, ticket, title, model, instructions, graphtype, …). Dispatch is HSET then PUBLISH the Redis key on **WORK:<sink_id>** (the graph member that owns the WORK sink). Leftover hashes do not start work.
-- CloudFactory `CLOUDFINISHED` (failure / cancel only)
-- **SUPERVISOR:SINGLETON** — one-BE lock
-- **SUPERVISOR:ALIVE** — heartbeat (TTL ~5s)
-- **RUNNINGNODES:<unique_id>** — hash registry (`status`, PID, `log_path`, …) for **alive** nodes only
-- **NODEHB:<unique_id>** — node heartbeat (`pid`, `status`, TTL ~15s)
-- **NODE:SHUTDOWN** / **NODE:SHUTDOWN:<unique_id>** — kill switch (`1` stops the BE; Redis down also stops it)
-- **CLOUDRUN:<agent_id>** — CloudFactory run registry
-
-Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory reports statuses from `wire/factory.py` and implements `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel).
-
-Live Redis is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on an empty DB. `python -m supervisor` alone does not flush. Pytest flushes the same database via fixtures. Pytest and live Canvas should not share a Redis instance.
-
-</Redis-policy>
-<FE-Design>
-
-When designing the GUIs pay attention to these constraints:
-	
-This GUIS are going to combined on a master canvas which will have many other GUIS.
-Because of this, you must be conservative with the amount of space you use. 
-
-<DO-NOT>
-- add verbose text to the GUIS that explain the functions, this is a waste of space. 
-- double-add titles as this is a waste of space. 
-- add any new features not explicitly requested
-- preallocate more than 2 spaces in scrollboxes and lists that will populate with elements. 
-</DO-NOT>
-
-<DO>
-- Prefer sleek and simplistic GUIS
-- Prefer compact style with thin margins 
-- Allocate space to fill scrollboxes and lists with items AS they populate
-</DO>
-
-</FE-Design>
 
 
 
