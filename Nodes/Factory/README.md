@@ -32,8 +32,8 @@ provider vocabulary onto them, and an unknown word reads as `running`.
 `AgentStartupError` means no agent ever existed (auth, config, rate limit) and
 is the only one retried. A run that started and failed reports `error`.
 
-The FE shows queued work orders and live agents, with a lamp that blinks blue
-while an agent is still booting and turns red on launch or run error. Node logs
+The FE shows queued work orders and running agents, with a lamp that blinks cyan
+while an agent is still booting and turns amber on launch or run error. Node logs
 are in the Supervisor Logs tab.
 
 ## Layout

@@ -836,6 +836,18 @@ def test_launch_attaches_order_pictures_to_the_prompt(
 # --- the frontend ----------------------------------------------------------
 
 
+def ticket_labels(fe, column: str) -> list[str]:
+    return [fe.label(suffix) for suffix in fe.suffixes(rf"^{column}_title_")]
+
+
+def shows_ticket(fe, column: str, title: str) -> bool:
+    for label in ticket_labels(fe, column):
+        stem = label.rstrip("…")
+        if stem and (stem in title or title in label):
+            return True
+    return False
+
+
 @pytest.mark.canvas
 def test_work_dispatcher_publishes_a_work_hash(
     harness, redis_client, fake_gh, workorders, cloud_factory, fake_cloud_factory
@@ -860,8 +872,8 @@ def test_work_dispatcher_publishes_a_work_hash(
 
     assert cloud_factory.poll_orders() == 1
     harness.wait_until(
-        lambda: any(TITLE in item for item in factory.items("queue_list")),
-        message="the processed order to reach the CloudFactory queue",
+        lambda: shows_ticket(factory, "live", TITLE),
+        message="the launched order to reach the CloudFactory running column",
     )
 
 
@@ -869,22 +881,27 @@ def test_work_dispatcher_publishes_a_work_hash(
 def test_processed_orders_and_live_agents_share_the_factory_layout(
     harness, redis_client
 ) -> None:
-    store_order(redis_client)
-    seed_run(redis_client)
+    order_id = store_order(redis_client)
+    agent_id = seed_run(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: any(TITLE in item for item in fe.items("queue_list")),
+        lambda: shows_ticket(fe, "queue", TITLE),
         message="the processed order to appear",
     )
     harness.wait_until(
-        lambda: any(wire.STATUS_RUNNING in item for item in fe.items("live_list")),
+        lambda: shows_ticket(fe, "live", TITLE),
         message="the live agent to appear",
     )
+    for label in ticket_labels(fe, "queue") + ticket_labels(fe, "live"):
+        assert order_id not in label
+        assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
     assert fe.exists("error_lamp")
     assert fe.exists("reject_btn")
+    assert fe.exists("abort_btn")
+    assert fe.exists("work.in")
     assert not fe.exists("draft_list")
     assert not fe.exists("docker_list")
     assert not fe.exists("send_btn")
@@ -895,10 +912,11 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
     assert not fe.exists("redis_dot")
     assert not fe.exists("detail")
     assert not fe.exists("pr_btn")
+    harness.screenshot("cloud-factory-board")
 
 
 @pytest.mark.canvas
-def test_a_run_shows_its_status_in_the_queue(
+def test_a_run_leaves_the_board_after_handoff(
     harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
@@ -906,9 +924,10 @@ def test_a_run_shows_its_status_in_the_queue(
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: any(wire.STATUS_RUNNING in item for item in fe.items("live_list")),
+        lambda: shows_ticket(fe, "live", TITLE),
         message="the live agent to appear",
     )
+    assert not shows_ticket(fe, "queue", TITLE)
 
     pr_url = "https://github.com/acme/widgets/pull/7"
     redis_client.hset(
@@ -917,10 +936,10 @@ def test_a_run_shows_its_status_in_the_queue(
     )
 
     harness.wait_until(
-        lambda: fe.items("live_list") == ["(no live agents)"],
+        lambda: ticket_labels(fe, "live") == [],
         message="the live list to clear after handoff",
     )
-    assert all(wire.STATUS_FINISHED not in item for item in fe.items("queue_list"))
+    assert not shows_ticket(fe, "queue", TITLE)
 
 
 @pytest.mark.canvas
@@ -949,36 +968,98 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: any(TITLE in item for item in fe.items("queue_list")),
+        lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear",
     )
     harness.wait_until(
         lambda: fe.user_data("error_lamp") == "starting",
         message="the lamp to blink starting while the agent is still booting",
     )
-    assert all("running" not in item for item in fe.items("live_list"))
+    assert ticket_labels(fe, "live") == []
 
 
 @pytest.mark.canvas
 def test_reject_refuses_a_queued_order_before_it_launches(
     harness, redis_client, read_stream
 ) -> None:
-    store_order(redis_client)
+    order_id = store_order(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: any(TITLE in item for item in fe.items("queue_list")),
+        lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear",
     )
-    label = next(item for item in fe.items("queue_list") if TITLE in item)
-    fe.select("queue_list", label)
+    fe.click(f"queue_title_{order_id}")
     fe.click("reject_btn")
 
     harness.wait_until(
-        lambda: any(wire.STATUS_CANCELLED in item for item in fe.items("queue_list")),
+        lambda: fe.user_data(f"queue_lamp_{order_id}") == wire.STATUS_CANCELLED,
         message="the rejected order to show cancelled",
     )
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
     assert fe.user_data("error_lamp") is False
+
+
+@pytest.mark.canvas
+def test_abort_cancels_a_running_agent(
+    harness, redis_client, read_stream
+) -> None:
+    order_id = store_order(redis_client)
+    agent_id = seed_run(redis_client, order_id=order_id)
+    fe = harness.drop("cloud_factory")
+
+    harness.wait_until(
+        lambda: shows_ticket(fe, "live", TITLE),
+        message="the live agent to appear",
+    )
+    fe.click(f"live_title_{agent_id}")
+    fe.click("abort_btn")
+
+    harness.wait_until(
+        lambda: ticket_labels(fe, "live") == [],
+        message="the aborted agent to leave the running column",
+    )
+    reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    assert reports[-1]["status"] == wire.STATUS_CANCELLED
+    assert reports[-1]["agent_id"] == agent_id
+
+
+@pytest.mark.canvas
+def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) -> None:
+    from cloud_factory_frontend.app import (
+        abort_cloud_agent,
+        list_queued_orders,
+        list_running_cloud_agents,
+        remove_queued_order,
+    )
+
+    queued_id = store_order(redis_client, title="queued-ticket")
+    live_id = seed_run(redis_client, title="running-ticket")
+    fe = harness.drop("cloud_factory")
+
+    harness.wait_until(
+        lambda: any(row["order_id"] == queued_id for row in list_queued_orders(fe.tag_prefix)),
+        message="LIST_QUEUED_ORDERS to include the seeded order",
+    )
+    harness.wait_until(
+        lambda: any(
+            row["agent_id"] == live_id for row in list_running_cloud_agents(fe.tag_prefix)
+        ),
+        message="LIST_RUNNING_CLOUD_AGENTS to include the seeded agent",
+    )
+
+    assert remove_queued_order(fe.tag_prefix, queued_id) is True
+    assert abort_cloud_agent(fe.tag_prefix, live_id) is True
+    reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    assert any(
+        item["order_id"] == queued_id
+        and item["status"] == wire.STATUS_CANCELLED
+        and item["agent_id"] == ""
+        for item in reports
+    )
+    assert any(
+        item["agent_id"] == live_id and item["status"] == wire.STATUS_CANCELLED
+        for item in reports
+    )
