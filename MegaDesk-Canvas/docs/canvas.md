@@ -10,7 +10,7 @@ MegaDesk-Canvas/
   engine/
     display_engine.py      # Catalog drop, node_editor, cables, zoom, Delete, BE launch
     megadesk_member.py     # native dpg.node host around FeSpec.build
-    graph_model.py         # Graphs/*.json load/save; GraphError
+    graph_model.py         # Graphs/*.json load/save; members + connections; GraphError
     graph_bar.py           # HUD: pick / save / save-as / capture / delete
     megadesk_registry.py   # in-process FE catalog
     theme.py / display.py / fonts.py / zoom.py / cables.py

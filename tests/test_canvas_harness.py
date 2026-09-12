@@ -57,6 +57,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert member["type"] == "megadesk"
     assert member["node_name"] == "work_dispatcher"
     assert "parameters" in member
+    assert saved["connections"] == []
     assert "scale" not in member
     assert "parents" not in member
     assert "children" not in member

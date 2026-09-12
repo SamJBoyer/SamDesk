@@ -62,9 +62,10 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     records = read_graph_document(path)
-    assert records["m1"]["node_name"] == "work_dispatcher"
-    assert records["m1"]["parameters"]["GIT_URL"] == "https://github.com/acme/widgets"
-    assert records["m1"]["member_id"] == "m1"
+    assert records.members["m1"]["node_name"] == "work_dispatcher"
+    assert records.members["m1"]["parameters"]["GIT_URL"] == "https://github.com/acme/widgets"
+    assert records.members["m1"]["member_id"] == "m1"
+    assert records.connections == []
 
 
 def test_remember_last_graph_round_trips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,3 +109,64 @@ def test_boot_graph_path_ignores_a_non_graph_pointer(
     remember_last_graph(junk)
     assert read_last_graph_path() is None
     assert boot_graph_path() == default
+
+
+def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "git-1": {
+                        "type": "megadesk",
+                        "node_name": "git",
+                    },
+                    "td-1": {
+                        "type": "megadesk",
+                        "node_name": "work_dispatcher",
+                    },
+                },
+                "connections": [
+                    {
+                        "src": {
+                            "member_id": "git-1",
+                            "name": "git",
+                            "role": "out",
+                        },
+                        "dst": {
+                            "member_id": "td-1",
+                            "name": "git",
+                            "role": "in",
+                        },
+                        "kind": "git",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    document = read_graph_document(path)
+    assert document.connections == [
+        {
+            "src": {"member_id": "git-1", "name": "git", "role": "out"},
+            "dst": {"member_id": "td-1", "name": "git", "role": "in"},
+            "kind": "git",
+        }
+    ]
+
+
+def test_read_graph_document_rejects_a_bad_connection(tmp_path: Path) -> None:
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "m1": {"type": "megadesk", "node_name": "git"},
+                },
+                "connections": [{"src": "git-1", "dst": "td-1", "kind": "git"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(GraphError, match="src is not an object"):
+        read_graph_document(path)

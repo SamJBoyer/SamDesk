@@ -73,5 +73,46 @@
         "node_name": "git"
       }
     }
-  }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "git",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "git",
+        "role": "in"
+      },
+      "kind": "git"
+    },
+    {
+      "src": {
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "git",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
+        "name": "git",
+        "role": "in"
+      },
+      "kind": "git"
+    },
+    {
+      "src": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "work",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+        "name": "work",
+        "role": "in"
+      },
+      "kind": "work"
+    }
+  ]
 }

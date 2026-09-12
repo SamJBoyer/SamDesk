@@ -15,6 +15,7 @@ from megadesk_contracts.cables import (
     kinds_compatible,
     orient_ends,
     pin_tag,
+    split_pin_tag,
 )
 from megadesk_contracts.chrome import (
     COLOR,
@@ -25,6 +26,7 @@ from megadesk_contracts.chrome import (
     scale_rgb,
 )
 
+from engine.megadesk_member import hosted_node_tag
 from engine.zoom import scaled_size
 
 log = logging.getLogger("megadesk.canvas")
@@ -276,6 +278,69 @@ class CableGraph:
         for pin in list(self.values):
             if str(pin).startswith(prefix):
                 self.values.pop(pin, None)
+
+    def export_connections(self) -> list[dict]:
+        """Snapshot live cables as graph ``connections`` records."""
+        records: list[dict] = []
+        for link in self.links.values():
+            src = split_pin_tag(str(link.src))
+            dst = split_pin_tag(str(link.dst))
+            if src is None or dst is None:
+                continue
+            records.append(
+                {
+                    "src": {
+                        "member_id": src[0],
+                        "name": src[1],
+                        "role": src[2],
+                    },
+                    "dst": {
+                        "member_id": dst[0],
+                        "name": dst[1],
+                        "role": dst[2],
+                    },
+                    "kind": link.kind,
+                }
+            )
+        records.sort(
+            key=lambda rec: (
+                str(rec["src"]["member_id"]),
+                str(rec["src"]["name"]),
+                str(rec["dst"]["member_id"]),
+                str(rec["dst"]["name"]),
+            )
+        )
+        return records
+
+    def restore_connections(self, records: list) -> int:
+        """Seat saved cables. Skips ends whose pins are not on the board."""
+        seated = 0
+        for rec in records or ():
+            src_end = rec.get("src") or {}
+            dst_end = rec.get("dst") or {}
+            src = pin_tag(
+                hosted_node_tag(str(src_end.get("member_id") or "")),
+                str(src_end.get("name") or ""),
+                str(src_end.get("role") or "out"),
+            )
+            dst = pin_tag(
+                hosted_node_tag(str(dst_end.get("member_id") or "")),
+                str(dst_end.get("name") or ""),
+                str(dst_end.get("role") or "in"),
+            )
+            if not (dpg.does_item_exist(src) and dpg.does_item_exist(dst)):
+                log.warning("Skipping saved cable %s → %s (pin missing)", src, dst)
+                continue
+            self.on_link(self.editor, (src, dst))
+            if self.connected(dst):
+                seated += 1
+        if records:
+            self.last_note = (
+                f"{seated} cable(s) seated"
+                if seated
+                else "no saved cables to seat"
+            )
+        return seated
 
     def rewire_demo(self, members: dict) -> str:
         """Seat the Aether demo patch across the first pulse / chroma / stage."""

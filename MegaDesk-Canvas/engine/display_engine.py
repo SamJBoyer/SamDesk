@@ -183,6 +183,7 @@ class DisplayEngine:
         for item in selected_links:
             self.cables.on_delink(NODE_EDITOR, item)
         if selected_links:
+            self._store_connections()
             self.note(self.cables.last_note)
 
         try:
@@ -203,6 +204,7 @@ class DisplayEngine:
         for member_id in to_delete:
             node_tag = hosted_node_tag(member_id)
             self.cables.forget_node(node_tag)
+            self._store_connections()
             self.model.delete_node(member_id)
             destroy_hosted_node(node_tag)
 
@@ -307,6 +309,9 @@ class DisplayEngine:
             self.host_member(member)
             self._maybe_launch_backend(member)
         apply_theme_zoom(self.zoom)
+        seated = self.cables.restore_connections(self.model.connections)
+        if seated:
+            log.info("Seated %s saved cable(s)", seated)
 
     def sync_members(self) -> None:
         """Sync node positions into the model; process close-button deletes."""
@@ -327,6 +332,7 @@ class DisplayEngine:
                 self._selected_member_id = None
             node_tag = hosted_node_tag(member_id)
             self.cables.forget_node(node_tag)
+            self._store_connections()
             self.model.delete_node(member_id)
             destroy_hosted_node(node_tag)
         if pending_delete:
@@ -370,11 +376,13 @@ class DisplayEngine:
 
     def save_graph(self) -> None:
         self.sync_members()
+        self._store_connections()
         self.model.save()
         self._notify_graph_changed()
 
     def save_graph_as(self, path: Path) -> None:
         self.sync_members()
+        self._store_connections()
         self.model.save_as(path)
         remember_last_graph(self.model.path)
         self._notify_graph_changed()
@@ -395,11 +403,16 @@ class DisplayEngine:
         self._notify_graph_changed()
 
     def capture_parameters(self) -> dict[str, dict[str, str]]:
-        """Push what the sub-GUIs currently show into the graph, and save it."""
+        """Push live sub-GUI values and cables into the graph, and save it."""
         captured = self.model.capture_parameters()
+        self._store_connections()
         self.model.save()
         self._notify_graph_changed()
         return captured
+
+    def _store_connections(self) -> None:
+        """Copy live cables into the graph document (disk write is the caller's)."""
+        self.model.connections = self.cables.export_connections()
 
     def _sync_canvas_selection(self) -> None:
         """When the operator selects a hosted node, show that node's Supervisor log."""
@@ -629,18 +642,22 @@ class DisplayEngine:
 
     def on_link(self, sender, app_data, user_data=None) -> None:
         note = self.cables.on_link(sender, app_data)
+        self._store_connections()
         if note:
             self.note(note)
 
     def on_delink(self, sender, app_data, user_data=None) -> None:
         note = self.cables.on_delink(sender, app_data)
+        self._store_connections()
         self.note(note)
 
     def clear_cables(self) -> None:
         self.note(self.cables.clear_links())
+        self._store_connections()
 
     def rewire_demo(self) -> None:
         self.note(self.cables.rewire_demo(self.model.members))
+        self._store_connections()
 
     def on_wheel(self, sender, app_data, user_data=None) -> None:
         try:

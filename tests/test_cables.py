@@ -6,6 +6,7 @@ from megadesk_contracts.cables import (
     orient_ends,
     pin_meta,
     pin_tag,
+    split_pin_tag,
 )
 
 
@@ -62,3 +63,10 @@ def test_git_pins_only_patch_git() -> None:
 def test_member_id_parses_from_hosted_tags() -> None:
     assert member_id_from_node("megadesk::abc-123") == "abc-123"
     assert member_id_from_pin("megadesk::abc-123::work.in") == "abc-123"
+
+
+def test_split_pin_tag_reads_member_name_and_role() -> None:
+    assert split_pin_tag("megadesk::abc-123::git.out") == ("abc-123", "git", "out")
+    assert split_pin_tag("megadesk::abc-123::work.in") == ("abc-123", "work", "in")
+    assert split_pin_tag("megadesk::abc-123") is None
+    assert split_pin_tag("signal.out") is None

@@ -96,7 +96,7 @@ class GraphBar:
                 label="capture", width=58, tag=CAPTURE_TAG, callback=self._on_capture
             )
             with dpg.tooltip(CAPTURE_TAG):
-                dpg.add_text("store current sub-GUI values as graph parameters")
+                dpg.add_text("store current sub-GUI values and cables in the graph")
             dpg.add_button(
                 label="delete", width=48, tag=DELETE_TAG, callback=self._on_delete
             )
@@ -207,7 +207,11 @@ class GraphBar:
             self._status(f"{path.name}: {exc}", STATUS_WARN)
             self.refresh()
             return
-        self._status(f"{self._member_count()} nodes seated", SIGNAL)
+        cables = len(self.engine.model.connections)
+        if cables:
+            self._status(f"{self._member_count()} nodes, {cables} cables seated", SIGNAL)
+        else:
+            self._status(f"{self._member_count()} nodes seated", SIGNAL)
 
     def _on_select(self, sender=None, app_data=None, user_data=None) -> None:
         label = str(app_data or dpg.get_value(SELECT_TAG) or "")
@@ -239,7 +243,11 @@ class GraphBar:
         except (GraphError, OSError) as exc:
             self._status(str(exc), STATUS_WARN)
             return
-        self._status(f"saved {self._member_count()} nodes", SIGNAL)
+        cables = len(self.engine.model.connections)
+        if cables:
+            self._status(f"saved {self._member_count()} nodes, {cables} cables", SIGNAL)
+        else:
+            self._status(f"saved {self._member_count()} nodes", SIGNAL)
 
     def _on_save_as(self, sender=None, app_data=None, user_data=None) -> None:
         name = str(dpg.get_value(NAME_TAG) or "").strip()
@@ -261,11 +269,17 @@ class GraphBar:
         except (GraphError, OSError) as exc:
             self._status(str(exc), STATUS_WARN)
             return
-        total = sum(len(values) for values in captured.values())
-        if not total:
-            self._status("no parameters to capture", MUTED)
+        params = sum(len(values) for values in captured.values())
+        cables = len(self.engine.model.connections)
+        if not params and not cables:
+            self._status("nothing to capture", MUTED)
             return
-        self._status(f"captured {total} parameter(s)", SIGNAL)
+        parts = []
+        if params:
+            parts.append(f"{params} parameter(s)")
+        if cables:
+            parts.append(f"{cables} cable(s)")
+        self._status(f"captured {', '.join(parts)}", SIGNAL)
 
     def _on_delete(self, sender=None, app_data=None, user_data=None) -> None:
         deleted = self.engine.graph_path()

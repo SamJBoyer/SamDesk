@@ -63,6 +63,88 @@ def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> 
     assert "captured" in dpg.get_value(STATUS_TAG)
 
 
+def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
+    from engine.graph_bar import CAPTURE_TAG, STATUS_TAG
+    from megadesk_contracts.cables import pin_tag
+
+    git = harness.drop("git")
+    dispatcher = harness.drop("work_dispatcher")
+    src = pin_tag(git.tag_prefix, "git", "out")
+    dst = pin_tag(dispatcher.tag_prefix, "git", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+
+    callback = dpg.get_item_callback(CAPTURE_TAG)
+    assert callback is not None
+    invoke_callback(callback, CAPTURE_TAG, None, None)
+
+    saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+    assert saved["connections"] == [
+        {
+            "src": {"member_id": git.member_id, "name": "git", "role": "out"},
+            "dst": {"member_id": dispatcher.member_id, "name": "git", "role": "in"},
+            "kind": "git",
+        }
+    ]
+    assert "cable" in dpg.get_value(STATUS_TAG)
+
+
+def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) -> None:
+    from megadesk_contracts.cables import pin_tag
+
+    other = tmp_path / "wired.json"
+    other.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "git-1": {
+                        "member_id": "git-1",
+                        "type": "megadesk",
+                        "node_name": "git",
+                        "position": [40.0, 40.0],
+                        "parameters": {"GIT_URL": GIT_URL},
+                        "data": {"width": 280.0, "height": 120.0, "node_name": "git"},
+                    },
+                    "td-1": {
+                        "member_id": "td-1",
+                        "type": "megadesk",
+                        "node_name": "work_dispatcher",
+                        "position": [360.0, 40.0],
+                        "parameters": {"GIT_URL": GIT_URL, "ISSUE_LABEL": "needs-a-human"},
+                        "data": {
+                            "width": 480.0,
+                            "height": 160.0,
+                            "node_name": "work_dispatcher",
+                        },
+                    },
+                },
+                "connections": [
+                    {
+                        "src": {
+                            "member_id": "git-1",
+                            "name": "git",
+                            "role": "out",
+                        },
+                        "dst": {
+                            "member_id": "td-1",
+                            "name": "git",
+                            "role": "in",
+                        },
+                        "kind": "git",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    harness.load_graph(other)
+
+    dispatcher = harness.driver_for("work_dispatcher")
+    dst = pin_tag(dispatcher.tag_prefix, "git", "in")
+    assert harness.engine.cables.connected(dst)
+    assert len(harness.engine.cables.links) == 1
+
+
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
     from engine.graph_bar import STATUS_TAG
 

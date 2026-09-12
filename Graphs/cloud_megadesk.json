@@ -74,5 +74,20 @@
         "node_name": "auto_integrate"
       }
     }
-  }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "work",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "81c33ce3-597d-41ee-9b4f-d5b67dbb301c",
+        "name": "work",
+        "role": "in"
+      },
+      "kind": "work"
+    }
+  ]
 }

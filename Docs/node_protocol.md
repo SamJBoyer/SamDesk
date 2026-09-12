@@ -212,7 +212,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up).
 
-Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
+Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
 
 Canvas-side install (also summarized in `MegaDesk-Canvas/readme.md`):
 
@@ -247,11 +247,13 @@ A node that takes parameters ships `parameters.yaml` next to its entry-point mod
 
 Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business — WorkDispatcher and PRManager seed the repo URL field from `GIT_URL`. A Git node broadcasts that URL on a GIT source pin; any node with a GIT sink copies the cabled URL into its `GIT_URL` field.
 
+**Capture** also writes the live typed cables into the graph's top-level `connections` list. Save / Save As / canvas shutdown snapshot the same list so a reopened graph reseats those cables after the members host.
+
 A Supervisor-launched BE reads the same packet from `MEGADESK_PARAMETERS` (JSON object, or empty).
 
 ### Graph member persistence
 
-Members are serialized into a graph `.json` (default `Graphs/default.json`; the bar can point at any file). Boot prefers the last open path in `Graphs/CURRENT` when that file still points at a valid graph. Persistence is **members-only** (`{"members": {...}}`). Discriminator in JSON is **`type: "megadesk"`**.
+Members and cables are serialized into a graph `.json` (default `Graphs/default.json`; the bar can point at any file). Boot prefers the last open path in `Graphs/CURRENT` when that file still points at a valid graph. Persistence is `{"members": {...}, "connections": [...]}`. Older files without `connections` still load. Discriminator in JSON is **`type: "megadesk"`**.
 
 | Field | Role |
 | --- | --- |
@@ -264,6 +266,18 @@ Members are serialized into a graph `.json` (default `Graphs/default.json`; the 
 | `data` | FE payload: `width`, `height`, `node_name`, … |
 
 `icon` and Catalog black-square fallback live on `FeSpec`, not on the member record.
+
+`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`):
+
+```json
+{
+  "src": {"member_id": "…", "name": "git", "role": "out"},
+  "dst": {"member_id": "…", "name": "git", "role": "in"},
+  "kind": "git"
+}
+```
+
+Missing pins (uninstalled node, renamed pin) are skipped on restore rather than refusing the graph.
 
 ### Engine interaction (brief)
 

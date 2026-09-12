@@ -95,11 +95,32 @@ def member_id_from_node(node_tag: str) -> str:
 
 def member_id_from_pin(pin: str) -> str:
     """``megadesk::{member_id}::work.in`` → member id."""
+    parsed = split_pin_tag(pin)
+    if parsed is not None:
+        return parsed[0]
     text = str(pin or "")
     parts = text.split("::")
     if len(parts) >= 2 and parts[0] == "megadesk":
         return parts[1]
     return ""
+
+
+def split_pin_tag(pin: str) -> tuple[str, str, str] | None:
+    """``megadesk::{member_id}::{name}.{role}`` → ``(member_id, name, role)``."""
+    text = str(pin or "")
+    prefix = "megadesk::"
+    if not text.startswith(prefix):
+        return None
+    rest = text[len(prefix) :]
+    if "::" not in rest:
+        return None
+    member_id, tail = rest.split("::", 1)
+    if not member_id or "." not in tail:
+        return None
+    name, role = tail.rsplit(".", 1)
+    if not name or role not in {"in", "out"}:
+        return None
+    return member_id, name, role
 
 
 def _add_kind_pin(
