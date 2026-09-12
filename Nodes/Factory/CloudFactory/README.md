@@ -10,7 +10,7 @@ cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued CLOUDORDERs, boot lamp, live agents, reject |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, running agents, boot lamp, abort |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 ## How a cloud agent works
@@ -29,9 +29,10 @@ cancel only.
   cloud runs. The PR is at `run.git.branches[*].pr_url`.
 
 WorkDispatcher publishes `CLOUDORDER`. This node does not take a GitHub URL
-or issue text of its own. The FE **reject** button writes `CLOUDFINISHED` with
+or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
-order instead of starting a VM.
+order instead of starting a VM. **abort** on the running column cancels the live
+agent.
 
 The launch path talks to the SDK through ``AsyncClient.launch_bridge`` (the
 sync ``Agent.create`` path ``select()``s a pipe and raises ``WinError 10038``

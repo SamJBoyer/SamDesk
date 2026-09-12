@@ -6,10 +6,14 @@
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
-        723.0,
-        -20.0
+        540.0,
+        -204.0
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git",
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 780.0,
         "height": 160.0,
@@ -22,10 +26,13 @@
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
-        996.0,
-        106.0
+        596.0,
+        172.0
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 560.0,
         "height": 160.0,
@@ -38,8 +45,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        724.0,
-        106.0
+        1392.0,
+        -44.0
       ],
       "parameters": {},
       "data": {
@@ -54,13 +61,15 @@
       "nickname": "git",
       "node_name": "git",
       "position": [
-        344.0,
-        -27.0
+        190.0,
+        -120.0
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
+      },
       "data": {
         "width": 280.0,
-        "height": 72.0,
+        "height": 120.0,
         "node_name": "git"
       }
     }
