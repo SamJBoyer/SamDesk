@@ -20,6 +20,8 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from git_node import get_fe_spec as git_fe
     from pr_manager_node import get_be_spec as pm_be
     from pr_manager_node import get_fe_spec as pm_fe
+    from oscillator_node import get_be_spec as osc_be
+    from oscillator_node import get_fe_spec as osc_fe
     from pulse_node import get_be_spec as pulse_be
     from pulse_node import get_fe_spec as pulse_fe
     from chroma_node import get_be_spec as chroma_be
@@ -51,7 +53,12 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     assert pm_be() is None
     assert pulse_fe().native_graph is True
     assert pulse_fe().backends == ()
+    assert pulse_fe().parameters == ("TIMER_SEC", "TIMER_ON")
+    assert pulse_fe().read_parameters is not None
     assert pulse_be() is None
+    assert osc_fe().native_graph is True
+    assert osc_fe().backends == ()
+    assert osc_be() is None
     assert chroma_fe().native_graph is True
     assert chroma_be() is None
     assert stage_fe().native_graph is True
@@ -64,6 +71,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
     import cloud_factory_node
     import git_node
     import pr_manager_node
+    import oscillator_node
     import pulse_node
     import stage_node
     import work_dispatcher_node
@@ -74,6 +82,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
         cloud_factory_node,
         git_node,
         pr_manager_node,
+        oscillator_node,
         pulse_node,
         stage_node,
         work_dispatcher_node,

@@ -27,6 +27,8 @@ GRID_PRIMARY = (42, 50, 70, 255)
 SIGNAL = (64, 220, 255, 255)
 COLOR = (232, 92, 196, 255)
 GATE = (255, 186, 72, 255)
+# WILDCARD is a trigger cable. It reuses GATE so the chrome stays three accents.
+WILDCARD = GATE
 
 LIVE = (16, 88, 96, 255)
 LIVE_HOVER = (24, 120, 130, 255)
@@ -128,6 +130,12 @@ _COSTUMES: dict[str, NodeCostume] = {
     ),
     "pulse": NodeCostume(
         "  PULSE",
+        "06   timer",
+        (18, 92, 110, 255),
+        (28, 130, 150, 255),
+    ),
+    "oscillator": NodeCostume(
+        "  OSCILLATOR",
         "01   source",
         (18, 92, 110, 255),
         (28, 130, 150, 255),

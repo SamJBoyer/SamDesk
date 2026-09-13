@@ -49,6 +49,7 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "pip install -e /workspace/MegaDesk-Canvas" in DOCKERFILE
     assert "Nodes/Factory/CloudFactory[canvas]" in DOCKERFILE
     assert "Nodes/Git" in DOCKERFILE
+    assert "Nodes/Pulse" in DOCKERFILE
     assert "EXPOSE 8080 59000" in DOCKERFILE
 
 

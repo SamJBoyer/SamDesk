@@ -1,0 +1,2 @@
+- TIMER_SEC # seconds between automatic pulses
+- TIMER_ON # 1 when the interval is armed

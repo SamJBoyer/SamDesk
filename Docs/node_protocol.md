@@ -67,7 +67,8 @@ Examples in-repo:
 | WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
-| Pulse / Chroma / Stage (`Nodes/Demo`) | `pulse`, `chroma`, `stage` | FE only, native-graph demos |
+| Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
+| Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 
 Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
 CloudFactory, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
@@ -108,7 +109,7 @@ Front-end description for MegaDesk graph hosting:
 | `backend_parameters` | `Mapping[str, str]` | Packet dropped onto `SUPERVISOR:LAUNCHREQUEST` `parameters` (subset or rewrite of the graph values). Empty = `""` on the wire. |
 | `read_parameters` | `callable \| None` | `(tag_prefix) -> mapping` so the graph bar can Capture live sub-GUI values |
 | `kind` | `str` | `"machine"` (default) or `"cloud"`. Catalog groups by this. |
-| `native_graph` | `bool` | `True` = FE builds pin attributes onto the hosted `dpg.node` (no scrolling content window). Demo nodes (pulse / chroma / stage). Default `False`. |
+| `native_graph` | `bool` | `True` = FE builds pin attributes onto the hosted `dpg.node` (no scrolling content window). Demo nodes and compact pin-bearing FEs (Pulse, Git). Default `False`. |
 
 `build` signature:
 
@@ -209,7 +210,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
-3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
+3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up).
 
 Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
@@ -267,7 +268,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 
 `icon` and Catalog black-square fallback live on `FeSpec`, not on the member record.
 
-`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`):
+`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`, `wildcard`):
 
 ```json
 {
@@ -276,6 +277,8 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
   "kind": "git"
 }
 ```
+
+WILDCARD cables are discrete events. `CableGraph.emit` on a WILDCARD source calls the callable bound to each cabled WILDCARD sink (`add_wildcard_pin(..., on_pulse=…)`). Pulse binds its sink to `PULSE`; `PULSE` emits on the source. Downstream methods are whoever those sinks bound — the source does not name them.
 
 Missing pins (uninstalled node, renamed pin) are skipped on restore rather than refusing the graph.
 

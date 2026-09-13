@@ -17,7 +17,10 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "remote" in git.caption
     pulse = costume_for("pulse")
     assert pulse.title.strip() == "PULSE"
-    assert "source" in pulse.caption
+    assert "timer" in pulse.caption
+    oscillator = costume_for("oscillator")
+    assert oscillator.title.strip() == "OSCILLATOR"
+    assert "source" in oscillator.caption
     chroma = costume_for("chroma")
     assert "alchemy" in chroma.caption
     stage = costume_for("stage")

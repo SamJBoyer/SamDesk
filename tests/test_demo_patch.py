@@ -13,14 +13,14 @@ def test_catalog_offers_the_aether_demo_nodes(harness) -> None:
     from engine.megadesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"pulse", "chroma", "stage"} <= names
+    assert {"oscillator", "chroma", "stage"} <= names
     specs = {spec.name: spec for spec in all_fe_specs()}
-    assert specs["pulse"].native_graph is True
+    assert specs["oscillator"].native_graph is True
     assert specs["chroma"].backends == ()
 
 
 def test_demo_pins_exist_on_the_hosted_node(harness) -> None:
-    pulse = harness.drop("pulse")
+    pulse = harness.drop("oscillator")
     chroma = harness.drop("chroma")
     assert pulse.exists("signal.out")
     assert pulse.exists("gate.out")
@@ -31,7 +31,7 @@ def test_demo_pins_exist_on_the_hosted_node(harness) -> None:
 
 
 def test_typed_cables_accept_a_match_and_refuse_a_mismatch(harness) -> None:
-    pulse = harness.drop("pulse")
+    pulse = harness.drop("oscillator")
     chroma = harness.drop("chroma")
     src = pin_tag(pulse.tag_prefix, "signal", "out")
     dst = pin_tag(chroma.tag_prefix, "signal", "in")
@@ -50,7 +50,7 @@ def test_typed_cables_accept_a_match_and_refuse_a_mismatch(harness) -> None:
 
 
 def test_rewire_demo_patch_moves_signal_into_chroma(harness) -> None:
-    pulse = harness.drop("pulse")
+    pulse = harness.drop("oscillator")
     chroma = harness.drop("chroma")
     stage = harness.drop("stage")
     harness.engine.rewire_demo()

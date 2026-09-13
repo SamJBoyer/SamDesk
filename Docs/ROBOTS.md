@@ -6,6 +6,7 @@ Individual modules:
 
 - Nodes (`Nodes/`): productivity nodes installed via `pip install -e Nodes/<name>` (or `.[canvas]` where noted).
   - Git (`Nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
+  - Pulse (`Nodes/Pulse`): FE-only WILDCARD timer and tap. Incoming WILDCARD calls `PULSE`; `PULSE` emits on the WILDCARD source. Output behavior is whatever those cables bind.
   - CloudFactory (`Nodes/Factory/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. FE public methods: `list_queued_orders`, `list_running_cloud_agents`, `remove_queued_order`, `abort_cloud_agent` (ids from the list calls). Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`Nodes/Factory/README.md`](Nodes/Factory/README.md).
   - PRManager: FE-only Dear PyGui tool that lists open PRs whose merge-check `mergeable` status succeeded, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
   - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).

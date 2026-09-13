@@ -21,6 +21,7 @@ from megadesk_contracts.chrome import (
     COLOR,
     GATE,
     SIGNAL,
+    WILDCARD,
     as_rgb,
     mix_rgba,
     scale_rgb,
@@ -39,6 +40,7 @@ _KIND_COLOR = {
     "gate": GATE,
     "work": SIGNAL,
     "git": SIGNAL,
+    "wildcard": WILDCARD,
 }
 
 
@@ -72,8 +74,10 @@ class CableGraph:
     values: dict = field(default_factory=dict)
     hooks: dict[str, MemberHooks] = field(default_factory=dict)
     pin_themes: dict = field(default_factory=dict)
+    wildcard_handlers: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
+    _emitting: set = field(default_factory=set)
 
     def ensure_themes(self) -> None:
         if self.pin_themes:
@@ -83,6 +87,7 @@ class CableGraph:
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(SIGNAL)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
+        self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
 
     def _pin_theme(self, color):
         with dpg.theme() as theme:
@@ -99,7 +104,11 @@ class CableGraph:
 
     def pin_theme(self, kind: str):
         self.ensure_themes()
-        return self.pin_themes[kind]
+        theme = self.pin_themes.get(kind)
+        if theme is None:
+            theme = self._pin_theme(_KIND_COLOR.get(kind, SIGNAL))
+            self.pin_themes[kind] = theme
+        return theme
 
     def write(self, pin: str, value: Any) -> None:
         self.values[pin] = value
@@ -161,6 +170,36 @@ class CableGraph:
         self.hooks.pop(key, None)
         self.forget_node(key)
 
+    def bind_wildcard(self, pin: str, handler) -> None:
+        """Call ``handler`` when a WILDCARD source emits into ``pin``."""
+        self.wildcard_handlers[str(pin)] = handler
+
+    def emit(self, pin: str) -> None:
+        """Fire a WILDCARD pulse from ``pin`` into every cabled sink.
+
+        Re-entry on the same source in one cascade is ignored so a node cannot
+        recurse into itself if its output is patched back to its input.
+        """
+        src = str(pin)
+        self.values[src] = 1.0
+        if src in self._emitting:
+            return
+        self._emitting.add(src)
+        try:
+            for item in list(self.outgoing.get(src, ())):
+                link = self.links.get(item)
+                if link is None or link.kind != "wildcard":
+                    continue
+                handler = self.wildcard_handlers.get(str(link.dst))
+                if handler is None:
+                    continue
+                try:
+                    handler()
+                except Exception:
+                    log.exception("wildcard handler failed for %s", link.dst)
+        finally:
+            self._emitting.discard(src)
+
     def pin_id(self, item) -> str:
         if isinstance(item, str):
             return item
@@ -173,6 +212,10 @@ class CableGraph:
         except (TypeError, ValueError):
             return "blocked — connect an output to an input"
         src, dst = self.pin_id(a), self.pin_id(b)
+        if not (dpg.does_item_exist(src) and dpg.does_item_exist(dst)):
+            note = "blocked — pin missing"
+            self.last_note = note
+            return note
         src_meta = dpg.get_item_user_data(src)
         dst_meta = dpg.get_item_user_data(dst)
         oriented = orient_ends(src, dst, src_meta, dst_meta)
@@ -278,6 +321,9 @@ class CableGraph:
         for pin in list(self.values):
             if str(pin).startswith(prefix):
                 self.values.pop(pin, None)
+        for pin in list(self.wildcard_handlers):
+            if str(pin).startswith(prefix):
+                self.wildcard_handlers.pop(pin, None)
 
     def export_connections(self) -> list[dict]:
         """Snapshot live cables as graph ``connections`` records."""
@@ -343,7 +389,7 @@ class CableGraph:
         return seated
 
     def rewire_demo(self, members: dict) -> str:
-        """Seat the Aether demo patch across the first pulse / chroma / stage."""
+        """Seat the Aether demo patch across the first oscillator / chroma / stage."""
         self.clear_links()
         by_name: dict[str, Any] = {}
         for member in members.values():
@@ -360,9 +406,9 @@ class CableGraph:
                 self.on_link(self.editor, (src, dst))
                 seated += 1
         if seated:
-            self.last_note = "demo patch seated — twist PULSE and watch STAGE"
+            self.last_note = "demo patch seated — twist OSCILLATOR and watch STAGE"
         else:
-            self.last_note = "drop pulse, chroma, and stage to rewire"
+            self.last_note = "drop oscillator, chroma, and stage to rewire"
         return self.last_note
 
     def apply_zoom_hooks(self, zoom: float) -> None:
@@ -382,6 +428,7 @@ class CableGraph:
 
     def tick(self, dt: float) -> None:
         self.clock += dt
+        self._decay_wildcard(dt)
         for key, hooks in list(self.hooks.items()):
             if hooks.evaluate is None:
                 continue
@@ -390,6 +437,21 @@ class CableGraph:
             except Exception:
                 log.exception("node %s failed", key)
         self.paint_links()
+
+    def _decay_wildcard(self, dt: float) -> None:
+        fade = dt / 0.16
+        for pin, value in list(self.values.items()):
+            if not str(pin).endswith("wildcard.out"):
+                continue
+            try:
+                mag = float(value or 0.0)
+            except (TypeError, ValueError):
+                continue
+            nxt = mag - fade
+            if nxt <= 0.0:
+                self.values[pin] = 0.0
+            else:
+                self.values[pin] = nxt
 
     def paint_links(self) -> None:
         from megadesk_contracts.chrome import clamp
@@ -407,6 +469,12 @@ class CableGraph:
             elif link.kind == "git":
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
+            elif link.kind == "wildcard":
+                try:
+                    mag = clamp(abs(float(value or 0.0)))
+                except (TypeError, ValueError):
+                    mag = 0.0
+                color = mix_rgba(scale_rgb(WILDCARD, 0.32), WILDCARD, mag)
             else:
                 rgb = value if isinstance(value, tuple) else COLOR
                 color = (*as_rgb(rgb), 255)
@@ -421,6 +489,8 @@ class CableGraph:
         self.outgoing.clear()
         self.values.clear()
         self.hooks.clear()
+        self.wildcard_handlers.clear()
+        self._emitting.clear()
         self.pin_themes.clear()
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

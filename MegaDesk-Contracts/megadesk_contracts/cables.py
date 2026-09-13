@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / git.
+"""Typed graph cables: signal / color / gate / work / git / wildcard.
 
 The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
 nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
@@ -9,21 +9,25 @@ sink tells the source to publish on that sink's member id.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
 and treats that string as its ``GIT_URL``.
+
+WILDCARD pins are discrete events. Emitting on a WILDCARD source calls the
+API method bound to every cabled WILDCARD sink. What that method does — and
+what happens downstream — is arranged by the cables, not by the emitter.
 """
 
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
-PIN_KINDS = ("signal", "color", "gate", "work", "git")
+PIN_KINDS = ("signal", "color", "gate", "work", "git", "wildcard")
 
 # (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
 DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
-    ("pulse", "signal", "out", "chroma", "signal", "in"),
-    ("pulse", "gate", "out", "chroma", "flash", "in"),
+    ("oscillator", "signal", "out", "chroma", "signal", "in"),
+    ("oscillator", "gate", "out", "chroma", "flash", "in"),
     ("chroma", "color", "out", "stage", "color", "in"),
-    ("pulse", "signal", "out", "stage", "signal", "in"),
-    ("pulse", "gate", "out", "stage", "gate", "in"),
+    ("oscillator", "signal", "out", "stage", "signal", "in"),
+    ("oscillator", "gate", "out", "stage", "gate", "in"),
 )
 
 _PIN_SHAPES: dict[str, Any] = {
@@ -32,11 +36,13 @@ _PIN_SHAPES: dict[str, Any] = {
     "gate": None,
     "work": None,
     "git": None,
+    "wildcard": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
 
 EvaluateFn = Callable[[float], None]
+WildcardFn = Callable[[], None]
 ZoomFn = Callable[[float], None]
 Zoomable = list[tuple[str, float, float | None]]
 
@@ -56,7 +62,22 @@ def pin_shape(kind: str):
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
     return _PIN_SHAPES[kind]
+
+
+def pin_label_color(kind: str):
+    """Label color for a pin kind. WILDCARD reuses GATE; it is a trigger, not a new accent."""
+    from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD
+
+    return {
+        "signal": SIGNAL,
+        "color": COLOR,
+        "gate": GATE,
+        "work": SIGNAL,
+        "git": SIGNAL,
+        "wildcard": WILDCARD,
+    }.get(kind, SIGNAL)
 
 
 def orient_ends(
@@ -124,11 +145,19 @@ def split_pin_tag(pin: str) -> tuple[str, str, str] | None:
 
 
 def _add_kind_pin(
-    node_tag: str, *, name: str, role: str, kind: str, node: str
+    node_tag: str,
+    *,
+    name: str,
+    role: str,
+    kind: str,
+    node: str,
+    caption: str | None = None,
 ) -> str:
-    """Attach a typed pin to an already-built hosted node."""
+    """Attach a typed pin to an already-built hosted node.
+
+    ``caption`` defaults to ``name``. Pass ``""`` for an unlabeled pin.
+    """
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import SIGNAL
 
     tag = pin_tag(node_tag, name, role)
     if dpg.does_item_exist(tag):
@@ -144,7 +173,11 @@ def _add_kind_pin(
     bus = current_graph()
     if bus is not None:
         dpg.bind_item_theme(tag, bus.pin_theme(kind))
-    dpg.add_text(name, parent=tag, color=SIGNAL)
+    text = name if caption is None else caption
+    if text:
+        dpg.add_text(text, parent=tag, color=pin_label_color(kind))
+    else:
+        dpg.add_spacer(width=1, height=1, parent=tag)
     return tag
 
 
@@ -156,6 +189,44 @@ def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
 def add_git_pin(node_tag: str, *, role: str, node: str) -> str:
     """Attach a GIT source (out) or sink (in) to an already-built hosted node."""
     return _add_kind_pin(node_tag, name="git", role=role, kind="git", node=node)
+
+
+def add_wildcard_pin(
+    node_tag: str,
+    *,
+    role: str,
+    node: str,
+    on_pulse: WildcardFn | None = None,
+    caption: str | None = None,
+) -> str:
+    """Attach a WILDCARD source (out) or sink (in).
+
+    A sink may bind ``on_pulse``: the canvas calls that callable when a cabled
+    source emits. Sources do not bind a method; they emit, and downstream
+    sinks decide what runs.
+    """
+    tag = _add_kind_pin(
+        node_tag,
+        name="wildcard",
+        role=role,
+        kind="wildcard",
+        node=node,
+        caption=caption,
+    )
+    if role == "in" and on_pulse is not None:
+        bus = current_graph()
+        bind = getattr(bus, "bind_wildcard", None)
+        if callable(bind):
+            bind(tag, on_pulse)
+    return tag
+
+
+def emit_wildcard(source_node_tag: str) -> None:
+    """Emit a WILDCARD pulse from this node's ``wildcard.out``."""
+    bus = current_graph()
+    emit = getattr(bus, "emit", None)
+    if callable(emit):
+        emit(pin_tag(source_node_tag, "wildcard", "out"))
 
 
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
@@ -218,6 +289,10 @@ class GraphBus(Protocol):
     def detach(self, key: str) -> None: ...
 
     def pin_theme(self, kind: str) -> Any: ...
+
+    def bind_wildcard(self, pin: str, handler: WildcardFn) -> None: ...
+
+    def emit(self, pin: str) -> None: ...
 
 
 def current_graph() -> GraphBus | None:

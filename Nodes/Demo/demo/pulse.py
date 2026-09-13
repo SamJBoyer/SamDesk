@@ -16,7 +16,7 @@ SPARK_W, SPARK_H = 216, 36
 
 
 class PulseRuntime(DemoRuntime):
-    key = "pulse"
+    key = "oscillator"
 
     def __init__(self, tag_prefix: str) -> None:
         super().__init__(tag_prefix)

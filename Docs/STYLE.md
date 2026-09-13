@@ -219,6 +219,7 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 | signal | circle | `SIGNAL` |
 | color | triangle | `COLOR` |
 | gate | square | `GATE` |
+| wildcard | hollow triangle | `GATE` (MegaDesk method trigger; not a fourth accent) |
 
 Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why.
 

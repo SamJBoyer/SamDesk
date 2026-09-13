@@ -1,4 +1,4 @@
-"""MegaDesk.nodes entry point for PULSE (FE-only demo)."""
+"""MegaDesk.nodes entry point for OSCILLATOR (FE-only Aether demo)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def build_ui(parent: str, *, tag_prefix: str, width: int, height: int) -> None:
 
 def get_fe_spec() -> FeSpec | None:
     return FeSpec(
-        name="pulse",
+        name="oscillator",
         description="Oscillator. Signal and gate out.",
         icon=None,
         default_width=240,

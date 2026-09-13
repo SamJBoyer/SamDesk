@@ -72,6 +72,38 @@
         "height": 120.0,
         "node_name": "git"
       }
+    },
+    "dfc64f2c-4e7b-4b7e-b276-49e73abbccc6": {
+      "member_id": "dfc64f2c-4e7b-4b7e-b276-49e73abbccc6",
+      "type": "megadesk",
+      "nickname": "pulse",
+      "node_name": "pulse",
+      "position": [
+        -276.0,
+        -340.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "pulse"
+      }
+    },
+    "46df0443-bb03-48cc-bf09-ea4d91249328": {
+      "member_id": "46df0443-bb03-48cc-bf09-ea4d91249328",
+      "type": "megadesk",
+      "nickname": "pulse",
+      "node_name": "pulse",
+      "position": [
+        -218.0,
+        -140.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 268.0,
+        "height": 64.0,
+        "node_name": "pulse"
+      }
     }
   },
   "connections": [

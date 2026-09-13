@@ -13,6 +13,18 @@ Setup a new node in the nodes folder. Create the API.md file and the AGENTS.md f
 node_name/
 AGENTS.md
 API.md
+
+Add these inside the API.md 
+
+<API>
+
+
+</API>
+<connections>
+
+
+</connections>
+
 ```
 
 ## Instructions

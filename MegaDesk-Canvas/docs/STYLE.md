@@ -49,7 +49,8 @@ line in `GATE`. Off / down is `MUTED`.
 
 | Node | Title | Caption | Title hue |
 |---|---|---|---|
-| Pulse | `  PULSE` | `01   source` | teal |
+| Pulse | `  PULSE` | `06   timer` | teal |
+| Oscillator | `  OSCILLATOR` | `01   source` | teal |
 | Chroma | `  CHROMA` | `02   alchemy` | magenta |
 | Stage | `  STAGE` | `03   cinema` | indigo |
 | WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | teal |
