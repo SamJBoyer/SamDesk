@@ -58,6 +58,8 @@ line in `GATE`. Off / down is `MUTED`.
 | AutoIntegrate | `  AUTOINTEGRATE` | `03   splice` | amber |
 | PRManager | `  PRMANAGER` | `04   review` | magenta |
 | Git | `  GIT` | `05   remote` | pine |
+| Agent | `  AGENT` | `07   agent` | violet |
+| Squad | `  SQUAD` | `08   squad` | deep violet |
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
 the FE. Close is a quiet `cut` (Delete also removes the member).

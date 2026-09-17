@@ -31,6 +31,7 @@ sys.path[:0] = [
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/Agent",
     )
 ]
 

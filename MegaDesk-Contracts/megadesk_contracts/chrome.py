@@ -134,6 +134,8 @@ _COSTUMES: dict[str, NodeCostume] = {
         (18, 92, 110, 255),
         (28, 130, 150, 255),
     ),
+    "agent": NodeCostume("  AGENT", "07   agent", (58, 40, 110, 255), (96, 70, 170, 255)),
+    "squad": NodeCostume("  SQUAD", "08   squad", (44, 34, 96, 255), (80, 62, 150, 255)),
     "oscillator": NodeCostume(
         "  OSCILLATOR",
         "01   source",
