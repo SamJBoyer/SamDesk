@@ -28,7 +28,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 ## Containers
 
-`python scripts/up.py` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+`python scripts/up.py` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md). A true-black Selkies tab with a healthy `megadesk-canvas` is the pixelflux `SOFTWARE_ENCODERS` mismatch — `docker compose exec canvas tail /tmp/selkies.log`.
 
 ## Scripts (`scripts/`)
 

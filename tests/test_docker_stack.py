@@ -50,7 +50,19 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "Nodes/Factory/CloudFactory[canvas]" in DOCKERFILE
     assert "Nodes/Git" in DOCKERFILE
     assert "Nodes/Pulse" in DOCKERFILE
+    assert "selkies_pixelflux_compat.py" in DOCKERFILE
+    assert "selkies_pixelflux_compat.pth" in DOCKERFILE
+    assert "SELKIES_REF=" in DOCKERFILE
+    assert "pixelflux/releases/download/fb6c91f/" in DOCKERFILE
     assert "EXPOSE 8080 59000" in DOCKERFILE
+
+
+def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:
+    shim = (ROOT / "docker" / "selkies_pixelflux_compat.py").read_text(encoding="utf-8")
+    hook = (ROOT / "docker" / "selkies_pixelflux_compat.pth").read_text(encoding="utf-8")
+    assert "SOFTWARE_ENCODERS" in shim
+    assert "SOFTWARE_H264_ENCODER" in shim
+    assert "import selkies_pixelflux_compat" in hook
 
 
 def test_entrypoint_starts_display_then_canvas_then_selkies() -> None:

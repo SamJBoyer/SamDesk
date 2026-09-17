@@ -86,6 +86,9 @@ The Canvas container sets `MEGADESK_FILL_DISPLAY=1` and
 
 Selkies runs in a Python 3.12 venv (`/opt/selkies-venv`) because its encoder
 wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
+A true-black browser frame with a healthy canvas container is almost
+always Selkies failing to start capture (`SOFTWARE_ENCODERS` vs the
+pinned pixelflux wheel); see `Docs/Bugs/selkies_black_screen_pixelflux.md`.
 
 ## What this does not do
 

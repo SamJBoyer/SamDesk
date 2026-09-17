@@ -11,7 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --depth 1 https://github.com/selkies-project/selkies.git /src \
+ARG SELKIES_REF=f71afc5d062cb6d8c7f84b9423aa0b0fb9afcc68
+RUN git init /src \
+    && git -C /src remote add origin https://github.com/selkies-project/selkies.git \
+    && git -C /src fetch --depth 1 origin "${SELKIES_REF}" \
+    && git -C /src checkout --detach FETCH_HEAD \
     && cd /src/addons/selkies-web-core \
     && npm install \
     && npm run build \
@@ -140,17 +144,19 @@ RUN "${CONDA_DIR}/envs/${ENV_NAME}/bin/python" -m pip install --no-cache-dir \
 
 COPY --from=selkies-web /src /tmp/selkies
 COPY --from=selkies-web /opt/selkies_web /opt/selkies_web
-# pixelflux/pcmflux 2.1.0 are not on PyPI; Selkies needs SOFTWARE_H264_ENCODER from 2.1.
+# pixelflux/pcmflux 2.1.0 are not on PyPI. Pin a wheel that exports
+# SOFTWARE_ENCODERS and StripeFrame.capture_ns (a3290fd does not).
+# selkies_pixelflux_compat.pth covers older wheels if this pin slips.
 RUN python3 -m venv /opt/selkies-venv \
     && /opt/selkies-venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/selkies-venv/bin/pip install --no-cache-dir \
-        https://github.com/selkies-project/pixelflux/releases/download/a3290fd/pixelflux-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl \
+        https://github.com/selkies-project/pixelflux/releases/download/fb6c91f/pixelflux-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl \
         https://github.com/selkies-project/pcmflux/releases/download/a489f79/pcmflux-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl \
     && python3 -c "from pathlib import Path; p=Path('/tmp/selkies/pyproject.toml'); t=p.read_text(); t=t.replace('cryptography>=50.0.0','cryptography>=44.0.0'); p.write_text(t)" \
     && /opt/selkies-venv/bin/pip install --no-cache-dir /tmp/selkies \
     && rm -rf /tmp/selkies \
     && test -f /opt/selkies_web/index.html \
-    && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_H264_ENCODER')" \
+    && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')" \
     && /opt/selkies-venv/bin/selkies --help >/dev/null
 
 ENV PATH="/opt/conda/envs/MEGADESK/bin:/opt/conda/bin:${PATH}" \
@@ -168,6 +174,8 @@ COPY Nodes /workspace/Nodes
 COPY scripts /workspace/scripts
 COPY Graphs/default.json /workspace/Graphs/default.json
 COPY docker/entrypoint.py /usr/local/bin/megadesk-entrypoint.py
+COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
+COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 
 RUN python -m pip install -e /workspace/MegaDesk-Contracts \
     && python -m pip install -e /workspace/MegaDesk-Canvas \
@@ -179,7 +187,8 @@ RUN python -m pip install -e /workspace/MegaDesk-Contracts \
     && python -m pip install -e /workspace/Nodes/Git \
     && python -m pip install -e /workspace/Nodes/Pulse \
     && python -m pip install -e /workspace/Nodes/Agent \
-    && mkdir -p /workspace/Graphs /workspace/Logs
+    && mkdir -p /workspace/Graphs /workspace/Logs \
+    && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')"
 
 EXPOSE 8080 59000
 
