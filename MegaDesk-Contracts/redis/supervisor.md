@@ -13,8 +13,9 @@ Supervisor uses Redis for:
 4. **Alive** heartbeat key
 5. **Per-node session files** under worktree `Logs/{session}/` (not Redis)
 
-Node backends are discovered from installed `MegaDesk.nodes` entry points via
-`get_be_spec()` → `BeSpec` (argv + optional cwd). There are no YAML
+Node backends are discovered from `Nodes/**/pyproject.toml` (`MegaDesk.nodes`
+manifest) via `get_be_spec()` → `BeSpec` (argv + optional cwd). Installed
+entry points fill names the tree does not declare. There are no YAML
 manifests. Launch `parameters` are a JSON object of the graph kvps the FE asked this BE to
 start with, or `""` when the node declared none. The BE reads them back with
 `megadesk_contracts.parameters_from_env()` (`MEGADESK_PARAMETERS`).

@@ -82,12 +82,15 @@ and publishing `59000` failed with a socket-permission error, which left
 
 ## Volumes
 
-`Graphs/` and `Logs/` bind-mount from the worktree so graphs and Supervisor
-session transcripts survive container recreation. `Logs/CURRENT` is the live
-session pointer for a live run.
+Compose bind-mounts the worktree at `/workspace`. That mount is the Contracts,
+Canvas, and Nodes the process imports. `Graphs/` and `Logs/` are inside it, so
+graphs and Supervisor session transcripts survive container recreation.
+`Logs/CURRENT` is the live session pointer for a live run.
 
-Code changes require `python scripts/up.py` (compose `--build`). Packages are
-editable-installed in the image at build, not on the host.
+`python scripts/up.py` still passes `--build`. The image layer that changes is
+`requirements.txt` and the base image. A new node is a folder on the mount;
+restart the canvas and discovery picks it up. Host pytest uses a repo `.venv`,
+not an install inside the image.
 
 ## Environment
 
@@ -102,7 +105,9 @@ The Canvas container sets `MEGADESK_FILL_DISPLAY=1` and
 (`SELKIES_ENABLE_RESIZE`) updates Xvfb via RandR; the canvas follows that size.
 
 Selkies runs in a Python 3.12 venv (`/opt/selkies-venv`) because its encoder
-wheels are cp312. MegaDesk itself stays on conda `MEGADESK` / Python 3.13.
+wheels are cp312. MegaDesk itself runs from `/opt/megadesk`, a Python 3.13
+venv that has installed `requirements.txt`. Node code is not installed into
+that venv; `PYTHONPATH` points at the bind-mounted worktree.
 A true-black browser frame with a healthy canvas container is almost
 always Selkies failing to start capture (`SOFTWARE_ENCODERS` vs the
 pinned pixelflux wheel); see `Docs/Bugs/selkies_black_screen_pixelflux.md`.

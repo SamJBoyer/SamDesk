@@ -2,7 +2,7 @@
 
 Canonical reference for how Nodes are discovered, launched, hosted on the canvas, and torn down. Glossary: [`Docs/glossary.md`](glossary.md). Redis Supervisor streams: [`MegaDesk-Contracts/redis/supervisor.md`](../MegaDesk-Contracts/redis/supervisor.md). Canvas-package layout and DPG chrome: [`MegaDesk-Canvas/docs/canvas.md`](../MegaDesk-Canvas/docs/canvas.md).
 
-A **node** is a modular tool inside MegaDesk. Nodes can expose a front-end (FE), a back-end (BE), or both. Discovery and launch are driven by packaging entry points.
+A **node** is a modular tool inside MegaDesk. Nodes can expose a front-end (FE), a back-end (BE), or both. Discovery reads each node's `pyproject.toml` entry-point table as a manifest and imports that module from the worktree. An installed `MegaDesk.nodes` entry point is only a fallback for a package that is not in the tree.
 
 Nodes come in two kinds:
 
@@ -39,11 +39,11 @@ Nodes/<Name>/
 
 **Rules:**
 
-1. Nodes **must** ship a `pyproject.toml` with a `[project.entry-points."MegaDesk.nodes"]` entry.
-2. Nodes are always installed into the **MegaDesk conda env** (`pip install -e Nodes/<Name>`). Undiscoverable packages are invisible to FE and BE.
-3. Depend on `megadesk-contracts` so the node can import `FeSpec` / `BeSpec`.
-4. FE-only, BE-only, and FE+BE combinations are all valid. Return `None` (or omit the function) for a mode you do not support.
-5. `get_fe_spec` / `get_be_spec` must return a ready-to-use description — the caller should not need extra setup beyond what the installed package already provides.
+1. Nodes **must** ship a `pyproject.toml` with a `[project.entry-points."MegaDesk.nodes"]` entry. That table is the manifest. It does not have to be installed.
+2. The canvas and Supervisor import the node directory by putting it on `sys.path` / `PYTHONPATH` (`apply_import_path`). A node with no manifest row is invisible.
+3. Depend on `megadesk-contracts` so the node can import `FeSpec` / `BeSpec`. Shared runtime dependencies live in the repo `requirements.txt` (the image venv and the host `.venv`). A dependency that is not in that file has to be added there before the image or the venv can import the node.
+4. FE-only, BE-only, and FE+BE combinations are all valid. Return `None` (or omit the function) for a mode you do not support. `get_tool_spec()` is optional; `discover_tools()` collects whatever it returns.
+5. `get_fe_spec` / `get_be_spec` must return a ready-to-use description — the caller should not need extra setup beyond the node directory being on the import path.
 
 ---
 
@@ -56,7 +56,7 @@ my_tool = "my_tool_node"
 
 - The **entry-point name** (`my_tool`) is the package’s discovery key.
 - Prefer making `FeSpec.name` / `BeSpec.name` match that key so FE drop and BE `LAUNCHREQUEST` use the same nickname.
-- The value is the node module. Discovery loads it and calls `get_fe_spec()` / `get_be_spec()`. One entry point serves both.
+- The value is the node module. Discovery loads it and calls `get_fe_spec()` / `get_be_spec()` / `get_tool_spec()` when present. One manifest row serves every spec.
 
 Examples in-repo:
 
@@ -160,7 +160,7 @@ subprocess.Popen(
   cwd=BeSpec.cwd,
   stdout=log_file,          # Logs/{session}/{name}.md
   stderr=STDOUT,
-  env={…, MEGADESK_UNIQUE_ID, MEGADESK_NODE, MEGADESK_LOG_PATH, MEGADESK_PARAMETERS},
+  env={…, PYTHONPATH, MEGADESK_UNIQUE_ID, MEGADESK_NODE, MEGADESK_LOG_PATH, MEGADESK_PARAMETERS},
 )
 ```
 
@@ -191,17 +191,21 @@ FE+BE example: `get_fe_spec()` returns an `FeSpec` with `backends=(name,)`; `get
 
 ## Discovery API (`megadesk_contracts`)
 
-Installed entry points are scanned via `importlib.metadata` group `MegaDesk.nodes`.
+`iter_node_manifests()` walks `Nodes/**/pyproject.toml` (override the root with `MEGADESK_NODES_ROOT`) and reads group `MegaDesk.nodes` with `tomllib`. `apply_import_path()` puts those directories, `MegaDesk-Contracts/`, and `MegaDesk-Canvas/` at the front of `sys.path` and `PYTHONPATH`. Installed entry points in the same group are consulted only for names the tree does not already declare. A tree row wins on a name clash.
 
 | Function | Returns |
 |----------|---------|
+| `iter_node_manifests()` | `(entry name, module, node directory)` for every manifest row |
+| `nodes_root()` | Directory scanned for manifests (`MEGADESK_NODES_ROOT` or `<worktree>/Nodes`) |
+| `apply_import_path()` | `PYTHONPATH` value after prepending discovered roots |
 | `discover_frontends()` | `dict[str, FeSpec]` — every node that returns an `FeSpec` |
 | `discover_backends()` | `dict[str, BeSpec]` — every node that returns a `BeSpec` |
+| `discover_tools()` | `dict[str, tool spec]` — every node whose `get_tool_spec()` returns a value |
 | `load_fe_spec(name, parameters=None)` | One FE spec, rebuilt with graph parameters when given |
-| `load_be_spec(name)` | One BE spec (matches entry-point name or `BeSpec.name`) |
+| `load_be_spec(name)` | One BE spec (matches manifest name or `BeSpec.name`) |
 | `get_backend(name)` | `BeSpec \| None` by nickname (also resolves via discovery keys / `BeSpec.name`) |
 
-Keys prefer `spec.name`, falling back to the entry-point name.
+Keys prefer `spec.name`, falling back to the manifest name. Top-level module names must stay unique across node directories because they share one `sys.path`.
 
 Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_running`, `configure_node_logging`, `frame_pump`, `resolve_redis_url`, `redis_connect`. Redis connection constants: `DEFAULT_REDIS_URL`, `SUPERVISOR_SINGLETON_KEY`, `SUPERVISOR_ALIVE_KEY`. All Redis clients honor **`REDIS_URL`**. Auto-provisioned Docker Redis (and Redis Insight, if `MEGADESK_REDIS_INSIGHT=1`) bind **loopback only** (`127.0.0.1`), not `0.0.0.0`. See [`MegaDesk-Contracts/redis/README.md`](../MegaDesk-Contracts/redis/README.md).
 
@@ -222,9 +226,11 @@ Canvas-side install (also summarized in `MegaDesk-Canvas/readme.md`):
 python scripts/up.py   # operator Canvas + Redis + Selkies; Supervisor starts with the canvas
 ```
 
-Packaging is `pip install -e` inside `docker/Dockerfile`. Add a new node there,
-then rebuild with `python scripts/up.py`. Do not install MegaDesk into a host
-conda env.
+The image installs `requirements.txt` into `/opt/megadesk`. Compose bind-mounts
+the worktree at `/workspace`, and discovery imports nodes from that mount.
+Rebuild the image when `requirements.txt` or the base image changes. A new
+node folder does not need a rebuild; restart the canvas so the catalog scans
+again. Host pytest uses a repo `.venv` built from that same requirements file.
 
 ### Hosted shell (`MegaDeskMember`)
 
@@ -335,8 +341,7 @@ Typical Redis path after an FE drop that also has a BE:
 ## Minimal checklist for a new node
 
 1. Create `Nodes/<Name>/` with `pyproject.toml` depending on `megadesk-contracts`.
-2. Add `<name>_node.py` with `get_fe_spec()` / `get_be_spec()` returning `FeSpec` and/or `BeSpec`.
-3. Register `[project.entry-points."MegaDesk.nodes"]`.
-4. Add `pip install -e Nodes/<Name>` (add `[canvas]` / Dear PyGui if the node has an FE) to `docker/Dockerfile`.
-5. Rebuild with `python scripts/up.py` so entry points are re-scanned (Supervisor BE starts with the canvas).
-6. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive.
+2. Add `<name>_node.py` with `get_fe_spec()` / `get_be_spec()` returning `FeSpec` and/or `BeSpec`. Add `get_tool_spec()` when the node exposes tools.
+3. Register `[project.entry-points."MegaDesk.nodes"]`. That row is the manifest.
+4. If the node imports something `requirements.txt` does not already install, add it there and rebuild with `python scripts/up.py` (and reinstall the host `.venv`). Otherwise restart the canvas.
+5. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive. Supervisor puts the node directory on `PYTHONPATH` before `Popen`.

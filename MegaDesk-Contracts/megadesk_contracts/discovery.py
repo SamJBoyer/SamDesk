@@ -1,27 +1,202 @@
-"""Discover MegaDesk.nodes entry points and resolve FE/BE specs.
+"""Discover MegaDesk nodes and resolve FE/BE/tool specs.
 
-Each entry point names the node module. Discovery loads that module and calls
-``get_fe_spec`` / ``get_be_spec``. One entry point serves both: return ``None``
-from the function for a mode the node does not implement.
+In-repo nodes are found by reading ``[project.entry-points."MegaDesk.nodes"]``
+from ``Nodes/**/pyproject.toml`` (stdlib ``tomllib``). Each node directory is
+put on ``sys.path`` and ``PYTHONPATH`` so the canvas and Supervisor-launched
+backends import it without ``pip install``.
+
+Installed ``MegaDesk.nodes`` entry points are a fallback for a package that is
+not in the tree. A tree entry with the same name wins.
 """
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import logging
+import os
+import sys
+import tomllib
+from dataclasses import dataclass
 from importlib.metadata import entry_points
+from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 
 from megadesk_contracts.exec_spec import BeSpec, FeSpec
+from megadesk_contracts.paths import resolve_canvas_root, resolve_worktree_root
 
 log = logging.getLogger("megadesk_contracts.discovery")
 
 ENTRY_POINT_GROUP = "MegaDesk.nodes"
+ENV_NODES_ROOT = "MEGADESK_NODES_ROOT"
+
+# Disposable checkouts and environments that must not be scanned.
+_SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        ".eggs",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        "__pycache__",
+        "venv",
+        "Floor",
+        "Scope",
+        "notes",
+        "build",
+        "dist",
+    }
+)
 
 
-def _iter_entry_points():
-    return list(entry_points().select(group=ENTRY_POINT_GROUP))
+@dataclass(frozen=True)
+class _Ref:
+    name: str
+    load: Callable[[], Optional[ModuleType]]
+
+
+def nodes_root() -> Path:
+    """Directory whose ``pyproject.toml`` files declare ``MegaDesk.nodes``.
+
+    ``MEGADESK_NODES_ROOT`` wins. Otherwise this is ``<worktree>/Nodes``.
+    """
+    env = (os.environ.get(ENV_NODES_ROOT) or "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    return (resolve_worktree_root() / "Nodes").resolve()
+
+
+def _iter_pyprojects(root: Path) -> Iterator[Path]:
+    if not root.is_dir():
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if name not in _SKIP_DIRS and not name.startswith(".") and not name.endswith(".egg-info")
+        ]
+        if "pyproject.toml" in filenames:
+            yield Path(dirpath) / "pyproject.toml"
+
+
+def _manifest_table(path: Path) -> dict[str, str]:
+    try:
+        with path.open("rb") as handle:
+            data = tomllib.load(handle)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        log.exception("could not read node manifest %s", path)
+        return {}
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return {}
+    groups = project.get("entry-points")
+    if not isinstance(groups, dict):
+        return {}
+    table = groups.get(ENTRY_POINT_GROUP)
+    if not isinstance(table, dict):
+        return {}
+    out: dict[str, str] = {}
+    for name, target in table.items():
+        if isinstance(name, str) and isinstance(target, str) and target.strip():
+            out[name] = target.strip()
+    return out
+
+
+def _module_name(target: str) -> str:
+    """``module`` or ``module:attr`` → module name."""
+    return target.split(":", 1)[0].strip()
+
+
+def iter_node_manifests(root: Path | None = None) -> Iterator[tuple[str, str, Path]]:
+    """Yield ``(entry name, module, node directory)`` from the tree.
+
+    The entry-point table is a manifest. Nothing has to be installed for a
+    row to show up here.
+    """
+    base = root if root is not None else nodes_root()
+    for path in _iter_pyprojects(base):
+        for name, target in _manifest_table(path).items():
+            module = _module_name(target)
+            if module:
+                yield name, module, path.parent.resolve()
+
+
+def _prepend_sys_path(path: Path) -> None:
+    text = str(path.resolve())
+    key = os.path.normcase(text)
+    kept: list[str] = []
+    for entry in sys.path:
+        if not entry:
+            kept.append(entry)
+            continue
+        try:
+            current = os.path.normcase(str(Path(entry).resolve()))
+        except OSError:
+            kept.append(entry)
+            continue
+        if current != key:
+            kept.append(entry)
+    sys.path[:] = [text, *kept]
+
+
+def import_path_entries(root: Path | None = None) -> list[Path]:
+    """Node roots, then Contracts, then the canvas, with duplicates removed."""
+    ordered: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if not resolved.is_dir():
+            return
+        key = os.path.normcase(str(resolved))
+        if key in seen:
+            return
+        seen.add(key)
+        ordered.append(resolved)
+
+    directories = {directory for _name, _module, directory in iter_node_manifests(root)}
+    for directory in sorted(directories, key=lambda item: os.path.normcase(str(item))):
+        add(directory)
+    worktree = resolve_worktree_root()
+    add(worktree / "MegaDesk-Contracts")
+    add(resolve_canvas_root())
+    return ordered
+
+
+def apply_import_path(root: Path | None = None) -> str:
+    """Put discovered roots at the front of ``sys.path`` and ``PYTHONPATH``.
+
+    Child processes (Supervisor, then each backend) inherit ``PYTHONPATH``.
+    Returns the value written to the environment.
+    """
+    entries = [str(path) for path in import_path_entries(root)]
+    for path in reversed(entries):
+        _prepend_sys_path(Path(path))
+    existing = [part for part in os.environ.get("PYTHONPATH", "").split(os.pathsep) if part]
+    merged: list[str] = []
+    seen: set[str] = set()
+    for part in entries + existing:
+        key = os.path.normcase(part)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(part)
+    value = os.pathsep.join(merged)
+    os.environ["PYTHONPATH"] = value
+    return value
+
+
+def _import_tree_module(directory: Path, module: str) -> ModuleType:
+    _prepend_sys_path(directory)
+    loaded = importlib.import_module(module)
+    if not isinstance(loaded, ModuleType):
+        raise TypeError(f"{module} did not import as a module")
+    return loaded
 
 
 def _module_of(loaded: object) -> Optional[ModuleType]:
@@ -30,6 +205,54 @@ def _module_of(loaded: object) -> Optional[ModuleType]:
     if callable(loaded):
         return inspect.getmodule(loaded)
     return None
+
+
+def _installed_refs(skip: set[str]) -> list[_Ref]:
+    try:
+        installed = list(entry_points().select(group=ENTRY_POINT_GROUP))
+    except Exception:
+        log.exception("installed %s entry points could not be read", ENTRY_POINT_GROUP)
+        return []
+    refs: list[_Ref] = []
+    for ep in installed:
+        if ep.name in skip:
+            continue
+
+        def load(ep=ep) -> Optional[ModuleType]:
+            try:
+                loaded = ep.load()
+            except ModuleNotFoundError as exc:
+                log.warning(
+                    "installed MegaDesk.nodes entry %s is not importable (%s)",
+                    ep.name,
+                    exc,
+                )
+                return None
+            mod = _module_of(loaded)
+            if mod is None:
+                log.error("MegaDesk.nodes entry %s did not resolve to a module", ep.name)
+            return mod
+
+        refs.append(_Ref(ep.name, load))
+    return refs
+
+
+def _refs() -> list[_Ref]:
+    apply_import_path()
+    refs: list[_Ref] = []
+    seen: set[str] = set()
+    for name, module, directory in iter_node_manifests():
+        if name in seen:
+            log.error("duplicate MegaDesk.nodes entry %s in %s", name, directory)
+            continue
+        seen.add(name)
+
+        def load(directory: Path = directory, module: str = module) -> ModuleType:
+            return _import_tree_module(directory, module)
+
+        refs.append(_Ref(name, load))
+    refs.extend(_installed_refs(seen))
+    return refs
 
 
 def _takes_parameters(fn: Callable[..., Any]) -> bool:
@@ -62,14 +285,6 @@ def _call_spec_fn(
     return fn()
 
 
-def _load_module(ep) -> Optional[ModuleType]:
-    loaded = ep.load()
-    mod = _module_of(loaded)
-    if mod is None:
-        log.error("MegaDesk.nodes entry %s did not resolve to a module", ep.name)
-    return mod
-
-
 def _call_fe(
     mod: Optional[ModuleType],
     parameters: Optional[Mapping[str, str]] = None,
@@ -88,18 +303,18 @@ def _call_be(mod: Optional[ModuleType]) -> BeSpec | None:
 
 
 def _scan(name: str, call) -> FeSpec | BeSpec | None:
-    """Load every entry and return the first spec whose name matches ``name``."""
-    entry_list = list(_iter_entry_points())
-    ordered = [ep for ep in entry_list if ep.name == name]
-    ordered += [ep for ep in entry_list if ep.name != name]
+    """Load entries and return the first spec whose name matches ``name``."""
+    found = _refs()
+    ordered = [ref for ref in found if ref.name == name]
+    ordered += [ref for ref in found if ref.name != name]
 
-    for ep in ordered:
+    for ref in ordered:
         try:
-            spec = call(_load_module(ep))
+            spec = call(ref.load())
         except Exception:
-            log.exception("spec load failed for %s", ep.name)
+            log.exception("spec load failed for %s", ref.name)
             continue
-        if spec is not None and name in (ep.name, spec.name):
+        if spec is not None and name in (ref.name, getattr(spec, "name", None)):
             return spec
     return None
 
@@ -110,8 +325,7 @@ def load_fe_spec(
 ) -> FeSpec | None:
     """Resolve one FE spec by name, built with ``parameters`` folded in.
 
-    Matches the entry-point name first, then ``FeSpec.name`` — the two differ
-    often enough (a graph stores ``FeSpec.name``) that scanning is worth it.
+    Matches the manifest / entry-point name first, then ``FeSpec.name``.
     """
 
     def call(mod: Optional[ModuleType]) -> FeSpec | None:
@@ -122,39 +336,67 @@ def load_fe_spec(
 
 
 def load_be_spec(name: str) -> BeSpec | None:
-    """Resolve one BE spec by entry-point name or ``BeSpec.name``."""
+    """Resolve one BE spec by manifest name or ``BeSpec.name``."""
     spec = _scan(name, _call_be)
     return spec if isinstance(spec, BeSpec) else None
 
 
 def discover_frontends() -> dict[str, FeSpec]:
-    """Return name → FeSpec for every installed node that exposes an FE."""
+    """Return name → FeSpec for every node that exposes an FE."""
     out: dict[str, FeSpec] = {}
-    for ep in _iter_entry_points():
+    for ref in _refs():
         try:
-            spec = _call_fe(_load_module(ep))
+            spec = _call_fe(ref.load())
         except Exception:
-            log.exception("FE discovery failed for %s", ep.name)
+            log.exception("FE discovery failed for %s", ref.name)
             continue
         if isinstance(spec, FeSpec):
-            out[spec.name or ep.name] = spec
+            out[spec.name or ref.name] = spec
     return out
 
 
 def discover_backends() -> dict[str, BeSpec]:
-    """Return name → BeSpec for every installed node that exposes a BE."""
+    """Return name → BeSpec for every node that exposes a BE."""
     out: dict[str, BeSpec] = {}
-    for ep in _iter_entry_points():
+    for ref in _refs():
         try:
-            spec = _call_be(_load_module(ep))
+            spec = _call_be(ref.load())
         except Exception:
-            log.exception("BE discovery failed for %s", ep.name)
+            log.exception("BE discovery failed for %s", ref.name)
             continue
         if isinstance(spec, BeSpec):
-            out[spec.name or ep.name] = spec
+            out[spec.name or ref.name] = spec
+    return out
+
+
+def discover_tools() -> dict[str, Any]:
+    """Return name → tool spec for every node whose module defines ``get_tool_spec``.
+
+    A missing function or a ``None`` return means the node has no tools. Import
+    failures are logged and skipped, same as FE/BE discovery.
+    """
+    out: dict[str, Any] = {}
+    for ref in _refs():
+        try:
+            mod = ref.load()
+        except Exception:
+            log.exception("tool discovery failed for %s", ref.name)
+            continue
+        fn = getattr(mod, "get_tool_spec", None) if mod is not None else None
+        if not callable(fn):
+            continue
+        try:
+            spec = fn()
+        except Exception:
+            log.exception("get_tool_spec failed for %s", ref.name)
+            continue
+        if spec is None:
+            continue
+        key = getattr(spec, "name", None) or ref.name
+        out[str(key)] = spec
     return out
 
 
 def get_backend(name: str) -> Optional[BeSpec]:
-    """Resolve a BE spec by node name (entry-point name or BeSpec.name)."""
+    """Resolve a BE spec by node name (manifest name or BeSpec.name)."""
     return load_be_spec(name)

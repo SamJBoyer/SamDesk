@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Stop MegaDesk Docker Redis containers.
 
-    conda activate MEGADESK
     python scripts/stop_redis.py
 """
 

@@ -2,17 +2,15 @@
 
 Central registry of MegaDesk cross-module contracts:
 
-1. **Python package `megadesk-contracts`** — installable shared library (`FeSpec` / `BeSpec`, `MegaDesk.nodes` discovery, Supervisor Redis client, Dear PyGui frame pump).
+1. **Python package `megadesk-contracts`** — shared library (`FeSpec` / `BeSpec`, node discovery, Supervisor Redis client, Dear PyGui frame pump). Imported from `MegaDesk-Contracts/` on `PYTHONPATH`.
 2. **Wire modules** (`megadesk_contracts/wire/`) — one canonical definition per stream, with build and parse helpers, imported by both halves of a node. New streams belong here. A node must never ship its own copy.
 3. **Redis docs** (`redis/`) — expected Redis package layouts and IPC conventions.
 4. **Test harness** (`megadesk_contracts/testing/`) — drives a real canvas in-process so integration tests can cross GUI and stream seams. See [`Docs/integration_testing.md`](../Docs/integration_testing.md).
 
-## Install
+## Import
 
-```bash
-conda activate MEGADESK
-pip install -e MegaDesk-Contracts
-```
+The repo `.venv` (or the image venv `/opt/megadesk`) installs `requirements.txt`.
+`MegaDesk-Contracts/` is on `PYTHONPATH` via `apply_import_path()`.
 
 Import as:
 
@@ -27,7 +25,7 @@ from megadesk_contracts import (
 
 | Path | Contents |
 |------|----------|
-| [`megadesk_contracts/`](megadesk_contracts/) | Installable Python package (`megadesk-contracts`) |
+| [`megadesk_contracts/`](megadesk_contracts/) | Python package (`megadesk-contracts`), imported from this directory |
 | [`megadesk_contracts/node_runtime.py`](megadesk_contracts/node_runtime.py) | `NodeRuntime` — 5s heartbeat + Redis kill switch for every Python BE |
 | [`megadesk_contracts/parameters.py`](megadesk_contracts/parameters.py) | Graph parameter names (`parameters.yaml`) and the Redis/env JSON packet |
 | [`megadesk_contracts/paths.py`](megadesk_contracts/paths.py) | `resolve_canvas_root()` / `resolve_logs_root()` — Supervisor cwd and worktree `Logs/` follow the running checkout |

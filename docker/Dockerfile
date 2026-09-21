@@ -1,7 +1,9 @@
 # MegaDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
 #
-# This image COPYs the worktree and editable-installs packages.
-# Selkies (WebRTC) needs CPython 3.12 wheels; MegaDesk stays on conda 3.13.
+# The image holds the shared runtime (Python 3.13 venv). Contracts, Canvas, and
+# Nodes come from the compose bind-mount of the worktree — discovery reads
+# Nodes/**/pyproject.toml, so a new node does not rebuild this image.
+# Selkies (WebRTC) stays on its own CPython 3.12 venv (pixelflux wheels).
 # MachineFactory's sandbox Dockerfile is a different image (agent isolation).
 
 FROM node:22-bookworm-slim AS selkies-web
@@ -28,8 +30,6 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    CONDA_DIR=/opt/conda \
-    ENV_NAME=MEGADESK \
     DISPLAY=:99 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
@@ -122,25 +122,25 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \
-      amd64|"") MF_ARCH=x86_64 ;; \
+      amd64|"") ;; \
       arm64) echo "selkies pixelflux wheels are amd64-only" >&2; exit 1 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac \
-    && curl -fsSL -o /tmp/miniforge.sh \
-        "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-${MF_ARCH}.sh" \
-    && bash /tmp/miniforge.sh -b -p "${CONDA_DIR}" \
-    && rm -f /tmp/miniforge.sh \
-    && "${CONDA_DIR}/bin/conda" config --system --set auto_activate false \
-    && "${CONDA_DIR}/bin/conda" create -y -n "${ENV_NAME}" python=3.13 \
-    && "${CONDA_DIR}/bin/conda" clean -afy \
-    && chmod -R a+rX "${CONDA_DIR}"
+    esac
 
-RUN "${CONDA_DIR}/envs/${ENV_NAME}/bin/python" -m pip install --no-cache-dir \
-        --upgrade pip setuptools wheel \
-    && "${CONDA_DIR}/envs/${ENV_NAME}/bin/python" -m pip install --no-cache-dir \
-        "dearpygui>=2.0" \
-        "redis>=5.0.0" \
-        "cursor-sdk>=0.1.0"
+# Ubuntu's docker image does not enable universe, so skip add-apt-repository.
+# deadsnakes publishes CPython 3.13 for noble; Selkies stays on the distro 3.12.
+RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" \
+        | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" \
+        > /etc/apt/sources.list.d/deadsnakes.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends python3.13 python3.13-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /tmp/megadesk-requirements.txt
+RUN python3.13 -m venv /opt/megadesk \
+    && /opt/megadesk/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/megadesk/bin/pip install --no-cache-dir -r /tmp/megadesk-requirements.txt
 
 COPY --from=selkies-web /src /tmp/selkies
 COPY --from=selkies-web /opt/selkies_web /opt/selkies_web
@@ -159,37 +159,17 @@ RUN python3 -m venv /opt/selkies-venv \
     && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')" \
     && /opt/selkies-venv/bin/selkies --help >/dev/null
 
-ENV PATH="/opt/conda/envs/MEGADESK/bin:/opt/conda/bin:${PATH}" \
-    CONDA_PREFIX=/opt/conda/envs/MEGADESK \
-    CONDA_DEFAULT_ENV=MEGADESK \
+ENV PATH="/opt/megadesk/bin:${PATH}" \
     MEGADESK_WORKSPACE=/workspace \
     MEGADESK_CANVAS_ROOT=/workspace/MegaDesk-Canvas \
-    MEGADESK_PYTHON=/opt/conda/envs/MEGADESK/bin/python
+    MEGADESK_PYTHON=/opt/megadesk/bin/python
 
 WORKDIR /workspace
 
-COPY MegaDesk-Contracts /workspace/MegaDesk-Contracts
-COPY MegaDesk-Canvas /workspace/MegaDesk-Canvas
-COPY Nodes /workspace/Nodes
-COPY scripts /workspace/scripts
-COPY Graphs/default.json /workspace/Graphs/default.json
 COPY docker/entrypoint.py /usr/local/bin/megadesk-entrypoint.py
 COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
 COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 
-RUN python -m pip install -e /workspace/MegaDesk-Contracts \
-    && python -m pip install -e /workspace/MegaDesk-Canvas \
-    && python -m pip install -e /workspace/Nodes/HumanGates/WorkDispatcher \
-    && python -m pip install -e /workspace/Nodes/HumanGates/AutoIntegrate \
-    && python -m pip install -e /workspace/Nodes/PRManager \
-    && python -m pip install -e "/workspace/Nodes/Factory/CloudFactory[canvas]" \
-    && python -m pip install -e /workspace/Nodes/Demo \
-    && python -m pip install -e /workspace/Nodes/Git \
-    && python -m pip install -e /workspace/Nodes/Pulse \
-    && python -m pip install -e /workspace/Nodes/Agent \
-    && mkdir -p /workspace/Graphs /workspace/Logs \
-    && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')"
-
 EXPOSE 8080 15900
 
-ENTRYPOINT ["tini", "--", "/opt/conda/envs/MEGADESK/bin/python", "/usr/local/bin/megadesk-entrypoint.py"]
+ENTRYPOINT ["tini", "--", "/opt/megadesk/bin/python", "/usr/local/bin/megadesk-entrypoint.py"]

@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 WORKSPACE = Path(os.environ.get("MEGADESK_WORKSPACE", "/workspace"))
 CANVAS = Path(os.environ.get("MEGADESK_CANVAS_ROOT", str(WORKSPACE / "MegaDesk-Canvas")))
-PYTHON = os.environ.get("MEGADESK_PYTHON", "/opt/conda/envs/MEGADESK/bin/python")
+PYTHON = os.environ.get("MEGADESK_PYTHON", "/opt/megadesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
 
 
@@ -243,8 +243,24 @@ def start_selkies() -> subprocess.Popen:
     return proc
 
 
+def canvas_pythonpath(workspace: Path | None = None) -> str:
+    """Import path for Contracts, Canvas, and every node manifest in the worktree."""
+    root = workspace or WORKSPACE
+    canvas = Path(os.environ.get("MEGADESK_CANVAS_ROOT", str(root / "MegaDesk-Canvas")))
+    os.environ["MEGADESK_CANVAS_ROOT"] = str(canvas)
+    contracts = root / "MegaDesk-Contracts"
+    if str(contracts) not in sys.path:
+        sys.path.insert(0, str(contracts))
+    from megadesk_contracts.discovery import apply_import_path
+
+    return apply_import_path()
+
+
 def start_canvas() -> subprocess.Popen:
+    workspace = Path(os.environ.get("MEGADESK_WORKSPACE", str(WORKSPACE)))
+    pythonpath = canvas_pythonpath(workspace)
     env = os.environ.copy()
+    env["PYTHONPATH"] = pythonpath
     env["DISPLAY"] = current_display()
     env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     env.setdefault("GLFW_PLATFORM", "X11")

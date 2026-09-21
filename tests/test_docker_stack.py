@@ -40,7 +40,12 @@ def test_compose_does_not_publish_on_all_interfaces() -> None:
 
 
 def test_canvas_image_uses_megadesk_and_selkies() -> None:
-    assert "ENV_NAME=MEGADESK" in DOCKERFILE
+    assert "python3.13" in DOCKERFILE
+    assert "/opt/megadesk" in DOCKERFILE
+    assert "requirements.txt" in DOCKERFILE
+    assert "pip install -e" not in DOCKERFILE
+    assert "/opt/conda" not in DOCKERFILE
+    assert "miniforge" not in DOCKERFILE.lower()
     assert "selkies" in DOCKERFILE
     assert "pixelflux" in DOCKERFILE
     assert "/opt/selkies-venv" in DOCKERFILE
@@ -52,17 +57,16 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "openbox" not in DOCKERFILE
     assert "docker.sock" not in DOCKERFILE
     assert "privileged" not in DOCKERFILE.lower()
-    assert "pip install -e /workspace/MegaDesk-Contracts" in DOCKERFILE
-    assert "pip install -e /workspace/MegaDesk-Canvas" in DOCKERFILE
-    assert "Nodes/Factory/CloudFactory[canvas]" in DOCKERFILE
-    assert "Nodes/Git" in DOCKERFILE
-    assert "Nodes/Pulse" in DOCKERFILE
     assert "selkies_pixelflux_compat.py" in DOCKERFILE
     assert "selkies_pixelflux_compat.pth" in DOCKERFILE
     assert "SELKIES_REF=" in DOCKERFILE
     assert "pixelflux/releases/download/fb6c91f/" in DOCKERFILE
     assert "EXPOSE 8080 15900" in DOCKERFILE
     assert "SELKIES_WEBRTC_UDP_MUX_PORT=15900" in DOCKERFILE
+
+
+def test_compose_bind_mounts_the_worktree() -> None:
+    assert ".:/workspace" in COMPOSE
 
 
 def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:

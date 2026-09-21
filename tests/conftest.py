@@ -3,9 +3,9 @@
 See [`Docs/integration_testing.md`](../Docs/integration_testing.md) for what these
 tests are for and where the chain is cut.
 
-Nodes are installed editable into the MEGADESK conda env, which may point at a
-different checkout. Putting this repo's source directories at the front of
-``sys.path`` makes the suite test *this* worktree.
+Discovery imports nodes from this worktree. These source directories stay at
+the front of ``sys.path`` so collection still resolves this checkout when an
+older editable install is on the interpreter's path.
 """
 
 from __future__ import annotations

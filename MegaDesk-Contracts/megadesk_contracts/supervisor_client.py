@@ -325,6 +325,9 @@ def ensure_supervisor_running(
     if sys.platform == "win32":
         creationflags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
 
+    from megadesk_contracts.discovery import apply_import_path
+
+    apply_import_path()
     root = _canvas_root()
     session_dir = begin_log_session()
     log_path = session_log_path("supervisor")

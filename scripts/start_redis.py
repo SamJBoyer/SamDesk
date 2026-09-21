@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Start MegaDesk Redis in Docker (127.0.0.1:6379).
 
-    conda activate MEGADESK
     python scripts/start_redis.py
 
 Uses the ``redis`` service in docker-compose.yml when Docker Compose is

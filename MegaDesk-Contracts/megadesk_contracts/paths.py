@@ -1,9 +1,7 @@
 """Resolve the MegaDesk-Canvas root and worktree ``Logs/`` of the *running* process.
 
-Supervisor cwd follows the canvas that launched this process, not the worktree
-that last ``pip install -e``'d ``megadesk-contracts``. Session transcripts live
-at the worktree ``Logs/`` (``resolve_logs_root``), never another checkout's
-install path.
+Supervisor cwd follows the canvas that launched this process. Session transcripts
+live at the worktree ``Logs/`` (``resolve_logs_root``), never another checkout.
 """
 
 from __future__ import annotations

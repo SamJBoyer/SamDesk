@@ -24,10 +24,13 @@ Canvas tests need a display (`DISPLAY`) and Redis, and must not share the live
 `pytest -m "not canvas"` needs no display.
 
 ```bash
-conda activate MEGADESK
-pip install -r requirements-dev.txt
-pytest                  # from the repo root; canvas tests need DISPLAY + Redis
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
+.venv\Scripts\python -m pytest
 ```
+
+On Linux or macOS the interpreter is `.venv/bin/python`. Canvas tests need
+`DISPLAY` and Redis. Run pytest from the repo root.
 
 Redis is whatever `REDIS_URL` names. Roughly 30 seconds.
 Selecting subsets:

@@ -81,7 +81,7 @@ a second pull request.
 ## Requirements
 
 - `CURSOR_API_KEY`, and a GitHub repo with Cursor's GitHub app connected
-- `pip install -e Nodes/Factory/CloudFactory[canvas]`
+- `cursor-sdk` from the repo `requirements.txt` (the node itself is discovered from its manifest, not installed)
 
 `python -m CloudFactoryManager models` lists the models the account can use — the
 fastest way to check the key works. `python -m CloudFactoryManager runs` prints the

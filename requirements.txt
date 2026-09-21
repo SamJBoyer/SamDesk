@@ -1,0 +1,5 @@
+# Shared runtime for the canvas, contracts, and nodes.
+# Node packages are imported from the worktree. They are not pip-installed.
+dearpygui>=2.0
+redis>=5.0.0
+cursor-sdk>=0.1.0

@@ -1,10 +1,10 @@
 
 
 Individual modules:
-- MegaDesk canvas (`MegaDesk-Canvas/`): endless Dear PyGui canvas. Discovers FE nodes from `MegaDesk.nodes` via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. Graphs persist members, parameters, and typed `connections`. Install with `pip install -e MegaDesk-Canvas` (after `pip install -e MegaDesk-Contracts`).
+- MegaDesk canvas (`MegaDesk-Canvas/`): endless Dear PyGui canvas. Discovers FE nodes from `Nodes/**/pyproject.toml` (`MegaDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. Graphs persist members, parameters, and typed `connections`. The operator image installs repo `requirements.txt` into `/opt/megadesk` and bind-mounts this worktree; it does not `pip install` nodes.
   - Supervisor (`MegaDesk-Canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
 
-- Nodes (`Nodes/`): productivity nodes installed via `pip install -e Nodes/<name>` (or `.[canvas]` where noted).
+- Nodes (`Nodes/`): one folder per node. `iter_node_manifests()` reads `[project.entry-points."MegaDesk.nodes"]`. `apply_import_path()` puts those directories on `sys.path` and `PYTHONPATH`. `discover_frontends()` / `discover_backends()` / `discover_tools()` call `get_fe_spec` / `get_be_spec` / `get_tool_spec`. An installed entry point is used only when the tree has no row with that name.
   - Git (`Nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
   - Pulse (`Nodes/Pulse`): FE-only WILDCARD timer and tap. Incoming WILDCARD calls `PULSE`; `PULSE` emits on the WILDCARD source. Output behavior is whatever those cables bind.
   - Agent / Squad (`Nodes/Agent`): FE-only prototype of a persistent agent as a compact node — bot face with cursor-tracking eyes, status lamp, token counter, WILDCARD in (WAKE) / out (done). Public methods `wake`, `status` (`agent_app` / `squad_app`, keyed by the hosted tag prefix). Identity comes from graph parameters `AGENT_NAME` / `AGENT_LABEL` / `AVATAR_SHAPE` / `AVATAR_COLOR` (`SQUAD_SIZE` for squads); everything else is faked — no backend, no Redis. Demo boards: `Graphs/crew.json` and `Graphs/squad_research.json` (the second fakes descend into the squad).
@@ -14,7 +14,7 @@ Individual modules:
     - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER.
     - AutoIntegrate: FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch.
 
-Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it.
+Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, tree discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `MegaDesk-Contracts/` on `PYTHONPATH` (the image entrypoint and `apply_import_path()` do this).
 
 ## Tests
 
@@ -22,7 +22,7 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 ## Environment
 
-Project env for pytest is the conda env `MEGADESK` (Python 3.13). `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal. Operator Canvas is Docker, not that host env — rebuild with `python scripts/up.py`.
+Project env for pytest is the repo `.venv` (Python 3.13), created with `python -m venv .venv` and `pip install -r requirements.txt -r requirements-dev.txt`. `.vscode/settings.json` points the interpreter at it. Operator Canvas is Docker: `python scripts/up.py` rebuilds when `requirements.txt` changes; node source is the compose bind-mount.
 
 Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `localhost` — Docker Redis binds IPv4 only and `localhost` often resolves to `::1` first, adding ~2s per client connect. Canvas boot flushes Redis only when `DEV_FLUSH_MODE` is explicitly `1` / `true` / `yes` / `on` (default off).
 
@@ -44,7 +44,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
 
-- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via `MegaDesk.nodes` → `BeSpec`; `Popen` with `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
+- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
 - **WORK:<order_id>** — work-order hash (repo, ticket, title, model, instructions, graphtype, …). Dispatch is HSET then PUBLISH the Redis key on **WORK:<sink_id>** (the graph member that owns the WORK sink). Leftover hashes do not start work.

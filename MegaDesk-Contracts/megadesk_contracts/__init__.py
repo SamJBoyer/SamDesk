@@ -1,4 +1,4 @@
-"""Shared MegaDesk node contract: FeSpec / BeSpec and entry-point discovery."""
+"""Shared MegaDesk node contract: FeSpec / BeSpec and node discovery."""
 
 from megadesk_contracts.agent_errors import (
     AgentError,
@@ -8,11 +8,15 @@ from megadesk_contracts.agent_errors import (
 from megadesk_contracts.factory import AgentFactory, RunHandle, RunStatus
 from megadesk_contracts.discovery import (
     ENTRY_POINT_GROUP,
+    apply_import_path,
     discover_backends,
     discover_frontends,
+    discover_tools,
     get_backend,
+    iter_node_manifests,
     load_be_spec,
     load_fe_spec,
+    nodes_root,
 )
 from megadesk_contracts.exec_spec import (
     KIND_CLOUD,
@@ -92,6 +96,7 @@ from megadesk_contracts.supervisor_client import (
 )
 __all__ = [
     "ENTRY_POINT_GROUP",
+    "apply_import_path",
     "KIND_CLOUD",
     "KIND_MACHINE",
     "NODE_KINDS",
@@ -122,6 +127,7 @@ __all__ = [
     "dev_flush_mode_enabled",
     "discover_backends",
     "discover_frontends",
+    "discover_tools",
     "ensure_clone",
     "ensure_supervisor_running",
     "flush_live_redis",
@@ -132,10 +138,12 @@ __all__ = [
     "is_clone",
     "is_local_clone_path",
     "is_reported_node_alive",
+    "iter_node_manifests",
     "load_be_spec",
     "load_fe_spec",
     "load_parameter_names",
     "node_should_stop",
+    "nodes_root",
     "normalize_parameters",
     "parameters_from_env",
     "parameters_to_json",

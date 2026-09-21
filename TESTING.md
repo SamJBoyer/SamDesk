@@ -6,15 +6,18 @@ harness details live in
 
 ## Environment
 
-Run from the **repo root** with the **MEGADESK** conda env (the one that has
-`dearpygui`). A bare base-conda `python` fails collection because canvas modules
-import Dear PyGui at import time, even for `pytest -m "not canvas"`.
+Run from the **repo root** with the repo `.venv` (Python 3.13). Canvas modules
+import Dear PyGui at import time, even for `pytest -m "not canvas"`, so the
+interpreter has to be the one that installed `requirements.txt`.
 
 ```bash
-conda activate MEGADESK
-pip install -r requirements-dev.txt
-pytest
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
+.venv\Scripts\python -m pytest
 ```
+
+On Linux or macOS the interpreter is `.venv/bin/python`. `.vscode/settings.json`
+points Cursor at that venv. Do not use a conda env for this.
 
 `requirements-dev.txt` includes `pytest` and `pillow` (needed by
 `tests/test_preview.py`).

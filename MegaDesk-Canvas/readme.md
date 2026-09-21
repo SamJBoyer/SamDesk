@@ -8,8 +8,9 @@ collapsible the same way — Nodes and Logs tabs, not a Catalog / `MegaDesk.node
 entry. Managed BE logs land under worktree `Logs/{session}/{endpoint}.md`
 (read `Logs/CURRENT`).
 
-Install is `pip install -e` in `docker/Dockerfile`. Operator run is `python scripts/up.py`
-from the worktree root — see [`Docs/container.md`](../Docs/container.md).
+The operator image installs repo `requirements.txt` into `/opt/megadesk` and
+bind-mounts the worktree. Operator run is `python scripts/up.py` from the
+worktree root — see [`Docs/container.md`](../Docs/container.md).
 
 See [`Docs/node_protocol.md`](../Docs/node_protocol.md) for the node protocol
 (`MegaDesk.nodes` / `FeSpec` / `BeSpec` / graph hosting).

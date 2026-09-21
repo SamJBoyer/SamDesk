@@ -41,10 +41,7 @@ look comes from a hash of the name, so the same name always looks the same.
 
 ## Dropping one
 
-```bash
-pip install -e Nodes/Agent
-```
-
-Then drag `agent` (or `squad`) out of the Catalog. Click a face to wake it, or
+`agent` and `squad` are manifest rows in `pyproject.toml`. Restart the canvas
+and drag `agent` (or `squad`) out of the Catalog. Click a face to wake it, or
 cable a WILDCARD source into its sink. The API — `WAKE` and `STATUS` — is in
 [`API.md`](API.md).

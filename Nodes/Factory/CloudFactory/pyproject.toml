@@ -14,8 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Install megadesk-contracts + dearpygui into the MegaDesk env, then:
-#   pip install -e .[canvas]
+# Dear PyGui is in the repo requirements.txt. This extra is for a
+# standalone install of the package outside the worktree.
 canvas = [
     "dearpygui>=1.11.1",
 ]

@@ -3,8 +3,9 @@
 
     python scripts/up.py
 
-Then open http://127.0.0.1:8082. Rebuilds the Canvas image so packaging
-changes land. Does not install anything into a host conda env.
+Then open http://127.0.0.1:8082. ``--build`` refreshes the image when
+requirements or the base image change. Node source is the bind-mounted
+worktree, so adding a node does not require a rebuild.
 """
 
 from __future__ import annotations
