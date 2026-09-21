@@ -16,6 +16,8 @@ A node is basically just a script. Almost anything can be a node, as long as it 
 Have a pyproject wrapper that contains MEGADESK metadata. This is how the Canvas discovers available nodes.
 Have get_fe_spec(), get_be_spec(). Methods that are called by the Canvas or Supervisor to get setup/teardown instructions. 
 
+`python scripts/up.py` runs Redis and MegaDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+
 
 Implementation of what the methods due is left to node-based implementation. 
 

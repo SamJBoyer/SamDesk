@@ -39,6 +39,15 @@ def test_compose_does_not_publish_on_all_interfaces() -> None:
     assert "0.0.0.0" not in COMPOSE
 
 
+def test_requirements_change_does_not_rebuild_selkies() -> None:
+    selkies_venv = DOCKERFILE.index("\n    python3 -m venv /opt/selkies-venv")
+    requirements = DOCKERFILE.index("\nCOPY requirements.txt")
+    assert selkies_venv < requirements
+    assert "build-essential" not in DOCKERFILE
+    assert "--mount=type=cache,id=megadesk-pip" in DOCKERFILE
+    assert "rm -rf /src/.git" in DOCKERFILE
+
+
 def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "python3.13" in DOCKERFILE
     assert "/opt/megadesk" in DOCKERFILE

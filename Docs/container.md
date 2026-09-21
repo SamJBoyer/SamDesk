@@ -87,8 +87,10 @@ Canvas, and Nodes the process imports. `Graphs/` and `Logs/` are inside it, so
 graphs and Supervisor session transcripts survive container recreation.
 `Logs/CURRENT` is the live session pointer for a live run.
 
-`python scripts/up.py` still passes `--build`. The image layer that changes is
-`requirements.txt` and the base image. A new node is a folder on the mount;
+`python scripts/up.py` still passes `--build`. Docker reuses cached layers.
+Apt and the Selkies venv are installed before `requirements.txt`, so editing
+that file reruns only the MegaDesk pip install. Apt and pip downloads stay in
+BuildKit cache mounts, outside the image. A new node is a folder on the mount;
 restart the canvas and discovery picks it up. Host pytest uses a repo `.venv`,
 not an install inside the image.
 
