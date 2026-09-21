@@ -21,6 +21,18 @@ so the graph fills the frame (no window manager — `maximize` is a no-op).
 
 Stop with `python scripts/down.py`.
 
+Daily open (no rebuild): `python scripts/launch.py`. That starts Docker Desktop
+on Windows when the engine is down, brings the compose stack up if the canvas
+container is not already serving, then opens the browser.
+
+Put a shortcut on the Windows desktop:
+
+```bash
+python scripts/install_desktop_icon.py
+```
+
+The icon runs `launch.py`. Use `up.py` when you need a rebuild.
+
 Redis-only (no Canvas / Selkies):
 
 ```bash

@@ -34,6 +34,8 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 - `up.py` — `docker compose up --build -d` (Canvas + Redis + Selkies).
 - `down.py` — `docker compose down`.
+- `launch.py` — start Docker Desktop if needed, `compose up -d` (rebuild only if that fails), wait for Selkies, open http://127.0.0.1:8082.
+- `install_desktop_icon.py` — Windows `.lnk` on the desktop that runs `launch.py`.
 - `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
 - `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `preview.py` — capture/score the Selkies framebuffer.

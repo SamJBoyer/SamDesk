@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import struct
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +15,8 @@ START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
 STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
 UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
 DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
+LAUNCH = (ROOT / "scripts" / "launch.py").read_text(encoding="utf-8")
+INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
 
 
 def test_compose_runs_canvas_and_redis() -> None:
@@ -105,3 +109,33 @@ def test_stack_helpers_target_compose() -> None:
     assert "docker-compose.yml" in DOWN
     assert '"down"' in DOWN
     assert "taskkill" not in DOWN
+
+
+def test_launch_opens_selkies_without_forcing_rebuild() -> None:
+    assert "docker-compose.yml" in LAUNCH
+    assert "http://127.0.0.1:8082" in LAUNCH
+    assert "webbrowser.open" in LAUNCH
+    assert '["up", "-d"]' in LAUNCH
+    assert "Docker Desktop" in LAUNCH
+    assert "taskkill" not in LAUNCH
+    assert "install_desktop_icon.py" in INSTALL_ICON
+    assert "launch.py" in INSTALL_ICON
+    assert "WScript.Shell" in INSTALL_ICON
+    assert "MegaDesk.lnk" in INSTALL_ICON
+
+
+def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import install_desktop_icon  # noqa: E402
+
+    ico = tmp_path / "megadesk.ico"
+    install_desktop_icon.write_ico(ico, size=32)
+    data = ico.read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", data)
+    assert reserved == 0
+    assert kind == 1
+    assert count == 1
+    assert data[6] == 32
+    assert data[7] == 32
