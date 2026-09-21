@@ -50,8 +50,11 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8082:8080"
-      - "127.0.0.1:59000:59000/udp"
-      - "127.0.0.1:59000:59000/tcp"
+      # Below the Windows ephemeral range. Hyper-V excludes blocks from
+      # 49152 up; 59000 sat inside one of those and Docker could not bind
+      # it, so the container stayed Created and never started.
+      - "127.0.0.1:15900:15900/udp"
+      - "127.0.0.1:15900:15900/tcp"
     environment:
       REDIS_URL: redis://redis:6379/0
       DISPLAY: ":99"
@@ -72,8 +75,8 @@ services:
       SELKIES_USE_CPU: "true"
       SELKIES_ENCODER: "h264enc"
       SELKIES_ENABLE_RESIZE: "true"
-      SELKIES_WEBRTC_UDP_MUX_PORT: "59000"
-      SELKIES_WEBRTC_TCP_MUX_PORT: "59000"
+      SELKIES_WEBRTC_UDP_MUX_PORT: "15900"
+      SELKIES_WEBRTC_TCP_MUX_PORT: "15900"
       SELKIES_WEBRTC_ICE_LITE: "true"
       SELKIES_WEBRTC_PUBLIC_IP: "127.0.0.1"
     volumes:

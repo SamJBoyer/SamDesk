@@ -52,8 +52,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     SELKIES_AUDIO_ENABLED=false \
     SELKIES_SECOND_SCREEN=false \
     SELKIES_GAMEPAD_ENABLED=false \
-    SELKIES_WEBRTC_UDP_MUX_PORT=59000 \
-    SELKIES_WEBRTC_TCP_MUX_PORT=59000 \
+    SELKIES_WEBRTC_UDP_MUX_PORT=15900 \
+    SELKIES_WEBRTC_TCP_MUX_PORT=15900 \
     SELKIES_WEBRTC_ICE_LITE=true \
     SELKIES_WEBRTC_PUBLIC_IP=127.0.0.1 \
     SELKIES_WEB_ROOT=/opt/selkies_web \
@@ -190,6 +190,6 @@ RUN python -m pip install -e /workspace/MegaDesk-Contracts \
     && mkdir -p /workspace/Graphs /workspace/Logs \
     && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')"
 
-EXPOSE 8080 59000
+EXPOSE 8080 15900
 
 ENTRYPOINT ["tini", "--", "/opt/conda/envs/MEGADESK/bin/python", "/usr/local/bin/megadesk-entrypoint.py"]

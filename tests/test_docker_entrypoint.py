@@ -56,12 +56,12 @@ def test_selkies_streams_webrtc_on_the_browser_port(monkeypatch) -> None:
 
 
 def test_selkies_advertises_muxed_ice_for_docker_desktop(monkeypatch) -> None:
-    monkeypatch.setenv("SELKIES_WEBRTC_UDP_MUX_PORT", "59000")
-    monkeypatch.setenv("SELKIES_WEBRTC_TCP_MUX_PORT", "59000")
+    monkeypatch.setenv("SELKIES_WEBRTC_UDP_MUX_PORT", "15900")
+    monkeypatch.setenv("SELKIES_WEBRTC_TCP_MUX_PORT", "15900")
     monkeypatch.setenv("SELKIES_WEBRTC_PUBLIC_IP", "127.0.0.1")
     cmd = entrypoint.selkies_command()
-    assert "--webrtc-udp-mux-port=59000" in cmd
-    assert "--webrtc-tcp-mux-port=59000" in cmd
+    assert "--webrtc-udp-mux-port=15900" in cmd
+    assert "--webrtc-tcp-mux-port=15900" in cmd
     assert "--webrtc-ice-lite=true" in cmd
     assert "--webrtc-public-ip=127.0.0.1" in cmd
     assert "--enable-dual-mode=true" in cmd

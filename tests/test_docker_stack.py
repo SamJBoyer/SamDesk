@@ -25,7 +25,9 @@ def test_compose_runs_canvas_and_redis() -> None:
     assert "REDIS_URL: redis://redis:6379/0" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
-    assert "127.0.0.1:59000:59000/udp" in COMPOSE
+    assert "127.0.0.1:15900:15900/udp" in COMPOSE
+    assert "127.0.0.1:15900:15900/tcp" in COMPOSE
+    assert "SELKIES_WEBRTC_UDP_MUX_PORT: \"15900\"" in COMPOSE
     assert "dockerfile: docker/Dockerfile" in COMPOSE
 
 
@@ -58,7 +60,8 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "selkies_pixelflux_compat.pth" in DOCKERFILE
     assert "SELKIES_REF=" in DOCKERFILE
     assert "pixelflux/releases/download/fb6c91f/" in DOCKERFILE
-    assert "EXPOSE 8080 59000" in DOCKERFILE
+    assert "EXPOSE 8080 15900" in DOCKERFILE
+    assert "SELKIES_WEBRTC_UDP_MUX_PORT=15900" in DOCKERFILE
 
 
 def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:

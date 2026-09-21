@@ -128,7 +128,7 @@ def selkies_port() -> int:
 
 
 def selkies_command() -> list[str]:
-    mux = int(os.environ.get("SELKIES_WEBRTC_UDP_MUX_PORT", "59000"))
+    mux = int(os.environ.get("SELKIES_WEBRTC_UDP_MUX_PORT", "15900"))
     tcp_mux = int(os.environ.get("SELKIES_WEBRTC_TCP_MUX_PORT", str(mux)))
     return [
         SELKIES_BIN,

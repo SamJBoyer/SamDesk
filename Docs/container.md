@@ -66,7 +66,7 @@ All publishes bind **loopback only**, same rule as Supervisor auto-provision.
 | Port | Service |
 |------|---------|
 | `127.0.0.1:8082` | Selkies (browser) |
-| `127.0.0.1:59000` | Selkies WebRTC ICE mux (UDP + TCP) |
+| `127.0.0.1:15900` | Selkies WebRTC ICE mux (UDP + TCP) |
 | `127.0.0.1:6379` | Redis (host clients: `REDIS_URL=redis://127.0.0.1:6379/0`) |
 | `127.0.0.1:5540` | Redis Insight, opt-in: `docker compose --profile insight up` |
 
@@ -75,6 +75,10 @@ DNS). Do not point that container at `127.0.0.1` — that is its own loopback,
 not the Redis service.
 
 Selkies listens on container port `8080`; compose maps it to host `8082`.
+The ICE mux is `15900` on both sides. That port sits below the Windows
+ephemeral range (`49152` and up). Hyper-V excludes blocks in that range,
+and publishing `59000` failed with a socket-permission error, which left
+`megadesk-canvas` in `Created` and never started it.
 
 ## Volumes
 
