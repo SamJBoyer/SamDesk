@@ -329,14 +329,17 @@ class CanvasHarness:
         raise AssertionError(f"No {node_name!r} node on the board")
 
     def clear_board(self) -> None:
-        """Remove every member, running each FE's cleanup."""
+        """Tear every FE down without persisting an emptied members map.
+
+        Uses ``GraphModel.close_all`` (destroy + clear, no ``save``) so shutdown
+        cannot rewrite the open graph file as ``{"members": {}}``.
+        """
         if self.model is None:
             return
-        for member_id in list(self.model.members):
-            try:
-                self.model.delete_node(member_id)
-            except Exception:
-                pass
+        try:
+            self.model.close_all()
+        except Exception:
+            pass
         self._drivers.clear()
         if self._booted:
             self.pump(2)

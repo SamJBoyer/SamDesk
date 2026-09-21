@@ -67,10 +67,10 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     from engine.graph_bar import CAPTURE_TAG, STATUS_TAG
     from megadesk_contracts.cables import pin_tag
 
-    git = harness.drop("git")
     dispatcher = harness.drop("work_dispatcher")
-    src = pin_tag(git.tag_prefix, "git", "out")
-    dst = pin_tag(dispatcher.tag_prefix, "git", "in")
+    factory = harness.drop("cloud_factory")
+    src = pin_tag(dispatcher.tag_prefix, "work", "out")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
     harness.engine.on_link("graph_editor", (src, dst))
 
     callback = dpg.get_item_callback(CAPTURE_TAG)
@@ -80,9 +80,9 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     assert saved["connections"] == [
         {
-            "src": {"member_id": git.member_id, "name": "git", "role": "out"},
-            "dst": {"member_id": dispatcher.member_id, "name": "git", "role": "in"},
-            "kind": "git",
+            "src": {"member_id": dispatcher.member_id, "name": "work", "role": "out"},
+            "dst": {"member_id": factory.member_id, "name": "work", "role": "in"},
+            "kind": "work",
         }
     ]
     assert "cable" in dpg.get_value(STATUS_TAG)
@@ -96,19 +96,11 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
         json.dumps(
             {
                 "members": {
-                    "git-1": {
-                        "member_id": "git-1",
-                        "type": "megadesk",
-                        "node_name": "git",
-                        "position": [40.0, 40.0],
-                        "parameters": {"GIT_URL": GIT_URL},
-                        "data": {"width": 280.0, "height": 120.0, "node_name": "git"},
-                    },
                     "td-1": {
                         "member_id": "td-1",
                         "type": "megadesk",
                         "node_name": "work_dispatcher",
-                        "position": [360.0, 40.0],
+                        "position": [40.0, 40.0],
                         "parameters": {"GIT_URL": GIT_URL, "ISSUE_LABEL": "needs-a-human"},
                         "data": {
                             "width": 480.0,
@@ -116,20 +108,32 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                             "node_name": "work_dispatcher",
                         },
                     },
+                    "cf-1": {
+                        "member_id": "cf-1",
+                        "type": "megadesk",
+                        "node_name": "cloud_factory",
+                        "position": [360.0, 40.0],
+                        "parameters": {},
+                        "data": {
+                            "width": 440.0,
+                            "height": 140.0,
+                            "node_name": "cloud_factory",
+                        },
+                    },
                 },
                 "connections": [
                     {
                         "src": {
-                            "member_id": "git-1",
-                            "name": "git",
+                            "member_id": "td-1",
+                            "name": "work",
                             "role": "out",
                         },
                         "dst": {
-                            "member_id": "td-1",
-                            "name": "git",
+                            "member_id": "cf-1",
+                            "name": "work",
                             "role": "in",
                         },
-                        "kind": "git",
+                        "kind": "work",
                     }
                 ],
             }
@@ -139,24 +143,60 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
 
     harness.load_graph(other)
 
-    dispatcher = harness.driver_for("work_dispatcher")
-    dst = pin_tag(dispatcher.tag_prefix, "git", "in")
+    factory = harness.driver_for("cloud_factory")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
     assert harness.engine.cables.connected(dst)
     assert len(harness.engine.cables.links) == 1
 
 
+def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
+    harness, tmp_path: Path, fake_gh
+) -> None:
+    """Graph switch must dpg-delete link widgets and their standalone themes."""
+    from megadesk_contracts.cables import pin_tag
+
+    dispatcher = harness.drop("work_dispatcher")
+    factory = harness.drop("cloud_factory")
+    src = pin_tag(dispatcher.tag_prefix, "work", "out")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    assert len(harness.engine.cables.links) == 1
+
+    old_link = next(iter(harness.engine.cables.links.values()))
+    old_item = old_link.item
+    old_theme = old_link.theme
+    assert dpg.does_item_exist(old_item)
+    assert dpg.does_item_exist(old_theme)
+
+    other = tmp_path / "empty-board.json"
+    other.write_text(json.dumps({"members": {}}), encoding="utf-8")
+    harness.load_graph(other)
+
+    assert not dpg.does_item_exist(old_item)
+    assert not dpg.does_item_exist(old_theme)
+    assert harness.engine.cables.links == {}
+
+
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
     from engine.graph_bar import STATUS_TAG
+    from megadesk_contracts.cables import pin_tag
 
-    driver = harness.drop("work_dispatcher")
-    member_id = driver.member_id
+    dispatcher = harness.drop("work_dispatcher")
+    factory = harness.drop("cloud_factory")
+    member_id = dispatcher.member_id
+    src = pin_tag(dispatcher.tag_prefix, "work", "out")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    assert len(harness.engine.cables.links) == 1
+
     junk = tmp_path / "package.json"
     junk.write_text('{"name": "not-a-graph"}', encoding="utf-8")
 
     harness.engine.graph_bar._load(junk)
 
     assert member_id in harness.model.members
-    assert driver.is_hosted()
+    assert dispatcher.is_hosted()
+    assert len(harness.engine.cables.links) == 1
     assert "not a graph" in dpg.get_value(STATUS_TAG).lower()
 
 
@@ -194,3 +234,77 @@ def test_loading_another_graph_replaces_the_board(
     manager = harness.driver_for("pr_manager")
     assert manager.exists("issue_scroll")
     assert manager.get("git_url") == GIT_URL
+
+
+def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outgoing member BEs get KILLREQUEST; relaunch ignores stale list_running."""
+
+    class _FakeSupervisor:
+        def __init__(self) -> None:
+            self.running = [
+                {"node_endpoint": "cloud_factory", "unique_id": "cf-old"},
+                {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
+            ]
+            self.kills: list[tuple[str, str]] = []
+            self.launches: list[tuple[str, object]] = []
+            self.redis_url = "redis://127.0.0.1:6390/0"
+
+        def redis_ok(self) -> bool:
+            return True
+
+        def backend_ok(self) -> bool:
+            return True
+
+        def list_running(self):
+            return list(self.running)
+
+        def kill_node(self, node_endpoint: str, unique_id: str) -> str:
+            self.kills.append((node_endpoint, unique_id))
+            return "kill-1"
+
+        def launch_node(self, node_endpoint: str, parameters="") -> str:
+            self.launches.append((node_endpoint, parameters))
+            return "launch-1"
+
+    client = _FakeSupervisor()
+    monkeypatch.setattr(
+        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+    )
+
+    harness.drop("cloud_factory")
+    # Catalog drop must still skip an already-alive BE.
+    assert client.launches == []
+    assert client.kills == []
+
+    next_graph = tmp_path / "cf-next.json"
+    next_graph.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "cf-2": {
+                        "member_id": "cf-2",
+                        "type": "megadesk",
+                        "node_name": "cloud_factory",
+                        "position": [40.0, 40.0],
+                        "parameters": {},
+                        "data": {
+                            "width": 440.0,
+                            "height": 140.0,
+                            "node_name": "cloud_factory",
+                        },
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    harness.load_graph(next_graph)
+
+    assert ("cloud_factory", "cf-old") in client.kills
+    assert all(endpoint != "voice_deck" for endpoint, _ in client.kills)
+    assert any(endpoint == "cloud_factory" for endpoint, _ in client.launches)
+    launched = [params for endpoint, params in client.launches if endpoint == "cloud_factory"]
+    assert launched and launched[-1]["MEMBER_ID"] == "cf-2"

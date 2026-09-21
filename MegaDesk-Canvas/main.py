@@ -316,7 +316,7 @@ def main() -> None:
 
     # Supervisor BE is canvas-owned — start before the UI so LAUNCHREQUEST works.
     # Log session is Supervisor-generation scoped; reopen does not rotate files.
-    # DEV_FLUSH_MODE (default on) empties Redis first so the new supervisor
+    # DEV_FLUSH_MODE (default off) empties Redis first so the new supervisor
     # recreates consumer groups and SUPERVISOR:ALIVE / SINGLETON on a fresh DB.
     if dev_flush_mode_enabled():
         log.warning("DEV_FLUSH_MODE: flushing Redis")

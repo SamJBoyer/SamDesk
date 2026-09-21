@@ -132,14 +132,14 @@ def redis_connect(
 
 
 def dev_flush_mode_enabled() -> bool:
-    """True by default; off only when ``DEV_FLUSH_MODE`` is explicitly falsey.
+    """False by default; on only when ``DEV_FLUSH_MODE`` is explicitly truthy.
 
-    Unset / empty → on. Explicit ``1`` / ``true`` / ``yes`` / ``on`` → on.
+    Unset / empty → off. Explicit ``1`` / ``true`` / ``yes`` / ``on`` → on.
     Explicit ``0`` / ``false`` / ``no`` / ``off`` → off. Unknown values → off.
     """
     raw = (os.environ.get(ENV_DEV_FLUSH_MODE) or "").strip().lower()
     if not raw:
-        return True
+        return False
     if raw in _DEV_FLUSH_MODE_FALSEY:
         return False
     return raw in _DEV_FLUSH_MODE_TRUTHY
@@ -148,7 +148,7 @@ def dev_flush_mode_enabled() -> bool:
 def flush_live_redis(redis_url: Optional[str] = None) -> None:
     """FLUSHDB the database named by ``REDIS_URL``.
 
-    Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default).
+    Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default off).
     ``python -m supervisor`` alone does not.
     """
     client = redis_connect(redis_url)

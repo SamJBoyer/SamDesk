@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import dearpygui.dearpygui as dpg
 
@@ -16,7 +16,12 @@ from megadesk_contracts.chrome import MUTED
 from engine.cables import CableGraph
 from engine.display import editor_host_height
 from engine.fonts import bind_font_tree, node_font_tag
-from engine.graph_model import GraphModel, available_graphs, remember_last_graph
+from engine.graph_model import (
+    GraphModel,
+    available_graphs,
+    read_graph_document,
+    remember_last_graph,
+)
 from engine.icons import ICON_PX, get_icon_texture_for_path
 from engine.megadesk_member import (
     NODE_EDITOR,
@@ -249,13 +254,76 @@ class DisplayEngine:
         self.apply_member_view(member)
         self._notify_graph_changed()
 
-    def _maybe_launch_backend(self, member: Optional[MegaDeskMember]) -> None:
+    def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
+        """FeSpec.backends listed on graph members (not chrome like VoiceDeck)."""
+        endpoints: set[str] = set()
+        for member in members:
+            spec = member.spec
+            if spec is None:
+                continue
+            endpoints.update(str(ep) for ep in (spec.backends or ()) if ep)
+        return endpoints
+
+    def _kill_running_backends(self, endpoints: set[str]) -> set[str]:
+        """Queue KILLREQUEST for running BEs whose endpoint is in ``endpoints``.
+
+        Fire-and-forget: the old process may still appear in ``list_running``
+        when the new graph launches. Returns the endpoints we asked to kill so
+        the caller can force-relaunch those only. Redis / Supervisor down is
+        logged and ignored — graph load must not fail the UI.
+        """
+        if not endpoints:
+            return set()
+        killed: set[str] = set()
+        try:
+            from megadesk_contracts import SupervisorClient
+
+            client = SupervisorClient()
+            if not client.redis_ok():
+                log.warning(
+                    "Skip BE kill on graph switch: Redis not reachable at %s",
+                    client.redis_url,
+                )
+                return set()
+            if not client.backend_ok():
+                log.warning(
+                    "Skip BE kill on graph switch: Supervisor BE not alive"
+                )
+                return set()
+            for entry in client.list_running():
+                endpoint = (entry.get("node_endpoint") or "").strip()
+                unique_id = (entry.get("unique_id") or "").strip()
+                if not endpoint or endpoint not in endpoints or not unique_id:
+                    continue
+                entry_id = client.kill_node(endpoint, unique_id)
+                killed.add(endpoint)
+                log.info(
+                    "KILLREQUEST %s unique_id=%s -> %s",
+                    endpoint,
+                    unique_id,
+                    entry_id,
+                )
+        except Exception:
+            log.exception("BE kill on graph switch failed; continuing load")
+        return killed
+
+    def _maybe_launch_backend(
+        self,
+        member: Optional[MegaDeskMember],
+        *,
+        force_relaunch: frozenset[str] | set[str] | None = None,
+        launched: set[str] | None = None,
+    ) -> None:
         """XADD LAUNCHREQUEST for each BE the hosted FeSpec lists.
 
         The spec is the member's own — built around its graph parameters — so
         ``backend_parameters`` is whatever subset that node wants its BE to
         start with. ``MEMBER_ID`` is always the graph member id so a WORK
         sink BE can subscribe to ``WORK:<member_id>``.
+
+        Endpoints in ``force_relaunch`` are launched even if ``list_running``
+        still shows them (async kill after a graph switch). Catalog drop leaves
+        ``force_relaunch`` empty so an already-alive BE is not duplicated.
         """
         if member is None:
             return
@@ -266,6 +334,8 @@ class DisplayEngine:
         node_name = spec.name
         parameters = dict(spec.backend_parameters or {})
         parameters["MEMBER_ID"] = member.member_id
+        force = frozenset(force_relaunch or ())
+        launched_now = launched if launched is not None else set()
         try:
             from megadesk_contracts import SupervisorClient
 
@@ -289,10 +359,17 @@ class DisplayEngine:
                 for e in client.list_running()
             }
             for endpoint in endpoints:
-                if endpoint in already:
+                if endpoint in launched_now:
+                    log.info(
+                        "BE %s already requested this pass; skip LAUNCHREQUEST",
+                        endpoint,
+                    )
+                    continue
+                if endpoint in already and endpoint not in force:
                     log.info("BE %s already alive; skip LAUNCHREQUEST", endpoint)
                     continue
                 entry_id = client.launch_node(endpoint, parameters=parameters)
+                launched_now.add(endpoint)
                 log.info("LAUNCHREQUEST %s -> %s", endpoint, entry_id)
         except Exception:
             log.exception("BE launch failed for MegaDesk node %s", node_name)
@@ -303,11 +380,17 @@ class DisplayEngine:
         member.open_on_graph(parent=NODE_EDITOR)
         self.apply_member_view(member)
 
-    def host_all_members(self) -> None:
+    def host_all_members(
+        self, *, force_relaunch: frozenset[str] | set[str] | None = None
+    ) -> None:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
+        force = frozenset(force_relaunch or ())
+        launched: set[str] = set()
         for member in self.model.members.values():
             self.host_member(member)
-            self._maybe_launch_backend(member)
+            self._maybe_launch_backend(
+                member, force_relaunch=force, launched=launched
+            )
         apply_theme_zoom(self.zoom)
         seated = self.cables.restore_connections(self.model.connections)
         if seated:
@@ -367,11 +450,22 @@ class DisplayEngine:
 
         ``GraphError`` propagates so the bar can show why a file was refused;
         the open graph is still intact when it does.
+
+        Order matters: while old pins still exist, delete live cable widgets and
+        their themes; kill outgoing member backends; then tear down frontends,
+        seat the new graph, and LAUNCHREQUEST even if a just-killed endpoint is
+        still listed in ``list_running``.
         """
-        self.model.load_from(path)
+        candidate = Path(path)
+        # Validate before tearing cables or the board so refusal leaves both intact.
+        read_graph_document(candidate)
+
+        outgoing = self._backend_endpoints_for(self.model.members.values())
         self.cables.reset()
+        force_relaunch = self._kill_running_backends(outgoing)
+        self.model.load_from(candidate)
         remember_last_graph(self.model.path)
-        self.host_all_members()
+        self.host_all_members(force_relaunch=force_relaunch)
         self._notify_graph_changed()
 
     def save_graph(self) -> None:
@@ -398,8 +492,10 @@ class DisplayEngine:
         if remaining:
             self.load_graph(remaining[0])
             return
-        self.model.close_all()
+        outgoing = self._backend_endpoints_for(self.model.members.values())
         self.cables.reset()
+        self._kill_running_backends(outgoing)
+        self.model.close_all()
         self._notify_graph_changed()
 
     def capture_parameters(self) -> dict[str, dict[str, str]]:

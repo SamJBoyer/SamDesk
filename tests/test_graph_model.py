@@ -81,6 +81,27 @@ def test_remember_last_graph_round_trips(tmp_path: Path, monkeypatch: pytest.Mon
     assert boot_graph_path() == graph.resolve()
 
 
+def test_megadesk_graphs_root_overrides_module_constant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``MEGADESK_GRAPHS_ROOT`` wins at call time over the ``GRAPHS_DIR`` constant."""
+    import engine.graph_model as gm
+
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(isolated))
+    # Leave GRAPHS_DIR at the repo path; the env must still win.
+    graph = isolated / "core.json"
+    graph.write_text(json.dumps({"members": {}}), encoding="utf-8")
+
+    remember_last_graph(graph)
+    assert gm.last_graph_pointer_path() == isolated / "CURRENT"
+    assert read_last_graph_path() == graph.resolve()
+    assert (isolated / "CURRENT").is_file()
+    assert gm.graphs_dir() == isolated
+    assert gm.graphs_dir() != gm.GRAPHS_DIR
+
+
 def test_boot_graph_path_falls_back_when_pointer_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

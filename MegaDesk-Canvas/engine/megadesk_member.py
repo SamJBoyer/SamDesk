@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import Any, Mapping, Optional
 from uuid import uuid4
 
@@ -256,12 +255,6 @@ class MegaDeskMember:
                         parent=content,
                         wrap=max(120, width - 20),
                         color=STATUS_WARN,
-                    )
-                    dpg.add_text(
-                        traceback.format_exc()[-1500:],
-                        parent=content,
-                        wrap=max(120, width - 20),
-                        color=MUTED,
                     )
                 except Exception:
                     destroy_hosted_node(tag)

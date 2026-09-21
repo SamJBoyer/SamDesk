@@ -304,10 +304,14 @@ class CableGraph:
             dpg.delete_item(link.theme)
 
     def clear_links(self) -> str:
+        """Delete every live link widget and its theme; drop link bookkeeping."""
         for item in list(self.links):
             self._forget_link(item)
             if dpg.does_item_exist(item):
                 dpg.delete_item(item)
+        self.links.clear()
+        self.incoming.clear()
+        self.outgoing.clear()
         self.last_note = "canvas unplugged"
         return self.last_note
 
@@ -484,13 +488,17 @@ class CableGraph:
                 dpg.set_value(link.hover_item, scale_rgb(color, 1.25))
 
     def reset(self) -> None:
-        self.links.clear()
-        self.incoming.clear()
-        self.outgoing.clear()
+        """Drop every cable widget, its theme, and bus bookkeeping.
+
+        Link themes are standalone ``dpg.theme`` items (not children of the link).
+        ``clear_links`` deletes those. Shared pin themes stay: they are reused
+        across switches and recreated by ``ensure_themes`` only when missing.
+        Call this while pin items still exist so ``dpg.delete_item`` can find links.
+        """
+        self.clear_links()
         self.values.clear()
         self.hooks.clear()
         self.wildcard_handlers.clear()
         self._emitting.clear()
-        self.pin_themes.clear()
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

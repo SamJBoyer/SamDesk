@@ -130,6 +130,7 @@ def selkies_port() -> int:
 def selkies_command() -> list[str]:
     mux = int(os.environ.get("SELKIES_WEBRTC_UDP_MUX_PORT", "15900"))
     tcp_mux = int(os.environ.get("SELKIES_WEBRTC_TCP_MUX_PORT", str(mux)))
+    encoder = (os.environ.get("SELKIES_ENCODER") or "").strip() or "h264enc"
     return [
         SELKIES_BIN,
         "--addr=0.0.0.0",
@@ -139,7 +140,7 @@ def selkies_command() -> list[str]:
         "--enable-basic-auth=false",
         f"--enable-dual-mode={_env_flag('SELKIES_ENABLE_DUAL_MODE')}",
         f"--use-cpu={_env_flag('SELKIES_USE_CPU')}",
-        "--encoder=h264enc",
+        f"--encoder={encoder}",
         f"--enable-resize={_env_flag('SELKIES_ENABLE_RESIZE')}",
         f"--audio-enabled={_env_flag('SELKIES_AUDIO_ENABLED', 'false')}",
         f"--second-screen={_env_flag('SELKIES_SECOND_SCREEN', 'false')}",
@@ -164,7 +165,10 @@ def pulseaudio_command() -> list[str]:
 
 def _spawn(cmd: list[str], log_path: Path) -> subprocess.Popen:
     log = log_path.open("wb")
-    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+    finally:
+        log.close()
 
 
 def start_xvfb() -> subprocess.Popen | None:
@@ -196,12 +200,19 @@ def start_pulseaudio() -> subprocess.Popen | None:
     os.environ.setdefault("XDG_RUNTIME_DIR", str(runtime))
     os.environ.setdefault("PULSE_RUNTIME_PATH", str(pulse_dir))
     os.environ.setdefault("PULSE_SERVER", f"unix:{pulse_dir / 'native'}")
-    proc = _spawn(pulseaudio_command(), Path("/tmp/pulseaudio.log"))
+    log_path = Path("/tmp/pulseaudio.log")
+    proc = _spawn(pulseaudio_command(), log_path)
     deadline = time.time() + 3
     while time.time() < deadline:
-        if (pulse_dir / "native").exists() or proc.poll() is not None:
-            break
+        if (pulse_dir / "native").exists():
+            return proc
+        if proc.poll() is not None:
+            detail = log_path.read_text(errors="replace")[-2000:] if log_path.exists() else ""
+            raise RuntimeError(f"PulseAudio exited before opening native socket\n{detail}")
         time.sleep(0.05)
+    if proc.poll() is not None:
+        detail = log_path.read_text(errors="replace")[-2000:] if log_path.exists() else ""
+        raise RuntimeError(f"PulseAudio exited before opening native socket\n{detail}")
     return proc
 
 

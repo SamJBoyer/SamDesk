@@ -20,7 +20,7 @@ Two families share that database:
 
 Do **not** hardcode host/port.
 
-**`DEV_FLUSH_MODE`** — debug convenience, default on. When MegaDesk-Canvas `main()` boots, unless the env var is explicitly falsey (`0` / `false` / `no` / `off`, case-insensitive), it FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()`. Disable with `set DEV_FLUSH_MODE=0` (Windows) or `export DEV_FLUSH_MODE=0`. `python -m supervisor` alone does not flush. Pytest flushes the same database via fixtures.
+**`DEV_FLUSH_MODE`** — debug convenience, default off. MegaDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to an unreachable port; `redis_client` may flush the operator URL.
 
 CloudFactory, WorkDispatcher, `SupervisorClient`, and Supervisor provision all read **`REDIS_URL`**. They **do not** start Redis. The Canvas-owned Supervisor BE may attach to an existing Redis at `REDIS_URL` or (when the URL host is loopback) provision Docker Redis if none is reachable.
 

@@ -110,14 +110,14 @@ def test_dev_flush_mode_enabled_unknown_is_off(monkeypatch, value: str) -> None:
     assert dev_flush_mode_enabled() is False
 
 
-def test_dev_flush_mode_enabled_on_when_unset(monkeypatch) -> None:
+def test_dev_flush_mode_enabled_off_when_unset(monkeypatch) -> None:
     monkeypatch.delenv("DEV_FLUSH_MODE", raising=False)
-    assert dev_flush_mode_enabled() is True
+    assert dev_flush_mode_enabled() is False
 
 
-def test_dev_flush_mode_enabled_on_when_empty(monkeypatch) -> None:
+def test_dev_flush_mode_enabled_off_when_empty(monkeypatch) -> None:
     monkeypatch.setenv("DEV_FLUSH_MODE", "")
-    assert dev_flush_mode_enabled() is True
+    assert dev_flush_mode_enabled() is False
 
 
 def test_flush_live_redis_flushes_once(monkeypatch) -> None:

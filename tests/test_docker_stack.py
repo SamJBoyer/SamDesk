@@ -29,6 +29,7 @@ def test_compose_runs_canvas_and_redis() -> None:
     assert "127.0.0.1:15900:15900/tcp" in COMPOSE
     assert "SELKIES_WEBRTC_UDP_MUX_PORT: \"15900\"" in COMPOSE
     assert "dockerfile: docker/Dockerfile" in COMPOSE
+    assert "DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}" in COMPOSE
 
 
 def test_compose_does_not_publish_on_all_interfaces() -> None:
@@ -88,7 +89,8 @@ def test_selkies_webrtc_is_loopback_advertised() -> None:
     assert "SELKIES_WEBRTC_PUBLIC_IP: \"127.0.0.1\"" in COMPOSE
     assert "SELKIES_ENABLE_RESIZE: \"true\"" in COMPOSE
     assert "--webrtc-ice-lite" in ENTRYPOINT
-    assert "--encoder=h264enc" in ENTRYPOINT
+    assert "SELKIES_ENCODER" in ENTRYPOINT
+    assert 'or "h264enc"' in ENTRYPOINT
 
 
 def test_undecorated_viewport_fills_xvfb() -> None:

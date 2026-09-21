@@ -68,8 +68,8 @@ Canvas process: `<worktree>/Logs/<session>/canvas.md`.
 ## Bootstrap
 
 Canvas startup (`MegaDesk-Canvas/main.py`) FLUSHDB's the database named by
-`REDIS_URL` when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on —
-disable with `0` / `false` / `no` / `off`),
+`REDIS_URL` only when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`;
+default off — unset and `0` / `false` / `no` / `off` do not flush),
 then calls `megadesk_contracts.ensure_supervisor_running()`, which runs
 `python -m supervisor` from `MegaDesk-Canvas/` and waits for
 `SUPERVISOR:ALIVE` (default timeout 12s). Flush first so the new

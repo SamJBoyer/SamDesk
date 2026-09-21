@@ -37,12 +37,20 @@ sys.path[:0] = [
 
 from megadesk_contracts.supervisor_client import DEFAULT_REDIS_URL
 
-# Honor REDIS_URL; default to the live server. Tests flush this DB.
-_raw_redis = (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
-os.environ["REDIS_URL"] = _raw_redis
-TEST_REDIS_URL = os.environ["REDIS_URL"]
+# Unreachable by default so ordinary tests cannot flush or XADD live compose Redis.
+FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
+# Captured before the fence; redis_client opts back into this DB and may flush it.
+_OPERATOR_REDIS_URL = (
+    (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
+)
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
+
+
+@pytest.fixture(autouse=True)
+def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
+    """Point REDIS_URL at an unreachable port unless a fixture opts back in."""
+    monkeypatch.setenv("REDIS_URL", FENCED_REDIS_URL)
 
 
 @pytest.fixture(autouse=True)
@@ -107,17 +115,18 @@ def pr_manager_module() -> ModuleType:
 
 
 @pytest.fixture
-def redis_client():
-    """A flushed client on the test DB. Skips when no Redis is reachable."""
+def redis_client(monkeypatch: pytest.MonkeyPatch):
+    """Opt back into the operator REDIS_URL and flush that DB. Skip if unreachable."""
     import redis as redis_lib
 
+    monkeypatch.setenv("REDIS_URL", _OPERATOR_REDIS_URL)
     client = redis_lib.Redis.from_url(
-        TEST_REDIS_URL, decode_responses=True, socket_connect_timeout=2
+        _OPERATOR_REDIS_URL, decode_responses=True, socket_connect_timeout=2
     )
     try:
         client.ping()
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Redis not reachable at {TEST_REDIS_URL}: {exc}")
+        pytest.skip(f"Redis not reachable at {_OPERATOR_REDIS_URL}: {exc}")
 
     client.flushdb()
     try:
@@ -156,11 +165,17 @@ def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
+def harness(
+    tmp_path: Path,
+    artifacts_dir: Path,
+    fast_polling: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A booted canvas on an isolated graph, torn down completely afterwards."""
     from megadesk_contracts import frame_pump
     from megadesk_contracts.testing import CanvasHarness
 
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(tmp_path / "Graphs"))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",

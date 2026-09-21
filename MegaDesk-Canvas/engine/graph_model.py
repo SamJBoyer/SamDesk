@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
@@ -34,6 +35,28 @@ DEFAULT_GRAPH_PATH = GRAPHS_DIR / "default.json"
 GRAPH_SUFFIX = ".json"
 # Pointer at the last open graph (same idea as Logs/CURRENT). Not a graph file.
 CURRENT_FILENAME = "CURRENT"
+ENV_GRAPHS_ROOT = "MEGADESK_GRAPHS_ROOT"
+
+
+def graphs_dir() -> Path:
+    """Graphs home at call time: ``MEGADESK_GRAPHS_ROOT`` when set, else ``GRAPHS_DIR``.
+
+    Reading the env on every call (not at import) lets tests fence the pointer
+    without rewriting the module constant, while monkeypatching ``GRAPHS_DIR``
+    still works when the env var is unset.
+    """
+    env = (os.environ.get(ENV_GRAPHS_ROOT) or "").strip()
+    if env:
+        return Path(env).expanduser()
+    return GRAPHS_DIR
+
+
+def default_graph_path() -> Path:
+    """``default.json`` under the active graphs home."""
+    env = (os.environ.get(ENV_GRAPHS_ROOT) or "").strip()
+    if env:
+        return graphs_dir() / "default.json"
+    return DEFAULT_GRAPH_PATH
 
 
 class GraphError(Exception):
@@ -50,7 +73,7 @@ class GraphDocument:
 
 def available_graphs(directory: Optional[Path] = None) -> list[Path]:
     """Every ``.json`` file in the graphs directory, alphabetically."""
-    root = Path(directory) if directory else GRAPHS_DIR
+    root = Path(directory) if directory else graphs_dir()
     try:
         return sorted(p for p in root.glob(f"*{GRAPH_SUFFIX}") if p.is_file())
     except OSError:
@@ -59,21 +82,22 @@ def available_graphs(directory: Optional[Path] = None) -> list[Path]:
 
 def graph_path_for_name(name: str, directory: Optional[Path] = None) -> Path:
     """Resolve a typed-in graph name to a path inside the graphs directory."""
-    root = Path(directory) if directory else GRAPHS_DIR
+    root = Path(directory) if directory else graphs_dir()
     stem = Path(str(name).strip()).stem or "graph"
     return root / f"{stem}{GRAPH_SUFFIX}"
 
 
 def last_graph_pointer_path() -> Path:
-    return GRAPHS_DIR / CURRENT_FILENAME
+    return graphs_dir() / CURRENT_FILENAME
 
 
 def remember_last_graph(path: Path) -> None:
     """Atomically record ``path`` as the graph to open on the next boot."""
-    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    root = graphs_dir()
+    root.mkdir(parents=True, exist_ok=True)
     pointer = last_graph_pointer_path()
     payload = {"path": str(Path(path).resolve())}
-    tmp = GRAPHS_DIR / f"{CURRENT_FILENAME}.tmp"
+    tmp = root / f"{CURRENT_FILENAME}.tmp"
     tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     tmp.replace(pointer)
 
@@ -108,7 +132,7 @@ def read_last_graph_path() -> Optional[Path]:
 
 def boot_graph_path() -> Path:
     """Graph to open at canvas start: last open if still valid, else ``default.json``."""
-    return read_last_graph_path() or DEFAULT_GRAPH_PATH
+    return read_last_graph_path() or default_graph_path()
 
 
 def read_graph_document(path: Any) -> GraphDocument:

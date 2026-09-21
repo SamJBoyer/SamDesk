@@ -24,7 +24,7 @@ Shared contract: installable `megadesk-contracts` package in `MegaDesk-Contracts
 
 Project env for pytest is the conda env `MEGADESK` (Python 3.13). `.vscode/settings.json` auto-activates it in every Cursor-integrated terminal. Operator Canvas is Docker, not that host env — rebuild with `python scripts/up.py`.
 
-Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `localhost` — Docker Redis binds IPv4 only and `localhost` often resolves to `::1` first, adding ~2s per client connect. Set `DEV_FLUSH_MODE=0` to skip flushing Redis on every canvas boot when you do not need a clean database.
+Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `localhost` — Docker Redis binds IPv4 only and `localhost` often resolves to `::1` first, adding ~2s per client connect. Canvas boot flushes Redis only when `DEV_FLUSH_MODE` is explicitly `1` / `true` / `yes` / `on` (default off).
 
 ## Containers
 
@@ -58,4 +58,4 @@ All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see
 
 Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory reports statuses from `wire/factory.py` and implements `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel).
 
-Live Redis is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is on (`1` / `true` / `yes` / `on`; default on — disable with `0` / `false` / `no` / `off`). That path calls `flush_live_redis()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on an empty DB. `python -m supervisor` alone does not flush. Pytest flushes the same database via fixtures. Pytest and live Canvas should not share a Redis instance.
+Live Redis is never flushed except MegaDesk-Canvas boot when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`; unset and `0` / `false` / `no` / `off` stay off). That path calls `flush_live_redis()` before `ensure_supervisor_running()` so the new supervisor recreates groups and hashes on an empty DB. `python -m supervisor` alone does not flush. Ordinary pytest runs fence `REDIS_URL` to `redis://127.0.0.1:6390/0`. The `redis_client` fixture opts back into the operator URL and may flush that database, so pytest and a live Canvas should not share a Redis instance.
