@@ -151,7 +151,11 @@ class SupervisorPanel:
         try:
             self._redis_ok = self.client.redis_ok()
             self._backend_ok = self.client.backend_ok() if self._redis_ok else False
-            self._backends = sorted(discover_backends())
+            # Rescan only on an explicit action. The status tick used to call
+            # discover_backends(), which walks the bind-mounted node tree, and
+            # that stall blocked wheel zoom.
+            if force:
+                self._backends = sorted(discover_backends())
             self._running = self.client.list_running() if self._redis_ok else []
             self._status = f"running={len(self._running)}"
         except Exception as exc:  # noqa: BLE001 — UI must stay up if Redis is down
