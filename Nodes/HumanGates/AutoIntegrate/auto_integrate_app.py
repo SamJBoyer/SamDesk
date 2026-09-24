@@ -1,6 +1,6 @@
 """Auto Integrate — a human gate that sends an agent at a pull request that stopped merging.
 
-The gate lists open PRs whose merge-check (``mergeable``) failed.
+The gate lists open PRs GitHub marks ``mergeable: false``.
 Pressing a row orders a factory to fix that PR *on its own branch*, which is
 the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The

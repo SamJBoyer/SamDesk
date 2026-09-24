@@ -179,7 +179,7 @@ def test_check_repo_and_labels_are_rest_gets() -> None:
     assert gh.label_lists == 1
 
 
-def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
+def test_list_merge_prs_reads_github_mergeable() -> None:
     gh = FakeGh()
     gh.add_merge_success(12, "clean", "https://github.com/acme/widgets/pull/12", branch="ok")
     gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13", branch="nope")
@@ -195,13 +195,17 @@ def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
         for method, path, _query, _body in gh.calls
     )
     assert any(
+        method == "GET" and path.endswith("/pulls/12")
+        for method, path, _query, _body in gh.calls
+    )
+    assert not any(
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
 
 
-def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
-    """A cloud PR on a repo without merge-check still belongs on a gate."""
+def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:
+    """The list endpoint omits mergeable; each open pull is fetched once."""
     gh = FakeGh()
     gh.add_pull_request(176, title="faq", mergeable=True, head="cursor/faq")
     gh.add_pull_request(175, title="help", mergeable=False, head="cursor/help")
@@ -214,27 +218,6 @@ def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
     assert [pr.number for pr in failed] == [175]
     assert any(
         method == "GET" and path.endswith("/pulls/176")
-        for method, path, _query, _body in gh.calls
-    )
-
-
-def test_list_merge_prs_prefers_merge_check_over_native_mergeable() -> None:
-    gh = FakeGh()
-    gh.add_pull_request(
-        12,
-        title="looks-clean",
-        merge_check=MERGE_CHECK_FAILURE,
-        mergeable=True,
-        head="stuck",
-    )
-    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, api=gh)
-    assert ok and not err
-    assert success == []
-    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
-    assert ok and not err
-    assert [pr.number for pr in failed] == [12]
-    assert not any(
-        method == "GET" and path.endswith("/pulls/12")
         for method, path, _query, _body in gh.calls
     )
 
