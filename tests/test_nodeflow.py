@@ -6,8 +6,7 @@ VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
 PRManager does not read Redis. It takes the same Git cable WorkDispatcher
-uses and lists open PRs that are mergeable (merge-check success, or GitHub's
-native ``mergeable`` field when that check has not spoken).
+uses and lists open PRs GitHub marks mergeable.
 
 Scenario numbers match the table in `Docs/integration_testing.md`.
 """
@@ -204,7 +203,7 @@ def test_t5_a_pr_without_a_mergeable_status_is_not_listed(fake_gh, harness) -> N
 def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
     fake_gh, harness
 ) -> None:
-    """Cursor cloud PRs land on repos that do not run merge-check.yml."""
+    """An open PR GitHub marks mergeable is listed."""
     pr_url = "https://github.com/acme/widgets/pull/176"
     fake_gh.add_pull_request(
         176, title="Create a file called faq.txt", url=pr_url, mergeable=True

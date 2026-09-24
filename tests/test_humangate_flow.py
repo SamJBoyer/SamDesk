@@ -3,9 +3,8 @@
 AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
-learn that branch: the ``mergeable`` check merge-check posts, the PR
-list in ``megadesk_contracts.human_gate``, and the order that comes out the
-other side.
+learn that branch: GitHub's ``mergeable`` field, the PR list in
+``megadesk_contracts.human_gate``, and the order that comes out the other side.
 
 `FakeGh` stands in for GitHub. Everything else is real.
 
@@ -178,7 +177,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
     fake_gh, harness, workorders
 ) -> None:
     fake_gh.add_pull_request(
-        12, head="", url=PR_URL, title="stuck", merge_check="failure"
+        12, head="", url=PR_URL, title="stuck", mergeable=False
     )
 
     gate = connect_gate(harness, "auto_integrate")

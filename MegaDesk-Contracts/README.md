@@ -35,7 +35,7 @@ from megadesk_contracts import (
 | [`megadesk_contracts/repo.py`](megadesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`megadesk_contracts/agent_errors.py`](megadesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
 | [`megadesk_contracts/factory.py`](megadesk_contracts/factory.py) | `AgentFactory` — the launch / poll / cancel surface, plus `RunHandle` / `RunStatus` |
-| [`megadesk_contracts/human_gate.py`](megadesk_contracts/human_gate.py) | GitHub REST reads shared by WorkDispatcher, AutoIntegrate, and PRManager (issues, labels, merge-check PRs) |
+| [`megadesk_contracts/human_gate.py`](megadesk_contracts/human_gate.py) | GitHub REST reads shared by WorkDispatcher, AutoIntegrate, and PRManager (issues, labels, mergeable PRs) |
 | [`megadesk_contracts/testing/`](megadesk_contracts/testing/) | `CanvasHarness`, `NodeDriver`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, encoding rules, package index |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams, `RUNNINGNODES` / singleton / alive |
@@ -46,7 +46,7 @@ from megadesk_contracts import (
 |--------|------|
 | **WorkDispatcher** | Publishes `CLOUDORDER` |
 | **AutoIntegrate** | Publishes `CLOUDORDER`, with `ref` set to the PR branch |
-| **PRManager** | Does not speak Redis. Lists open PRs that are mergeable (merge-check `mergeable` success, or GitHub's native `mergeable` when that check is absent), pulls the tracked PR into a local Scope, and opens it in the browser, VS Code, or Cursor. |
+| **PRManager** | Does not speak Redis. Lists open PRs GitHub marks mergeable, pulls the tracked PR into a local Scope, and opens it in the browser, VS Code, or Cursor. |
 | **Supervisor** (Canvas-owned, `MegaDesk-Canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
 | **MegaDesk canvas (`MegaDesk-Canvas/`)** | On graph drop/open of a MegaDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
 | **CloudFactory** | Consumes `CLOUDORDER`, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

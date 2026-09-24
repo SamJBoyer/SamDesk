@@ -1,4 +1,4 @@
-"""PRManager — show and open PRs whose merge-check status succeeded."""
+"""PRManager — show and open PRs GitHub marks mergeable."""
 
 from __future__ import annotations
 
