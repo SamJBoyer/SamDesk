@@ -309,6 +309,18 @@ def test_golden_node_is_never_xfailed() -> None:
     assert "git" not in KNOWN_FAILING
 
 
+def test_merge_list_fits_at_wheel_zoom(stage: nh.NodeStage) -> None:
+    """Wheel zoom is 1.1^n. Scaling the well as one blob clips the last row."""
+    import dearpygui.dearpygui as dpg
+
+    stage.host("auto_integrate", "many")
+    scroll = f"{stage.member.hosted_tag()}::issue_scroll"
+    for zoom in (1.21, 0.909, 1.9487):
+        stage.set_zoom(zoom)
+        assert dpg.get_x_scroll_max(scroll) == 0, zoom
+        assert dpg.get_y_scroll_max(scroll) == 0, zoom
+
+
 @pytest.mark.parametrize(("name", "state"), _cases())
 def test_node_layout(stage: nh.NodeStage, name: str, state: str) -> None:
     one, two = _frames(stage, name, state)

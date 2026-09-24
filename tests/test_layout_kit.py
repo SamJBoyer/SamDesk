@@ -143,6 +143,22 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
     assert layout.well_inner_width(100) == 100 - 2 * layout.FRAME_PADDING[0]
 
 
+def test_fitted_well_height_matches_scaled_pieces() -> None:
+    """Rounding the whole well shortens it vs the rows Dear PyGui actually draws."""
+    from megadesk_contracts.zoom import scaled_size, snap_style
+
+    assert layout.fitted_well_height(4, 1) == layout.well_height(4)
+    zoom = 1.21
+    assert layout.fitted_well_height(3, zoom) != scaled_size(layout.well_height(3), zoom)
+
+    outer = scaled_size(layout.W_XL, 0.909)
+    lamp = scaled_size(layout.LAMP, 0.909)
+    flex = layout.fitted_flex_width((lamp,), outer=outer, zoom=0.909)
+    gap = int(snap_style(layout.ITEM_SPACING[0] * 0.909, layout.ITEM_SPACING[0]))
+    pad = int(snap_style(layout.FRAME_PADDING[0] * 0.909, layout.FRAME_PADDING[0]))
+    assert lamp + gap + flex == outer - 2 * pad
+
+
 def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     dpg = dpg_context
     with layout.LayoutScope():

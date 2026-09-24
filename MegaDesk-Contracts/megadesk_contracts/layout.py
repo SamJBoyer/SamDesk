@@ -88,6 +88,35 @@ def well_inner_width(outer: int = W_XL) -> int:
     return max(0, int(outer) - 2 * FRAME_PADDING[0])
 
 
+def fitted_well_height(rows: int, zoom: float = 1.0, row_h: int = ROW_H) -> int:
+    """Well height at ``zoom``, from each scaled row, gap, and pad.
+
+    ``scaled_size(well_height(rows), zoom)`` rounds the sum. Rounding the
+    pieces separately (what Dear PyGui actually draws) is a pixel or two
+    taller at some wheel steps, and that overflow scrolls the list.
+    """
+    rows = max(1, int(rows))
+    rh = scaled_size(row_h, zoom)
+    gap = int(snap_style(ITEM_SPACING[1] * float(zoom), ITEM_SPACING[1]))
+    pad = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
+    return rows * rh + (rows - 1) * gap + 2 * pad
+
+
+def fitted_flex_width(
+    fixed: Sequence[int], *, outer: int, zoom: float = 1.0
+) -> int:
+    """Flex-cell width so a row fills a well of scaled ``outer`` width.
+
+    ``fixed`` are already scaled. One gap is counted per fixed cell, and both
+    sides of the well padding are subtracted, using the same pixel snap as
+    the body theme.
+    """
+    gap = int(snap_style(ITEM_SPACING[0] * float(zoom), ITEM_SPACING[0]))
+    pad = int(snap_style(FRAME_PADDING[0] * float(zoom), FRAME_PADDING[0]))
+    inner = max(0, int(outer) - 2 * pad)
+    return max(0, inner - sum(int(w) for w in fixed) - gap * len(fixed))
+
+
 def is_flex(tag: Any) -> bool:
     return str(tag) in _FLEX_TAGS
 

@@ -222,6 +222,36 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
     assert not gate.exists("issue_btn_12")
 
 
+def test_h2f_switching_repos_does_not_keep_the_previous_fix(
+    fake_gh, harness, workorders
+) -> None:
+    """A fix is for one repo. The same PR number on the next repo stays armed."""
+    from auto_integrate_app import GateRow, _LIVE
+
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+    gate = harness.drop("auto_integrate")
+    attach_factory(harness, gate)
+    git = attach_git(harness, gate, REPO_URL)
+    press_row(harness, gate, 12)
+    assert len(workorders()) == 1
+    assert not gate.enabled("issue_btn_12")
+
+    other = "https://github.com/acme/other"
+    git.type_into("git_url", other)
+    inst = _LIVE[gate.tag_prefix]
+    inst._ui_queue.put(
+        ("sync", [GateRow(12, "stuck", PR_URL, BRANCH, "dev")], [], REPO_URL)
+    )
+    harness.pump(3)
+
+    assert inst._current_repo_url == other
+    assert 12 not in inst._stale, "a fix for the previous repo disarmed the new one"
+    if not gate.exists("issue_btn_12"):
+        harness.wait_for_widget(gate, "issue_btn_12")
+    assert gate.enabled("issue_btn_12")
+    assert 12 not in inst._stale
+
+
 # --- H3: a PR with no head branch is not dispatchable ----------------------
 
 

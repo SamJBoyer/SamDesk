@@ -294,7 +294,29 @@ class AutoIntegrate:
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
         with self._state_lock:
+            changed = url != self._current_repo_url
             self._current_repo_url = url
+        if changed:
+            # Stale ids are PR numbers, not (repo, number). Keeping them would
+            # disarm the same number on the next repo, and a listing fetched
+            # for the previous URL must not repaint this board.
+            self._clear_board()
+
+    def _clear_board(self) -> None:
+        for rid in list(self._rows):
+            self._drop_row(rid)
+        self._stale.clear()
+        self._apply_layout()
+        if self._current_repo_url:
+            self._set_status("Connected", COLOR_DIM, "reading the repo")
+        else:
+            self._set_status("No Git connection", COLOR_DIM, "")
+
+    def _accepts_repo(self, fetched_for: object) -> bool:
+        """Poll messages carry the URL they were fetched for. Fixtures omit it."""
+        if fetched_for is None:
+            return True
+        return str(fetched_for) == self._current_repo_url
 
     def _drop_row(self, rid: int) -> None:
         tag = self._tag(f"issue_row_{rid}")
@@ -329,20 +351,21 @@ class AutoIntegrate:
                 url = self._current_repo_url
 
             if not url:
-                self._ui_queue.put(("conn", None))
-                self._ui_queue.put(("status", "No Git connection", COLOR_DIM, ""))
+                self._ui_queue.put(("conn", None, ""))
+                self._ui_queue.put(("status", "No Git connection", COLOR_DIM, "", ""))
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
 
             parsed = parse_github_repo(url)
             if not parsed:
-                self._ui_queue.put(("conn", False))
+                self._ui_queue.put(("conn", False, url))
                 self._ui_queue.put(
                     (
                         "status",
                         "Unsupported repo URL",
                         COLOR_CONFLICT,
                         "GitHub https or SSH URL required",
+                        url,
                     )
                 )
                 self._stop.wait(POLL_INTERVAL_SEC)
@@ -351,13 +374,19 @@ class AutoIntegrate:
             owner, repo = parsed
             ok, rows, err, unscored = self._fetch_rows(owner, repo)
             if not ok:
-                self._ui_queue.put(("conn", False))
+                self._ui_queue.put(("conn", False, url))
                 self._ui_queue.put(
-                    ("status", "GitHub unreachable", COLOR_CONFLICT, err or "Connection failed")
+                    (
+                        "status",
+                        "GitHub unreachable",
+                        COLOR_CONFLICT,
+                        err or "Connection failed",
+                        url,
+                    )
                 )
             else:
-                self._ui_queue.put(("conn", True))
-                self._ui_queue.put(("sync", rows, unscored))
+                self._ui_queue.put(("conn", True, url))
+                self._ui_queue.put(("sync", rows, unscored, url))
 
             self._stop.wait(POLL_INTERVAL_SEC)
 
@@ -397,14 +426,24 @@ class AutoIntegrate:
                 break
             kind = msg[0]
             if kind == "conn":
+                fetched_for = msg[2] if len(msg) > 2 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 if msg[1] is None:
                     self._set_conn_light(COLOR_DIM)
                 else:
                     self._set_conn_light(COLOR_LIVE if msg[1] else COLOR_CONFLICT)
             elif kind == "status":
-                self._set_status(msg[1], msg[2], msg[3])
+                fetched_for = msg[4] if len(msg) > 4 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
+                detail = msg[3] if len(msg) > 3 else ""
+                self._set_status(msg[1], msg[2], detail)
             elif kind == "sync":
                 pending = msg[2] if len(msg) > 2 else None
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._sync_rows(msg[1], pending)
 
     def _set_status(
@@ -427,7 +466,9 @@ class AutoIntegrate:
         if fixing:
             parts.append(f"{fixing} fixing")
         waiting = total - fixing - blocked
-        color = COLOR_CONFLICT if waiting else COLOR_FIXING
+        # Cyan means an agent is working. A board of only branchless PRs is
+        # not that — those rows are stuck, so they stay amber.
+        color = COLOR_FIXING if fixing and waiting == 0 else COLOR_CONFLICT
         detail = (
             f"{_plural(waiting, 'PR')} waiting for an agent · "
             f"{fixing} being fixed · {blocked} without a head branch"
@@ -443,8 +484,8 @@ class AutoIntegrate:
         if dpg.does_item_exist(tip_text):
             dpg.set_value(tip_text, text)
 
-    def _list_height(self) -> int:
-        return layout.well_height(min(self._max_depth, max(1, len(self._rows))))
+    def _visible_rows(self) -> int:
+        return min(self._max_depth, max(1, len(self._rows)))
 
     def _apply_layout(self) -> None:
         scroll = self._tag("issue_scroll")
@@ -452,15 +493,30 @@ class AutoIntegrate:
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
-                height=scaled_size(self._list_height(), self._zoom),
+                height=layout.fitted_well_height(self._visible_rows(), self._zoom),
                 show=bool(self._rows),
             )
+
+    def _fit_row_widths(self) -> None:
+        """Match each row to the well's inner width after pixel snapping.
+
+        Scaling the lamp and the label independently is a pixel wider than the
+        padded well at some wheel steps (0.909), which scrolls the row sideways.
+        """
+        outer = scaled_size(layout.W_XL, self._zoom)
+        lamp = scaled_size(layout.LAMP, self._zoom)
+        flex = layout.fitted_flex_width((lamp,), outer=outer, zoom=self._zoom)
+        for rid in self._rows:
+            btn = self._tag(f"issue_btn_{rid}")
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         self._layout.apply_zoom(self._zoom)
         for scope in self._row_layouts.values():
             scope.apply_zoom(self._zoom)
+        self._fit_row_widths()
         self._apply_layout()
         for row in self._rows.values():
             self._label_row(row)
@@ -576,6 +632,8 @@ class AutoIntegrate:
                 scope.apply_zoom(self._zoom)
 
         self._rows[row.id] = row
+        if self._zoom != 1.0:
+            self._fit_row_widths()
         btn = self._tag(f"issue_btn_{row.id}")
         state = self._row_state(row)
         dpg.configure_item(btn, enabled=state == "conflict")
