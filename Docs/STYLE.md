@@ -98,19 +98,12 @@ Each node gets a title-bar and outline in one family. Hover/selected title is a 
 
 A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` as a title bar — those colors are for pins and cables.
 
-### LIVE / PAUSED
-
-The status pill is the only chrome that may feel “on.”
+### Sliders
 
 | State | Face | Hex |
 |---|---|---|
-| LIVE | `16, 88, 96` | `#105860` |
-| LIVE hover | `24, 120, 130` | `#187882` |
-| LIVE active | `20, 150, 160` | `#1496A0` |
-| Slider grab (same family) | `SIGNAL` | `#40DCFF` |
+| Slider grab | `SIGNAL` | `#40DCFF` |
 | Slider grab active | `180, 245, 255` | `#B4F5FF` |
-
-PAUSED keeps the same control, different label. Do not turn the pill red. Pause is a mode, not an alarm.
 
 ### Selection and minimap
 
@@ -156,7 +149,6 @@ Zoom rebuilds node fonts in 1px steps from 8–40 (`round(16 * zoom)`). Chrome (
 - Node titles: `  PULSE` — leading spaces, **ALL CAPS**, one word.
 - Captions under the title: `01   source` — index, wide gap, lowercase role. Same for `02   alchemy`, `03   cinema`.
 - Pin labels: lowercase, colored as their kind, padded with spaces so columns line up (`signal    `, `gate      `).
-- HUD legend: `signal · color · gate` with middots in `MUTED`, each word in its type color.
 - Stats: `5 cables    23 fps    t 71.6s    100%` — extra spaces as gutters, no punctuation clutter, `t` as a unit prefix.
 - Telemetry: fixed-feeling columns, node name ALL CAPS, then values. `GATE` when on, `off` / `····` when off.
 
@@ -168,7 +160,7 @@ Do not title-case UI chrome (`Infinite Canvas`). The subtitle is `infinite canva
 
 ```
 ┌ menu bar (Graph, View) ─────────────────────────────────────┐
-│ AETHER  infinite canvas   LIVE   signal · color · gate   stats │
+│ AETHER  infinite canvas                              stats │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │                        node graph                           │
@@ -291,13 +283,11 @@ Help blurbs: two short lines, what it *is*, then what you *patch*. `Oscillator. 
 
 ## HUD and menus
 
-Top row, left to right: brand, muted subtitle, LIVE pill, type legend, stats. Spacers ~16–18px. Nothing is centered. Nothing is right-aligned except the floating telemetry window.
+Top row, left to right: brand, muted subtitle, stats. Spacers ~16–18px. Nothing is centered. Nothing is right-aligned except the floating telemetry window.
 
 Menus stay ordinary: `Graph`, `View`. Items may include a shortcut in the label with two spaces: `Pause / resume  (Space)`.
 
 Bottom left: last note in `MUTED`. Bottom right-ish: keymap in hint gray. Separators above and below the editor are the same hairline as the rest of the chrome.
-
-LIVE padding in the label (`  LIVE  `) is deliberate — the pill needs horizontal air.
 
 ---
 
@@ -337,7 +327,7 @@ Replicate this stack in order. Skipping a layer is how ports go generic-dark.
 4. **Node bodies** `#10121A` with 7px corners and a title-colored outline.
 5. **Bézier cables** 2.6px, energy-driven brightness, white only when selected.
 6. **Flat chrome**, 4px controls, 0px app window, no shadow.
-7. **A LIVE pill** in deep teal and a status line that talks like a patch bay.
+7. **A status line** that talks like a patch bay.
 8. **One thing that moves** because the graph is running (cable brightness is enough).
 
 Anti-alias lines and fills. Jagged cables destroy the look.
