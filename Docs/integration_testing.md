@@ -210,7 +210,8 @@ the Canvas container is up.
 | T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
 | T7 | Click dismiss. Row gone, GitHub PR still open, no issue closed | Local hide vs GUI teardown |
 | T7b | Dismiss, then `mergeable` null, then mergeable again. Row stays gone | A recalculation clearing dismiss |
-| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch || T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
+| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch |
+| T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
 | T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
 

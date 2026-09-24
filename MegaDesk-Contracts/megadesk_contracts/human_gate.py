@@ -76,12 +76,15 @@ _LABEL_COLORS = {
 
 # ``Closes #N`` and the other GitHub closing keywords. ``dev`` is not the
 # default branch, so this pattern is what the workflow acts on. A ``#N``
-# inside a URL is not a keyword.
+# inside a URL is not a keyword. A colon after the keyword is optional,
+# matching GitHub. Fenced and inline code are removed before the search.
 _CLOSING_REF = re.compile(
-    r"(?<![A-Za-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b",
+    r"(?<![A-Za-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b",
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s)>\]]+")
+_FENCED_CODE = re.compile(r"```.*?```", re.DOTALL)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
 _BARE_ID = re.compile(
     r"\b(?:bc-[A-Za-z0-9-]+|"
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|"
@@ -590,10 +593,11 @@ def closing_issue_numbers(body: str) -> list[int]:
     """Issue numbers a pull request body asks GitHub to close.
 
     Keywords match GitHub's own set (``close`` / ``fix`` / ``resolve`` and
-    their tense variants), any capitalization. ``#N`` that only appears
-    inside a URL is not a reference, and the same number is returned once.
+    their tense variants), any capitalization, with an optional colon.
+    ``#N`` that only appears inside a URL, a fenced block, or inline code
+    is not a reference, and the same number is returned once.
     """
-    text = body or ""
+    text = _INLINE_CODE.sub(" ", _FENCED_CODE.sub(" ", body or ""))
     urls = [match.span() for match in _URL.finditer(text)]
     found: list[int] = []
     for match in _CLOSING_REF.finditer(text):
@@ -694,20 +698,39 @@ def latest_issue_comment(
     *,
     api: Optional[GitHubRequest] = None,
 ) -> tuple[bool, str, str]:
-    """``(ok, body, error)`` for the newest comment, or ``""`` when there is none."""
-    ok, payload, err = _client(api)(
-        "GET",
-        _api_path("repos", owner, repo, "issues", str(int(number)), "comments"),
-        query={"per_page": GITHUB_PER_PAGE},
-    )
-    if not ok:
-        return False, "", err or "Failed to list issue comments"
-    if not isinstance(payload, list) or not payload:
-        return True, "", ""
-    last = payload[-1]
-    if not isinstance(last, dict):
-        return True, "", ""
-    return True, str(last.get("body") or "").strip(), ""
+    """``(ok, body, error)`` for the factory failure note, else the newest comment.
+
+    Pages are walked until a short page. A comment that starts with
+    ``agent-failed:`` wins over a later remark, so the tooltip stays the
+    reason the factory wrote. ``""`` when the issue has no comments.
+    """
+    client = _client(api)
+    path = _api_path("repos", owner, repo, "issues", str(int(number)), "comments")
+    prefix = f"{LABEL_AGENT_FAILED}:"
+    newest = ""
+    failure = ""
+    for page in range(1, 21):
+        ok, payload, err = client(
+            "GET",
+            path,
+            query={"per_page": GITHUB_PER_PAGE, "page": page},
+        )
+        if not ok:
+            return False, "", err or "Failed to list issue comments"
+        if not isinstance(payload, list) or not payload:
+            break
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("body") or "").strip()
+            if not text:
+                continue
+            newest = text
+            if text.lower().startswith(prefix):
+                failure = text
+        if len(payload) < GITHUB_PER_PAGE:
+            break
+    return True, failure or newest, ""
 
 
 def link_pr_to_issue(
@@ -804,10 +827,15 @@ def apply_pull_lifecycle(
     """Close linked issues when a pull merges. Return how many closed.
 
     A pull that closed without merging moves those issues to ``agent-failed``
-    and closes none. ``dev`` is not the default branch, so GitHub will not
-    do this itself.
+    and closes none. A number that is a pull request (the two share one
+    sequence) is skipped. ``dev`` is not the default branch, so GitHub will
+    not do this itself.
     """
-    numbers = closing_issue_numbers(body)
+    numbers = [
+        number
+        for number in closing_issue_numbers(body)
+        if github_issue_kind(owner, repo, number, api=api) == "issue"
+    ]
     if not merged:
         for number in numbers:
             issue_status(

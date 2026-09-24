@@ -262,7 +262,7 @@ class FakeGh:
         if rest == ["issues"]:
             return self._list_issues(query)
         if len(rest) >= 2 and rest[0] == "issues":
-            return self._issue_item(method, rest, body)
+            return self._issue_item(method, rest, body, query)
         if rest == ["pulls"]:
             return self._list_pulls(query)
         if len(rest) == 2 and rest[0] == "pulls":
@@ -300,7 +300,11 @@ class FakeGh:
         return True, payload, ""
 
     def _issue_item(
-        self, method: str, rest: list[str], body: Any
+        self,
+        method: str,
+        rest: list[str],
+        body: Any,
+        query: Optional[Mapping[str, Any]] = None,
     ) -> tuple[bool, Any, str]:
         try:
             number = int(rest[1])
@@ -309,7 +313,7 @@ class FakeGh:
         if method == "GET" and rest[2:] == []:
             return self._view_issue(number)
         if method == "GET" and rest[2:] == ["comments"]:
-            return self._list_comments(number)
+            return self._list_comments(number, query or {})
         if method == "POST" and rest[2:] == ["comments"]:
             return self._add_comment(number, body)
         if method == "PATCH" and rest[2:] == []:
@@ -406,10 +410,20 @@ class FakeGh:
                 )
         return False, None, f"Issue #{number} not found"
 
-    def _list_comments(self, number: int) -> tuple[bool, Any, str]:
+    def _list_comments(
+        self, number: int, query: Mapping[str, Any]
+    ) -> tuple[bool, Any, str]:
         if not any(issue.number == number for issue in self.issues):
             return False, None, f"Issue #{number} not found"
-        return True, [{"body": text} for text in self.comments.get(number, [])], ""
+        comments = self.comments.get(number, [])
+        try:
+            per_page = max(1, int(query.get("per_page") or 100))
+            page = max(1, int(query.get("page") or 1))
+        except (TypeError, ValueError):
+            per_page, page = 100, 1
+        start = (page - 1) * per_page
+        chunk = comments[start : start + per_page]
+        return True, [{"body": text} for text in chunk], ""
 
     def _add_comment(self, number: int, body: Any) -> tuple[bool, Any, str]:
         if not any(issue.number == number for issue in self.issues):

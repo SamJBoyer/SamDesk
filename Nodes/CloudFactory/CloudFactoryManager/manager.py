@@ -73,6 +73,11 @@ MAX_LAUNCH_ATTEMPTS = 3
 # A crash can skip every label transition. Sweeping on each pass would spend
 # the GitHub budget on the same list; once a minute is enough to catch it.
 SWEEP_INTERVAL_SEC = 60.0
+# While ``runtime.launch`` is still blocking, the run hash does not exist yet.
+# The other factory's sweep would otherwise mark the ticket lost. The deadline
+# is wall-clock so both processes read the same WORK hash.
+CLAIM_TTL_SEC = 300.0
+CLAIM_FIELD = "issue_claim"
 _PR_NUMBER = re.compile(r"/pull/(\d+)(?:$|[/?#])")
 # Labels a sweep may reset. ``in-review`` has a pull request; leave it for the
 # merge workflow. ``agent-failed`` is already the reset state.
@@ -249,7 +254,7 @@ class CloudFactoryManager:
             return False
 
         order = self._order_for_launch(order)
-        order = self._claim_ticket(order)
+        order = self._claim_ticket(order, entry_id)
         try:
             handle = self.runtime.launch(order)
         except AgentStartupError as exc:
@@ -578,16 +583,19 @@ class CloudFactoryManager:
     def _github_ready(self) -> bool:
         return self.github is not None or bool(resolve_github_token())
 
-    def _claim_ticket(self, order: dict[str, Any]) -> dict[str, Any]:
+    def _claim_ticket(self, order: dict[str, Any], work_key: str = "") -> dict[str, Any]:
         """Take the ticket out of the dispatcher queue before the VM exists.
 
         A real issue becomes ``dispatched`` and the launch prompt gains a
         ``Closes #N`` line as a fallback. The pull-request body patch is the
-        mechanism. A pull number (AutoIntegrate) is not a ticket.
+        mechanism. A pull number (AutoIntegrate) is not a ticket. ``work_key``
+        receives ``issue_claim`` so the other factory's sweep leaves the
+        ticket alone until launch finishes or the deadline passes.
         """
         ticket = self._ticket(order)
         if ticket is None:
             return order
+        self._hold_issue(work_key)
         _owner, _repo, number = ticket
         self._write_status(order, LABEL_DISPATCHED)
         line = f"Closes #{number}"
@@ -646,10 +654,13 @@ class CloudFactoryManager:
         ticket = self._ticket(run)
         if ticket is None:
             return
+        owner, repo, number = ticket
+        if parse_github_repo(pr_url) != (owner, repo):
+            log.warning("PR %s is not in %s/%s", pr_url, owner, repo)
+            return
         match = _PR_NUMBER.search(pr_url or "")
         if not match:
             return
-        owner, repo, number = ticket
         ok, err = link_pr_to_issue(
             owner, repo, int(match.group(1)), number, api=self.github
         )
@@ -665,8 +676,10 @@ class CloudFactoryManager:
     def sweep_stale_issues(self, *, force: bool = False) -> int:
         """Reset dispatched / in-progress tickets no run is still responsible for.
 
-        A crash can skip every transition above. Anything with a live run, a
-        pending order, or an open pull request is left alone. The rest become
+        A crash can skip every transition above. A live ``CLOUDRUN`` or
+        ``REMOTERUN`` for the same owner, repo, and issue, a pending order
+        for that pair, an open pull request that names the issue, or a fresh
+        ``issue_claim`` on the WORK hash is left alone. The rest become
         ``agent-failed`` with the comment "lost track of run".
         """
         now = time.monotonic()
@@ -694,6 +707,7 @@ class CloudFactoryManager:
         for pr_number, text in pulls:
             open_prs.add(pr_number)
             closing.update(closing_issue_numbers(text))
+        held = self._held_issue_numbers(owner, repo)
         reset = 0
         for label in _STALE_LABELS:
             listed, issues, list_err = list_labeled_issues(
@@ -703,7 +717,9 @@ class CloudFactoryManager:
                 log.warning("Sweep skipped %s on %s/%s: %s", label, owner, repo, list_err)
                 continue
             for issue in issues:
-                if self._issue_is_accounted_for(issue.number, runs, closing, open_prs):
+                if self._issue_is_accounted_for(
+                    owner, repo, issue.number, runs, closing, open_prs, held
+                ):
                     continue
                 wrote = self._write_status(
                     {"issue": str(issue.number), "repo": f"{owner}/{repo}"},
@@ -716,37 +732,85 @@ class CloudFactoryManager:
 
     def _issue_is_accounted_for(
         self,
+        owner: str,
+        repo: str,
         number: int,
         runs: list[tuple[str, dict[str, str]]],
         closing: set[int],
         open_prs: set[int],
+        held: set[int],
     ) -> bool:
-        if number in closing:
+        if number in closing or number in held:
             return True
         token = str(number)
+        wanted = (owner, repo)
         for _key, fields in self._pending:
-            if str(fields.get("issue") or "").strip().lstrip("#") == token:
+            if str(fields.get("issue") or "").strip().lstrip("#") != token:
+                continue
+            if self._owner_repo(fields) == wanted:
                 return True
         for _agent_id, run in runs:
             if str(run.get("issue") or "").strip().lstrip("#") != token:
                 continue
-            match = _PR_NUMBER.search(run.get("pr_url") or "")
-            if match and int(match.group(1)) in open_prs:
+            if self._owner_repo(run) != wanted:
+                continue
+            pr_url = run.get("pr_url") or ""
+            match = _PR_NUMBER.search(pr_url)
+            same_pr = parse_github_repo(pr_url) == wanted if pr_url else False
+            if match and same_pr and int(match.group(1)) in open_prs:
                 return True
-            if run.get("status") not in self.wire.TERMINAL_STATUSES and not run.get("pr_url"):
+            if run.get("status") not in self.wire.TERMINAL_STATUSES and not pr_url:
                 return True
         return False
 
-    def _all_runs(self) -> list[tuple[str, dict[str, str]]]:
-        out: list[tuple[str, dict[str, str]]] = []
-        for key in self.redis.scan_iter(
-            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=100
-        ):
+    def _hold_issue(self, work_key: str) -> None:
+        if not work_key:
+            return
+        try:
+            self.redis.hset(
+                work_key, CLAIM_FIELD, str(time.time() + CLAIM_TTL_SEC)
+            )
+        except Exception:  # noqa: BLE001 - a missed hold must not block launch
+            log.debug("Could not hold issue claim on %s", work_key, exc_info=True)
+
+    def _held_issue_numbers(self, owner: str, repo: str) -> set[int]:
+        held: set[int] = set()
+        now = time.time()
+        wanted = (owner, repo)
+        try:
+            rows = work_wire.list_work(self.redis)
+        except Exception:  # noqa: BLE001 - a bad hash must not stop the sweep
+            log.debug("Could not list WORK claims while sweeping", exc_info=True)
+            return held
+        for fields in rows:
+            if self._owner_repo(fields) != wanted:
+                continue
             try:
-                run = self.wire.parse_cloudrun(self.redis.hgetall(key))
+                until = float(str(fields.get(CLAIM_FIELD) or ""))
             except ValueError:
                 continue
-            out.append((self.wire.agent_id_from_key(key), run))
+            if until <= now:
+                continue
+            raw = str(fields.get("issue") or "").strip().lstrip("#")
+            if raw.isdigit():
+                held.add(int(raw))
+        return held
+
+    def _all_runs(self) -> list[tuple[str, dict[str, str]]]:
+        """Live hashes from both factories. Each sweep must see the other."""
+        from megadesk_contracts.wire import cloud as cloud_wire
+        from megadesk_contracts.wire import remote as remote_wire
+
+        out: list[tuple[str, dict[str, str]]] = []
+        for module in (cloud_wire, remote_wire):
+            for key in self.redis.scan_iter(
+                match=f"{module.CLOUDRUN_PREFIX}*", count=100
+            ):
+                try:
+                    run = module.parse_cloudrun(self.redis.hgetall(key))
+                except ValueError:
+                    continue
+                out.append((module.agent_id_from_key(key), run))
         return out
 
     def _watched_repos(

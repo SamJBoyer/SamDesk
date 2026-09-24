@@ -150,6 +150,7 @@ class WorkDispatcher:
         self._labels_for = ""
         self._tickets: dict[int, IssueTicket] = {}
         self._dispatched: set[int] = set()
+        self._dispatch_reason: dict[int, str] = {}
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
@@ -395,12 +396,7 @@ class WorkDispatcher:
             self._ui_queue.put(("status", err or "Connection failed", STATUS_WARN))
             return
 
-        failed = sum(1 for issue in issues if issue.failed)
-        ready = len(issues) - failed
-        note = f"Connected — {ready} {label} issue(s)"
-        if failed:
-            note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
-        self._ui_queue.put(("status", note, STATUS_LIVE))
+        self._ui_queue.put(("status", _status_note(label, issues), STATUS_LIVE))
         for issue in issues:
             issue.url = repo_url
         self._ui_queue.put(("sync", issues))
@@ -531,21 +527,10 @@ class WorkDispatcher:
             self._label_ticket(ticket)
 
     def _sync_tickets(self, issues: list[IssueTicket]) -> None:
-        """Replace the board with the latest labeled set; drop anything else.
-
-        A click hides the row immediately. The factory is what changes the
-        GitHub label, so until that lands the next poll would offer the same
-        ticket again. Failed tickets come back: that is the retry.
-        """
-        visible: list[IssueTicket] = []
-        for issue in issues:
-            if issue.failed:
-                self._dispatched.discard(issue.id)
-                visible.append(issue)
-                continue
-            if issue.id in self._dispatched:
-                continue
-            visible.append(issue)
+        """Replace the board with the latest labeled set; drop anything else."""
+        visible, self._dispatched, self._dispatch_reason = _board_rows(
+            issues, self._dispatched, self._dispatch_reason
+        )
         live_ids = {issue.id for issue in visible}
         for ticket_id in list(self._tickets):
             if ticket_id not in live_ids:
@@ -762,6 +747,7 @@ class WorkDispatcher:
                 self._redis, self._root_tag, contract
             )
             self._dispatched.add(issue_id)
+            self._dispatch_reason[issue_id] = ticket.reason if ticket.failed else ""
         except WorkUnrouted:
             if dpg.does_item_exist(status):
                 self._set_status("no WORK sink", STATUS_WARN)
@@ -781,6 +767,53 @@ class WorkDispatcher:
         self._apply_layout()
         if dpg.does_item_exist(status):
             self._set_status(note, SIGNAL)
+
+
+def _status_note(label: str, issues: list[IssueTicket]) -> str:
+    """Status line for one poll.
+
+    ``agent-failed`` rows are extra when the dropdown is watching another
+    label. When that label is itself ``agent-failed``, every row is already
+    counted there.
+    """
+    failed = sum(1 for issue in issues if issue.failed)
+    if label == LABEL_AGENT_FAILED:
+        return f"Connected — {len(issues)} {label} issue(s)"
+    ready = len(issues) - failed
+    note = f"Connected — {ready} {label} issue(s)"
+    if failed:
+        note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
+    return note
+
+
+def _board_rows(
+    issues: list[IssueTicket],
+    dispatched: set[int],
+    reasons: dict[int, str],
+) -> tuple[list[IssueTicket], set[int], dict[int, str]]:
+    """Rows to show after a poll, plus the click-hide set still in force.
+
+    A click hides the ticket until GitHub drops it from this list (the
+    factory moved the label) or a failed ticket comes back with a new
+    reason. A ticket that leaves and returns as ``agent-ready`` is shown
+    again, including after a reject.
+    """
+    hidden = set(dispatched)
+    remembered = dict(reasons)
+    seen = {issue.id for issue in issues}
+    for ticket_id in list(hidden):
+        if ticket_id not in seen:
+            hidden.discard(ticket_id)
+            remembered.pop(ticket_id, None)
+    visible: list[IssueTicket] = []
+    for issue in issues:
+        if issue.id in hidden:
+            if not (issue.failed and issue.reason != remembered.get(issue.id, "")):
+                continue
+            hidden.discard(issue.id)
+            remembered.pop(issue.id, None)
+        visible.append(issue)
+    return visible, hidden, remembered
 
 
 def build_ui(

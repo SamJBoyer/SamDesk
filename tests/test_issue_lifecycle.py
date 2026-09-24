@@ -202,3 +202,87 @@ def test_sweep_is_throttled_to_about_a_minute(cloud_factory, redis_client) -> No
     assert labels_of(gh, 8) == ("in-progress",)
     assert cloud_factory.sweep_stale_issues(force=True) == 1
     assert "agent-failed" in labels_of(gh, 8)
+
+
+def test_sweep_keeps_a_remote_run_and_ignores_another_repos_number(
+    cloud_factory, redis_client
+) -> None:
+    from megadesk_contracts.wire import remote as remote_wire
+
+    gh = FakeGh()
+    gh.add_issue(8, "on a laptop", labels=("in-progress",))
+    gh.add_issue(7, "same number elsewhere", labels=("in-progress",))
+    cloud_factory.github = gh
+    redis_client.hset(
+        remote_wire.remoterun_key("bc-remote"),
+        mapping=remote_wire.remoterun_fields(
+            order_id="ord-remote",
+            repo_url=REPO_URL,
+            title="on a laptop",
+            status=remote_wire.STATUS_RUNNING,
+            machine="laptop",
+            issue="8",
+            repo="acme/widgets",
+        ),
+    )
+    other = {
+        "issue": "7",
+        "repo": "other/lib",
+        "repo_url": "https://github.com/other/lib",
+        "status": wire.STATUS_RUNNING,
+        "pr_url": "",
+    }
+    assert cloud_factory._issue_is_accounted_for(
+        "acme", "widgets", 7, [("bc-other", other)], set(), set(), set()
+    ) is False
+    assert cloud_factory._issue_is_accounted_for(
+        "other", "lib", 7, [("bc-other", other)], set(), set(), set()
+    ) is True
+
+    assert cloud_factory.sweep_stale_issues(force=True) == 1
+    assert labels_of(gh, 8) == ("in-progress",)
+    assert "agent-failed" in labels_of(gh, 7)
+    assert 8 not in gh.comments
+
+
+def test_a_fresh_issue_claim_holds_the_ticket_until_it_expires(
+    cloud_factory, redis_client
+) -> None:
+    import time
+
+    from megadesk_contracts.wire import work as work_wire
+
+    gh = FakeGh()
+    gh.add_issue(7, "launching", labels=("dispatched",))
+    cloud_factory.github = gh
+    redis_client.hset(
+        work_wire.work_key("ord-hold"),
+        mapping={
+            "order_id": "ord-hold",
+            "repo_url": REPO_URL,
+            "title": "launching",
+            "instructions": "hold",
+            "issue": "7",
+            "sink_id": "other-factory",
+            "issue_claim": str(time.time() + 300),
+        },
+    )
+
+    assert cloud_factory.sweep_stale_issues(force=True) == 0
+    assert labels_of(gh, 7) == ("dispatched",)
+
+    redis_client.hset(work_wire.work_key("ord-hold"), "issue_claim", "1")
+    assert cloud_factory.sweep_stale_issues(force=True) == 1
+    assert "agent-failed" in labels_of(gh, 7)
+
+
+def test_a_pull_in_another_repo_is_not_linked(cloud_factory) -> None:
+    gh = FakeGh()
+    gh.add_issue(41, TITLE, INSTRUCTIONS)
+    gh.add_pull_request(3, body="Did the work.", url="https://github.com/other/lib/pull/3")
+    cloud_factory.github = gh
+    cloud_factory._link_pull_request(
+        {"issue": "41", "repo": "acme/widgets", "repo_url": REPO_URL},
+        "https://github.com/other/lib/pull/3",
+    )
+    assert gh.pull_requests[0].body == "Did the work."

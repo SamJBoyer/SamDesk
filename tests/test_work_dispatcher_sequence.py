@@ -61,6 +61,39 @@ def test_agent_failed_row_shows_a_failure_dot(fake_gh, harness) -> None:
     assert not gate.exists("ticket_fail_41")
 
 
+def test_a_clicked_ticket_returns_after_the_label_moves() -> None:
+    from work_dispatcher_app import IssueTicket, _board_rows, _status_note
+
+    ready = IssueTicket(41, "ready-one", "Do it.", "")
+    failed = IssueTicket(
+        9, "broke", "Did not.", "", failed=True, reason="agent-failed: could not start"
+    )
+    visible, hidden, reasons = _board_rows([ready], {41}, {41: ""})
+    assert visible == []
+    assert hidden == {41}
+
+    visible, hidden, reasons = _board_rows([], hidden, reasons)
+    assert 41 not in hidden
+    visible, hidden, reasons = _board_rows([ready], hidden, reasons)
+    assert [ticket.id for ticket in visible] == [41]
+
+    visible, hidden, reasons = _board_rows(
+        [failed], {9}, {9: "agent-failed: could not start"}
+    )
+    assert visible == []
+    again = IssueTicket(
+        9, "broke", "Did not.", "", failed=True, reason="agent-failed: run failed"
+    )
+    visible, _hidden, _reasons = _board_rows([again], hidden, reasons)
+    assert [ticket.id for ticket in visible] == [9]
+
+    note = _status_note("agent-ready", [ready, failed])
+    assert note == "Connected — 1 agent-ready issue(s), 1 agent-failed"
+    assert _status_note("agent-failed", [failed, again]) == (
+        "Connected — 2 agent-failed issue(s)"
+    )
+
+
 def test_agent_failed_tickets_join_the_list_with_the_reason() -> None:
     import megadesk_contracts.human_gate as human_gate
 

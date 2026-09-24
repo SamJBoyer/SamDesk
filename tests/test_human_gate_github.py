@@ -418,9 +418,14 @@ def test_closing_keywords_match_case_and_ignore_urls() -> None:
             "prefix #7 should not count",
             "Closes #41",
             "Closes https://github.com/acme/widgets/issues/12",
+            "Fixes: #45",
+            "```",
+            "Closes #8",
+            "```",
+            "`Resolves #9`",
         ]
     )
-    assert closing_issue_numbers(body) == [41, 42, 43, 44]
+    assert closing_issue_numbers(body) == [41, 42, 43, 44, 45]
 
 
 def test_a_failed_status_comments_once_without_ids() -> None:
@@ -474,6 +479,44 @@ def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
     assert gh.issues[0].state == "closed"
     assert gh.issues[0].state_reason == "completed"
     assert LABEL_AGENT_READY not in gh.issues[0].labels
+
+
+def test_a_closing_keyword_does_not_touch_a_pull_request() -> None:
+    from megadesk_contracts.human_gate import apply_pull_lifecycle
+
+    gh = FakeGh()
+    gh.add_issue(41, "ticket", labels=("in-review",))
+    gh.add_pull_request(12, title="stacked", body="")
+    closed = apply_pull_lifecycle(
+        "acme",
+        "widgets",
+        "Closes #41\nFixes #12\n",
+        merged=True,
+        api=gh,
+    )
+    assert closed == 1
+    assert gh.pull_requests[0].state == "open"
+    landed = next(item for item in gh.issues if item.number == 41)
+    assert landed.state == "closed"
+
+    gh.add_issue(13, "other", labels=("in-review",))
+    closed = apply_pull_lifecycle(
+        "acme", "widgets", "Closes #12\n", merged=False, api=gh
+    )
+    assert closed == 0
+    assert gh.pull_requests[0].state == "open"
+    assert gh.comments.get(12, []) == []
+
+
+def test_the_failure_note_wins_over_a_later_comment() -> None:
+    from megadesk_contracts.human_gate import latest_issue_comment
+
+    gh = FakeGh()
+    gh.add_issue(9, "broke")
+    gh.comments[9] = ["agent-failed: could not start", "thanks, looking"]
+    ok, text, err = latest_issue_comment("acme", "widgets", 9, api=gh)
+    assert ok and not err
+    assert text == "agent-failed: could not start"
 
 
 def test_link_pr_appends_closes_once() -> None:
