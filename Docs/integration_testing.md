@@ -220,8 +220,8 @@ the Canvas container is up.
 | H1 | The target-label dropdown offers the repo's own labels | A gate that can only ever watch its default |
 | H1c | An issue that loses the target label disappears on the next poll | Dead tickets staying on the board |
 | H2 | AutoIntegrate reads the PR branch off a conflicting pull (`mergeable: false`) and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
-| H2d | A clicked AutoIntegrate PR leaves the bar and stays gone on the next poll | Two agents sent at the same conflict |
-| H2e | After dispatch, `mergeable` null then `false` again keeps the PR off the bar. `true` clears the stale mark | A recalculation looking like a resolved conflict |
+| H2d | A clicked AutoIntegrate PR stays on the board disarmed ("fixing") through the next poll, and leaves once GitHub stops listing it | Two agents sent at the same conflict |
+| H2e | After dispatch, `mergeable` null then `false` again keeps the PR on the board disarmed. `true` clears the stale mark and the row leaves | A recalculation looking like a resolved conflict |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
 | H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
