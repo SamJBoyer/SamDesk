@@ -252,8 +252,7 @@ class DisplayEngine:
             megadesk_name, position=(float(world[0]), float(world[1]))
         )
         self._maybe_launch_backend(member)
-        member.open_on_graph(parent=NODE_EDITOR)
-        self.apply_member_view(member)
+        self.host_member(member)
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
@@ -381,6 +380,9 @@ class DisplayEngine:
     def host_member(self, member: MegaDeskMember) -> None:
         member.open_on_graph(parent=NODE_EDITOR)
         self.apply_member_view(member)
+        # Nodes build at 1x. Wheel zoom scales nodes that are already hosted;
+        # a drop or a graph load onto a zoomed board has to do it here too.
+        self.cables.apply_zoom_hooks(self.zoom)
 
     def host_all_members(
         self, *, force_relaunch: frozenset[str] | set[str] | None = None

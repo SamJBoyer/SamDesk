@@ -225,7 +225,17 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
+        # The poll thread may already have queued its own color. Stop it and
+        # drop that result so the fixture color is the one that sticks.
         node._stop.set()
-        node._ui_queue.put(("conn", color))
+        thread = node._poll_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+        while True:
+            try:
+                node._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+        node._set_conn_light(color)
 
     return {"parameters": {PARAM_GIT_URL: url}, "feed": feed}

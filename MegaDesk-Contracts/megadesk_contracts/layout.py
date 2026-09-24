@@ -61,6 +61,7 @@ FLEX = "flex"
 _BODY_THEME = "megadesk::layout::body_theme"
 _THEME_ZOOM: list[tuple[Any, float, Optional[float]]] = []
 _FLEX_TAGS: set[str] = set()
+_WELL_INNER: dict[str, int] = {}
 _ACTIVE: list["LayoutScope"] = []
 
 Cell = tuple  # (kind, width | FLEX, tag, {options})
@@ -76,6 +77,15 @@ def well_height(rows: int, row_h: int = ROW_H) -> int:
     """Outer height of a list_well that shows exactly ``rows`` rows."""
     rows = max(1, int(rows))
     return rows * row_h + (rows - 1) * ITEM_SPACING[1] + 2 * FRAME_PADDING[1]
+
+
+def well_inner_width(outer: int = W_XL) -> int:
+    """Width a row can use inside a list_well.
+
+    The well's theme pads both sides by ``FRAME_PADDING``. A row as wide as
+    the well's outer width scrolls sideways.
+    """
+    return max(0, int(outer) - 2 * FRAME_PADDING[0])
 
 
 def is_flex(tag: Any) -> bool:
@@ -107,8 +117,15 @@ class LayoutScope:
         self._items.append((str(tag), float(base_w), None if base_h is None else float(base_h)))
         return str(tag)
 
-    def record_lamp(self, dot_tag: str, radius: float = LAMP_RADIUS) -> str:
-        self._lamps.append((str(dot_tag), float(radius)))
+    def record_lamp(
+        self,
+        dot_tag: str,
+        radius: float = LAMP_RADIUS,
+        *,
+        width: float = LAMP,
+        height: float = ROW_H,
+    ) -> str:
+        self._lamps.append((str(dot_tag), float(radius), float(width), float(height)))
         return str(dot_tag)
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
@@ -125,12 +142,14 @@ class LayoutScope:
             if base_h is not None:
                 kwargs["height"] = scaled_size(base_h, zoom)
             dpg.configure_item(tag, **kwargs)
-        half = LAMP / 2.0
-        for dot, radius in self._lamps:
+        for dot, radius, width, height in self._lamps:
             if dpg.does_item_exist(dot):
                 dpg.configure_item(
                     dot,
-                    center=(half * zoom, half * zoom),
+                    center=(
+                        scaled_size(width, zoom) / 2.0,
+                        scaled_size(height, zoom) / 2.0,
+                    ),
                     radius=max(1.0, radius * zoom),
                 )
         apply_theme_zoom(zoom)
@@ -321,16 +340,18 @@ def lamp(
     """A LAMP-sized status light. ``dot`` is the circle tag nodes recolor."""
     import dearpygui.dearpygui as dpg
 
-    half = LAMP / 2.0
+    # The dot stays LAMP wide, but the drawlist is a full row tall so the
+    # light sits on the same center line as buttons and inputs.
     # Drawlists cannot own a tooltip; the wrapping group carries it.
     hover = f"{tag}::hover"
+    center = (LAMP / 2.0, ROW_H / 2.0)
     with dpg.group(parent=parent, tag=hover):
-        with dpg.drawlist(tag=tag, width=LAMP, height=LAMP):
-            dpg.draw_circle((half, half), LAMP_RADIUS, fill=color, color=color, tag=dot)
-    _record(scope, tag, LAMP, LAMP)
+        with dpg.drawlist(tag=tag, width=LAMP, height=ROW_H):
+            dpg.draw_circle(center, LAMP_RADIUS, fill=color, color=color, tag=dot)
+    _record(scope, tag, LAMP, ROW_H)
     active = _scope(scope)
     if active is not None:
-        active.record_lamp(dot)
+        active.record_lamp(dot, width=LAMP, height=ROW_H)
     if tooltip:
         _attach_tooltip(hover, tooltip)
     return tag
@@ -350,6 +371,7 @@ def list_well(
 
     height = well_height(rows, row_h)
     dpg.add_child_window(parent=parent, tag=tag, width=width, height=height, border=True)
+    _WELL_INNER[str(tag)] = well_inner_width(width)
     _record(scope, tag, width, height)
     return tag
 
@@ -362,17 +384,20 @@ def list_row(
     tag: str,
     cells: Sequence[Cell],
     *,
-    total: int = W_XL,
+    total: Optional[int] = None,
     scope: Optional[LayoutScope] = None,
 ) -> str:
     """Fixed-height row of ``(kind, width, tag, options)`` cells.
 
     ``kind`` is one of button / input / combo / lamp. At most one cell
     may use ``FLEX`` as its width; it gets :func:`fit_width` of the others
-    within ``total``.
+    within ``total``. Inside a :func:`list_well`, the default total is that
+    well's inner width so the row does not scroll sideways.
     """
     import dearpygui.dearpygui as dpg
 
+    if total is None:
+        total = _WELL_INNER.get(str(parent), W_XL)
     specs = [_cell(c) for c in cells]
     flex = [s for s in specs if s[1] == FLEX]
     if len(flex) > 1:

@@ -93,14 +93,16 @@ def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
         layout.status_line("kit_window", "kit_status", "idle")
 
     recorded = {tag: (w, h) for tag, w, h in scope.zoomable_items()}
-    flex_w = layout.fit_width(layout.W_XS, layout.LAMP)
+    flex_w = layout.fit_width(
+        layout.W_XS, layout.LAMP, total=layout.well_inner_width()
+    )
     assert recorded == {
         "kit_btn": (layout.W_S, layout.ROW_H),
         "kit_combo": (layout.W_M, None),
         "kit_well": (layout.W_XL, layout.well_height(3)),
         "kit_flex": (flex_w, None),
         "kit_row_btn": (layout.W_XS, layout.ROW_H),
-        "kit_lamp": (layout.LAMP, layout.LAMP),
+        "kit_lamp": (layout.LAMP, layout.ROW_H),
     }
     assert layout.is_flex("kit_flex") and not layout.is_flex("kit_row_btn")
     assert dpg.get_item_configuration("kit_flex")["width"] == flex_w
@@ -118,9 +120,9 @@ def test_layout_scope_zoom_scales_recorded_items(dpg_context) -> None:
     scope.apply_zoom(2.0)
     btn = dpg.get_item_configuration("zoom_btn")
     assert (btn["width"], btn["height"]) == (2 * layout.W_S, 2 * layout.ROW_H)
-    assert dpg.get_item_configuration("zoom_dot")["radius"] == pytest.approx(
-        2 * layout.LAMP_RADIUS
-    )
+    dot = dpg.get_item_configuration("zoom_dot")
+    assert dot["radius"] == pytest.approx(2 * layout.LAMP_RADIUS)
+    assert list(dot["center"]) == pytest.approx([float(layout.LAMP), float(layout.ROW_H)])
 
 
 def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
@@ -134,3 +136,32 @@ def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
 
 def test_body_theme_is_built_once(dpg_context) -> None:
     assert layout.node_body_theme() == layout.node_body_theme()
+
+
+def test_well_inner_width_subtracts_frame_padding() -> None:
+    assert layout.well_inner_width() == layout.W_XL - 2 * layout.FRAME_PADDING[0]
+    assert layout.well_inner_width(100) == 100 - 2 * layout.FRAME_PADDING[0]
+
+
+def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
+    dpg = dpg_context
+    with layout.LayoutScope():
+        layout.list_well("kit_window", "fit_well", rows=1)
+        layout.list_row(
+            "fit_well",
+            "fit_row",
+            [
+                ("input", layout.FLEX, "fit_flex"),
+                ("button", layout.W_XS, "fit_btn", {"label": "ok"}),
+            ],
+        )
+        layout.list_row(
+            "fit_well",
+            "full_row",
+            [("input", layout.FLEX, "full_flex")],
+            total=layout.W_XL,
+        )
+    flex = dpg.get_item_configuration("fit_flex")["width"]
+    btn = dpg.get_item_configuration("fit_btn")["width"]
+    assert flex + btn + layout.ITEM_SPACING[0] == layout.well_inner_width()
+    assert dpg.get_item_configuration("full_flex")["width"] == layout.W_XL
