@@ -43,6 +43,7 @@ def get_fe_spec(
         parameters=PARAMETERS,
         backend_parameters=values,
         read_parameters=read_parameters,
+        native_graph=True,
     )
 
 
