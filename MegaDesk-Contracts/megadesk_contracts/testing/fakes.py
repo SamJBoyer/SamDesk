@@ -20,12 +20,7 @@ from megadesk_contracts.factory import RunHandle, RunStatus
 from megadesk_contracts.wire import cloud as cloud_wire
 from megadesk_contracts.wire import factory as factory_wire
 
-from megadesk_contracts.human_gate import (
-    LABEL_AGENT_READY,
-    MERGE_CHECK_CONTEXT,
-    MERGE_CHECK_FAILURE,
-    MERGE_CHECK_SUCCESS,
-)
+from megadesk_contracts.human_gate import LABEL_AGENT_READY
 
 DEFAULT_REPO_LABELS = (LABEL_AGENT_READY,)
 
@@ -41,7 +36,7 @@ class Issue:
 
 @dataclass
 class PullRequest:
-    """What GitHub REST ``/pulls`` and check-runs know about a PR."""
+    """What GitHub REST ``/pulls`` knows about a PR."""
 
     number: int
     head: str
@@ -49,7 +44,6 @@ class PullRequest:
     url: str = ""
     title: str = ""
     state: str = "open"
-    merge_check: str = ""
     sha: str = ""
     mergeable: Optional[bool] = None
 
@@ -58,12 +52,11 @@ class FakeGh:
     """Canned GitHub REST stand-in for the human gates and PRManager.
 
     Answers the REST paths ``github_request`` uses: repo GET, labels, issues,
-    issue label add/remove, pulls, and commit check-runs. Fails loudly on
-    anything else so a changed path surfaces as a test failure rather than a
-    hang. Issue lists filter by ``labels`` / ``state`` the way GitHub does;
-    pull lists filter by ``base`` / ``state`` and omit ``mergeable`` the way
-    GitHub's list endpoint does; ``GET /pulls/{n}`` returns it. Check-runs
-    return a ``mergeable`` conclusion matching merge-check.
+    issue label add/remove, and pulls. Fails loudly on anything else so a
+    changed path surfaces as a test failure rather than a hang. Issue lists
+    filter by ``labels`` / ``state`` the way GitHub does; pull lists filter
+    by ``base`` / ``state`` and omit ``mergeable`` the way GitHub's list
+    endpoint does; ``GET /pulls/{n}`` returns it.
     """
 
     def __init__(
@@ -114,14 +107,14 @@ class FakeGh:
         branch: str = "",
         base: str = "dev",
     ) -> PullRequest:
-        """Register an open PR whose ``mergeable`` status succeeded."""
+        """Register an open PR GitHub marks mergeable."""
         return self.add_pull_request(
             number,
             head=branch or None,
             base=base,
             url=pr_url,
             title=title,
-            merge_check=MERGE_CHECK_SUCCESS,
+            mergeable=True,
         )
 
     def add_merge_fail(
@@ -133,14 +126,14 @@ class FakeGh:
         branch: str = "",
         base: str = "dev",
     ) -> PullRequest:
-        """Register an open PR whose ``mergeable`` status failed."""
+        """Register an open PR GitHub marks conflicting."""
         return self.add_pull_request(
             number,
             head=branch or None,
             base=base,
             url=pr_url,
             title=title,
-            merge_check=MERGE_CHECK_FAILURE,
+            mergeable=False,
         )
 
     def add_pull_request(
@@ -151,7 +144,6 @@ class FakeGh:
         base: str = "dev",
         url: str = "",
         title: str = "",
-        merge_check: str = "",
         state: str = "open",
         mergeable: Optional[bool] = None,
     ) -> PullRequest:
@@ -163,7 +155,6 @@ class FakeGh:
             url=url or f"https://github.com/acme/widgets/pull/{n}",
             title=title or f"PR #{n}",
             state=state,
-            merge_check=(merge_check or "").strip().lower(),
             sha=f"sha-{n}",
             mergeable=mergeable,
         )
@@ -224,22 +215,6 @@ class FakeGh:
             if method == "GET" and path.endswith("/pulls")
         )
 
-    def _check_runs(self, pr: PullRequest) -> dict[str, Any]:
-        state = (pr.merge_check or "").strip().lower()
-        if not state:
-            return {"total_count": 0, "check_runs": []}
-        return {
-            "total_count": 1,
-            "check_runs": [
-                {
-                    "name": MERGE_CHECK_CONTEXT,
-                    "conclusion": state,
-                    "status": "completed",
-                    "completed_at": "2026-01-01T00:00:00Z",
-                }
-            ],
-        }
-
     def _pr_sha(self, pr: PullRequest) -> str:
         return pr.sha or f"sha-{pr.number}"
 
@@ -250,6 +225,7 @@ class FakeGh:
         *,
         query: Optional[Mapping[str, Any]] = None,
         body: Any = None,
+        **_extra: Any,
     ) -> tuple[bool, Any, str]:
         method = (method or "GET").upper()
         query = dict(query or {})
@@ -285,8 +261,6 @@ class FakeGh:
             return self._list_pulls(query)
         if len(rest) == 2 and rest[0] == "pulls":
             return self._view_pull(rest[1])
-        if len(rest) == 3 and rest[0] == "commits" and rest[2] == "check-runs":
-            return self._list_check_runs(rest[1], query)
         return (
             False,
             None,
@@ -410,21 +384,6 @@ class FakeGh:
                     "",
                 )
         return False, None, f"PR #{number} not found"
-
-    def _list_check_runs(
-        self, sha: str, query: dict[str, Any]
-    ) -> tuple[bool, Any, str]:
-        if self.issue_error:
-            return False, None, self.issue_error
-        wanted = str(query.get("check_name") or "")
-        for pr in self.pull_requests:
-            if self._pr_sha(pr) != sha:
-                continue
-            payload = self._check_runs(pr)
-            if wanted and wanted != MERGE_CHECK_CONTEXT:
-                return True, {"total_count": 0, "check_runs": []}, ""
-            return True, payload, ""
-        return True, {"total_count": 0, "check_runs": []}, ""
 
     @contextlib.contextmanager
     def install(

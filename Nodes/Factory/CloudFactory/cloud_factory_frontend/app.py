@@ -28,6 +28,7 @@ from megadesk_contracts.chrome import (
 )
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire import work as work_wire
+from megadesk_contracts.zoom import scaled_size, snap_style
 from megadesk_contracts.wire.factory import (
     STATUS_CANCELLED,
     STATUS_ERROR,
@@ -135,11 +136,50 @@ class CloudFactoryFE:
         self._list_h = DEFAULT_SLOTS * TICKET_H
         self._width = DEFAULT_WIDTH
         self._height = DEFAULT_HEIGHT
+        self._zoom = 1.0
+        self._style_zoom: list[tuple[object, float, float | None]] = []
+        self._lamp = LAMP
+        self._pad = PAD
+        self._ticket_h = TICKET_H
+        self._abort_h = ABORT_H
+        self._inner_h = max(1, TICKET_H - 12)
         self.wire = wire
         self._side_lamp = True
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
+
+    def _px(self, base: float) -> int:
+        """Design pixels at the current graph zoom. Never floors above 1."""
+        return scaled_size(base, self._zoom)
+
+    def _dot_radius(self, box: int) -> float:
+        radius = float(self._px(6))
+        limit = max(1.0, (float(box) / 2.0) - 1.0)
+        return max(1.0, min(radius, limit))
+
+    def _zoom_style(self, target, x, y=None):
+        if y is None:
+            item = dpg.add_theme_style(target, x)
+            self._style_zoom.append((item, float(x), None))
+        else:
+            item = dpg.add_theme_style(target, x, y)
+            self._style_zoom.append((item, float(x), float(y)))
+        return item
+
+    def _apply_style_zoom(self) -> None:
+        zoom = self._zoom
+        for item, x, y in self._style_zoom:
+            if not dpg.does_item_exist(item):
+                continue
+            if y is None:
+                snapped = snap_style(x * zoom, x)
+                dpg.set_value(item, [snapped, snapped])
+            else:
+                dpg.set_value(
+                    item,
+                    [snap_style(x * zoom, x), snap_style(y * zoom, y)],
+                )
 
     def _connect_redis(self) -> bool:
         if self._redis is not None:
@@ -221,10 +261,12 @@ class CloudFactoryFE:
 
     def _build_node_lamp(self) -> None:
         with dpg.group(tag=self._tag("error_lamp_hit")):
-            with dpg.drawlist(width=LAMP, height=LAMP, tag=self._tag("error_lamp_dl")):
+            with dpg.drawlist(
+                width=self._lamp, height=self._lamp, tag=self._tag("error_lamp_dl")
+            ):
                 dpg.draw_circle(
-                    (LAMP // 2, LAMP // 2),
-                    6,
+                    (self._lamp / 2, self._lamp / 2),
+                    self._dot_radius(self._lamp),
                     fill=COLOR_DIM,
                     color=COLOR_DIM,
                     tag=self._tag("error_lamp"),
@@ -254,7 +296,7 @@ class CloudFactoryFE:
             dpg.add_button(
                 label="abort",
                 width=self._col_w,
-                height=ABORT_H,
+                height=self._abort_h,
                 tag=self._tag(button_tag),
                 callback=callback,
             )
@@ -272,23 +314,23 @@ class CloudFactoryFE:
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
-                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
+                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
+                self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
             with dpg.theme_component(dpg.mvChildWindow):
                 dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
                 dpg.add_theme_color(dpg.mvThemeCol_Border, FRAME)
-                dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, LIST_PAD_X, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 4, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 4)
+                self._zoom_style(dpg.mvStyleVar_WindowPadding, LIST_PAD_X, 4)
+                self._zoom_style(dpg.mvStyleVar_ItemSpacing, 4, 4)
+                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
+                self._zoom_style(dpg.mvStyleVar_ChildRounding, 4)
         row_theme = self._tag("row_theme")
         if not dpg.does_item_exist(row_theme):
             with dpg.theme(tag=row_theme):
                 with dpg.theme_component(dpg.mvChildWindow):
                     dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
-                    dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, ROW_PAD_X, ROW_PAD_Y)
-                    dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, LAMP_GAP, 2)
-                    dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 4)
+                    self._zoom_style(dpg.mvStyleVar_WindowPadding, ROW_PAD_X, ROW_PAD_Y)
+                    self._zoom_style(dpg.mvStyleVar_ItemSpacing, LAMP_GAP, 2)
+                    self._zoom_style(dpg.mvStyleVar_ChildRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_ChildBorderSize, 0)
                     dpg.add_theme_style(dpg.mvStyleVar_ScrollbarSize, 0)
         selected = self._tag("ticket_selected")
@@ -300,27 +342,44 @@ class CloudFactoryFE:
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (36, 70, 96, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
-                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
+                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
+                self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
 
     def _measure(self, width: int, height: int) -> None:
-        self._width = max(int(width), 280)
-        self._height = max(int(height), 120)
-        gutter = (LAMP + PAD) if self._side_lamp else PAD
-        cols = max(self._width - gutter, 200)
-        self._col_w = max(96, cols // 2)
+        """Fit columns, tickets, and buttons inside the scaled content box.
+
+        Width, row height, lamps, and padding follow the graph zoom so the
+        two columns and the abort buttons stay inside the node.
+        """
+        self._width = max(int(width), 1)
+        self._height = max(int(height), 1)
+        self._lamp = self._px(LAMP)
+        self._pad = self._px(PAD)
+        self._ticket_h = self._px(TICKET_H)
+        self._abort_h = self._px(ABORT_H)
+        self._inner_h = max(1, self._ticket_h - self._px(12))
+        # PAD matches the node theme's horizontal item spacing. A side lamp
+        # shares one row with both columns, so that row has two gaps.
+        gap = self._pad
+        gutter = self._lamp + gap * 2 if self._side_lamp else gap
+        cols = max(self._width - gutter, 2)
+        self._col_w = max(1, cols // 2)
         self._title_w = max(
-            48,
+            1,
             self._col_w
-            - LAMP
-            - LIST_PAD_X * 2
-            - ROW_PAD_X * 2
-            - LAMP_GAP
-            - LAMP_SLACK,
+            - self._lamp
+            - self._px(LIST_PAD_X) * 2
+            - self._px(ROW_PAD_X) * 2
+            - self._px(LAMP_GAP)
+            - self._px(LAMP_SLACK),
         )
         self._list_h = max(
-            TICKET_H * DEFAULT_SLOTS,
-            self._height - HEADER_H - ABORT_H - PAD * 2 - self._top_reserve(),
+            1,
+            self._height
+            - self._px(HEADER_H)
+            - self._abort_h
+            - self._pad * 2
+            - self._top_reserve(),
         )
 
     def _apply_sizes(self) -> None:
@@ -331,27 +390,51 @@ class CloudFactoryFE:
         for suffix in ("reject_btn", "abort_btn"):
             tag = self._tag(suffix)
             if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, width=self._col_w, height=ABORT_H)
+                dpg.configure_item(tag, width=self._col_w, height=self._abort_h)
+        self._size_node_lamp()
         for row in self._orders:
             self._size_ticket("queue", row.order_id)
         for row in self._live:
             self._size_ticket("live", row.agent_id)
 
+    def _size_node_lamp(self) -> None:
+        drawlist = self._tag("error_lamp_dl")
+        lamp = self._tag("error_lamp")
+        if dpg.does_item_exist(drawlist):
+            dpg.configure_item(drawlist, width=self._lamp, height=self._lamp)
+        if dpg.does_item_exist(lamp):
+            dpg.configure_item(
+                lamp,
+                center=(self._lamp / 2, self._lamp / 2),
+                radius=self._dot_radius(self._lamp),
+            )
+
     def _size_ticket(self, kind: str, key: str) -> None:
         row = self._tag(f"{kind}_row_{key}")
         title = self._tag(f"{kind}_title_{key}")
+        lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
+        lamp = self._tag(f"{kind}_lamp_{key}")
         if dpg.does_item_exist(row):
-            dpg.configure_item(row, width=-1, height=TICKET_H)
+            dpg.configure_item(row, width=-1, height=self._ticket_h)
         if dpg.does_item_exist(title):
-            dpg.configure_item(title, width=self._title_w, height=max(18, TICKET_H - 12))
+            dpg.configure_item(title, width=self._title_w, height=self._inner_h)
+        if dpg.does_item_exist(lamp_dl):
+            dpg.configure_item(lamp_dl, width=self._lamp, height=self._inner_h)
+        if dpg.does_item_exist(lamp):
+            dpg.configure_item(
+                lamp,
+                center=(self._lamp / 2, self._inner_h / 2),
+                radius=self._dot_radius(min(self._lamp, self._inner_h)),
+            )
 
     def _apply_zoom(self, zoom: float) -> None:
-        _ = zoom
+        self._zoom = float(zoom)
         content = self._content_parent
         if not content or not dpg.does_item_exist(content):
             return
         cfg = dpg.get_item_configuration(content)
         self._measure(int(cfg.get("width") or self._width), int(cfg.get("height") or self._height))
+        self._apply_style_zoom()
         self._apply_sizes()
         self._paint_tickets()
 
@@ -732,12 +815,11 @@ class CloudFactoryFE:
             if dpg.does_item_exist(tip_tag):
                 dpg.set_value(tip_tag, tip)
             return
-        inner_h = max(18, TICKET_H - 12)
         with dpg.child_window(
             parent=parent,
             tag=row_tag,
             width=-1,
-            height=TICKET_H,
+            height=self._ticket_h,
             border=False,
             no_scrollbar=True,
             no_scroll_with_mouse=True,
@@ -746,10 +828,10 @@ class CloudFactoryFE:
             with dpg.group(horizontal=True):
                 lamp_hit = self._tag(f"{kind}_lamp_hit_{key}")
                 with dpg.group(tag=lamp_hit):
-                    with dpg.drawlist(width=LAMP, height=inner_h, tag=lamp_dl):
+                    with dpg.drawlist(width=self._lamp, height=self._inner_h, tag=lamp_dl):
                         dpg.draw_circle(
-                            (LAMP // 2, inner_h // 2),
-                            6,
+                            (self._lamp / 2, self._inner_h / 2),
+                            self._dot_radius(min(self._lamp, self._inner_h)),
                             fill=COLOR_DIM,
                             color=COLOR_DIM,
                             tag=lamp_tag,
@@ -757,7 +839,7 @@ class CloudFactoryFE:
                 dpg.add_button(
                     label=label,
                     width=self._title_w,
-                    height=inner_h,
+                    height=self._inner_h,
                     tag=title_tag,
                     user_data=(kind, key),
                     callback=self._on_ticket_pressed,

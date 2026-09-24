@@ -7,7 +7,6 @@ from typing import Optional
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
     DEFAULT_WIDTH,
-    LAMP,
     PAD,
     CloudFactoryFE,
     _tooltip,
@@ -19,6 +18,13 @@ from megadesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
 COMBO_H = 24
+# Matches the canvas node font, the combo's frame padding, and the node
+# theme's vertical item gap. The font floors at 8, so a straight scale of
+# COMBO_H under-reserves the machine row when the graph is zoomed out.
+COMBO_FONT = 16
+COMBO_PAD_Y = 4
+ROW_GAP = 5
+FONT_FLOOR = 8
 DEFAULT_HEIGHT = 140 + COMBO_H + PAD
 
 _LIVE: dict[str, "CloudRemoteFE"] = {}
@@ -43,11 +49,12 @@ class CloudRemoteFE(CloudFactoryFE):
         return "machine"
 
     def _top_reserve(self) -> int:
-        return COMBO_H + PAD
+        font = max(FONT_FLOOR, self._px(COMBO_FONT))
+        return font + self._px(COMBO_PAD_Y) * 2 + self._px(ROW_GAP)
 
     def _measure(self, width: int, height: int) -> None:
         super()._measure(width, height)
-        self._combo_w = max(120, self._width - LAMP - PAD * 2)
+        self._combo_w = max(1, self._width - self._lamp - self._pad)
 
     def _ensure_theme(self) -> None:
         super()._ensure_theme()
@@ -60,8 +67,8 @@ class CloudRemoteFE(CloudFactoryFE):
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, (40, 52, 72, 255))
             dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
             dpg.add_theme_color(dpg.mvThemeCol_PopupBg, NODE_BG)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
+            self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
+            self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
         self._combo_themed = True
 
     def _build_top(self) -> None:

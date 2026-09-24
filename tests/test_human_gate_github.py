@@ -179,7 +179,7 @@ def test_check_repo_and_labels_are_rest_gets() -> None:
     assert gh.label_lists == 1
 
 
-def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
+def test_list_merge_prs_reads_github_mergeable() -> None:
     gh = FakeGh()
     gh.add_merge_success(12, "clean", "https://github.com/acme/widgets/pull/12", branch="ok")
     gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13", branch="nope")
@@ -195,13 +195,17 @@ def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
         for method, path, _query, _body in gh.calls
     )
     assert any(
+        method == "GET" and path.endswith("/pulls/12")
+        for method, path, _query, _body in gh.calls
+    )
+    assert not any(
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
 
 
-def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
-    """A cloud PR on a repo without merge-check still belongs on a gate."""
+def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:
+    """The list endpoint omits mergeable; each open pull is fetched once."""
     gh = FakeGh()
     gh.add_pull_request(176, title="faq", mergeable=True, head="cursor/faq")
     gh.add_pull_request(175, title="help", mergeable=False, head="cursor/help")
@@ -218,22 +222,127 @@ def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
     )
 
 
-def test_list_merge_prs_prefers_merge_check_over_native_mergeable() -> None:
-    gh = FakeGh()
-    gh.add_pull_request(
-        12,
-        title="looks-clean",
-        merge_check=MERGE_CHECK_FAILURE,
-        mergeable=True,
-        head="stuck",
+_ASSET = "08d5d85a-b329-47c0-b725-f90ab78835e6"
+_ATTACHMENT = f"https://github.com/user-attachments/assets/{_ASSET}"
+_SIGNED = (
+    "https://private-user-images.githubusercontent.com/1/"
+    f"{_ASSET}.png?jwt=abc&sig=def"
+)
+
+
+def test_resolve_issue_pictures_inlines_private_attachment() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    html = (
+        '<p><img src="https://private-user-images.githubusercontent.com/1/'
+        f'{_ASSET}.png?jwt=abc&amp;sig=def" alt="Image"></p>'
     )
-    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, api=gh)
-    assert ok and not err
-    assert success == []
-    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
-    assert ok and not err
-    assert [pr.number for pr in failed] == [12]
-    assert not any(
-        method == "GET" and path.endswith("/pulls/12")
-        for method, path, _query, _body in gh.calls
+    seen: dict[str, str] = {}
+
+    def api(method, path, **kwargs):
+        seen["accept"] = kwargs.get("accept", "")
+        seen["path"] = path
+        return True, {"body_html": html}, ""
+
+    def download(url):
+        seen["download"] = url
+        return b"\x89PNG\r\n\x1a\n", "image/png"
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT, "https://example.com/plain.png"],
+        repo_url="https://github.com/acme/widgets",
+        issue="145",
+        api=api,
+        download=download,
     )
+    assert dropped == []
+    assert seen["accept"] == "application/vnd.github.html+json"
+    assert seen["path"].endswith("/issues/145")
+    assert seen["download"] == _SIGNED
+    assert images[0].data.startswith(b"\x89PNG")
+    assert images[0].mime_type == "image/png"
+    assert images[0].url == ""
+    assert images[1].url == "https://example.com/plain.png"
+    assert images[1].data == b""
+
+
+def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    html = f'<img src="{_ATTACHMENT}">'
+
+    def api(method, path, **kwargs):
+        return True, {"body_html": html}, ""
+
+    def download(url):
+        raise AssertionError(url)
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT],
+        repo_url="https://github.com/acme/widgets",
+        issue="#145",
+        api=api,
+        download=download,
+    )
+    assert dropped == []
+    assert images[0].url == _ATTACHMENT
+    assert images[0].data == b""
+
+
+def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    def api(method, path, **kwargs):
+        return False, None, "HTTP 404: Not Found"
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT, "https://example.com/plain.png"],
+        repo_url="https://github.com/acme/widgets",
+        issue="145",
+        api=api,
+        download=lambda url: (_ for _ in ()).throw(AssertionError(url)),
+    )
+    assert len(images) == 1
+    assert images[0].url == "https://example.com/plain.png"
+    assert images[0].data == b""
+    assert dropped == [_ATTACHMENT]
+
+
+def test_download_image_refuses_the_web_attachment_url() -> None:
+    import pytest
+    from megadesk_contracts.human_gate import download_image
+
+    with pytest.raises(ValueError, match="refusing"):
+        download_image(_ATTACHMENT)
+
+
+def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
+    from megadesk_contracts.human_gate import download_image
+
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    captured: dict[str, str] = {}
+
+    class _Response:
+        headers = {"Content-Type": "image/png", "Content-Length": "8"}
+
+        def read(self, _n):
+            return b"\x89PNG\r\n\x1a\n"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    def fake_urlopen(request, timeout=None):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured["url"] = request.full_url
+        captured["auth"] = headers.get("authorization", "")
+        return _Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    data, mime = download_image(_SIGNED)
+    assert data.startswith(b"\x89PNG")
+    assert mime == "image/png"
+    assert captured["auth"] == ""
+    assert captured["url"].startswith("https://private-user-images.githubusercontent.com/")

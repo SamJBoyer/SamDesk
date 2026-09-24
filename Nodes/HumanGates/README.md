@@ -10,7 +10,7 @@ is genuinely different, not because the panel is:
 | Node | Tracks | Pressing a row |
 |------|--------|----------------|
 | WorkDispatcher | `agent-ready` issues (or whichever label the operator picks) | orders CloudFactory to do that ticket |
-| AutoIntegrate | open PRs whose merge-check `mergeable` status failed | orders CloudFactory to fix that pull request, on the PR's own branch |
+| AutoIntegrate | open PRs GitHub marks `mergeable: false` | orders CloudFactory to fix that pull request, on the PR's own branch |
 
 ## What they share
 
@@ -21,7 +21,7 @@ the connected repo, saved into the graph as `ISSUE_LABEL`, and a POLL sink that
 fetches that remote when a POLL or WILDCARD cable fires. It does not poll
 on a timer. AutoIntegrate has a connection lamp
 and a **depth** field that sizes the node to fit that many tickets, and no
-label: merge-check's fail signal *is* its queue. Clicking a WorkDispatcher
+label: a pull GitHub cannot merge *is* its queue. Clicking a WorkDispatcher
 ticket dispatches it and moves the GitHub issue from `agent-ready` to
 `in-progress`. Each poll is a snapshot, so an issue that lost the target
 label leaves the board. Clicking an AutoIntegrate ticket dispatches a fix and
@@ -30,7 +30,7 @@ same conflict; the stale mark drops if the PR leaves the fail list.
 
 The GitHub reading half is shared code — `megadesk_contracts.human_gate` —
 because "which labels does this repo have", "which issues carry this one", and
-"which PRs did merge-check mark mergeable / conflicting" should each have one
+"which PRs does GitHub mark mergeable / conflicting" should each have one
 answer. Those reads use GitHub's REST API (`GH_TOKEN` / `GITHUB_TOKEN`) so a
 poll can pull a page of issue bodies in one HTTP call instead of shelling out
 to `gh`. The deciding half is not shared, and there is no base class: these are
@@ -56,8 +56,8 @@ the order and falls back to `dev` when it is absent — see
 sets it; AutoIntegrate always does.
 
 AutoIntegrate learns the branch from the PR itself.
-`.github/workflows/merge-check.yml` posts a check named
-`mergeable` onto each PR head (and re-posts when `dev` moves).
 `list_merge_prs` in `megadesk_contracts.human_gate` is how AutoIntegrate and
-PRManager both read that signal. If the check is missing, they fall back to
-the pull's native `mergeable` field so a new cloud PR still appears.
+PRManager both read GitHub's native `mergeable` field. The list endpoint
+leaves it null, so each open pull is fetched once. `false` is
+AutoIntegrate's queue; `true` is PRManager's. A pull GitHub has not scored
+yet stays off both until that field settles.
