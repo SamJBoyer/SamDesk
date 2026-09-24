@@ -68,6 +68,9 @@ def test_cursor_on_a_node_locks_canvas_wheel_scroll(harness, monkeypatch) -> Non
     driver = harness.drop("notepad")
     node = driver.tag_prefix
     content = driver.content_tag
+    node_lo = dpg.get_item_rect_min(node)
+    node_hi = dpg.get_item_rect_max(node)
+    assert node_hi[0] > node_lo[0] and node_hi[1] > node_lo[1]
     _point_cursor(
         monkeypatch,
         mouse=(320.0, 220.0),
