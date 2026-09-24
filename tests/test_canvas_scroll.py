@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from engine.display_engine import (
     BOTTOM_BAR_TAG,
     EDITOR_HOST_TAG,
+    GRAPH_SELECT_TAG,
     NODE_EDITOR,
     SIDEBAR_TAG,
     SUPERVISOR_PANEL_TAG,
@@ -203,3 +204,40 @@ def test_wheel_does_not_zoom_over_a_side_pane_child(monkeypatch):
     assert engine._canvas_hovered() is False
     engine.on_wheel(None, 1)
     engine.zoom_by.assert_not_called()
+
+
+def test_wheel_does_not_zoom_over_the_open_graph_list(monkeypatch):
+    """The graph dropdown hangs over the canvas and is not a child of the bar."""
+    rects = {}
+    _place_editor(rects)
+    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
+    engine = _engine(monkeypatch, rects=rects, mouse=(260, 80))
+
+    popup = engine._graph_select_popup_rect()
+    assert popup is not None
+    left, top, right, bottom = popup
+    assert left <= 260 <= right and top <= 80 <= bottom
+
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_not_called()
+
+
+def test_wheel_zooms_beside_an_open_graph_list(monkeypatch):
+    rects = {}
+    _place_editor(rects)
+    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
+    engine = _engine(monkeypatch, rects=rects, mouse=(500, 80))
+
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_called_once_with(1.0)
+
+
+def test_closed_graph_list_does_not_steal_the_canvas_wheel(monkeypatch):
+    rects = {}
+    _place_editor(rects)
+    rects[GRAPH_SELECT_TAG] = ([220, 8], [352, 27])
+    engine = _engine(monkeypatch, rects=rects, mouse=(260, 80))
+
+    assert engine._graph_select_popup_rect() is None
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_called_once_with(1.0)
