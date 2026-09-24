@@ -36,7 +36,8 @@ is the only one retried. A run that started and failed reports `error`.
 The FE shows queued work orders and running agents. Each queued order has its
 own lamp: cyan and blinking while that order is still booting, amber if that
 order dies, and steady when it is ready. The column labels turn amber when
-Redis cannot be reached. Node logs are in the Supervisor Logs tab.
+Redis cannot be reached. A read that fails after the ping does the same and
+leaves those rows on the board. Node logs are in the Supervisor Logs tab.
 
 ## Layout
 

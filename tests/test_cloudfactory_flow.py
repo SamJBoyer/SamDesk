@@ -1164,6 +1164,42 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
 
 
 @pytest.mark.canvas
+def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
+    harness, redis_client
+) -> None:
+    """Ping can succeed while a later read drops. That must not look like an empty board."""
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import _LIVE
+    from megadesk_contracts.chrome import STATUS_WARN
+    from redis.exceptions import RedisError
+
+    class _ReadDrops:
+        def ping(self) -> bool:
+            return True
+
+        def scan_iter(self, *args, **kwargs):
+            _ = args, kwargs
+            raise RedisError("lost")
+
+    order_id = store_order(redis_client)
+    fe = harness.drop("cloud_factory")
+    harness.wait_until(
+        lambda: shows_ticket(fe, "queue", TITLE),
+        message="the queued order to appear before the read fails",
+    )
+    board = _LIVE[fe.tag_prefix]
+    board._redis = _ReadDrops()
+    board._poll(force=True)
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
+    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    assert shows_ticket(fe, "queue", TITLE)
+    assert order_id in {row["order_id"] for row in board.list_queued_orders()}
+
+
+@pytest.mark.canvas
 def test_reject_refuses_a_queued_order_before_it_launches(
     harness, redis_client, read_stream
 ) -> None:
