@@ -132,6 +132,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (32, 56, 52, 255),
         (52, 92, 84, 255),
     ),
+    "git_issue_builder": NodeCostume(
+        "  ISSUEBUILDER",
+        "10   issue",
+        (42, 64, 78, 255),
+        (68, 104, 126, 255),
+    ),
     "pulse": NodeCostume(
         "  PULSE",
         "06   timer",
