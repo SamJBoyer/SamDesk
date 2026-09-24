@@ -144,7 +144,7 @@ class CloudFactoryFE:
         self._abort_h = ABORT_H
         self._inner_h = max(1, TICKET_H - 12)
         self.wire = wire
-        self._side_lamp = True
+        self._side_lamp = False
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
