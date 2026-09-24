@@ -101,24 +101,46 @@ def test_nested_scroll_window_wins(monkeypatch) -> None:
 
 
 def test_windows_that_refuse_mouse_scroll_stay_put(monkeypatch) -> None:
-    host = "graph_editor_host"
-    tree = {GRAPH_WINDOW: [host], host: []}
-    scrolls = {host: [0.0, 0.0]}
+    row = "megadesk::m::ticket_row"
+    tree = {GRAPH_WINDOW: [row], row: []}
+    scrolls = {row: [0.0, 0.0]}
     engine = _engine(
         monkeypatch,
         tree=tree,
         scrolls=scrolls,
-        maxes={host: (50.0, 0.0)},
+        maxes={row: (6.0, 0.0)},
         types={
             GRAPH_WINDOW: "mvAppItemType::mvWindowAppItem",
-            host: "mvAppItemType::mvChildWindow",
+            row: "mvAppItemType::mvChildWindow",
         },
-        hovered={host},
-        configs={host: {"no_scroll_with_mouse": True}},
+        hovered={row},
+        configs={row: {"no_scroll_with_mouse": True}},
     )
 
     engine._scroll_at_pointer(-1)
-    assert scrolls[host][0] == 0.0
+    assert scrolls[row][0] == 0.0
+
+
+def test_editor_host_wheel_is_left_alone(monkeypatch) -> None:
+    from engine.display_engine import EDITOR_HOST_TAG
+
+    tree = {GRAPH_WINDOW: [EDITOR_HOST_TAG], EDITOR_HOST_TAG: []}
+    scrolls = {EDITOR_HOST_TAG: [0.0, 0.0]}
+    engine = _engine(
+        monkeypatch,
+        tree=tree,
+        scrolls=scrolls,
+        maxes={EDITOR_HOST_TAG: (50.0, 0.0)},
+        types={
+            GRAPH_WINDOW: "mvAppItemType::mvWindowAppItem",
+            EDITOR_HOST_TAG: "mvAppItemType::mvChildWindow",
+        },
+        hovered={EDITOR_HOST_TAG},
+        configs={},
+    )
+
+    engine._scroll_at_pointer(-1)
+    assert scrolls[EDITOR_HOST_TAG][0] == 0.0
 
 
 def test_resting_scroll_snaps_onto_tens(monkeypatch) -> None:
@@ -158,3 +180,60 @@ def test_resting_scroll_snaps_onto_tens(monkeypatch) -> None:
     dragging._discrete_scroll_tags.add(body)
     dragging._lock_scroll_positions()
     assert scrolls[body][0] == 13.0
+
+
+def test_wheel_over_a_list_does_not_zoom(monkeypatch) -> None:
+    from engine.display_engine import SIDEBAR_TAG
+
+    body = "catalog_sidebar::body"
+    content = "megadesk::m::content"
+    tree = {
+        GRAPH_WINDOW: [SIDEBAR_TAG, content],
+        SIDEBAR_TAG: [body],
+        body: [],
+        content: [],
+    }
+    scrolls = {
+        body: [0.0, 0.0],
+        content: [80.0, 0.0],
+        GRAPH_WINDOW: [0.0, 0.0],
+    }
+    engine = _engine(
+        monkeypatch,
+        tree=tree,
+        scrolls=scrolls,
+        maxes={body: (80.0, 0.0), content: (80.0, 0.0)},
+        types={
+            GRAPH_WINDOW: "mvAppItemType::mvWindowAppItem",
+            SIDEBAR_TAG: "mvAppItemType::mvChildWindow",
+            body: "mvAppItemType::mvChildWindow",
+            content: "mvAppItemType::mvChildWindow",
+        },
+        hovered={body},
+        configs={},
+    )
+    engine.model.members = {}
+    zoomed: list[float] = []
+    engine.zoom_by = lambda delta, origin=None: zoomed.append(delta)
+
+    engine.on_wheel(None, -1)
+    assert scrolls[body][0] == 10.0
+    assert zoomed == []
+
+    # The catalog list is already at the end. The notch still must not zoom.
+    scrolls[body][0] = 80.0
+    engine.on_wheel(None, -1)
+    assert scrolls[body][0] == 80.0
+    assert zoomed == []
+
+    # A node list that can still move takes the notch.
+    engine._is_hovered = lambda tag: tag == content
+    engine.on_wheel(None, 1)
+    assert scrolls[content][0] == 70.0
+    assert zoomed == []
+
+    # Past the end of that list, the same wheel zooms the graph.
+    scrolls[content][0] = 80.0
+    engine.on_wheel(None, -1)
+    assert scrolls[content][0] == 80.0
+    assert zoomed == [-1.0]

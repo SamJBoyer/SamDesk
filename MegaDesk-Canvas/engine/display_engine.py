@@ -766,9 +766,11 @@ class DisplayEngine:
 
     def on_wheel(self, sender, app_data, user_data=None) -> None:
         try:
-            if self._canvas_hovered():
-                self.zoom_by(float(app_data or 0))
-            self._scroll_at_pointer(float(app_data or 0))
+            delta = float(app_data or 0)
+            # The list under the pointer takes the notch. Zooming on that same
+            # event scales the whole graph while the list moves.
+            if not self._scroll_at_pointer(delta) and self._canvas_hovered():
+                self.zoom_by(delta)
             self._clamp_scroll()
         except Exception:
             log.exception("zoom failed")
@@ -785,9 +787,31 @@ class DisplayEngine:
     def _is_hovered(self, tag) -> bool:
         return bool(self._item_state(tag).get("hovered"))
 
+    def _branch_hovered(self, tag) -> bool:
+        """True when the pointer is on this item or anything nested in it.
+
+        A child window does not mark its parent hovered, so the catalog list
+        and the supervisor list would otherwise count as the canvas.
+        """
+        seen: set = set()
+
+        def walk(item) -> bool:
+            key = self._remember_tag(item)
+            if key in seen or not dpg.does_item_exist(item):
+                return False
+            seen.add(key)
+            if self._is_hovered(item):
+                return True
+            for child in self._child_ids(item):
+                if walk(child):
+                    return True
+            return False
+
+        return walk(tag)
+
     def _canvas_hovered(self) -> bool:
         for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
-            if self._is_hovered(tag):
+            if self._branch_hovered(tag):
                 return False
         for tag in (EDITOR_HOST_TAG, NODE_EDITOR):
             if self._is_hovered(tag):
@@ -1062,10 +1086,13 @@ class DisplayEngine:
             tag for tag in self._discrete_scroll_tags if dpg.does_item_exist(tag)
         }
 
-    def _scroll_at_pointer(self, wheel_delta: float) -> None:
-        """Move the scrollable window under the pointer by exactly 10px per notch."""
+    def _scroll_at_pointer(self, wheel_delta: float) -> bool:
+        """Move the scrollable window under the pointer by exactly 10px per notch.
+
+        Returns True when the offset changes. The caller skips zoom for that notch.
+        """
         if wheel_steps(wheel_delta) == 0.0:
-            return
+            return False
         best: tuple[int, object, str, float] | None = None
         seen: set = set()
 
@@ -1095,9 +1122,11 @@ class DisplayEngine:
         if dpg.does_item_exist(GRAPH_WINDOW):
             walk(GRAPH_WINDOW, 0)
         if best is None:
-            return
+            return False
         _depth, tag, axis, limit = best
         current = self._read_scroll(tag, axis)
         updated = scroll_after_wheel(current, wheel_delta, SCROLL_STEP, limit)
-        if abs(updated - current) >= 0.5:
-            self._write_scroll(tag, axis, updated)
+        if abs(updated - current) < 0.5:
+            return False
+        self._write_scroll(tag, axis, updated)
+        return True

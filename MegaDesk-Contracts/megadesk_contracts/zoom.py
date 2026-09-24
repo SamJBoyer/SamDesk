@@ -45,8 +45,9 @@ def lock_scroll_offset(
 ) -> float:
     """Snap a scroll offset onto ``step``-pixel increments.
 
-    Offsets stay non-negative. A value at or past ``limit`` stays on that end
-    so the last partial page can still be reached.
+    Offsets stay non-negative. A value at or past ``limit`` stays on that end.
+    A value whose nearest step lies past ``limit`` stays on that end too, so
+    the last partial page can be rested on instead of jumping back a full step.
     """
     step = float(step)
     if step <= 0:
@@ -62,7 +63,7 @@ def lock_scroll_offset(
     if snapped < 0:
         return 0.0
     if limit is not None and snapped > limit:
-        snapped = math.floor(limit / step) * step
+        return limit
     return float(snapped)
 
 

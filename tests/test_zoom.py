@@ -171,6 +171,12 @@ def test_scroll_is_locked_to_increments_of_ten() -> None:
     # The short tail of a list is reachable; the step back lands on the grid.
     assert scroll_after_wheel(40.0, -1, limit=47) == 47.0
     assert scroll_after_wheel(47.0, 1, limit=47) == 40.0
+    # A resting offset in the last half-step stays on the end. Snapping to the
+    # previous full step would hide that tail.
+    assert lock_scroll_offset(45.0, limit=47) == 47.0
+    assert lock_scroll_offset(46.0, limit=47) == 47.0
+    assert lock_scroll_offset(44.0, limit=47) == 40.0
+    assert lock_scroll_offset(5.0, limit=6) == 6.0
 
 
 def test_theme_style_snaps_to_pixels() -> None:
