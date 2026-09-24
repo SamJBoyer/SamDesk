@@ -25,8 +25,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1858.6017000000004,
-        -272.8171000000001
+        1386.5468999999998,
+        -204.72090000000017
       ],
       "parameters": {},
       "data": {
@@ -59,13 +59,16 @@
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
-        259.0,
-        90.0
+        232.68369999999996,
+        -39.15490000000011
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 268.0,
-        "height": 64.0,
+        "height": 120.0,
         "node_name": "pulse"
       }
     }
@@ -96,6 +99,19 @@
         "role": "in"
       },
       "kind": "work"
+    },
+    {
+      "src": {
+        "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "poll",
+        "role": "in"
+      },
+      "kind": "wildcard"
     }
   ]
 }
