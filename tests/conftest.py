@@ -285,6 +285,18 @@ def attach_factory(harness, source, manager=None):
     return wire_work(harness, source, factory, manager=manager)
 
 
+def attach_git(harness, sink, url: str):
+    """Drop a Git node, set its URL, and cable GIT out into ``sink``."""
+    from megadesk_contracts.cables import pin_tag
+
+    git = harness.drop("git")
+    git.type_into("git_url", url)
+    src = pin_tag(git.tag_prefix, "git", "out")
+    dst = pin_tag(sink.tag_prefix, "git", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    return git
+
+
 @pytest.fixture
 def read_stream(redis_client):
     """Read any stream as (entry_id, fields) in stream order."""

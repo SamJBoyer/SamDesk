@@ -33,7 +33,7 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from work_dispatcher_node import read_sequence
 
     assert wd_fe().backends == ()
-    assert wd_fe().parameters == ("GIT_URL", "ISSUE_LABEL", "MAX_DEPTH")
+    assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH")
     assert wd_fe().read_parameters is not None
     assert wd_fe().default_width >= 700
     assert callable(read_sequence)
@@ -44,11 +44,11 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     assert git_fe().native_graph is True
     assert git_be() is None
     assert ai_fe().backends == ()
-    assert ai_fe().parameters == ("GIT_URL", "MAX_DEPTH")
+    assert ai_fe().parameters == ("MAX_DEPTH",)
     assert ai_fe().read_parameters is not None
     assert ai_be() is None
     assert pm_fe().backends == ()
-    assert pm_fe().parameters == ("GIT_URL", "MAX_DEPTH")
+    assert pm_fe().parameters == ("MAX_DEPTH",)
     assert pm_fe().read_parameters is not None
     assert pm_be() is None
     assert pulse_fe().native_graph is True

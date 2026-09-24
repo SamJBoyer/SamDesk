@@ -15,7 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory
+from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -27,7 +27,7 @@ BRANCH = "cursor/add-widget-tests-ed2e"
 
 def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     driver = harness.drop(node)
-    driver.type_into("git_url", url)
+    attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
     return driver

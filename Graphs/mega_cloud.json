@@ -10,7 +10,6 @@
         -204.0
       ],
       "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/MegaDesk.git",
         "ISSUE_LABEL": "agent-ready",
         "MAX_DEPTH": "2"
       },
@@ -30,7 +29,6 @@
         172.0
       ],
       "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/MegaDesk.git",
         "MAX_DEPTH": "2"
       },
       "data": {

@@ -14,8 +14,8 @@ is genuinely different, not because the panel is:
 
 ## What they share
 
-A repo URL with a connection lamp, and a list of tickets. The URL can be typed
-on the gate or received on a GIT sink from a Git node. WorkDispatcher also
+A connection lamp and a list of tickets. The repo URL comes from a GIT sink
+cabled to a Git node; the gates do not have a URL field. WorkDispatcher also
 has a **target label** dropdown filled from the labels that actually exist on
 the connected repo, saved into the graph as `ISSUE_LABEL`. Both gates have a
 **depth** field that sizes the node to fit that many tickets. AutoIntegrate has
