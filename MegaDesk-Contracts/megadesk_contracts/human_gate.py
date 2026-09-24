@@ -4,7 +4,7 @@ A **human gate** is a node where a person decides that a step may proceed:
 WorkDispatcher hands an agent-ready ticket to a factory, AutoIntegrate sends an
 agent at a pull request that stopped merging. What pressing the button means is
 different enough that the two are separate nodes with separate wiring — see
-``Nodes/HumanGates/README.md``. WorkDispatcher still reads issue labels.
+``Nodes/WorkDispatcher`` and ``Nodes/AutoIntegrate``. WorkDispatcher still reads issue labels.
 AutoIntegrate and PRManager read GitHub's own ``mergeable`` field on each
 open pull request: ``false`` is AutoIntegrate's queue, ``true`` is
 PRManager's. GitHub calculates that field whenever the head or the base
