@@ -34,7 +34,7 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
     relabel_issue,
 )
-from megadesk_contracts.cables import add_git_pin, add_work_pin, apply_connected_git_url
+from megadesk_contracts.cables import add_git_pin, add_work_pin, connected_git_url
 from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 
 POLL_INTERVAL_SEC = 3.0
@@ -49,7 +49,6 @@ MODEL_LEVEL_IDS = {
 DEFAULT_MODEL_LEVEL = "medium"
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
-PARAM_GIT_URL = "GIT_URL"
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
@@ -117,8 +116,8 @@ class WorkDispatcher:
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         values = coerce_parameters(parameters)
-        # GIT_URL from the graph: the repo this instance boots pointed at.
-        self._current_repo_url = values.get(PARAM_GIT_URL, "").strip()
+        # Repo URL comes only from the GIT sink, copied in on each frame.
+        self._current_repo_url = ""
         self._label = values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._labels_for = ""
@@ -190,14 +189,6 @@ class WorkDispatcher:
 
         with dpg.group(parent=parent):
             with dpg.group(horizontal=True):
-                dpg.add_input_text(
-                    tag=self._tag("git_url"),
-                    default_value=self._current_repo_url,
-                    width=240,
-                    hint="https://github.com/owner/repo",
-                    callback=self._on_url_changed,
-                    on_enter=True,
-                )
                 with dpg.drawlist(width=16, height=16, tag=self._tag("conn_light_dl")):
                     dpg.draw_circle(
                         (8, 8),
@@ -289,8 +280,7 @@ class WorkDispatcher:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
-        apply_connected_git_url(self._root_tag, self._tag("git_url"))
-        self._sync_url_from_input()
+        self._sync_url_from_connection()
         self._drain_ui_queue()
         if self._clear_drag:
             self._drag_active = False
@@ -315,16 +305,10 @@ class WorkDispatcher:
         if dpg.does_item_exist(tag):
             dpg.configure_item(tag, fill=color, color=color)
 
-    def _sync_url_from_input(self) -> None:
-        tag = self._tag("git_url")
-        if not dpg.does_item_exist(tag):
-            return
+    def _sync_url_from_connection(self) -> None:
+        url = connected_git_url(self._root_tag) or ""
         with self._state_lock:
-            self._current_repo_url = dpg.get_value(tag).strip()
-
-    def _on_url_changed(self, sender, app_data, user_data=None) -> None:
-        self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
+            self._current_repo_url = url
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Retarget the gate: a different label is a different queue of work."""
@@ -433,9 +417,7 @@ class WorkDispatcher:
 
             if not url:
                 self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", MUTED)
-                )
+                self._ui_queue.put(("status", "No Git connection", MUTED))
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
 
@@ -817,23 +799,18 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current parameter values of the instance hosted under ``tag_prefix``.
 
     Reads the widgets rather than the instance's own fields, so what the graph
-    captures is what the operator can see.
+    captures is what the operator can see. The repo URL is not a parameter;
+    it arrives on the GIT sink.
     """
-    url_tag = f"{tag_prefix}::git_url"
-    if not dpg.does_item_exist(url_tag):
-        return {}
     label_tag = f"{tag_prefix}::label_combo"
-    label = (
-        (dpg.get_value(label_tag) or "").strip()
-        if dpg.does_item_exist(label_tag)
-        else ""
-    )
+    if not dpg.does_item_exist(label_tag):
+        return {}
+    label = (dpg.get_value(label_tag) or "").strip()
     depth_tag = f"{tag_prefix}::max_depth"
     depth = DEFAULT_DEPTH
     if dpg.does_item_exist(depth_tag):
         depth = _clamp_depth(dpg.get_value(depth_tag))
     return {
-        PARAM_GIT_URL: (dpg.get_value(url_tag) or "").strip(),
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
         PARAM_MAX_DEPTH: str(depth),
     }

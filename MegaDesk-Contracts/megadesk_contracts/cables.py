@@ -8,7 +8,7 @@ WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
 sink tells the source to publish on that sink's member id.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
-and treats that string as its ``GIT_URL``.
+and uses that string as its repository. Sinks do not keep a URL field.
 
 WILDCARD pins are discrete events. Emitting on a WILDCARD source calls the
 API method bound to every cabled WILDCARD sink. What that method does — and
@@ -245,23 +245,6 @@ def connected_git_url(sink_node_tag: str) -> str | None:
     if bus is None or not bus.connected(pin):
         return None
     return str(bus.read(pin, "") or "").strip()
-
-
-def apply_connected_git_url(sink_node_tag: str, widget: str) -> bool:
-    """Copy a cabled GIT URL into ``widget``. Returns whether ``git.in`` is linked.
-
-    While cabled the widget is locked so the GIT source owns the URL. Unlinking
-    re-enables it and leaves the last value in place.
-    """
-    import dearpygui.dearpygui as dpg
-
-    url = connected_git_url(sink_node_tag)
-    cabled = url is not None
-    if dpg.does_item_exist(widget):
-        dpg.configure_item(widget, enabled=not cabled)
-        if cabled and dpg.get_value(widget) != url:
-            dpg.set_value(widget, url)
-    return cabled
 
 
 @runtime_checkable

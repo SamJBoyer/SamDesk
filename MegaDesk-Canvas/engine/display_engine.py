@@ -15,7 +15,7 @@ from megadesk_contracts.chrome import MUTED
 
 from engine.cables import CableGraph
 from engine.display import editor_host_height
-from engine.fonts import bind_font_tree, node_font_tag
+from engine.fonts import bind_font_tree, item_children, node_font_tag
 from engine.graph_model import (
     GraphModel,
     available_graphs,
@@ -92,6 +92,8 @@ class DisplayEngine:
         self._pointer: Optional[list[float]] = None
         self.cables = CableGraph()
         self._last_tick = time.perf_counter()
+        # Last editor-grid pose per hosted node, used to detect an in-progress drag.
+        self._last_node_display: dict[str, tuple[float, float]] = {}
 
     def on_pointer_move(self, sender, app_data, user_data=None) -> None:
         """Cache viewport pointer so wheel zoom can follow the live cursor."""
@@ -414,6 +416,7 @@ class DisplayEngine:
             if member_id == self._selected_member_id:
                 self._selected_member_id = None
             node_tag = hosted_node_tag(member_id)
+            self._last_node_display.pop(str(node_tag), None)
             self.cables.forget_node(node_tag)
             self._store_connections()
             self.model.delete_node(member_id)
@@ -775,17 +778,90 @@ class DisplayEngine:
     def _is_hovered(self, tag) -> bool:
         return bool(self._item_state(tag).get("hovered"))
 
-    def _canvas_hovered(self) -> bool:
-        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
-            if self._is_hovered(tag):
+    def _screen_rect(self, state: dict):
+        """Viewport rect from item state, or None when it is not laid out.
+
+        Nodes publish ``rect_min`` / ``rect_max``. Child windows (the side
+        panes) publish ``pos`` + ``rect_size`` instead. A zero rect, which the
+        node editor reports, is ignored so ``pos`` cannot be read as screen
+        space — for a node that field is the editor grid.
+        """
+        rect_min = state.get("rect_min")
+        rect_max = state.get("rect_max")
+        if rect_min is not None or rect_max is not None:
+            if (
+                not rect_min
+                or not rect_max
+                or len(rect_min) < 2
+                or len(rect_max) < 2
+            ):
+                return None
+            left, top = float(rect_min[0]), float(rect_min[1])
+            right, bottom = float(rect_max[0]), float(rect_max[1])
+            if right <= left or bottom <= top:
+                return None
+            return left, top, right, bottom
+        pos = state.get("pos")
+        size = state.get("rect_size")
+        if not pos or not size or len(pos) < 2 or len(size) < 2:
+            return None
+        left, top = float(pos[0]), float(pos[1])
+        right = left + float(size[0])
+        bottom = top + float(size[1])
+        if right <= left or bottom <= top:
+            return None
+        return left, top, right, bottom
+
+    def _pointer_inside(self, tag) -> bool:
+        """True when the cursor sits inside ``tag``'s laid-out screen rect."""
+        if not tag or not dpg.does_item_exist(tag):
+            return False
+        try:
+            if not dpg.is_item_shown(tag):
                 return False
-        for tag in (EDITOR_HOST_TAG, NODE_EDITOR):
-            if self._is_hovered(tag):
+        except Exception:
+            pass
+        rect = self._screen_rect(self._item_state(tag))
+        if rect is None:
+            return False
+        left, top, right, bottom = rect
+        x, y = self._viewport_pointer()
+        return left <= x <= right and top <= y <= bottom
+
+    def _subtree_hovered(self, tag, seen: Optional[set] = None) -> bool:
+        """True when ``tag`` or any descendant is the hovered widget."""
+        if not tag:
+            return False
+        seen = seen if seen is not None else set()
+        key = str(tag)
+        if key in seen:
+            return False
+        seen.add(key)
+        if self._is_hovered(tag):
+            return True
+        for child in item_children(tag):
+            if self._subtree_hovered(child, seen):
                 return True
+        return False
+
+    def _canvas_hovered(self) -> bool:
+        """Wheel zoom only while the cursor is on empty canvas.
+
+        Hover lands on the inner log or list, not on the pane or node that
+        owns it, so a wheel notch there used to zoom the whole graph. Those
+        surfaces keep the wheel and scroll themselves.
+        """
+        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
+            if self._pointer_inside(tag) or self._subtree_hovered(tag):
+                return False
         for member in self.model.members.values():
-            if self._is_hovered(member.hosted_tag()):
+            tag = member.hosted_tag()
+            if self._pointer_inside(tag) or self._subtree_hovered(tag):
+                return False
+        for tag in (NODE_EDITOR, EDITOR_HOST_TAG):
+            if self._pointer_inside(tag) or self._is_hovered(tag):
                 return True
-        return True
+        return False
 
     def zoom_by(self, wheel_delta: float, origin=None) -> None:
         old = self.zoom
@@ -832,6 +908,32 @@ class DisplayEngine:
             ),
         )
 
+    def _node_move_in_progress(self, tag, display) -> bool:
+        """True while the node editor is still dragging this node.
+
+        ``dpg.node`` is not reliably ``is_item_active`` during an editor drag —
+        the editor owns the pointer. Writing a snapped pose back in that window
+        fights Dear PyGui and the node jitters between the two positions.
+        """
+        display_xy = (float(display[0]), float(display[1]))
+        key = str(tag)
+        prev = self._last_node_display.get(key)
+        self._last_node_display[key] = display_xy
+        if prev is not None and (
+            abs(display_xy[0] - prev[0]) > 0.5
+            or abs(display_xy[1] - prev[1]) > 0.5
+        ):
+            return True
+        try:
+            if dpg.is_item_active(tag):
+                return True
+        except Exception:
+            pass
+        try:
+            return bool(dpg.is_mouse_button_down(dpg.mvMouseButton_Left))
+        except Exception:
+            return False
+
     def _sync_member_world_position(self, member: MegaDeskMember) -> None:
         """Write a user drag back into world units; snap once the node is idle."""
         tag = member._node_tag or member.hosted_tag()
@@ -848,17 +950,14 @@ class DisplayEngine:
             abs(float(display[0]) - expected[0]) > 0.5
             or abs(float(display[1]) - expected[1]) > 0.5
         )
+        dragging = self._node_move_in_progress(tag, display)
         if moved:
-            world = snap_point_to_unit(
-                display_to_world(display, self.zoom, self.pan), self.zoom
-            )
+            world = display_to_world(display, self.zoom, self.pan)
+            if not dragging:
+                world = snap_point_to_unit(world, self.zoom)
             member.position[0] = world[0]
             member.position[1] = world[1]
-        try:
-            active = bool(dpg.is_item_active(tag))
-        except Exception:
-            active = False
-        if not active and moved:
+        if moved and not dragging:
             self.apply_member_view(member)
 
     def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:

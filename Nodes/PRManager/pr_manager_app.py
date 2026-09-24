@@ -15,7 +15,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import coerce_parameters, frame_pump
-from megadesk_contracts.cables import add_git_pin, apply_connected_git_url
+from megadesk_contracts.cables import add_git_pin, connected_git_url
 from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
@@ -28,7 +28,6 @@ from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
 
 POLL_INTERVAL_SEC = 3.0
 GIT_TIMEOUT_SEC = 300
-PARAM_GIT_URL = "GIT_URL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 ENV_SCOPE_ROOT = "PR_SCOPE_ROOT"
 
@@ -207,7 +206,8 @@ class PRManager:
         self._poll_thread: Optional[threading.Thread] = None
         self._url_lock = threading.Lock()
         values = coerce_parameters(parameters)
-        self._current_repo_url = values.get(PARAM_GIT_URL, "").strip()
+        # Repo URL comes only from the GIT sink, copied in on each frame.
+        self._current_repo_url = ""
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._items: dict[int, MergeIssue] = {}
         self._dismissed: set[int] = set()
@@ -233,16 +233,10 @@ class PRManager:
         if dpg.does_item_exist(tag):
             dpg.configure_item(tag, fill=color, color=color)
 
-    def _sync_url_from_input(self) -> None:
-        tag = self._tag("git_url")
-        if not dpg.does_item_exist(tag):
-            return
+    def _sync_url_from_connection(self) -> None:
+        url = connected_git_url(self._root_tag) or ""
         with self._url_lock:
-            self._current_repo_url = dpg.get_value(tag).strip()
-
-    def _on_url_changed(self, sender, app_data, user_data=None) -> None:
-        self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
+            self._current_repo_url = url
 
     def _poll_loop(self) -> None:
         last_list = 0.0
@@ -277,9 +271,7 @@ class PRManager:
 
             if not url:
                 self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", MUTED)
-                )
+                self._ui_queue.put(("status", "No Git connection", MUTED))
                 continue
 
             parsed = parse_github_repo(url)
@@ -616,14 +608,6 @@ class PRManager:
 
         with dpg.group(parent=parent):
             with dpg.group(horizontal=True):
-                dpg.add_input_text(
-                    tag=self._tag("git_url"),
-                    default_value=self._current_repo_url,
-                    width=-80,
-                    hint="https://github.com/owner/repo",
-                    callback=self._on_url_changed,
-                    on_enter=True,
-                )
                 with dpg.drawlist(width=16, height=16, tag=self._tag("conn_light_dl")):
                     dpg.draw_circle(
                         (8, 8),
@@ -674,8 +658,7 @@ class PRManager:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
-        apply_connected_git_url(self._root_tag, self._tag("git_url"))
-        self._sync_url_from_input()
+        self._sync_url_from_connection()
         self._drain_ui_queue()
 
     def shutdown(self) -> None:
@@ -707,18 +690,14 @@ def build_ui(
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:
-    """Current parameter values of the instance hosted under ``tag_prefix``."""
-    tag = f"{tag_prefix}::git_url"
-    if not dpg.does_item_exist(tag):
-        return {}
+    """Current parameter values of the instance hosted under ``tag_prefix``.
+
+    The repo URL is not a parameter; it arrives on the GIT sink.
+    """
     depth_tag = f"{tag_prefix}::max_depth"
-    depth = DEFAULT_DEPTH
-    if dpg.does_item_exist(depth_tag):
-        depth = _clamp_depth(dpg.get_value(depth_tag))
-    return {
-        PARAM_GIT_URL: (dpg.get_value(tag) or "").strip(),
-        PARAM_MAX_DEPTH: str(depth),
-    }
+    if not dpg.does_item_exist(depth_tag):
+        return {}
+    return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
 
 
 def main() -> None:

@@ -215,7 +215,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
-3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
+3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer only while the cursor is on empty canvas. Over a node or a side pane the wheel scrolls that content instead of the graph. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up).
 
 Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
@@ -248,12 +248,11 @@ Closing via the node **x** (or Delete) removes the member from the board and fro
 A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/HumanGates/WorkDispatcher/parameters.yaml`):
 
 ```yaml
-- GIT_URL # the http of the git repo this node will connect to
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
 - MAX_DEPTH # how many tickets the columns fit without scrolling
 ```
 
-Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business — WorkDispatcher and PRManager seed the repo URL field from `GIT_URL`. A Git node broadcasts that URL on a GIT source pin; any node with a GIT sink copies the cabled URL into its `GIT_URL` field.
+Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business. A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.
 
 **Capture** also writes the live typed cables into the graph's top-level `connections` list. Save / Save As / canvas shutdown snapshot the same list so a reopened graph reseats those cables after the members host.
 
@@ -291,7 +290,7 @@ Missing pins (uninstalled node, renamed pin) are skipped on restore rather than 
 
 ### Engine interaction (brief)
 
-`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
+`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. The idle snap writes the display pose back only after the editor drag has stopped — a live drag is not fought. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
 
 ---
 

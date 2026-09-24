@@ -121,7 +121,7 @@ tests/
   conftest.py
   test_frame_pump.py
   test_canvas_harness.py
-  test_git_node.py              # GIT source → cabled GIT_URL sinks
+  test_git_node.py              # GIT source → cabled GIT sinks
   test_nodeflow.py              # WorkDispatcher → PRManager seams
   test_humangate_flow.py        # AutoIntegrate: conflicting PR → order ref
   test_merge_check.py           # mergeable status rollup (no canvas)
@@ -148,8 +148,15 @@ thread → `_ui_queue` → frame-pump drain, so a fixed frame count is a race.
 ### `NodeDriver`
 
 ```python
+from megadesk_contracts.cables import pin_tag
+
 d = harness.drop("work_dispatcher")
-d.type_into("git_url", "https://github.com/acme/widgets")
+git = harness.drop("git")
+git.type_into("git_url", "https://github.com/acme/widgets")
+harness.engine.on_link(
+    "graph_editor",
+    (pin_tag(git.tag_prefix, "git", "out"), pin_tag(d.tag_prefix, "git", "in")),
+)
 harness.wait_for_widget(d, f"ticket_btn_{issue_id}")
 d.select(f"ticket_model_{issue_id}", "high")
 d.click(f"ticket_btn_{issue_id}")

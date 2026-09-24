@@ -1,4 +1,4 @@
-"""Graph bar seams: Capture, GIT_URL from a saved graph, refuse a random JSON."""
+"""Graph bar seams: Capture, a cabled Git URL, refuse a random JSON."""
 
 from __future__ import annotations
 
@@ -23,33 +23,57 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
                 "nickname": "work_dispatcher",
                 "node_name": "work_dispatcher",
                 "position": [40.0, 40.0],
-                "parameters": {"GIT_URL": GIT_URL, "ISSUE_LABEL": "needs-a-human"},
+                "parameters": {"ISSUE_LABEL": "needs-a-human"},
                 "data": {
                     "width": 480.0,
                     "height": 160.0,
                     "node_name": "work_dispatcher",
                 },
+            },
+            "git-1": {
+                "member_id": "git-1",
+                "type": "megadesk",
+                "nickname": "git",
+                "node_name": "git",
+                "position": [40.0, 220.0],
+                "parameters": {"GIT_URL": GIT_URL},
+                "data": {
+                    "width": 280.0,
+                    "height": 72.0,
+                    "node_name": "git",
+                },
+            },
+        },
+        "connections": [
+            {
+                "src": {"member_id": "git-1", "name": "git", "role": "out"},
+                "dst": {"member_id": member_id, "name": "git", "role": "in"},
+                "kind": "git",
             }
-        }
+        ],
     }
 
 
-def test_work_dispatcher_boots_from_graph_git_url_and_label(
+def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
     tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh
 ) -> None:
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")
     with CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, supervisor_panel=False) as harness:
         driver = harness.driver_for("work_dispatcher")
-        assert driver.get("git_url") == GIT_URL
+        assert not driver.exists("git_url")
         assert driver.get("label_combo") == "needs-a-human"
+        assert harness.driver_for("git").get("git_url") == GIT_URL
+        harness.wait_until(
+            lambda: driver.get("status_text").startswith("Connected"),
+            message="WorkDispatcher to take the cabled Git URL",
+        )
 
 
 def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
     from engine.graph_bar import CAPTURE_TAG, STATUS_TAG
 
     driver = harness.drop("work_dispatcher")
-    driver.type_into("git_url", GIT_URL)
     driver.select("label_combo", "needs-a-human")
 
     callback = dpg.get_item_callback(CAPTURE_TAG)
@@ -58,7 +82,7 @@ def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> 
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     parameters = saved["members"][driver.member_id]["parameters"]
-    assert parameters["GIT_URL"] == GIT_URL
+    assert "GIT_URL" not in parameters
     assert parameters["ISSUE_LABEL"] == "needs-a-human"
     assert "captured" in dpg.get_value(STATUS_TAG)
 
@@ -101,7 +125,7 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                         "type": "megadesk",
                         "node_name": "work_dispatcher",
                         "position": [40.0, 40.0],
-                        "parameters": {"GIT_URL": GIT_URL, "ISSUE_LABEL": "needs-a-human"},
+                        "parameters": {"ISSUE_LABEL": "needs-a-human"},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
@@ -233,7 +257,7 @@ def test_loading_another_graph_replaces_the_board(
     assert not dropped.is_hosted()
     manager = harness.driver_for("pr_manager")
     assert manager.exists("issue_scroll")
-    assert manager.get("git_url") == GIT_URL
+    assert not manager.exists("git_url")
 
 
 def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(

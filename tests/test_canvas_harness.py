@@ -49,8 +49,9 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
     # Tags the FE derives from the tag_prefix the host handed to FeSpec.build.
-    for suffix in ("git_url", "status_text", "ticket_scroll", "sequence_scroll"):
+    for suffix in ("status_text", "ticket_scroll", "sequence_scroll", "max_depth"):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
+    assert not driver.exists("git_url")
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
@@ -67,9 +68,10 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     driver = harness.drop("work_dispatcher")
 
-    driver.type_into("git_url", "https://github.com/acme/widgets")
-    assert driver.get("git_url") == "https://github.com/acme/widgets"
-    # The input's own callback queues a status change, drained by the frame pump.
+    driver.set("max_depth", 4)
+    driver.fire("max_depth", app_data=4)
+    assert driver.get("max_depth") == 4
+    # The poll thread writes status through the frame pump once there is no cable.
     harness.wait_until(
         lambda: driver.get("status_text") != "Idle",
         message="WorkDispatcher status to leave Idle",
@@ -126,7 +128,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
     # Only reachable if the FE's per-frame drain is actually running: the text
     # is written by the poll thread through _ui_queue.
     harness.wait_until(
-        lambda: driver.get("status_text") == "Enter a GitHub repository URL",
+        lambda: driver.get("status_text") == "No Git connection",
         message="the first node's queue to drain through the shared frame pump",
     )
 
@@ -140,7 +142,7 @@ def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     assert probe.ticks >= 8
 
     harness.wait_until(
-        lambda: dispatcher.get("status_text") == "Enter a GitHub repository URL",
+        lambda: dispatcher.get("status_text") == "No Git connection",
         message="WorkDispatcher to drain with a second FE on the board",
     )
     assert manager.exists("issue_scroll")

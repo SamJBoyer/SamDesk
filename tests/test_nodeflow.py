@@ -5,7 +5,7 @@ stream, a GitHub issue list, or a GUI callback. The chain is cut at the Cursor
 VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
-PRManager does not read Redis. It connects to the same ``git_url`` WorkDispatcher
+PRManager does not read Redis. It takes the same Git cable WorkDispatcher
 uses and lists open PRs that are mergeable (merge-check success, or GitHub's
 native ``mergeable`` field when that check has not spoken).
 
@@ -15,7 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory
+from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -24,18 +24,18 @@ PR_URL = "https://github.com/acme/widgets/pull/1"
 
 
 def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
-    """Drop WorkDispatcher and point it at a repo, as an operator would."""
+    """Drop WorkDispatcher and cable a Git node at a repo, as an operator would."""
     dispatcher = harness.drop("work_dispatcher")
-    dispatcher.type_into("git_url", url)
+    attach_git(harness, dispatcher, url)
     if factory:
         attach_factory(harness, dispatcher)
     return dispatcher
 
 
 def connect_manager(harness, url: str = REPO_URL):
-    """Drop PRManager and point it at a repo, as an operator would."""
+    """Drop PRManager and cable a Git node at a repo, as an operator would."""
     manager = harness.drop("pr_manager")
-    manager.type_into("git_url", url)
+    attach_git(harness, manager, url)
     return manager
 
 
