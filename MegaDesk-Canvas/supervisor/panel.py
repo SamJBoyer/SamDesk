@@ -117,22 +117,29 @@ class SupervisorPanel:
     def _show_entry_log(self, entry: dict[str, str]) -> None:
         path = (entry.get("log_path") or "").strip()
         if path:
-            self._set_process_log(self._tail_file(path))
-            return
-        endpoint = (entry.get("node_endpoint") or "").strip()
+            text = self._tail_file(path)
+            # A stale RUNNINGNODES path (session rotated, file not created yet)
+            # should not hide the session log, and should not print that path.
+            if not text.startswith("(log file missing") and not text.startswith(
+                "(failed to read log"
+            ):
+                self._set_process_log(text)
+                return
+        endpoint = (entry.get("node_endpoint") or "").strip() or (
+            self._log_endpoint or ""
+        )
         if endpoint:
             self._set_process_log(self._session_log_text(endpoint))
             return
         self._set_process_log("(no log_path)")
 
     def _refresh_process_log(self) -> None:
-        # The running listbox defaults to its first row. That is not a click,
-        # and it must not cover the node the operator just selected.
+        # The running listbox highlights its first row without a click. That
+        # default is not a selection: it must not cover the open log, and Stop
+        # must not treat it as the process to kill.
         entry = None
         if self._selected_running_uid:
             entry = self._running_by_uid(self._selected_running_uid)
-        elif not self._log_endpoint:
-            entry = self._selected_running_entry()
         if entry is not None:
             self._show_entry_log(entry)
             return
@@ -352,7 +359,10 @@ class SupervisorPanel:
 
         if entry is not None:
             self._selected_running_uid = entry.get("unique_id")
-            self._log_endpoint = None
+            # Keep the endpoint. When this process leaves the running list the
+            # canvas node is still selected, and the session log has to stay.
+            endpoint = (entry.get("node_endpoint") or "").strip()
+            self._log_endpoint = endpoint or (endpoints[0] if endpoints else name) or None
             self._restore_running_selection()
             self._refresh_process_log()
         else:
@@ -371,8 +381,6 @@ class SupervisorPanel:
 
     def _on_running_select(self, sender, app_data, user_data=None) -> None:
         label = str(app_data if app_data is not None else "").strip()
-        self._selected_running_uid = None
-        self._log_endpoint = None
         for entry, entry_label in zip(self._running, self._running_labels):
             if entry_label == label:
                 self._selected_running_uid = entry.get("unique_id")
@@ -392,18 +400,11 @@ class SupervisorPanel:
         return None
 
     def _selected_running_entry(self) -> Optional[dict[str, str]]:
+        """The running row the operator clicked, not the listbox's default highlight."""
         uid = self._selected_running_uid
-        if uid:
-            for entry in self._running:
-                if entry.get("unique_id") == uid:
-                    return entry
-        tag = self._tag("running")
-        if dpg.does_item_exist(tag):
-            label = str(dpg.get_value(tag) or "").strip()
-            for entry, entry_label in zip(self._running, self._running_labels):
-                if entry_label == label:
-                    return entry
-        return None
+        if not uid:
+            return None
+        return self._running_by_uid(uid)
 
     def _on_send(self) -> None:
         if not self._ensure_backend():
