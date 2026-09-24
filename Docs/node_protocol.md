@@ -69,6 +69,7 @@ Examples in-repo:
 | AutoIntegrate (`Nodes/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
+| VisionBoard (`Nodes/VisionBoard`) | `vision_board` | FE only, colored stickies and frames |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 

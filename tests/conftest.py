@@ -30,6 +30,7 @@ sys.path[:0] = [
         "Nodes/CloudFactory",
         "Nodes/CloudRemote",
         "Nodes/Pulse",
+        "Nodes/VisionBoard",
         "Nodes/Demo",
         "Nodes/Git",
         "Nodes/Agent",

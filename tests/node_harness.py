@@ -36,6 +36,7 @@ NODE_SOURCE_DIRS = (
     "Nodes/CloudFactory",
     "Nodes/CloudRemote",
     "Nodes/Pulse",
+    "Nodes/VisionBoard",
     "Nodes/Demo",
     "Nodes/Git",
     "Nodes/Agent",

@@ -156,6 +156,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (36, 48, 118, 255),
         (72, 92, 190, 255),
     ),
+    "vision_board": NodeCostume(
+        "  VISIONBOARD",
+        "10   board",
+        (72, 56, 36, 255),
+        (110, 86, 54, 255),
+    ),
 }
 
 _DEFAULT_COSTUME = NodeCostume(

@@ -1,0 +1,2 @@
+- NOTES      # JSON list of stickies: id, text, color, frame
+- CONTAINERS # JSON list of frames: id, name

@@ -25,6 +25,9 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "alchemy" in chroma.caption
     stage = costume_for("stage")
     assert stage.title.strip() == "STAGE"
+    board = costume_for("vision_board")
+    assert board.title.strip() == "VISIONBOARD"
+    assert "board" in board.caption
 
 
 def test_unknown_node_still_gets_a_costume() -> None:
