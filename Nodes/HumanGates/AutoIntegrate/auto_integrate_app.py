@@ -5,6 +5,8 @@ Pressing a row orders a factory to fix that PR *on its own branch*, which is
 the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The
 clicked PR is then stale on the bar so a later poll cannot dispatch it twice.
+The mark stays while GitHub is still calculating ``mergeable``; it drops only
+once the pull is no longer a conflict.
 """
 
 from __future__ import annotations
@@ -230,8 +232,12 @@ class AutoIntegrate:
             dpg.delete_item(tag)
         self._rows.pop(rid, None)
 
-    def _sync_rows(self, rows: list[GateRow]) -> None:
+    def _sync_rows(
+        self, rows: list[GateRow], unscored: Optional[list[int]] = None
+    ) -> None:
         live_ids = {row.id for row in rows}
+        if unscored:
+            live_ids.update(unscored)
         self._stale &= live_ids
         visible = [row for row in rows if row.id not in self._stale]
         seen = {row.id for row in visible}
@@ -268,7 +274,7 @@ class AutoIntegrate:
                 continue
 
             owner, repo = parsed
-            ok, rows, err = self._fetch_rows(owner, repo)
+            ok, rows, err, unscored = self._fetch_rows(owner, repo)
             if not ok:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(("status", err or "Connection failed", COLOR_RED))
@@ -281,20 +287,23 @@ class AutoIntegrate:
                         COLOR_GREEN,
                     )
                 )
-                self._ui_queue.put(("sync", rows))
+                self._ui_queue.put(("sync", rows, unscored))
 
             self._stop.wait(POLL_INTERVAL_SEC)
 
     def _fetch_rows(
         self, owner: str, repo: str
-    ) -> tuple[bool, list[GateRow], Optional[str]]:
+    ) -> tuple[bool, list[GateRow], Optional[str], list[int]]:
         ok, err = check_repo(owner, repo)
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
-        ok, prs, err = list_merge_prs(owner, repo, MERGE_CHECK_FAILURE)
+        unscored: list[int] = []
+        ok, prs, err = list_merge_prs(
+            owner, repo, MERGE_CHECK_FAILURE, unscored=unscored
+        )
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
         rows = [
             GateRow(
@@ -306,7 +315,7 @@ class AutoIntegrate:
             )
             for pr in prs
         ]
-        return True, rows, None
+        return True, rows, None, unscored
 
     # --- rendering ---
 
@@ -322,7 +331,8 @@ class AutoIntegrate:
             elif kind == "status":
                 self._set_status(msg[1], msg[2])
             elif kind == "sync":
-                self._sync_rows(msg[1])
+                pending = msg[2] if len(msg) > 2 else None
+                self._sync_rows(msg[1], pending)
 
     def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
         tag = self._tag("status_text")

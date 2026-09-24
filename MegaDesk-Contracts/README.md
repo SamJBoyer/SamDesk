@@ -46,7 +46,7 @@ from megadesk_contracts import (
 |--------|------|
 | **WorkDispatcher** | Publishes `CLOUDORDER` |
 | **AutoIntegrate** | Publishes `CLOUDORDER`, with `ref` set to the PR branch |
-| **PRManager** | Does not speak Redis. Lists open PRs GitHub marks mergeable, pulls the tracked PR into a local Scope, and opens it in the browser, VS Code, or Cursor. |
+| **PRManager** | Does not speak Redis. Lists open PRs GitHub marks mergeable, pulls the tracked PR into a local Scope, and opens it in the browser, VS Code, or Cursor. A null `mergeable` does not clear a local dismiss, and a failed read is an error rather than an empty list. |
 | **Supervisor** (Canvas-owned, `MegaDesk-Canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
 | **MegaDesk canvas (`MegaDesk-Canvas/`)** | On graph drop/open of a MegaDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
 | **CloudFactory** | Consumes `CLOUDORDER`, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |
