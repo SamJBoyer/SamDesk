@@ -346,3 +346,133 @@ def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
     assert mime == "image/png"
     assert captured["auth"] == ""
     assert captured["url"].startswith("https://private-user-images.githubusercontent.com/")
+
+
+def test_closing_keywords_match_case_and_ignore_urls() -> None:
+    from megadesk_contracts.human_gate import closing_issue_numbers
+
+    body = "\n".join(
+        [
+            "See https://github.com/acme/widgets/issues/155",
+            "and https://example.com/notes#99",
+            "Closes #41, FIXES #42",
+            "resolves #43",
+            "CLOSED #44",
+            "fixing #8 should not count",
+            "prefix #7 should not count",
+            "Closes #41",
+            "Closes https://github.com/acme/widgets/issues/12",
+        ]
+    )
+    assert closing_issue_numbers(body) == [41, 42, 43, 44]
+
+
+def test_a_failed_status_comments_once_without_ids() -> None:
+    from megadesk_contracts.human_gate import LABEL_AGENT_FAILED, issue_status
+
+    gh = FakeGh()
+    gh.add_issue(41, "ticket")
+    ok, err = issue_status(
+        "acme",
+        "widgets",
+        41,
+        LABEL_AGENT_FAILED,
+        reason="could not start bc-abc123def order 0123456789abcdef0123456789abcdef",
+        api=gh,
+    )
+    assert ok and not err
+    assert gh.issues[0].labels == (LABEL_AGENT_FAILED,)
+    assert len(gh.comments[41]) == 1
+    note = gh.comments[41][0]
+    assert note.startswith("agent-failed:")
+    assert "could not start" in note
+    assert "bc-" not in note
+    assert "0123456789abcdef" not in note
+
+
+def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
+    from megadesk_contracts.human_gate import (
+        LABEL_AGENT_FAILED,
+        LABEL_AGENT_READY,
+        apply_pull_lifecycle,
+    )
+
+    gh = FakeGh()
+    gh.add_issue(7, "ticket", labels=("in-review",))
+    closed = apply_pull_lifecycle(
+        "acme", "widgets", "Needs another pass.\n\nCloses #7\n", merged=False, api=gh
+    )
+    assert closed == 0
+    assert gh.issue_closes == 0
+    assert LABEL_AGENT_FAILED in gh.issues[0].labels
+    assert "in-review" not in gh.issues[0].labels
+    assert gh.comments[7] == ["agent-failed: PR closed without merge"]
+
+    gh.issues[0].labels = ("in-review",)
+    gh.issues[0].state = "open"
+    closed = apply_pull_lifecycle(
+        "acme", "widgets", "Closes #7\n", merged=True, api=gh
+    )
+    assert closed == 1
+    assert gh.issue_closes == 1
+    assert gh.issues[0].state == "closed"
+    assert gh.issues[0].state_reason == "completed"
+    assert LABEL_AGENT_READY not in gh.issues[0].labels
+
+
+def test_link_pr_appends_closes_once() -> None:
+    from megadesk_contracts.human_gate import link_pr_to_issue
+
+    gh = FakeGh()
+    gh.add_pull_request(3, body="Did the work.")
+    ok, err = link_pr_to_issue("acme", "widgets", 3, 41, api=gh)
+    assert ok and not err
+    assert gh.pull_requests[0].body.endswith("Closes #41\n")
+    assert "Did the work." in gh.pull_requests[0].body
+    ok, err = link_pr_to_issue("acme", "widgets", 3, 41, api=gh)
+    assert ok and not err
+    assert gh.pull_requests[0].body.count("Closes #41") == 1
+
+
+def test_reconcile_closes_named_issues_and_fails_other_in_progress() -> None:
+    from megadesk_contracts.human_gate import (
+        LABEL_AGENT_FAILED,
+        LABEL_AGENT_READY,
+        reconcile_stuck_issues,
+    )
+
+    gh = FakeGh()
+    for number in (155, 148, 150, 144):
+        gh.add_issue(number, f"done-{number}", labels=("in-progress",))
+    gh.add_issue(160, "stuck", labels=("in-progress",))
+    gh.add_issue(161, "ready", labels=(LABEL_AGENT_READY,))
+    closed, failed = reconcile_stuck_issues(
+        "acme", "widgets", (155, 148, 150, 144), api=gh
+    )
+    assert closed == 4
+    assert failed == 1
+    assert gh.issue_closes == 4
+    for number in (155, 148, 150, 144):
+        issue = next(item for item in gh.issues if item.number == number)
+        assert issue.state == "closed"
+        assert issue.state_reason == "completed"
+        assert "in-progress" not in issue.labels
+    stuck = next(item for item in gh.issues if item.number == 160)
+    assert stuck.state == "open"
+    assert LABEL_AGENT_FAILED in stuck.labels
+    assert "lost track of run" in gh.comments[160][0]
+    ready = next(item for item in gh.issues if item.number == 161)
+    assert ready.labels == (LABEL_AGENT_READY,)
+    assert ready.state == "open"
+
+
+def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
+    from pathlib import Path
+
+    text = Path(".github/workflows/issue-lifecycle.yml").read_text()
+    assert "pull_request_target:" in text
+    assert "issues: write" in text
+    assert "pull-requests: read" in text
+    assert "github.event.pull_request.head" not in text
+    assert "github.event.pull_request.base.ref" in text
+    assert "persist-credentials: false" in text

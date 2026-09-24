@@ -1,0 +1,32 @@
+name: issue-lifecycle
+
+# Agent pull requests merge into dev, which is not the default branch, so
+# GitHub never acts on Closes #N. This workflow does. pull_request_target
+# runs the workflow from the base branch; the job checks out that same ref
+# and never runs code from the pull request. The body arrives as data.
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+
+      - name: Apply issue lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 scripts/issue_lifecycle.py

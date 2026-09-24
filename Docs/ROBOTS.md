@@ -12,7 +12,7 @@ Individual modules:
   - CloudRemote (`Nodes/Factory/CloudRemote`): FE + BE node — the same cloud agent, launched onto a local machine chosen in the `remote_combo` dropdown. Same four FE methods. The selection is `CLOUDTARGET:<member id>` field `machine`; connected personal machines are published on `CLOUDMACHINES` field `names` (JSON list). Orders stay queued until a machine is selected. Live registry is `REMOTERUN:<agent_id>` (includes `machine`). Failure and cancel still write `CLOUDFINISHED`.
   - PRManager: FE-only Dear PyGui tool that lists open PRs GitHub marks mergeable, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
   - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).
-    - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER. It does not poll on a timer. A POLL sink (`poll_remote`) fetches that remote when a POLL or WILDCARD cable fires.
+    - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues, plus `agent-failed` ones (failure dot, reason on the tooltip), and publishes a WORK hash. Clicking does not relabel. It does not poll on a timer. A POLL sink (`poll_remote`) fetches that remote when a POLL or WILDCARD cable fires. A failed ticket is dispatched again with the same click; nothing retries it on its own.
     - AutoIntegrate: FE-only tool that lists PRs GitHub marks `mergeable: false` and orders CloudFactory to fix that pull request on the PR's own branch.
 
 Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, tree discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `MegaDesk-Contracts/` on `PYTHONPATH` (the image entrypoint and `apply_import_path()` do this).
@@ -71,10 +71,16 @@ All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see
 - **RUNNINGNODES:<unique_id>** — hash registry (`status`, PID, `log_path`, …) for **alive** nodes only
 - **NODEHB:<unique_id>** — node heartbeat (`pid`, `status`, TTL ~15s)
 - **NODE:SHUTDOWN** / **NODE:SHUTDOWN:<unique_id>** — kill switch (`1` stops the BE; Redis down also stops it)
-- **CLOUDRUN:<agent_id>** — CloudFactory run registry
-- **REMOTERUN:<agent_id>** — CloudRemote run registry (`machine` plus the CLOUDRUN fields)
+- **CLOUDRUN:<agent_id>** — CloudFactory run registry: `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`. `issue` is the GitHub issue number (empty when the order is not a ticket). `repo` is `owner/name`. Hashes written before those two fields still parse; the missing keys read as empty.
+- **REMOTERUN:<agent_id>** — CloudRemote run registry (`machine` plus the CLOUDRUN fields, including `issue` and `repo`)
 - **CLOUDMACHINES** — hash, field `names`: JSON list of personal machine display names
 - **CLOUDTARGET:<sink_id>** — hash, field `machine`: CloudRemote dropdown selection
+
+Issue labels are one state machine, written by CloudFactory and CloudRemote (they keep running when the canvas is closed), not by the dispatcher click:
+
+`agent-ready` → `dispatched` when the order is accepted → `in-progress` when a `CLOUDRUN` is registered → `in-review` when the first PR URL is stored. The factory appends `Closes #<issue>` to that PR body. A launch that never starts, or a run that errors, goes to `agent-failed` with one short comment (no run ids, no logs). Operator reject / cancel goes back to `agent-ready`. About once a minute the factory resets a `dispatched` or `in-progress` issue that has no live run, no pending order, and no open PR, with the comment "lost track of run".
+
+`.github/workflows/issue-lifecycle.yml` listens for `pull_request_target` `closed` on `dev`. A merge closes each issue named by `Closes` / `Fixes` / `Resolves #N` (`state_reason: completed`) and drops `dispatched` / `in-progress` / `in-review`. A pull closed without merging moves those issues to `agent-failed`. The job checks out the base ref only and does not run pull-request code. `dev` is not the default branch, so GitHub's own keyword closing does not fire. `scripts/backfill_issue_lifecycle.py` closes #155, #148, #150, and #144 and fails any other open `in-progress` issue.
 
 Every stream and hash is defined exactly once, in `megadesk_contracts.wire`, and imported by every writer. A node must never ship its own `redis_packets.py`. CloudFactory and CloudRemote report statuses from `wire/factory.py` and implement `megadesk_contracts.factory.AgentFactory` (launch / poll / cancel). Issue screenshots travel on the WORK hash as `pictures`. Private-repo `user-attachments` URLs 404 for Cursor; `resolve_issue_pictures` downloads the signed URL from the issue HTML body and `prompt_payload` sends those bytes inline.
 

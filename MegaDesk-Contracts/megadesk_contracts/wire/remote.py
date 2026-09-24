@@ -105,6 +105,8 @@ def remoterun_fields(
     machine: str,
     pr_url: str = "",
     run_id: str = "",
+    issue: str = "",
+    repo: str = "",
 ) -> dict[str, str]:
     fields = _cloud_run_fields(
         order_id=order_id,
@@ -113,6 +115,8 @@ def remoterun_fields(
         status=status,
         pr_url=pr_url,
         run_id=run_id,
+        issue=issue,
+        repo=repo,
     )
     name = stripped(machine)
     if not name:

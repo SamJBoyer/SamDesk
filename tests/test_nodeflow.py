@@ -76,9 +76,11 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["instructions"] == "Cover the widget module with tests."
     assert fields["model"] == "grok-4.7-xhigh"
     assert fields["issue"] == "41"
+    # The click does not claim the ticket. CloudFactory moves the label when
+    # it accepts the order, so a launch that never starts can still be retried.
     issued = next(item for item in fake_gh.issues if item.number == 41)
-    assert "in-progress" in issued.labels
-    assert "agent-ready" not in issued.labels
+    assert "agent-ready" in issued.labels
+    assert "in-progress" not in issued.labels
 
 
 def test_t1d_issue_pictures_travel_on_the_work_hash(
@@ -232,6 +234,32 @@ def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
     assert not manager.exists("pull::7")
     assert not manager.exists("vscode::7")
     assert not manager.exists("cursor::7")
+
+
+def test_t7b_merge_closes_exactly_one_issue(fake_gh) -> None:
+    """Merging into dev closes the linked issue. Dismiss does not.
+
+    GitHub only honors ``Closes #N`` on the default branch. The lifecycle
+    helper is what actually closes the ticket, and only the one the body names.
+    """
+    from megadesk_contracts.human_gate import apply_pull_lifecycle
+
+    fake_gh.add_issue(41, "landed", labels=("in-review",))
+    fake_gh.add_issue(42, "still-open", labels=("in-progress",))
+    body = (
+        "Shipped.\n\nCloses #41\n"
+        "See https://github.com/acme/widgets/issues/42 and https://example.com/a#42\n"
+    )
+    closed = apply_pull_lifecycle("acme", "widgets", body, merged=True, api=fake_gh)
+    assert closed == 1
+    assert fake_gh.issue_closes == 1
+    landed = next(item for item in fake_gh.issues if item.number == 41)
+    other = next(item for item in fake_gh.issues if item.number == 42)
+    assert landed.state == "closed"
+    assert landed.state_reason == "completed"
+    assert "in-review" not in landed.labels
+    assert other.state == "open"
+    assert "in-progress" in other.labels
 
 
 def test_t8_full_chain_from_dispatch_to_mergeable_pr(

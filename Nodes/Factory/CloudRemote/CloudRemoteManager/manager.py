@@ -111,6 +111,7 @@ class CloudRemoteManager(CloudFactoryManager):
             status=self.wire.STATUS_RUNNING,
             run_id=handle.run_id,
             machine=str(order.get("machine") or ""),
+            **self._ticket_wire(order),
         )
 
     def _requeue_open_orders(self) -> None:

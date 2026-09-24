@@ -21,15 +21,20 @@ registry entry can only be written after the launch.
 A launch that never happened and a run that failed are kept apart the whole way
 through: ``startup_error`` may be retried, ``error`` may not, because a blind
 retry of a launch that actually succeeded would open a second pull request.
+
+The same transitions update the GitHub issue. The ticket number lives on the
+run, and this process is what writes the label, so a closed canvas cannot
+leave ``in-progress`` stuck on a launch that never started.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import socket
 import time
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from megadesk_contracts import (
     parameters_from_env,
@@ -37,6 +42,21 @@ from megadesk_contracts import (
     AgentError,
     AgentStartupError,
     resolve_redis_url,
+)
+from megadesk_contracts.human_gate import (
+    LABEL_AGENT_FAILED,
+    LABEL_AGENT_READY,
+    LABEL_DISPATCHED,
+    LABEL_IN_PROGRESS,
+    LABEL_IN_REVIEW,
+    closing_issue_numbers,
+    github_issue_kind,
+    issue_status,
+    link_pr_to_issue,
+    list_labeled_issues,
+    list_open_pr_texts,
+    parse_github_repo,
+    resolve_github_token,
 )
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire import work as work_wire
@@ -50,6 +70,13 @@ POLL_INTERVAL_SEC = 1.0
 RUN_POLL_INTERVAL_SEC = 10.0
 RECONNECT_WAIT_SEC = 3.0
 MAX_LAUNCH_ATTEMPTS = 3
+# A crash can skip every label transition. Sweeping on each pass would spend
+# the GitHub budget on the same list; once a minute is enough to catch it.
+SWEEP_INTERVAL_SEC = 60.0
+_PR_NUMBER = re.compile(r"/pull/(\d+)(?:$|[/?#])")
+# Labels a sweep may reset. ``in-review`` has a pull request; leave it for the
+# merge workflow. ``agent-failed`` is already the reset state.
+_STALE_LABELS = (LABEL_DISPATCHED, LABEL_IN_PROGRESS)
 
 
 class CloudFactoryManager:
@@ -67,6 +94,7 @@ class CloudFactoryManager:
         poll_interval: float = POLL_INTERVAL_SEC,
         run_poll_interval: float = RUN_POLL_INTERVAL_SEC,
         retry_delay: float = RECONNECT_WAIT_SEC,
+        github: Any = None,
     ) -> None:
         self.redis_url = resolve_redis_url(redis_url)
         self.sink_id = str(sink_id or "").strip() or _sink_id_from_env()
@@ -82,6 +110,10 @@ class CloudFactoryManager:
         self._next_run_poll = 0.0
         self._blocked_until: dict[str, float] = {}
         self._attempts: dict[str, int] = {}
+        self._next_sweep = 0.0
+        self._ticket_kind: dict[tuple[str, str, int], str] = {}
+        # Injected GitHub stand-in. None uses ``github_request``.
+        self.github = github
         # CloudRemote points this at wire.remote (REMOTERUN). The call
         # shape matches wire.cloud.
         self.wire = wire
@@ -168,6 +200,17 @@ class CloudFactoryManager:
     def _order_for_launch(self, order: dict[str, Any]) -> dict[str, Any]:
         return order
 
+    def _ticket_wire(self, order: Mapping[str, Any]) -> dict[str, str]:
+        """Issue number and ``owner/name`` stored on the run hash."""
+        issue = str(order.get("issue") or "").strip().lstrip("#")
+        repo = ""
+        parsed = parse_github_repo(str(order.get("repo_url") or ""))
+        if parsed:
+            repo = f"{parsed[0]}/{parsed[1]}"
+        elif str(order.get("repo") or "").count("/") == 1:
+            repo = str(order.get("repo") or "").strip()
+        return {"issue": issue, "repo": repo}
+
     def _run_fields(self, order: dict[str, Any], handle: Any) -> dict[str, str]:
         return self.wire.cloudrun_fields(
             order_id=order["order_id"],
@@ -175,6 +218,7 @@ class CloudFactoryManager:
             title=order["title"],
             status=self.wire.STATUS_RUNNING,
             run_id=handle.run_id,
+            **self._ticket_wire(order),
         )
 
     def handle_order(self, entry_id: str, fields: dict[str, Any]) -> bool:
@@ -204,6 +248,7 @@ class CloudFactoryManager:
             return False
 
         order = self._order_for_launch(order)
+        order = self._claim_ticket(order)
         try:
             handle = self.runtime.launch(order)
         except AgentStartupError as exc:
@@ -235,6 +280,7 @@ class CloudFactoryManager:
             self.wire.cloudrun_key(handle.run_key),
             mapping=self._run_fields(order, handle),
         )
+        self._write_status(order, LABEL_IN_PROGRESS)
         self._attempts.pop(order_id, None)
         self._blocked_until.pop(order_id, None)
         log.info("Order %s is agent %s", order_id, handle.run_key)
@@ -275,6 +321,8 @@ class CloudFactoryManager:
                 order_id=order["order_id"], status=self.wire.STATUS_STARTUP_ERROR
             ),
         )
+        reason = f"could not start: {detail}" if detail else "could not start"
+        self._write_status(order, LABEL_AGENT_FAILED, reason=reason)
         log.info("Order %s reported as %s: %s", order["order_id"], self.wire.STATUS_STARTUP_ERROR, detail)
 
     # --- runs ---
@@ -313,6 +361,7 @@ class CloudFactoryManager:
         self.redis.hset(
             self.wire.cloudrun_key(agent_id), "status", self.wire.STATUS_CANCELLED
         )
+        self._write_status(run, LABEL_AGENT_READY)
         log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
         return True
 
@@ -337,6 +386,8 @@ class CloudFactoryManager:
                 self.wire.cloudrun_key(agent_id),
                 mapping={"pr_url": pr_url},
             )
+            self._link_pull_request(run, pr_url)
+            self._write_status(run, LABEL_IN_REVIEW)
             try:
                 self.runtime.cancel(agent_id)
             except AgentError as exc:
@@ -375,6 +426,17 @@ class CloudFactoryManager:
                 status=status,
             ),
         )
+        if status == self.wire.STATUS_CANCELLED:
+            self._write_status(run, LABEL_AGENT_READY)
+        else:
+            detail = str(getattr(state, "detail", "") or "")
+            lead = (
+                "could not start"
+                if status == self.wire.STATUS_STARTUP_ERROR
+                else "run failed"
+            )
+            reason = f"{lead}: {detail}" if detail else lead
+            self._write_status(run, LABEL_AGENT_FAILED, reason=reason)
         log.info("Agent %s %s", agent_id, status)
         return True
 
@@ -435,6 +497,7 @@ class CloudFactoryManager:
                 order_id=order_id, status=self.wire.STATUS_CANCELLED
             ),
         )
+        self._write_status(self._order_source(order_id), LABEL_AGENT_READY)
         log.info("Order %s rejected", order_id)
         return True
 
@@ -457,12 +520,213 @@ class CloudFactoryManager:
                 status=self.wire.STATUS_CANCELLED,
             ),
         )
+        if not run.get("pr_url"):
+            self._write_status(run, LABEL_AGENT_READY)
         return True
+
+    # --- issue labels ---
+
+    def _github_ready(self) -> bool:
+        return self.github is not None or bool(resolve_github_token())
+
+    def _claim_ticket(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Take the ticket out of the dispatcher queue before the VM exists.
+
+        A real issue becomes ``dispatched`` and the launch prompt gains a
+        ``Closes #N`` line as a fallback. The pull-request body patch is the
+        mechanism. A pull number (AutoIntegrate) is not a ticket.
+        """
+        ticket = self._ticket(order)
+        if ticket is None:
+            return order
+        _owner, _repo, number = ticket
+        self._write_status(order, LABEL_DISPATCHED)
+        line = f"Closes #{number}"
+        instructions = str(order.get("instructions") or "")
+        if line in instructions:
+            return order
+        return {**order, "instructions": instructions.rstrip() + f"\n\n{line}\n"}
+
+    def _ticket(self, source: Mapping[str, Any]) -> Optional[tuple[str, str, int]]:
+        """``(owner, repo, number)`` when this map names a GitHub issue."""
+        if not self._github_ready():
+            return None
+        raw = str(source.get("issue") or "").strip().lstrip("#")
+        if not raw.isdigit():
+            return None
+        number = int(raw)
+        owner_repo = self._owner_repo(source)
+        if owner_repo is None:
+            return None
+        owner, repo = owner_repo
+        key = (owner, repo, number)
+        kind = self._ticket_kind.get(key)
+        if kind is None:
+            kind = github_issue_kind(owner, repo, number, api=self.github)
+            if not kind:
+                return None
+            self._ticket_kind[key] = kind
+        if kind != "issue":
+            return None
+        return owner, repo, number
+
+    def _owner_repo(self, source: Mapping[str, Any]) -> Optional[tuple[str, str]]:
+        repo = str(source.get("repo") or "").strip()
+        if repo.count("/") == 1 and "://" not in repo and not repo.startswith("git@"):
+            owner, name = repo.split("/", 1)
+            if owner and name:
+                return owner, name
+        return parse_github_repo(str(source.get("repo_url") or repo))
+
+    def _write_status(
+        self, source: Mapping[str, Any], status: str, *, reason: str = ""
+    ) -> bool:
+        ticket = self._ticket(source)
+        if ticket is None:
+            return False
+        owner, repo, number = ticket
+        ok, err = issue_status(
+            owner, repo, number, status, reason=reason, api=self.github
+        )
+        if not ok:
+            log.warning("Could not mark issue #%s %s: %s", number, status, err)
+            return False
+        return True
+
+    def _link_pull_request(self, run: Mapping[str, Any], pr_url: str) -> None:
+        ticket = self._ticket(run)
+        if ticket is None:
+            return
+        match = _PR_NUMBER.search(pr_url or "")
+        if not match:
+            return
+        owner, repo, number = ticket
+        ok, err = link_pr_to_issue(
+            owner, repo, int(match.group(1)), number, api=self.github
+        )
+        if not ok:
+            log.warning("Could not link PR %s to issue #%s: %s", pr_url, number, err)
+
+    def _order_source(self, order_id: str) -> dict[str, str]:
+        try:
+            return work_wire.load_work(self.redis, work_wire.work_key(order_id))
+        except (ValueError, AttributeError):
+            return {}
+
+    def sweep_stale_issues(self, *, force: bool = False) -> int:
+        """Reset dispatched / in-progress tickets no run is still responsible for.
+
+        A crash can skip every transition above. Anything with a live run, a
+        pending order, or an open pull request is left alone. The rest become
+        ``agent-failed`` with the comment "lost track of run".
+        """
+        now = time.monotonic()
+        if not force and now < self._next_sweep:
+            return 0
+        if not force:
+            self._next_sweep = now + SWEEP_INTERVAL_SEC
+        if not self._github_ready():
+            return 0
+        runs = self._all_runs()
+        reset = 0
+        for owner, repo in self._watched_repos(runs):
+            reset += self._sweep_repo(owner, repo, runs)
+        return reset
+
+    def _sweep_repo(
+        self, owner: str, repo: str, runs: list[tuple[str, dict[str, str]]]
+    ) -> int:
+        ok, pulls, err = list_open_pr_texts(owner, repo, api=self.github)
+        if not ok:
+            log.warning("Sweep skipped %s/%s: %s", owner, repo, err)
+            return 0
+        closing: set[int] = set()
+        open_prs: set[int] = set()
+        for pr_number, text in pulls:
+            open_prs.add(pr_number)
+            closing.update(closing_issue_numbers(text))
+        reset = 0
+        for label in _STALE_LABELS:
+            listed, issues, list_err = list_labeled_issues(
+                owner, repo, label, api=self.github
+            )
+            if not listed:
+                log.warning("Sweep skipped %s on %s/%s: %s", label, owner, repo, list_err)
+                continue
+            for issue in issues:
+                if self._issue_is_accounted_for(issue.number, runs, closing, open_prs):
+                    continue
+                wrote = self._write_status(
+                    {"issue": str(issue.number), "repo": f"{owner}/{repo}"},
+                    LABEL_AGENT_FAILED,
+                    reason="lost track of run",
+                )
+                if wrote:
+                    reset += 1
+        return reset
+
+    def _issue_is_accounted_for(
+        self,
+        number: int,
+        runs: list[tuple[str, dict[str, str]]],
+        closing: set[int],
+        open_prs: set[int],
+    ) -> bool:
+        if number in closing:
+            return True
+        token = str(number)
+        for _key, fields in self._pending:
+            if str(fields.get("issue") or "").strip().lstrip("#") == token:
+                return True
+        for _agent_id, run in runs:
+            if str(run.get("issue") or "").strip().lstrip("#") != token:
+                continue
+            match = _PR_NUMBER.search(run.get("pr_url") or "")
+            if match and int(match.group(1)) in open_prs:
+                return True
+            if run.get("status") not in self.wire.TERMINAL_STATUSES and not run.get("pr_url"):
+                return True
+        return False
+
+    def _all_runs(self) -> list[tuple[str, dict[str, str]]]:
+        out: list[tuple[str, dict[str, str]]] = []
+        for key in self.redis.scan_iter(
+            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=100
+        ):
+            try:
+                run = self.wire.parse_cloudrun(self.redis.hgetall(key))
+            except ValueError:
+                continue
+            out.append((self.wire.agent_id_from_key(key), run))
+        return out
+
+    def _watched_repos(
+        self, runs: list[tuple[str, dict[str, str]]]
+    ) -> list[tuple[str, str]]:
+        seen: list[tuple[str, str]] = []
+
+        def add(source: Mapping[str, Any]) -> None:
+            parsed = self._owner_repo(source)
+            if parsed and parsed not in seen:
+                seen.append(parsed)
+
+        for _agent_id, run in runs:
+            add(run)
+        try:
+            for fields in work_wire.list_work(self.redis):
+                add(fields)
+        except Exception:  # noqa: BLE001 - a bad hash must not stop the sweep
+            log.debug("Could not list WORK while sweeping", exc_info=True)
+        for _key, fields in self._pending:
+            add(fields)
+        return seen
 
     # --- loop ---
 
     def poll_once(self) -> int:
-        return self.poll_orders() + self.poll_runs()
+        changed = self.poll_orders() + self.poll_runs()
+        self.sweep_stale_issues()
+        return changed
 
     def run_forever(self) -> None:
         log.info(

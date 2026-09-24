@@ -77,7 +77,16 @@ CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
     {"agent_id", "order_id", "status", "pr_url"}
 )
 CLOUDRUN_CANONICAL_FIELDS = frozenset(
-    {"order_id", "repo_url", "title", "status", "pr_url", "run_id"}
+    {
+        "order_id",
+        "repo_url",
+        "title",
+        "status",
+        "pr_url",
+        "run_id",
+        "issue",
+        "repo",
+    }
 )
 
 TEST_SINK_ID = "test-factory"
