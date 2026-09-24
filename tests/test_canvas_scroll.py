@@ -16,12 +16,14 @@ from engine.display_engine import (
 )
 
 
-def _engine(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=()):
+def _engine(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), items=None):
     import engine.display_engine as de
 
     hovered = set(hovered)
     children = children or {}
     pos_size = set(pos_size)
+    if items is None:
+        items = ["a", "b", "c", "d"]
 
     def exists(tag):
         return tag in rects or tag in hovered or tag in children
@@ -48,6 +50,11 @@ def _engine(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=()
         de.dpg,
         "get_item_children",
         lambda tag, slot=None: children.get(tag, []),
+    )
+    monkeypatch.setattr(
+        de.dpg,
+        "get_item_configuration",
+        lambda tag: {"items": list(items)} if tag == GRAPH_SELECT_TAG else {},
     )
 
     engine = DisplayEngine(SimpleNamespace(members={}))
@@ -228,6 +235,45 @@ def test_wheel_zooms_beside_an_open_graph_list(monkeypatch):
     rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
     engine = _engine(monkeypatch, rects=rects, mouse=(500, 80))
 
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_called_once_with(1.0)
+
+
+def test_short_graph_list_leaves_the_canvas_below_it(monkeypatch):
+    """Fewer than four graphs means a shorter popup."""
+    rects = {}
+    _place_editor(rects)
+    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
+    engine = _engine(monkeypatch, rects=rects, mouse=(260, 50), items=["only"])
+
+    popup = engine._graph_select_popup_rect()
+    assert popup is not None
+    assert popup[3] - popup[1] == 32
+
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_not_called()
+
+    engine._pointer = [260.0, 80.0]
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_called_once_with(1.0)
+
+
+def test_graph_list_height_stays_put_when_the_canvas_zooms(monkeypatch):
+    """The graph bar keeps the global theme, so zoom does not stretch the list."""
+    rects = {}
+    _place_editor(rects)
+    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
+    engine = _engine(monkeypatch, rects=rects, mouse=(260, 120))
+    engine.zoom = 2.5
+
+    popup = engine._graph_select_popup_rect()
+    assert popup is not None
+    assert popup[3] == 36 + 95
+
+    engine.on_wheel(None, 1)
+    engine.zoom_by.assert_not_called()
+
+    engine._pointer = [260.0, 140.0]
     engine.on_wheel(None, 1)
     engine.zoom_by.assert_called_once_with(1.0)
 

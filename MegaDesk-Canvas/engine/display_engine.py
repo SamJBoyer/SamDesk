@@ -42,7 +42,6 @@ from engine.zoom import (
     scaled_span,
     screen_to_grid,
     snap_point_to_unit,
-    snap_style,
     world_to_display,
     zoom_after_wheel,
 )
@@ -62,8 +61,9 @@ SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
 BOTTOM_BAR_TAG = "bottom_bar"
 GRAPH_SELECT_TAG = "graph_bar::select"
-# The graph combo uses Dear ImGui's small height: four rows. The popup is not a
-# Dear PyGui child of the bar, so its size is the same formula ImGui uses.
+# Dear ImGui's small combo popup shows at most four rows. The list is an ImGui
+# popup, so its height is CalcMaxPopupHeightFromItemCount on the global theme:
+# font_body 16, ItemSpacing.y 5, WindowPadding.y 8.
 _GRAPH_SELECT_ROWS = 4
 _GRAPH_SELECT_FONT = 16.0
 _GRAPH_SELECT_SPACING = 5.0
@@ -892,14 +892,26 @@ class DisplayEngine:
         right, bottom = float(rect_max[0]), float(rect_max[1])
         if right <= left or bottom - top > 0.5:
             return None
-        spacing = snap_style(self.zoom * _GRAPH_SELECT_SPACING, _GRAPH_SELECT_SPACING)
+        rows = self._graph_select_rows()
+        if rows <= 0:
+            return None
         height = (
-            (_GRAPH_SELECT_FONT + spacing) * _GRAPH_SELECT_ROWS
-            - spacing
+            (_GRAPH_SELECT_FONT + _GRAPH_SELECT_SPACING) * rows
+            - _GRAPH_SELECT_SPACING
             + _GRAPH_SELECT_PAD * 2
-            + 4.0
         )
         return left, top, right, top + height
+
+    def _graph_select_rows(self) -> int:
+        """Visible rows in the open graph list, capped at ImGui's small height."""
+        try:
+            cfg = dpg.get_item_configuration(GRAPH_SELECT_TAG) or {}
+        except Exception:
+            return _GRAPH_SELECT_ROWS
+        items = cfg.get("items")
+        if not isinstance(items, (list, tuple)):
+            return _GRAPH_SELECT_ROWS
+        return max(0, min(len(items), _GRAPH_SELECT_ROWS))
 
     def _canvas_hovered(self) -> bool:
         """Wheel zoom only while the cursor is on empty canvas.
