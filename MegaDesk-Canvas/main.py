@@ -354,8 +354,6 @@ def main() -> None:
             time.sleep(pace)
 
     engine.save_graph()
-    if engine.graph_bar is not None:
-        engine.graph_bar.shutdown()
     engine.shutdown_bus()
     frame_pump.reset()
     theme.reset_node_themes()

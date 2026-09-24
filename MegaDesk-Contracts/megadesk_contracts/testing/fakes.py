@@ -77,6 +77,7 @@ class FakeGh:
         self.repo_error = repo_error
         self.issue_error = issue_error
         self.close_error = close_error
+        self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
 
     def add_issue(
@@ -370,6 +371,9 @@ class FakeGh:
             number = int(raw_number)
         except ValueError:
             return False, None, "FakeGh pr view needs a number"
+        err = self.pull_view_errors.get(number, "")
+        if err:
+            return False, None, err
         for pr in self.pull_requests:
             if pr.number == number:
                 return (

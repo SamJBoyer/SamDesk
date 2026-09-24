@@ -692,7 +692,7 @@ class DisplayEngine:
         for i in range(0, len(entries), cols):
             with dpg.group(horizontal=True):
                 for key, label, description, icon_path in entries[i : i + cols]:
-                    tex = get_icon_texture_for_path(icon_path, tag_suffix=key)
+                    tex = get_icon_texture_for_path(icon_path, tag_suffix=key, name=label)
                     with dpg.group():
                         btn = dpg.add_image_button(
                             tex,

@@ -18,6 +18,17 @@ from megadesk_contracts.testing import HarnessTimeout, WidgetMissing
 pytestmark = pytest.mark.canvas
 
 
+def _child_text(tag: str) -> list[str]:
+    found: list[str] = []
+    for child in dpg.get_item_children(tag, slot=1) or []:
+        try:
+            found.append(str(dpg.get_value(child) or ""))
+        except Exception:
+            pass
+        found.extend(_child_text(child))
+    return found
+
+
 def test_boot_builds_the_engine_chrome(harness) -> None:
     assert harness.model.members == {}
     from engine.display_engine import (
@@ -35,6 +46,11 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
     assert dpg.does_item_exist(SELECT_TAG)
     assert dpg.does_item_exist(CAPTURE_TAG)
+    assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::live")
+    texts = _child_text(GRAPH_BAR_TAG)
+    assert "  gate" not in texts
+    assert "factory" not in texts
+    assert "review" not in texts
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:

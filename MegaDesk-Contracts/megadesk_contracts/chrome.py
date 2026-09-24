@@ -30,10 +30,6 @@ GATE = (255, 186, 72, 255)
 # WILDCARD is a trigger cable. It reuses GATE so the chrome stays three accents.
 WILDCARD = GATE
 
-LIVE = (16, 88, 96, 255)
-LIVE_HOVER = (24, 120, 130, 255)
-LIVE_ACTIVE = (20, 150, 160, 255)
-
 NODE_HOVER = (20, 22, 32, 255)
 NODE_SELECTED = (24, 26, 38, 255)
 
@@ -117,8 +113,8 @@ _COSTUMES: dict[str, NodeCostume] = {
         (40, 118, 140, 255),
     ),
     "auto_integrate": NodeCostume(
-        "  AUTOINTEGRATE",
-        "03   splice",
+        "  MERGEMANAGER",
+        "03   merge",
         (110, 72, 28, 255),
         (168, 118, 48, 255),
     ),
