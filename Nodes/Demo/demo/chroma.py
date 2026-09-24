@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
+from megadesk_contracts import layout
 from megadesk_contracts.cables import current_graph
 from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, as_rgb, clamp, shift_hue
 
 from .base import DemoRuntime
 
+_SLIDERS = (
+    ("drive", 0.85, 0.0, 1.6),
+    ("glow", 0.55, 0.0, 1.4),
+    ("sat", 1.05, 0.0, 1.6),
+)
+
 
 class ChromaRuntime(DemoRuntime):
     key = "chroma"
+
+    def __init__(self, tag_prefix: str) -> None:
+        super().__init__(tag_prefix)
+        self._layout = layout.LayoutScope()
 
     def draw(self, parent: str) -> None:
         with self.pin(parent, "signal", "in", "signal"):
@@ -19,62 +30,58 @@ class ChromaRuntime(DemoRuntime):
             dpg.add_text("tint", color=COLOR)
         with self.pin(parent, "flash", "in", "gate"):
             dpg.add_text("flash", color=GATE)
-        with self.static(parent):
-            dpg.add_color_edit(
-                tag=self.widget("picker"),
-                default_value=(72, 196, 255, 255),
-                no_alpha=True,
-                no_inputs=False,
-                width=216,
-            )
-            dpg.add_combo(
-                ("hue shift", "multiply", "add", "overlay"),
-                default_value="hue shift",
-                tag=self.widget("blend"),
-                width=216,
-                label="blend",
-            )
-            with dpg.group(horizontal=True):
-                dpg.add_knob_float(
-                    tag=self.widget("drive"),
-                    label="drive",
-                    default_value=0.85,
-                    min_value=0.0,
-                    max_value=1.6,
-                    width=70,
+        with self._layout:
+            with self.static(parent) as body:
+                dpg.bind_item_theme(body, layout.node_body_theme())
+                picker = self.widget("picker")
+                dpg.add_color_edit(
+                    tag=picker,
+                    label="",
+                    default_value=(72, 196, 255, 255),
+                    no_alpha=True,
+                    no_inputs=False,
+                    no_label=True,
+                    width=layout.W_M,
                 )
-                dpg.add_knob_float(
-                    tag=self.widget("glow"),
-                    label="glow",
-                    default_value=0.55,
-                    min_value=0.0,
-                    max_value=1.4,
-                    width=70,
+                self._layout.record(picker, layout.W_M)
+                layout.tooltip(picker, "tint")
+                layout.combo(
+                    body,
+                    self.widget("blend"),
+                    ("hue shift", "multiply", "add", "overlay"),
+                    layout.W_M,
+                    tooltip="blend",
+                    default_value="hue shift",
                 )
-                dpg.add_knob_float(
-                    tag=self.widget("sat"),
-                    label="sat",
-                    default_value=1.05,
-                    min_value=0.0,
-                    max_value=1.6,
-                    width=70,
-                )
-            dpg.add_checkbox(tag=self.widget("invert"), label="invert envelope")
-            dpg.add_drawlist(tag=self.widget("swatch"), width=216, height=22)
+                for name, default, lo, hi in _SLIDERS:
+                    tag = self.widget(name)
+                    dpg.add_slider_float(
+                        tag=tag,
+                        label="",
+                        default_value=default,
+                        min_value=lo,
+                        max_value=hi,
+                        clamped=True,
+                        width=layout.W_M,
+                    )
+                    self._layout.record(tag, layout.W_M)
+                    layout.tooltip(tag, name)
+                invert = self.widget("invert")
+                dpg.add_checkbox(tag=invert, label="")
+                layout.tooltip(invert, "invert envelope")
+                swatch = self.widget("swatch")
+                dpg.add_drawlist(tag=swatch, width=layout.W_M, height=22)
+                self._layout.record(swatch, layout.W_M, 22)
         with self.pin(parent, "color", "out", "color"):
             dpg.add_text("color     ", color=COLOR)
         with self.pin(parent, "envelope", "out", "signal"):
             dpg.add_text("envelope  ", color=SIGNAL)
 
+    def on_zoom(self, zoom: float) -> None:
+        self._layout.apply_zoom(zoom)
+
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return [
-            (self.widget("picker"), 216, None),
-            (self.widget("blend"), 216, None),
-            (self.widget("drive"), 70, None),
-            (self.widget("glow"), 70, None),
-            (self.widget("sat"), 70, None),
-            (self.widget("swatch"), 216, 22),
-        ]
+        return self._layout.zoomable_items()
 
     def evaluate(self, dt: float) -> None:
         bus = current_graph()

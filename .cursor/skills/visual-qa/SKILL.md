@@ -69,7 +69,7 @@ Fix that in `MegaDesk-Canvas/engine/display.py` / `MegaDesk-Canvas/main.py`:
 - Follow RandR when Selkies resizes the display
 
 Other tells in the PNG:
-- HUD (`MEGADESK`, LIVE) clipped or missing → `TOP_CHROME`
+- HUD (`MEGADESK`) clipped or missing → `TOP_CHROME`
 - Status strip missing → `BOTTOM_CHROME`
 - Completely black → stream never painted; do not treat as a layout win
 

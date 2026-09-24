@@ -13,6 +13,9 @@ cancel only.
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
+The column labels turn amber when Redis cannot be reached. A read that fails
+after the ping does the same and leaves those rows on the board.
+
 ## How a cloud agent works
 
 - Cursor clones the repo **onto its own VM** and pushes a branch itself, so the
