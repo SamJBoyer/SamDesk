@@ -179,7 +179,7 @@ def test_check_repo_and_labels_are_rest_gets() -> None:
     assert gh.label_lists == 1
 
 
-def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
+def test_list_merge_prs_reads_github_mergeable() -> None:
     gh = FakeGh()
     gh.add_merge_success(12, "clean", "https://github.com/acme/widgets/pull/12", branch="ok")
     gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13", branch="nope")
@@ -195,13 +195,17 @@ def test_list_merge_prs_reads_check_runs_not_gh_rollup() -> None:
         for method, path, _query, _body in gh.calls
     )
     assert any(
+        method == "GET" and path.endswith("/pulls/12")
+        for method, path, _query, _body in gh.calls
+    )
+    assert not any(
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
 
 
-def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
-    """A cloud PR on a repo without merge-check still belongs on a gate."""
+def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:
+    """The list endpoint omits mergeable; each open pull is fetched once."""
     gh = FakeGh()
     gh.add_pull_request(176, title="faq", mergeable=True, head="cursor/faq")
     gh.add_pull_request(175, title="help", mergeable=False, head="cursor/help")
@@ -218,25 +222,60 @@ def test_list_merge_prs_falls_back_to_github_mergeable() -> None:
     )
 
 
-def test_list_merge_prs_prefers_merge_check_over_native_mergeable() -> None:
+def test_list_merge_prs_records_unscored_pulls_and_omits_them() -> None:
+    """Null mergeable is not success and not failure."""
     gh = FakeGh()
-    gh.add_pull_request(
-        12,
-        title="looks-clean",
-        merge_check=MERGE_CHECK_FAILURE,
-        mergeable=True,
-        head="stuck",
+    gh.add_pull_request(12, title="pending", mergeable=None, head="cursor/pending")
+    gh.add_pull_request(13, title="stuck", mergeable=False, head="cursor/stuck")
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
     )
-    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, api=gh)
     assert ok and not err
     assert success == []
-    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
-    assert ok and not err
-    assert [pr.number for pr in failed] == [12]
-    assert not any(
-        method == "GET" and path.endswith("/pulls/12")
-        for method, path, _query, _body in gh.calls
+    assert unscored == [12]
+    failed_unscored: list[int] = []
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, unscored=failed_unscored
     )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [13]
+    assert failed_unscored == [12]
+
+
+def test_list_merge_prs_fails_when_a_pull_cannot_be_read() -> None:
+    """A rate limit must not look like an empty, healthy queue."""
+    gh = FakeGh()
+    gh.add_merge_success(12, "clean", branch="ok")
+    gh.add_merge_fail(13, "stuck", branch="nope")
+    gh.pull_view_errors[13] = "HTTP 403: rate limit exceeded"
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
+    )
+    assert not ok
+    assert success == []
+    assert unscored == []
+    assert "403" in err
+
+
+def test_list_merge_prs_treats_a_missing_pull_as_gone() -> None:
+    gh = FakeGh()
+    gh.add_merge_success(12, "clean", branch="ok")
+    gh.add_merge_fail(13, "stuck", branch="nope")
+    gh.pull_view_errors[13] = "HTTP 404: Not Found"
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
+    )
+    assert ok and not err
+    assert [pr.number for pr in success] == [12]
+    assert unscored == []
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh
+    )
+    assert ok and not err
+    assert failed == []
 
 
 _ASSET = "08d5d85a-b329-47c0-b725-f90ab78835e6"

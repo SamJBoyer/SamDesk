@@ -55,7 +55,7 @@ line in `GATE`. Off / down is `MUTED`.
 | Stage | `  STAGE` | `03   cinema` | indigo |
 | WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | teal |
 | CloudFactory | `  CLOUDFACTORY` | `02   factory` | indigo |
-| AutoIntegrate | `  AUTOINTEGRATE` | `03   splice` | amber |
+| AutoIntegrate | `  MERGEMANAGER` | `03   merge` | amber |
 | PRManager | `  PRMANAGER` | `04   review` | magenta |
 | Git | `  GIT` | `05   remote` | pine |
 | Agent | `  AGENT` | `07   agent` | violet |

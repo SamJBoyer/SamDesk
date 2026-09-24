@@ -1,7 +1,7 @@
 
 
 Individual modules:
-- MegaDesk canvas (`MegaDesk-Canvas/`): endless Dear PyGui canvas. Discovers FE nodes from `Nodes/**/pyproject.toml` (`MegaDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. Graphs persist members, parameters, and typed `connections`. The mouse wheel zooms the graph only while the pointer is on empty canvas; over a node or side pane it scrolls that content. The operator image installs repo `requirements.txt` into `/opt/megadesk` and bind-mounts this worktree; it does not `pip install` nodes.
+- MegaDesk canvas (`MegaDesk-Canvas/`): endless Dear PyGui canvas. Discovers FE nodes from `Nodes/**/pyproject.toml` (`MegaDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. Graphs persist members, parameters, and typed `connections`. The mouse wheel zooms the graph only while the pointer is on empty canvas; over a node or side pane it scrolls that content. Dropping a node applies the current zoom to its theme and board before the next wheel notch. The operator image installs repo `requirements.txt` into `/opt/megadesk` and bind-mounts this worktree; it does not `pip install` nodes.
   - Supervisor (`MegaDesk-Canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
 
 - Nodes (`Nodes/`): one folder per node. `iter_node_manifests()` reads `[project.entry-points."MegaDesk.nodes"]`. `apply_import_path()` puts those directories on `sys.path` and `PYTHONPATH`. `discover_frontends()` / `discover_backends()` / `discover_tools()` call `get_fe_spec` / `get_be_spec` / `get_tool_spec`. An installed entry point is used only when the tree has no row with that name.
@@ -10,14 +10,29 @@ Individual modules:
   - Agent / Squad (`Nodes/Agent`): FE-only prototype of a persistent agent as a compact node — bot face with cursor-tracking eyes, status lamp, token counter, WILDCARD in (WAKE) / out (done). Public methods `wake`, `status` (`agent_app` / `squad_app`, keyed by the hosted tag prefix). Identity comes from graph parameters `AGENT_NAME` / `AGENT_LABEL` / `AVATAR_SHAPE` / `AVATAR_COLOR` (`SQUAD_SIZE` for squads); everything else is faked — no backend, no Redis. Demo boards: `Graphs/crew.json` and `Graphs/squad_research.json` (the second fakes descend into the squad).
   - CloudFactory (`Nodes/Factory/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. FE public methods: `list_queued_orders`, `list_running_cloud_agents`, `remove_queued_order`, `abort_cloud_agent` (ids from the list calls). Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`Nodes/Factory/README.md`](Nodes/Factory/README.md).
   - CloudRemote (`Nodes/Factory/CloudRemote`): FE + BE node — the same cloud agent, launched onto a local machine chosen in the `remote_combo` dropdown. Same four FE methods. The selection is `CLOUDTARGET:<member id>` field `machine`; connected personal machines are published on `CLOUDMACHINES` field `names` (JSON list). Orders stay queued until a machine is selected. Live registry is `REMOTERUN:<agent_id>` (includes `machine`). Failure and cancel still write `CLOUDFINISHED`.
-  - PRManager: FE-only Dear PyGui tool that lists open PRs whose merge-check `mergeable` status succeeded, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
+  - PRManager: FE-only Dear PyGui tool that lists open PRs GitHub marks mergeable, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor. A null `mergeable` stays off the list and does not clear a local dismiss. A failed read of that field is an error, not an empty list.
   - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).
     - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER. It does not poll on a timer. A POLL sink (`poll_remote`) fetches that remote when a POLL or WILDCARD cable fires.
-    - AutoIntegrate: FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch.
+    - AutoIntegrate (title MERGEMANAGER): FE-only, native-hosted merge board on the layout kit. Lists PRs GitHub marks `mergeable: false`; pressing a row (`issue_btn_<pr>`) orders CloudFactory to fix that PR on its own branch with the node-level `model` combo. Row lamps: amber conflicting, pulsing cyan fixing (dispatched, disarmed until GitHub stops listing the PR), grey no head branch. A null `mergeable` is not a resolved conflict, so a dispatched PR stays fixing until GitHub scores it again. A failed read is an error, not an empty queue. `status_text` reads `Connected · N conflicts · M fixing`. The GIT sink sits on the status row, the WORK source on the model/depth row. `MAX_DEPTH` caps visible rows; the well shrinks to the rows that exist and hides when nothing conflicts.
 
 Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, tree discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `MegaDesk-Contracts/` on `PYTHONPATH` (the image entrypoint and `apply_import_path()` do this).
 
+## Node UI layout kit
+
+`megadesk_contracts.layout` owns every node size and spacing decision (tokens from [`Docs/STYLE.md`](STYLE.md)):
+
+- Tokens: `W_XS=160`, `W_S=170`, `W_M=216`, `W_L=220`, `W_XL=320` (`ALLOWED_WIDTHS` frozenset), `ROW_H=22`, `LAMP=16`, `ITEM_SPACING=(8, 5)`, `NODE_PADDING=(10, 8)`, `FRAME_PADDING=(4, 3)`, `ROUND_CONTROL=4`, `ROUND_NODE=7`.
+- `node_body_theme()` — one cached Dear PyGui theme (spacing, padding, rounding, `chrome.py` colors). Bind it on the node's body attribute instead of a per-node theme.
+- Builders (take `parent`, `tag`; return the tag; record size with the active `LayoutScope`): `status_line`, `row` (context manager), `button`, `combo`, `text_input`, `int_input`, `lamp(parent, tag, dot, color)`, `list_well(parent, tag, rows, row_h=ROW_H, width=W_XL)`, `list_row(parent, tag, cells, total=W_XL)`, `tooltip(tag, text)`. Every builder takes `tooltip=`.
+- `list_row` cells are `(kind, width, tag, {options})`; kind is `button` / `input` / `int` / `combo` / `lamp`. At most one cell uses `FLEX`; its width is `fit_width(*others, total=...)`, the only width math allowed. `is_flex(tag)` reports it. Inside a `list_well`, the default total is `well_inner_width` (the well's outer width minus frame padding on both sides) so the row does not scroll sideways. Pass `total=` to override. A lamp's drawlist is `LAMP` wide and `ROW_H` tall, with the dot centered.
+- `LayoutScope()` — `with scope:` while building; then `zoomable_items()` for `bus.attach(zoomable=...)` and `apply_zoom` for `bus.attach(apply_zoom=...)` (scales recorded sizes, lamp dots, and the body theme).
+- Golden node: `Nodes/Git/git_app.py`.
+
+`scripts/node_preview.py <name> [--state empty one many long] [--zoom 1.0 2.0] [--out DIR]` renders one catalog node alone and writes `preview/nodes/<name>_<state>_<zoom>.png`, cropped to the node. Needs a display: `docker compose exec canvas python scripts/node_preview.py git` in the container, `xvfb-run -a python scripts/node_preview.py git` on a Linux host. States beyond `empty` come from an optional private `preview_fixtures(state) -> dict | None` next to the node's app (`parameters` to build with, `feed(tag_prefix)` to fill the UI queue; `None` = state not offered). Redis and GitHub calls are stubbed to fail fast. The hosting code is `tests/node_harness.py` (`NodeStage`: `host`, `set_zoom`, `node_items`, `node_rect`, `screenshot`).
+
 ## Tests
+
+`tests/test_layout_kit.py` checks the kit against `STYLE.md` without a display. `tests/test_node_layout.py` (`canvas`) renders every catalog node in each fixture state at zoom 1.0 and 2.0 and fails on clipped text, overflow past the node padding, bodies under 70% covered, off-token widths on interactive items or list wells, non-proportional zoom (±2px), and interactive items without a tooltip. Nodes not yet migrated sit in its `KNOWN_FAILING` xfail table; delete the entry when a node moves onto the kit. `git` may never be listed.
 
 `pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
 
@@ -40,6 +55,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 - `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
 - `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `preview.py` — capture/score the Selkies framebuffer.
+- `node_preview.py` — render one node per state and zoom to `preview/nodes/*.png` (see Node UI layout kit).
 - `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.
 
 

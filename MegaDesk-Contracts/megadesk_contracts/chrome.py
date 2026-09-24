@@ -113,8 +113,8 @@ _COSTUMES: dict[str, NodeCostume] = {
         (40, 118, 140, 255),
     ),
     "auto_integrate": NodeCostume(
-        "  AUTOINTEGRATE",
-        "03   splice",
+        "  MERGEMANAGER",
+        "03   merge",
         (110, 72, 28, 255),
         (168, 118, 48, 255),
     ),

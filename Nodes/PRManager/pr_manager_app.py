@@ -1,4 +1,8 @@
-"""PRManager — show and open PRs whose merge-check status succeeded."""
+"""PRManager — show and open PRs GitHub marks mergeable.
+
+A local dismiss stays while GitHub is still calculating ``mergeable``. It
+drops only once that pull leaves the mergeable queue.
+"""
 
 from __future__ import annotations
 
@@ -287,7 +291,7 @@ class PRManager:
                 continue
 
             owner, repo = parsed
-            ok, issues, err = self._fetch_merge_success(owner, repo)
+            ok, issues, err, unscored = self._fetch_merge_success(owner, repo)
             if not ok:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR))
@@ -300,18 +304,21 @@ class PRManager:
                         COLOR_OK,
                     )
                 )
-                self._ui_queue.put(("sync", issues))
+                self._ui_queue.put(("sync", issues, unscored))
 
     def _fetch_merge_success(
         self, owner: str, repo: str
-    ) -> tuple[bool, list[MergeIssue], Optional[str]]:
+    ) -> tuple[bool, list[MergeIssue], Optional[str], list[int]]:
         ok, err = check_repo(owner, repo)
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
-        ok, listed, err = list_merge_prs(owner, repo, MERGE_CHECK_SUCCESS)
+        unscored: list[int] = []
+        ok, listed, err = list_merge_prs(
+            owner, repo, MERGE_CHECK_SUCCESS, unscored=unscored
+        )
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
         issues = [
             MergeIssue(
@@ -321,7 +328,7 @@ class PRManager:
             )
             for pr in listed
         ]
-        return True, issues, None
+        return True, issues, None, unscored
 
     def _drain_ui_queue(self) -> None:
         while True:
@@ -335,7 +342,8 @@ class PRManager:
             elif kind == "status":
                 self._set_status(msg[1], msg[2])
             elif kind == "sync":
-                self._sync_rows(msg[1])
+                pending = msg[2] if len(msg) > 2 else None
+                self._sync_rows(msg[1], pending)
             elif kind == "pulled":
                 self._on_pulled(msg[1], msg[2], msg[3])
             elif kind == "rejected":
@@ -344,8 +352,12 @@ class PRManager:
                 self._rejected.discard(msg[1])
                 self._set_status(msg[2], COLOR_ERR)
 
-    def _sync_rows(self, issues: list[MergeIssue]) -> None:
+    def _sync_rows(
+        self, issues: list[MergeIssue], unscored: Optional[list[int]] = None
+    ) -> None:
         live_ids = {issue.id for issue in issues}
+        if unscored:
+            live_ids.update(unscored)
         self._dismissed &= live_ids
         hidden = self._dismissed | self._rejected
         visible = [issue for issue in issues if issue.id not in hidden]
