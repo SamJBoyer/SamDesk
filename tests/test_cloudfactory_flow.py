@@ -964,6 +964,65 @@ def test_a_run_that_never_started_turns_the_lamp_red(
 
 
 @pytest.mark.canvas
+def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
+    import dearpygui.dearpygui as dpg
+    from megadesk_contracts.chrome import STATUS_WARN
+
+    waiting_id = store_order(redis_client, title="waiting ticket")
+    dead_id = store_order(redis_client, title="dead ticket")
+    redis_client.xadd(
+        wire.CLOUDFINISHED_STREAM,
+        wire.cloudfinished_fields(
+            order_id=dead_id, status=wire.STATUS_STARTUP_ERROR
+        ),
+    )
+    fe = harness.drop("cloud_factory")
+
+    harness.wait_until(
+        lambda: shows_ticket(fe, "queue", "waiting ticket")
+        and shows_ticket(fe, "queue", "dead ticket"),
+        message="both queued orders to appear",
+    )
+    harness.wait_until(
+        lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
+        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each queued order to carry its own lamp state",
+    )
+    assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
+        f"queue_lamp_{dead_id}"
+    )
+
+    def _rgb(fill) -> tuple[int, int, int]:
+        values = tuple(fill or ())
+        if len(values) < 3:
+            return (0, 0, 0)
+        scale = 255 if max(values[:3]) <= 1 else 1
+        return tuple(int(round(channel * scale)) for channel in values[:3])
+
+    waiting_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
+    )
+    dead_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+    )
+    assert dead_fill == STATUS_WARN[:3]
+    assert waiting_fill != dead_fill
+
+    queue = fe.tag("queue_list")
+    for order_id in (waiting_id, dead_id):
+        lamp = fe.require(f"queue_lamp_{order_id}")
+        parent = dpg.get_item_parent(lamp)
+        seen = set()
+        while parent and parent not in seen:
+            if parent == queue:
+                break
+            seen.add(parent)
+            parent = dpg.get_item_parent(parent)
+        assert parent == queue
+    harness.screenshot("queue-status-lamps")
+
+
+@pytest.mark.canvas
 def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
