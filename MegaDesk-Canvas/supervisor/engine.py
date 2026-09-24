@@ -84,43 +84,90 @@ class ExecutionEngine:
         return spec
 
     def launch(self, node_endpoint: str, parameters: str = "") -> str:
-        """Launch a BE process; returns the assigned unique_id."""
+        """Launch a BE process; returns the assigned unique_id.
+
+        Each BE type is a singleton. If that endpoint is already running,
+        the existing ``unique_id`` is returned and no second process starts.
+        """
         node_endpoint = node_endpoint.strip()
         if not node_endpoint:
             raise NodeLaunchError("Empty node_endpoint")
 
         spec = self._resolve_spec(node_endpoint)
-        unique_id = str(uuid.uuid4())
-        launched_at = _utc_now_iso()
-        try:
-            entry = launch_spec(spec, unique_id=unique_id, parameters=parameters)
-        except Exception as exc:
-            raise NodeLaunchError(f"Failed to launch {node_endpoint}: {exc}") from exc
+        with self._lock:
+            existing = self._running_singleton(node_endpoint)
+            if existing:
+                log.info(
+                    "BE %s already running unique_id=%s; not starting another",
+                    node_endpoint,
+                    existing,
+                )
+                return existing
 
-        self.registry.store(entry)
-        self.redis.hset(
-            running_nodes_key(unique_id),
-            mapping={
-                "node_endpoint": entry.node_endpoint,
-                "unique_id": unique_id,
-                "parameters": parameters,
-                "PID": str(entry.pid),
-                "status": "running",
-                "log_path": entry.log_path,
-                "launched_at": launched_at,
-                "exit_code": "",
-                "exited_at": "",
-            },
-        )
-        log.info(
-            "Launched %s unique_id=%s pid=%s log=%s argv=%s",
-            entry.node_endpoint,
-            unique_id,
-            entry.pid,
-            entry.log_path,
-            spec.argv,
-        )
-        return unique_id
+            unique_id = str(uuid.uuid4())
+            launched_at = _utc_now_iso()
+            try:
+                entry = launch_spec(spec, unique_id=unique_id, parameters=parameters)
+            except Exception as exc:
+                raise NodeLaunchError(
+                    f"Failed to launch {node_endpoint}: {exc}"
+                ) from exc
+
+            self.registry.store(entry)
+            self.redis.hset(
+                running_nodes_key(unique_id),
+                mapping={
+                    "node_endpoint": entry.node_endpoint,
+                    "unique_id": unique_id,
+                    "parameters": parameters,
+                    "PID": str(entry.pid),
+                    "status": "running",
+                    "log_path": entry.log_path,
+                    "launched_at": launched_at,
+                    "exit_code": "",
+                    "exited_at": "",
+                },
+            )
+            log.info(
+                "Launched %s unique_id=%s pid=%s log=%s argv=%s",
+                entry.node_endpoint,
+                unique_id,
+                entry.pid,
+                entry.log_path,
+                spec.argv,
+            )
+            return unique_id
+
+    def _running_singleton(self, node_endpoint: str) -> Optional[str]:
+        """unique_id of a live process of this BE type, if one exists.
+
+        The in-memory registry wins. After a Supervisor restart the registry
+        is empty, so a ``RUNNINGNODES`` hash that still heartbeats also counts.
+        """
+        dead: set[str] = set()
+        for entry in self.registry.items():
+            if entry.node_endpoint != node_endpoint:
+                continue
+            if entry.alive:
+                return entry.unique_id
+            dead.add(entry.unique_id)
+        try:
+            keys = list(self.redis.scan_iter(match="RUNNINGNODES:*", count=100))
+        except Exception:
+            return None
+        for key in keys:
+            try:
+                data = self.redis.hgetall(key) or {}
+            except Exception:
+                continue
+            if (data.get("node_endpoint") or "").strip() != node_endpoint:
+                continue
+            uid = (data.get("unique_id") or "").strip()
+            if not uid or uid in dead:
+                continue
+            if is_reported_node_alive(data, self.redis):
+                return uid
+        return None
 
     def kill(self, node_endpoint: str, unique_id: str) -> None:
         node_endpoint = node_endpoint.strip()
