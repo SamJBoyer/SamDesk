@@ -106,7 +106,16 @@ class SupervisorPanel:
             path = str(session_log_path(endpoint))
         except Exception as exc:
             return f"(no log for {endpoint}: {exc})"
-        return self._tail_file(path)
+        text = self._tail_file(path)
+        # ``_tail_file`` embeds the filesystem path in its error strings. The
+        # Logs tab must not show that path when the session file is missing.
+        if (
+            text.startswith("(log file missing")
+            or text.startswith("(failed to read log")
+            or text == "(no log_path)"
+        ):
+            return "(no log)"
+        return text
 
     def _running_by_uid(self, uid: str) -> Optional[dict[str, str]]:
         for entry in self._running:
@@ -116,13 +125,14 @@ class SupervisorPanel:
 
     def _show_entry_log(self, entry: dict[str, str]) -> None:
         path = (entry.get("log_path") or "").strip()
-        if path:
+        # A stale RUNNINGNODES path (session rotated, file not created yet)
+        # should not hide the session log, and should not print that path.
+        # The file's presence decides that, so a real log that starts with
+        # the missing-file wording is still shown. A failed read falls
+        # through so its exception text, which includes the path, is not.
+        if path and Path(path).is_file():
             text = self._tail_file(path)
-            # A stale RUNNINGNODES path (session rotated, file not created yet)
-            # should not hide the session log, and should not print that path.
-            if not text.startswith("(log file missing") and not text.startswith(
-                "(failed to read log"
-            ):
+            if not text.startswith("(failed to read log"):
                 self._set_process_log(text)
                 return
         endpoint = (entry.get("node_endpoint") or "").strip() or (
@@ -433,7 +443,9 @@ class SupervisorPanel:
             return
         entry_id = self.client.kill_node(endpoint, uid)
         self._append_log(f"KILLREQUEST {endpoint} {uid[:8]}… -> {entry_id}")
-        self._selected_running_uid = None
+        # Keep the clicked row. KILLREQUEST is async, and Dear PyGui does not
+        # run the listbox callback when that row is already highlighted, so
+        # clearing the id here makes the next Stop a no-op.
         self._poll_status(force=True)
 
     def _on_stop_all(self) -> None:
@@ -443,7 +455,8 @@ class SupervisorPanel:
             return
         n = self.client.kill_all_running()
         self._append_log(f"KILLREQUEST queued for {n} running node(s)")
-        self._selected_running_uid = None
+        # Same as Stop: a survivor stays selected so a later Stop still
+        # targets the row the operator clicked.
         self._poll_status(force=True)
 
 
