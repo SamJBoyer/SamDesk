@@ -92,6 +92,8 @@ class DisplayEngine:
         self._pointer: Optional[list[float]] = None
         self.cables = CableGraph()
         self._last_tick = time.perf_counter()
+        # Last editor-grid pose per hosted node, used to detect an in-progress drag.
+        self._last_node_display: dict[str, tuple[float, float]] = {}
 
     def on_pointer_move(self, sender, app_data, user_data=None) -> None:
         """Cache viewport pointer so wheel zoom can follow the live cursor."""
@@ -414,6 +416,7 @@ class DisplayEngine:
             if member_id == self._selected_member_id:
                 self._selected_member_id = None
             node_tag = hosted_node_tag(member_id)
+            self._last_node_display.pop(str(node_tag), None)
             self.cables.forget_node(node_tag)
             self._store_connections()
             self.model.delete_node(member_id)
@@ -832,6 +835,32 @@ class DisplayEngine:
             ),
         )
 
+    def _node_move_in_progress(self, tag, display) -> bool:
+        """True while the node editor is still dragging this node.
+
+        ``dpg.node`` is not reliably ``is_item_active`` during an editor drag —
+        the editor owns the pointer. Writing a snapped pose back in that window
+        fights Dear PyGui and the node jitters between the two positions.
+        """
+        display_xy = (float(display[0]), float(display[1]))
+        key = str(tag)
+        prev = self._last_node_display.get(key)
+        self._last_node_display[key] = display_xy
+        if prev is not None and (
+            abs(display_xy[0] - prev[0]) > 0.5
+            or abs(display_xy[1] - prev[1]) > 0.5
+        ):
+            return True
+        try:
+            if dpg.is_item_active(tag):
+                return True
+        except Exception:
+            pass
+        try:
+            return bool(dpg.is_mouse_button_down(dpg.mvMouseButton_Left))
+        except Exception:
+            return False
+
     def _sync_member_world_position(self, member: MegaDeskMember) -> None:
         """Write a user drag back into world units; snap once the node is idle."""
         tag = member._node_tag or member.hosted_tag()
@@ -848,17 +877,14 @@ class DisplayEngine:
             abs(float(display[0]) - expected[0]) > 0.5
             or abs(float(display[1]) - expected[1]) > 0.5
         )
+        dragging = self._node_move_in_progress(tag, display)
         if moved:
-            world = snap_point_to_unit(
-                display_to_world(display, self.zoom, self.pan), self.zoom
-            )
+            world = display_to_world(display, self.zoom, self.pan)
+            if not dragging:
+                world = snap_point_to_unit(world, self.zoom)
             member.position[0] = world[0]
             member.position[1] = world[1]
-        try:
-            active = bool(dpg.is_item_active(tag))
-        except Exception:
-            active = False
-        if not active and moved:
+        if moved and not dragging:
             self.apply_member_view(member)
 
     def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
