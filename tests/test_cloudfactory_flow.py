@@ -962,6 +962,46 @@ def test_a_run_that_never_started_turns_the_lamp_red(
 
 
 @pytest.mark.canvas
+def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
+    import dearpygui.dearpygui as dpg
+
+    waiting_id = store_order(redis_client, title="waiting ticket")
+    dead_id = store_order(redis_client, title="dead ticket")
+    redis_client.xadd(
+        wire.CLOUDFINISHED_STREAM,
+        wire.cloudfinished_fields(
+            order_id=dead_id, status=wire.STATUS_STARTUP_ERROR
+        ),
+    )
+    fe = harness.drop("cloud_factory")
+
+    harness.wait_until(
+        lambda: shows_ticket(fe, "queue", "waiting ticket")
+        and shows_ticket(fe, "queue", "dead ticket"),
+        message="both queued orders to appear",
+    )
+    harness.wait_until(
+        lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
+        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each queued order to carry its own lamp state",
+    )
+    assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
+        f"queue_lamp_{dead_id}"
+    )
+
+    list_tag = fe.tag("queue_list")
+    qx0, qy0 = dpg.get_item_rect_min(list_tag)
+    qx1, qy1 = dpg.get_item_rect_max(list_tag)
+    for order_id in (waiting_id, dead_id):
+        lamp = fe.require(f"queue_lamp_dl_{order_id}")
+        lx0, ly0 = dpg.get_item_rect_min(lamp)
+        lx1, ly1 = dpg.get_item_rect_max(lamp)
+        assert lx1 > lx0 and ly1 > ly0
+        assert qx0 <= lx0 and qy0 <= ly0 and lx1 <= qx1 + 1 and ly1 <= qy1 + 1
+    harness.screenshot("queue-status-lamps")
+
+
+@pytest.mark.canvas
 def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:

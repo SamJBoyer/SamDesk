@@ -44,6 +44,11 @@ HEADER_H = 20
 ABORT_H = 22
 LAMP = 16
 PAD = 8
+LIST_PAD_X = 6
+ROW_PAD_X = 4
+ROW_PAD_Y = 2
+LAMP_GAP = 4
+LAMP_SLACK = 6
 DEFAULT_SLOTS = 2
 DEFAULT_WIDTH = 440
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_SLOTS * TICKET_H + ABORT_H + PAD * 3
@@ -74,6 +79,18 @@ def _tooltip(parent: str, text: str) -> None:
         return
     with dpg.tooltip(parent):
         dpg.add_text(text, wrap=240)
+
+
+def _lamp_tip(kind: str, status: str) -> str:
+    if kind != "queue":
+        return status or "running"
+    if status in {wire.STATUS_ERROR, wire.STATUS_STARTUP_ERROR}:
+        return "died"
+    if status == wire.STATUS_CANCELLED:
+        return "cancelled"
+    if not status:
+        return "in progress"
+    return "ready"
 
 
 @dataclass
@@ -237,10 +254,20 @@ class CloudFactoryFE:
             with dpg.theme_component(dpg.mvChildWindow):
                 dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
                 dpg.add_theme_color(dpg.mvThemeCol_Border, FRAME)
-                dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 6, 4)
+                dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, LIST_PAD_X, 4)
                 dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 4, 4)
                 dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                 dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 4)
+        row_theme = self._tag("row_theme")
+        if not dpg.does_item_exist(row_theme):
+            with dpg.theme(tag=row_theme):
+                with dpg.theme_component(dpg.mvChildWindow):
+                    dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
+                    dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, ROW_PAD_X, ROW_PAD_Y)
+                    dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, LAMP_GAP, 2)
+                    dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 4)
+                    dpg.add_theme_style(dpg.mvStyleVar_ChildBorderSize, 0)
+                    dpg.add_theme_style(dpg.mvStyleVar_ScrollbarSize, 0)
         selected = self._tag("ticket_selected")
         if dpg.does_item_exist(selected):
             return
@@ -259,7 +286,15 @@ class CloudFactoryFE:
         gutter = PAD
         cols = max(self._width - LAMP - gutter, 200)
         self._col_w = max(96, cols // 2)
-        self._title_w = max(48, self._col_w - LAMP - 18)
+        self._title_w = max(
+            48,
+            self._col_w
+            - LAMP
+            - LIST_PAD_X * 2
+            - ROW_PAD_X * 2
+            - LAMP_GAP
+            - LAMP_SLACK,
+        )
         self._list_h = max(
             TICKET_H * DEFAULT_SLOTS,
             self._height - HEADER_H - ABORT_H - PAD * 2,
@@ -599,7 +634,7 @@ class CloudFactoryFE:
             return self._blink(fast=False) if status == wire.STATUS_RUNNING else COLOR_OK
         if not status:
             return self._blink(fast=True)
-        return COLOR_DIM
+        return COLOR_OK
 
     def _paint_lamp(self, tag: str, color: tuple[int, int, int, int], state: object) -> None:
         if not dpg.does_item_exist(tag):
@@ -665,10 +700,14 @@ class CloudFactoryFE:
         lamp_tag = self._tag(f"{kind}_lamp_{key}")
         lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
         label = _fit_title(title, max(8, self._title_w // 7))
+        tip = _lamp_tip(kind, status)
+        tip_tag = self._tag(f"{kind}_lamp_tip_{key}")
         if dpg.does_item_exist(row_tag):
             if dpg.does_item_exist(title_tag):
                 dpg.configure_item(title_tag, label=label)
                 dpg.set_item_user_data(title_tag, (kind, key))
+            if dpg.does_item_exist(tip_tag):
+                dpg.set_value(tip_tag, tip)
             return
         inner_h = max(18, TICKET_H - 12)
         with dpg.child_window(
@@ -680,8 +719,18 @@ class CloudFactoryFE:
             no_scrollbar=True,
             no_scroll_with_mouse=True,
         ):
-            dpg.bind_item_theme(row_tag, self._tag("board_theme"))
+            dpg.bind_item_theme(row_tag, self._tag("row_theme"))
             with dpg.group(horizontal=True):
+                lamp_hit = self._tag(f"{kind}_lamp_hit_{key}")
+                with dpg.group(tag=lamp_hit):
+                    with dpg.drawlist(width=LAMP, height=inner_h, tag=lamp_dl):
+                        dpg.draw_circle(
+                            (LAMP // 2, inner_h // 2),
+                            6,
+                            fill=COLOR_DIM,
+                            color=COLOR_DIM,
+                            tag=lamp_tag,
+                        )
                 dpg.add_button(
                     label=label,
                     width=self._title_w,
@@ -691,18 +740,10 @@ class CloudFactoryFE:
                     callback=self._on_ticket_pressed,
                 )
                 dpg.bind_item_theme(title_tag, self._tag("board_theme"))
-                lamp_hit = self._tag(f"{kind}_lamp_hit_{key}")
-                with dpg.group(tag=lamp_hit):
-                    with dpg.drawlist(width=LAMP, height=LAMP, tag=lamp_dl):
-                        dpg.draw_circle(
-                            (LAMP // 2, LAMP // 2),
-                            5,
-                            fill=COLOR_DIM,
-                            color=COLOR_DIM,
-                            tag=lamp_tag,
-                        )
             _tooltip(title_tag, title.strip() or "untitled")
-            _tooltip(lamp_hit, status or "queued")
+            if dpg.does_item_exist(lamp_hit):
+                with dpg.tooltip(lamp_hit):
+                    dpg.add_text(tip, wrap=240, tag=tip_tag)
 
     def _paint_tickets(self) -> None:
         for row in self._orders:
