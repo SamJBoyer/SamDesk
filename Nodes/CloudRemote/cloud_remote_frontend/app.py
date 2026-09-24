@@ -102,6 +102,36 @@ class CloudRemoteFE(CloudFactoryFE):
         super().shutdown()
         _LIVE.pop(self._root_tag, None)
 
+    def _queued_from_work(
+        self, client, live_by_order, finished_by_order, handed_off
+    ):
+        rows = super()._queued_from_work(
+            client, live_by_order, finished_by_order, handed_off
+        )
+        sink = member_id_from_node(self._root_tag)
+        if not sink or not rows:
+            return rows
+        try:
+            raw = client.lrange(remote_wire.cloudqueue_key(sink), 0, -1)
+        except RedisError:
+            return rows
+        order = remote_wire.parse_queue_ids(raw)
+        if not order:
+            return rows
+        index = {order_id: pos for pos, order_id in enumerate(order)}
+        rows.sort(key=lambda row: (index.get(row.order_id, len(index)), row.order_id))
+        return rows
+
+    def _refresh_widgets(self) -> None:
+        super()._refresh_widgets()
+        parent = self._tag("queue_list")
+        if not dpg.does_item_exist(parent):
+            return
+        for row in self._orders:
+            tag = self._tag(f"queue_row_{row.order_id}")
+            if dpg.does_item_exist(tag):
+                dpg.move_item(tag, parent=parent)
+
     def _poll(self, force: bool = False) -> None:
         before = self._last_poll
         super()._poll(force=force)

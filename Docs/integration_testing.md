@@ -110,8 +110,10 @@ CloudRemote is the same cut: `FakeCloudFactory` plus a `CLOUDTARGET` machine
 name. With no name, the order stays pending. A machine that already has a
 queued or running `REMOTERUN` holds later orders; finishing, erroring, or
 aborting that agent launches the next one, and an idle machine in
-`CLOUDTARGET` launches it there. Live rows are `REMOTERUN`, not
-`CLOUDRUN`. See [`tests/test_cloudremote_flow.py`](../tests/test_cloudremote_flow.py).
+`CLOUDTARGET` launches it there. Only the oldest order launches, including
+when that launch is still retrying and after a restart (`CLOUDQUEUE`). Live
+rows are `REMOTERUN`, not `CLOUDRUN`. See
+[`tests/test_cloudremote_flow.py`](../tests/test_cloudremote_flow.py).
 
 ---
 
