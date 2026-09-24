@@ -49,6 +49,50 @@ VOICE_DECK_HEIGHT = 140
 COLLAPSED_PANEL_WIDTH = 22
 _WINDOW_PAD = 16
 
+# Wheel on a node / chrome child forwards to this host and would pan the board.
+# Unlock only while the cursor is on empty editor grid.
+_CANVAS_SCROLL_BLOCKERS = (
+    SIDEBAR_TAG,
+    SUPERVISOR_PANEL_TAG,
+    VOICE_DECK_PANEL_TAG,
+    "graph_bar",
+)
+
+
+def mouse_inside_item(tag: str) -> bool:
+    """True when the global cursor is inside ``tag``'s screen rectangle."""
+    if not tag or not dpg.does_item_exist(tag):
+        return False
+    try:
+        if not dpg.is_item_shown(tag):
+            return False
+        lo = dpg.get_item_rect_min(tag)
+        hi = dpg.get_item_rect_max(tag)
+        mouse = dpg.get_mouse_pos(local=False)
+    except Exception:
+        return False
+    if lo is None or hi is None or mouse is None:
+        return False
+    if len(lo) < 2 or len(hi) < 2 or len(mouse) < 2:
+        return False
+    return lo[0] <= mouse[0] <= hi[0] and lo[1] <= mouse[1] <= hi[1]
+
+
+def is_plain_canvas_hovered(engine: Optional["DisplayEngine"] = None) -> bool:
+    """True only when the cursor is on empty editor grid, not a node or panel."""
+    if not mouse_inside_item(EDITOR_HOST_TAG) and not mouse_inside_item(NODE_EDITOR):
+        return False
+    for tag in _CANVAS_SCROLL_BLOCKERS:
+        if mouse_inside_item(tag):
+            return False
+    members = engine.model.members if engine is not None else {}
+    for member in members.values():
+        if mouse_inside_item(member.hosted_tag()):
+            return False
+        if mouse_inside_item(member.content_tag()):
+            return False
+    return True
+
 
 class DisplayEngine:
     def __init__(self, model: GraphModel) -> None:
@@ -201,8 +245,16 @@ class DisplayEngine:
             self.host_member(member)
             self._maybe_launch_backend(member.spec)
 
+    def apply_canvas_wheel_lock(self) -> None:
+        """Allow editor-host wheel scroll only over empty canvas."""
+        if not dpg.does_item_exist(EDITOR_HOST_TAG):
+            return
+        allow = is_plain_canvas_hovered(self)
+        dpg.configure_item(EDITOR_HOST_TAG, no_scroll_with_mouse=not allow)
+
     def sync_members(self) -> None:
         """Sync node positions into the model; process close-button deletes."""
+        self.apply_canvas_wheel_lock()
         pending_delete: list[str] = []
         for member in list(self.model.members.values()):
             if member.consume_pending_delete():

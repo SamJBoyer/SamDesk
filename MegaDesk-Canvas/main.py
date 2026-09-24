@@ -156,6 +156,7 @@ def build_canvas(
                 width=-1,
                 border=True,
                 no_scrollbar=True,
+                no_scroll_with_mouse=True,
             ):
                 with dpg.group(
                     drop_callback=engine.on_graph_drop,

@@ -35,7 +35,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `catalog_sidebar` | Left Catalog pane; collapsible |
 | `catalog_sidebar::toggle` | Collapse / expand Catalog |
 | `catalog_sidebar::body` | Catalog palette; drag payload type `MEGADESK_NODE`, key `megadesk:<name>` |
-| `graph_editor_host` | Center pane wrapping the node editor |
+| `graph_editor_host` | Center pane wrapping the node editor; wheel-scrolls only over empty grid |
 | `graph_editor` | `dpg.node_editor` |
 | `graph_ref_node` | Hidden node used to map screen mouse → editor-grid on drop |
 | `supervisor_panel_window` | Right Supervisor pane; collapsible (not a Catalog entry) |
