@@ -38,8 +38,8 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
-| live / factory | `SIGNAL` | `#40DCFF` | LIVE pill, factory, ok lamps |
-| review | `COLOR` | `#E85CC4` | PRManager costume, HUD legend |
+| live / factory | `SIGNAL` | `#40DCFF` | factory, ok lamps |
+| review | `COLOR` | `#E85CC4` | PRManager costume |
 | gate | `GATE` | `#FFBA48` | human gates, warnings |
 
 Never red-for-error or green-for-success in chrome. Failures go to the status
@@ -68,7 +68,7 @@ the FE. Close is a quiet `cut` (Delete also removes the member).
 
 ```
 ┌ Graph  View ────────────────────────────────────────────────┐
-│ MEGADESK  infinite canvas  LIVE  gate · factory · review     │
+│ MEGADESK  infinite canvas                                     │
 │ graph combo  save  capture  delete                           │
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │

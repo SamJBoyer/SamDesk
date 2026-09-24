@@ -14,9 +14,6 @@ from megadesk_contracts.chrome import (
     GRID_PRIMARY,
     HAIRLINE,
     INK,
-    LIVE,
-    LIVE_ACTIVE,
-    LIVE_HOVER,
     MUTED,
     NODE_BG,
     NODE_HOVER,
@@ -32,7 +29,6 @@ from engine.zoom import GRID_BASE, grid_spacing, snap_style
 
 log = logging.getLogger("megadesk.canvas")
 
-LIVE_BTN_THEME = "theme::live_btn"
 PANE_RAIL_THEME = "theme::pane_rail"
 PANE_TOGGLE_THEME = "theme::pane_toggle"
 _NODE_THEMES: dict[str, int | str] = {}
@@ -223,14 +219,6 @@ def apply_global_theme() -> None:
             dpg.add_theme_color(dpg.mvPlotCol_Line, SIGNAL, category=dpg.mvThemeCat_Plots)
 
     dpg.bind_theme(theme)
-
-    if not dpg.does_item_exist(LIVE_BTN_THEME):
-        with dpg.theme(tag=LIVE_BTN_THEME):
-            with dpg.theme_component(dpg.mvButton):
-                dpg.add_theme_color(dpg.mvThemeCol_Button, LIVE)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, LIVE_HOVER)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, LIVE_ACTIVE)
-                dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
 
     if not dpg.does_item_exist(PANE_RAIL_THEME):
         with dpg.theme(tag=PANE_RAIL_THEME):
