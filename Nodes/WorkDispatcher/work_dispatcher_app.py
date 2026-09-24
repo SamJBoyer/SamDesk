@@ -35,7 +35,7 @@ from megadesk_contracts.cables import (
     current_graph,
 )
 from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
-from megadesk_contracts.zoom import scaled_size
+from megadesk_contracts.zoom import scaled_size, snap_style
 
 DEFAULT_LABEL = LABEL_AGENT_READY
 
@@ -144,6 +144,7 @@ class WorkDispatcher:
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
+        self._host = ""
         self._layout = layout.LayoutScope()
         self._row_layouts: dict[int, layout.LayoutScope] = {}
         self._zoom = 1.0
@@ -172,6 +173,7 @@ class WorkDispatcher:
     ) -> None:
         """Fill the hosted node with the ticket board."""
         self._root_tag = tag_prefix
+        self._host = parent
         _ = width, height
 
         # Git carries the connection line and work carries the label, above
@@ -468,8 +470,42 @@ class WorkDispatcher:
         dpg.configure_item(tag, items=items)
         dpg.set_value(tag, self._label)
 
-    def _list_height(self) -> int:
-        return layout.well_height(min(self._max_depth, max(1, len(self._tickets))))
+    def _shown_rows(self) -> int:
+        return min(self._max_depth, max(1, len(self._tickets)))
+
+    def _well_px(self) -> int:
+        """Well height after zoom snapping, tall enough for the rows it shows."""
+        return layout.fitted_well_height(self._shown_rows(), self._zoom)
+
+    def _board_height(self) -> int:
+        """Content-window height that hugs the status row, the label, and the well.
+
+        The host window is created at ``DEFAULT_HEIGHT``, which reserves a full
+        well. The well is hidden while the queue is empty and otherwise only as
+        tall as the tickets on screen, so the unused band has to come back out
+        or the node is mostly empty.
+        """
+        zoom = self._zoom
+        row = layout.fitted_row_height(zoom)
+        gap = int(snap_style(layout.ITEM_SPACING[1] * zoom, layout.ITEM_SPACING[1]))
+        # The body group stays in the stack when the well is hidden, so both
+        # gaps are always there. The well's own height is added only when shown.
+        height = 2 * row + 2 * gap
+        if self._tickets:
+            height += self._well_px()
+        return height
+
+    def _fit_host(self) -> None:
+        host = self._host
+        if not host or not dpg.does_item_exist(host):
+            return
+        try:
+            kind = dpg.get_item_type(host)
+        except Exception:
+            return
+        if kind != "mvAppItemType::mvChildWindow":
+            return
+        dpg.configure_item(host, height=self._board_height())
 
     def _apply_layout(self) -> None:
         scroll = self._tag("ticket_scroll")
@@ -477,9 +513,10 @@ class WorkDispatcher:
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
-                height=scaled_size(self._list_height(), self._zoom),
+                height=self._well_px(),
                 show=bool(self._tickets),
             )
+        self._fit_host()
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
