@@ -27,6 +27,8 @@ GRID_PRIMARY = (42, 50, 70, 255)
 SIGNAL = (64, 220, 255, 255)
 COLOR = (232, 92, 196, 255)
 GATE = (255, 186, 72, 255)
+# WORK cables are purple so they read apart from cyan SIGNAL links.
+WORK = (176, 96, 255, 255)
 # WILDCARD is a trigger cable. It reuses GATE so the chrome stays three accents.
 WILDCARD = GATE
 
