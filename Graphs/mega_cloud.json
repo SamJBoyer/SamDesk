@@ -1,32 +1,13 @@
 {
   "members": {
-    "671df6ca-d46e-43b8-91a4-855e8a125aad": {
-      "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-      "type": "megadesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
-      "position": [
-        537.5939999999999,
-        -218.89400000000006
-      ],
-      "parameters": {
-        "ISSUE_LABEL": "agent-ready",
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 780.0,
-        "height": 160.0,
-        "node_name": "work_dispatcher"
-      }
-    },
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
       "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
       "type": "megadesk",
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1393.3335660999996,
-        -221.03394390000003
+        1195.8016453089672,
+        -251.59629833409937
       ],
       "parameters": {},
       "data": {
@@ -41,8 +22,8 @@
       "nickname": "git",
       "node_name": "git",
       "position": [
-        204.41781610000044,
-        -225.89209389999996
+        77.05042044402886,
+        -259.4143447708114
       ],
       "parameters": {
         "GIT_URL": "https://github.com/SamJBoyer/MegaDesk.git"
@@ -59,14 +40,54 @@
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
-        271.7664161000004,
-        -75.08979390000006
+        33.12646788069948,
+        -83.94754110812752
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 268.0,
         "height": 120.0,
         "node_name": "pulse"
+      }
+    },
+    "74050296-0b46-45b3-8717-dea0107ff55f": {
+      "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
+      "type": "megadesk",
+      "nickname": "auto_integrate",
+      "node_name": "auto_integrate",
+      "position": [
+        654.0477909398544,
+        20.056780504280933
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 520.0,
+        "height": 141.0,
+        "node_name": "auto_integrate"
+      }
+    },
+    "e0f25675-a99a-4bbb-837d-8f16b9b5523d": {
+      "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
+      "type": "megadesk",
+      "nickname": "work_dispatcher",
+      "node_name": "work_dispatcher",
+      "position": [
+        648.189376426916,
+        -264.9560675791144
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "work_dispatcher"
       }
     }
   },
@@ -78,7 +99,7 @@
         "role": "out"
       },
       "dst": {
-        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
         "name": "poll",
         "role": "in"
       },
@@ -91,7 +112,7 @@
         "role": "out"
       },
       "dst": {
-        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
         "name": "git",
         "role": "in"
       },
@@ -99,7 +120,20 @@
     },
     {
       "src": {
-        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "git",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
+        "name": "git",
+        "role": "in"
+      },
+      "kind": "git"
+    },
+    {
+      "src": {
+        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
         "name": "work",
         "role": "out"
       },

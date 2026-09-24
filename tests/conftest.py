@@ -48,6 +48,20 @@ _OPERATOR_REDIS_URL = (
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
 
 
+def pytest_collection_modifyitems(config, items) -> None:
+    """Run each canvas test in a forked child on POSIX.
+
+    Recreating a Dear PyGui viewport context in one process corrupts the heap
+    on Linux, and a later boot segfaults
+    (Docs/Bugs/canvas_context_recreate_segfault.md).
+    """
+    if not hasattr(os, "fork"):
+        return
+    for item in items:
+        if item.get_closest_marker("canvas") is not None:
+            item.add_marker(pytest.mark.forked)
+
+
 @pytest.fixture(autouse=True)
 def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
     """Point REDIS_URL at an unreachable port unless a fixture opts back in."""
