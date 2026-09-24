@@ -236,7 +236,40 @@ def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
     assert not manager.exists("cursor::7")
 
 
-def test_t7b_merge_closes_exactly_one_issue(fake_gh) -> None:
+def test_t7b_an_unscored_poll_does_not_bring_back_a_dismissed_row(
+    fake_gh, harness
+) -> None:
+    """Dismiss sticks across the window where GitHub nulls ``mergeable``."""
+    from pr_manager_app import _LIVE
+
+    fake_gh.add_merge_success(7, "t7-ticket", "https://github.com/acme/widgets/pull/7")
+    manager = connect_manager(harness)
+    harness.wait_for_widget(manager, "name::7")
+    manager.click("dismiss::7")
+    harness.pump(4)
+    assert not manager.exists("name::7")
+
+    pr = next(item for item in fake_gh.pull_requests if item.number == 7)
+    pr.mergeable = None
+    inst = _LIVE[manager.tag_prefix]
+    ok, issues, err, unscored = inst._fetch_merge_success("acme", "widgets")
+    assert ok and err is None
+    assert issues == []
+    assert unscored == [7]
+    inst._sync_rows(issues, unscored)
+    assert 7 in inst._dismissed
+
+    pr.mergeable = True
+    ok, issues, err, unscored = inst._fetch_merge_success("acme", "widgets")
+    assert ok and err is None and unscored == []
+    assert [issue.id for issue in issues] == [7]
+    inst._sync_rows(issues, unscored)
+    harness.pump(2)
+    assert not manager.exists("name::7"), "a dismissed PR returned after GitHub scored it"
+    assert 7 in inst._dismissed
+
+
+def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     """Merging into dev closes the linked issue. Dismiss does not.
 
     GitHub only honors ``Closes #N`` on the default branch. The lifecycle

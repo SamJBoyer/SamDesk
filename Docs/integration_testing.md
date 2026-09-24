@@ -209,8 +209,8 @@ the Canvas container is up.
 | T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
 | T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
 | T7 | Click dismiss. Row gone, GitHub PR still open, no issue closed | Local hide vs GUI teardown |
-| T7b | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch |
-| T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
+| T7b | Dismiss, then `mergeable` null, then mergeable again. Row stays gone | A recalculation clearing dismiss |
+| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch || T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
 | T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
 
@@ -221,7 +221,8 @@ the Canvas container is up.
 | H1 | The target-label dropdown offers the repo's own labels | A gate that can only ever watch its default |
 | H1c | An issue that loses the target label disappears on the next poll | Dead tickets staying on the board |
 | H2 | AutoIntegrate reads the PR branch off a conflicting pull (`mergeable: false`) and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
-| H2d | A clicked AutoIntegrate PR leaves the bar and stays gone on the next poll | Two agents sent at the same conflict |
+| H2d | A clicked AutoIntegrate PR stays on the board disarmed ("fixing") through the next poll, and leaves once GitHub stops listing it | Two agents sent at the same conflict |
+| H2e | After dispatch, `mergeable` null then `false` again keeps the PR on the board disarmed. `true` clears the stale mark and the row leaves | A recalculation looking like a resolved conflict |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
 | H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
