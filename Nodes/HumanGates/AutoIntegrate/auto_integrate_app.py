@@ -6,7 +6,9 @@ the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The
 pressed row stays on the board as *fixing* — pulsing, disabled — until GitHub
 stops listing the PR, so a later poll cannot dispatch it twice and the
-operator can see which conflicts are already in hand.
+operator can see which conflicts are already in hand. A null ``mergeable``
+is GitHub still calculating, not a resolved conflict, so that row stays
+fixing until the score lands.
 """
 
 from __future__ import annotations
@@ -132,7 +134,8 @@ class AutoIntegrate:
         self._current_repo_url = ""
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._rows: dict[int, GateRow] = {}
-        # Dispatched PRs. They stay on the board as "fixing" until GitHub drops them.
+        # Dispatched PRs. They stay on the board as "fixing" until GitHub
+        # drops them. A null mergeable does not drop them.
         self._stale: set[int] = set()
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
@@ -300,11 +303,18 @@ class AutoIntegrate:
         self._rows.pop(rid, None)
         self._row_layouts.pop(rid, None)
 
-    def _sync_rows(self, rows: list[GateRow]) -> None:
-        live_ids = {row.id for row in rows}
-        self._stale &= live_ids
+    def _sync_rows(
+        self, rows: list[GateRow], unscored: Optional[list[int]] = None
+    ) -> None:
+        conflict_ids = {row.id for row in rows}
+        pending = set(unscored or ())
+        # A null mergeable is GitHub rescoring, not a resolved conflict.
+        self._stale &= conflict_ids | pending
+        # Confirmed conflicts stay. A dispatched row also stays while that
+        # score is still pending. An unscored pull nobody sent leaves.
+        shown = conflict_ids | (self._stale & pending)
         for rid in list(self._rows):
-            if rid not in live_ids:
+            if rid not in shown:
                 self._drop_row(rid)
         for row in rows:
             self._ensure_row(row)
@@ -339,7 +349,7 @@ class AutoIntegrate:
                 continue
 
             owner, repo = parsed
-            ok, rows, err = self._fetch_rows(owner, repo)
+            ok, rows, err, unscored = self._fetch_rows(owner, repo)
             if not ok:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
@@ -347,20 +357,23 @@ class AutoIntegrate:
                 )
             else:
                 self._ui_queue.put(("conn", True))
-                self._ui_queue.put(("sync", rows))
+                self._ui_queue.put(("sync", rows, unscored))
 
             self._stop.wait(POLL_INTERVAL_SEC)
 
     def _fetch_rows(
         self, owner: str, repo: str
-    ) -> tuple[bool, list[GateRow], Optional[str]]:
+    ) -> tuple[bool, list[GateRow], Optional[str], list[int]]:
         ok, err = check_repo(owner, repo)
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
-        ok, prs, err = list_merge_prs(owner, repo, MERGE_CHECK_FAILURE)
+        unscored: list[int] = []
+        ok, prs, err = list_merge_prs(
+            owner, repo, MERGE_CHECK_FAILURE, unscored=unscored
+        )
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
         rows = [
             GateRow(
@@ -372,7 +385,7 @@ class AutoIntegrate:
             )
             for pr in prs
         ]
-        return True, rows, None
+        return True, rows, None, unscored
 
     # --- rendering ---
 
@@ -391,7 +404,8 @@ class AutoIntegrate:
             elif kind == "status":
                 self._set_status(msg[1], msg[2], msg[3])
             elif kind == "sync":
-                self._sync_rows(msg[1])
+                pending = msg[2] if len(msg) > 2 else None
+                self._sync_rows(msg[1], pending)
 
     def _set_status(
         self, text: str, color: tuple[int, int, int, int], detail: str = ""

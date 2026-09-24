@@ -27,8 +27,9 @@ ticket dispatches it and moves the GitHub issue from `agent-ready` to
 `in-progress`. Each poll is a snapshot, so an issue that lost the target
 label leaves the board. Clicking an AutoIntegrate ticket dispatches a fix and
 keeps that PR on the board as *fixing* (pulsing lamp, disarmed button) so the
-next poll cannot send a second agent at the same conflict; the row leaves when
-GitHub stops listing the PR, and comes back armed if it conflicts again.
+next poll cannot send a second agent at the same conflict. The mark stays
+while GitHub is still calculating `mergeable`. The row leaves when GitHub
+stops listing the PR, and comes back armed if it conflicts again.
 
 The GitHub reading half is shared code — `megadesk_contracts.human_gate` —
 because "which labels does this repo have", "which issues carry this one", and
@@ -62,4 +63,6 @@ AutoIntegrate learns the branch from the PR itself.
 PRManager both read GitHub's native `mergeable` field. The list endpoint
 leaves it null, so each open pull is fetched once. `false` is
 AutoIntegrate's queue; `true` is PRManager's. A pull GitHub has not scored
-yet stays off both until that field settles.
+yet stays off both until that field settles, and that gap does not clear a
+dismiss or a dispatched conflict. A failed read of the field is an error,
+not an empty queue.

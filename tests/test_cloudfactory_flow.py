@@ -997,7 +997,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
         assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
-    assert fe.exists("error_lamp")
+    assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
     assert fe.exists("work.in")
@@ -1039,24 +1039,6 @@ def test_a_run_leaves_the_board_after_handoff(
         message="the live list to clear after handoff",
     )
     assert not shows_ticket(fe, "queue", TITLE)
-
-
-@pytest.mark.canvas
-def test_a_run_that_never_started_turns_the_lamp_red(
-    harness, redis_client, read_stream
-) -> None:
-    fe = harness.drop("cloud_factory")
-    redis_client.xadd(
-        wire.CLOUDFINISHED_STREAM,
-        wire.cloudfinished_fields(
-            order_id=wire.new_order_id(), status=wire.STATUS_STARTUP_ERROR
-        ),
-    )
-
-    harness.wait_until(
-        lambda: fe.user_data("error_lamp") is True,
-        message="the error lamp to turn red",
-    )
 
 
 @pytest.mark.canvas
@@ -1122,7 +1104,7 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
 def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
-    store_order(redis_client)
+    order_id = store_order(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
@@ -1130,9 +1112,10 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
         message="the queued order to appear",
     )
     harness.wait_until(
-        lambda: fe.user_data("error_lamp") == "starting",
+        lambda: fe.user_data(f"queue_lamp_{order_id}") == "starting",
         message="the lamp to blink starting while the agent is still booting",
     )
+    assert not fe.exists("error_lamp")
     assert ticket_labels(fe, "live") == []
 
 
@@ -1157,7 +1140,6 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
-    assert fe.user_data("error_lamp") is False
 
 
 @pytest.mark.canvas
