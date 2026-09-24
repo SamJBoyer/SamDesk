@@ -201,11 +201,9 @@ class DisplayEngine:
             return
 
         to_delete: list[str] = []
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            member_id = member_id_from_hosted_tag(tag)
-            if member_id and member_id in self.model.members:
+        for raw in selected:
+            member_id = self._member_id_from_selection(raw)
+            if member_id:
                 to_delete.append(member_id)
 
         for member_id in to_delete:
@@ -522,11 +520,9 @@ class DisplayEngine:
         except Exception:
             selected = []
         member_id: Optional[str] = None
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            parsed = member_id_from_hosted_tag(tag)
-            if parsed and parsed in self.model.members:
+        for raw in selected:
+            parsed = self._member_id_from_selection(raw)
+            if parsed:
                 member_id = parsed
                 break
         if member_id == self._selected_member_id:
@@ -537,6 +533,21 @@ class DisplayEngine:
         member = self.model.members[member_id]
         backends = tuple(member.spec.backends or ())
         self.on_member_selected(member.name, backends)
+
+    def _member_id_from_selection(self, raw) -> Optional[str]:
+        """Map a node-editor selection to a hosted member.
+
+        ``get_selected_nodes`` returns the numeric item id. Hosted nodes are
+        addressed by their ``megadesk::`` alias, so the id has to be resolved
+        before it can open that node's log.
+        """
+        tag = self._item_alias(raw)
+        if tag == REF_NODE:
+            return None
+        member_id = member_id_from_hosted_tag(tag)
+        if member_id and member_id in self.model.members:
+            return member_id
+        return None
 
     def notify_member_clicked(self, member_id: str) -> None:
         """Show logs for a canvas member (same path as a node_editor selection)."""

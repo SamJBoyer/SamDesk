@@ -149,10 +149,58 @@ def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> No
 
     driver = panel_harness.drop("work_dispatcher")
     hosted = f"megadesk::{driver.member_id}"
-    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [hosted])
+    # Dear PyGui reports the numeric item id, not the megadesk:: alias.
+    node_id = dpg.get_alias_id(hosted)
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(2)
 
     assert marker in str(dpg.get_value(PROCESS_LOG) or "")
+    assert _alias(dpg.get_value(TABS)) == TAB_LOGS
+
+
+def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) -> None:
+    """The running listbox highlights its first row without a click.
+
+    That default must not replace the log for the node selected on the board.
+    """
+    import supervisor.panel as panel_mod
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    marker = "dispatcher-not-factory"
+    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text("factory-log\n", encoding="utf-8")
+
+    driver = panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    dpg.configure_item(
+        "supervisor_panel_window::running",
+        items=panel._running_labels,
+    )
+    assert dpg.get_value("supervisor_panel_window::running") == panel._running_labels[0]
+
+    monkeypatch.setattr(panel_mod, "_STATUS_POLL_S", 0)
+    monkeypatch.setattr(panel.client, "redis_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "list_running", lambda: [dict(running)])
+
+    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(2)
+
+    text = str(dpg.get_value(PROCESS_LOG) or "")
+    assert marker in text
+    assert "factory-log" not in text
     assert _alias(dpg.get_value(TABS)) == TAB_LOGS
 
 

@@ -108,10 +108,33 @@ class SupervisorPanel:
             return f"(no log for {endpoint}: {exc})"
         return self._tail_file(path)
 
+    def _running_by_uid(self, uid: str) -> Optional[dict[str, str]]:
+        for entry in self._running:
+            if entry.get("unique_id") == uid:
+                return entry
+        return None
+
+    def _show_entry_log(self, entry: dict[str, str]) -> None:
+        path = (entry.get("log_path") or "").strip()
+        if path:
+            self._set_process_log(self._tail_file(path))
+            return
+        endpoint = (entry.get("node_endpoint") or "").strip()
+        if endpoint:
+            self._set_process_log(self._session_log_text(endpoint))
+            return
+        self._set_process_log("(no log_path)")
+
     def _refresh_process_log(self) -> None:
-        entry = self._selected_running_entry()
-        if entry:
-            self._set_process_log(self._tail_file(entry.get("log_path") or ""))
+        # The running listbox defaults to its first row. That is not a click,
+        # and it must not cover the node the operator just selected.
+        entry = None
+        if self._selected_running_uid:
+            entry = self._running_by_uid(self._selected_running_uid)
+        elif not self._log_endpoint:
+            entry = self._selected_running_entry()
+        if entry is not None:
+            self._show_entry_log(entry)
             return
         if self._log_endpoint:
             self._set_process_log(self._session_log_text(self._log_endpoint))
@@ -353,7 +376,9 @@ class SupervisorPanel:
         for entry, entry_label in zip(self._running, self._running_labels):
             if entry_label == label:
                 self._selected_running_uid = entry.get("unique_id")
+                self._log_endpoint = (entry.get("node_endpoint") or "").strip() or None
                 self._refresh_process_log()
+                self._focus_logs_tab()
                 return
 
     def _selected_catalog_name(self) -> Optional[str]:
