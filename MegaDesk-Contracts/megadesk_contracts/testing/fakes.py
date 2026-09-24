@@ -250,6 +250,7 @@ class FakeGh:
         *,
         query: Optional[Mapping[str, Any]] = None,
         body: Any = None,
+        **_extra: Any,
     ) -> tuple[bool, Any, str]:
         method = (method or "GET").upper()
         query = dict(query or {})

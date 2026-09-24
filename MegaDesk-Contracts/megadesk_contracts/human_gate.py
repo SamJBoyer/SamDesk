@@ -21,6 +21,7 @@ means patching ``megadesk_contracts.human_gate.github_request`` is enough.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -28,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Sequence
 from urllib.parse import urlparse
 
 from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
@@ -56,6 +57,16 @@ _HTML_IMAGE = re.compile(
     r"<img\b[^>]*\bsrc=['\"](https?://[^'\"]+)['\"]",
     re.IGNORECASE,
 )
+# Private-repo screenshots. The web URL 404s without a browser session;
+# the HTML issue body rewrites it onto this host with a short-lived JWT.
+_USER_ATTACHMENT = re.compile(
+    r"^https?://(?:www\.)?github\.com/user-attachments/assets/"
+    r"([A-Za-z0-9-]+)(?:[/?].*)?$",
+    re.IGNORECASE,
+)
+_PRIVATE_IMAGE_HOST = "private-user-images.githubusercontent.com"
+ISSUE_HTML_ACCEPT = "application/vnd.github.html+json"
+MAX_PROMPT_IMAGE_BYTES = 8 * 1024 * 1024
 
 _SUCCESS_STATES = frozenset({"SUCCESS"})
 _FAILURE_STATES = frozenset({"FAILURE", "ERROR", "TIMED_OUT"})
@@ -76,8 +87,10 @@ __all__ = [
     "MERGE_CHECK_FAILURE",
     "MERGE_CHECK_SUCCESS",
     "check_repo",
+    "IssuePicture",
     "extract_issue_pictures",
     "github_request",
+    "resolve_issue_pictures",
     "list_labeled_issues",
     "list_merge_prs",
     "list_repo_labels",
@@ -87,6 +100,19 @@ __all__ = [
     "relabel_issue",
     "resolve_github_token",
 ]
+
+
+@dataclass(frozen=True)
+class IssuePicture:
+    """One screenshot safe to attach to an agent prompt.
+
+    ``url`` is a picture Cursor can fetch itself. ``data`` is bytes we already
+    downloaded, for a private GitHub attachment whose web URL returns 404.
+    """
+
+    url: str = ""
+    data: bytes = b""
+    mime_type: str = ""
 
 
 @dataclass
@@ -122,6 +148,7 @@ def github_request(
     *,
     query: Optional[Mapping[str, Any]] = None,
     body: Any = None,
+    accept: str = "",
 ) -> tuple[bool, Any, str]:
     """One GitHub REST call. ``(ok, parsed_json, error)``; never raises.
 
@@ -146,7 +173,7 @@ def github_request(
             url = f"{url}?{encoded}"
 
     headers = {
-        "Accept": "application/vnd.github+json",
+        "Accept": (accept or "").strip() or "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
         "User-Agent": "MegaDesk",
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
@@ -233,6 +260,162 @@ def extract_issue_pictures(body: str) -> list[str]:
         seen.add(url)
         out.append(url)
     return out
+
+
+def resolve_issue_pictures(
+    urls: Sequence[str],
+    *,
+    repo_url: str = "",
+    issue: str = "",
+    api: Optional[GitHubRequest] = None,
+    download: Optional[Callable[[str], tuple[bytes, str]]] = None,
+) -> tuple[list[IssuePicture], list[str]]:
+    """Pictures Cursor can accept, and the URLs that were left off.
+
+    A normal ``https`` URL is passed through. ``github.com/user-attachments``
+    on a private repo 404s for Cursor's fetcher and for a token presented to
+    that same URL — GitHub only serves it to a browser session. The issue's
+    HTML body rewrites the image onto a short-lived signed
+    ``private-user-images`` URL; those bytes are inlined. A private attachment
+    we cannot download is omitted so ``agent.send`` is not rejected with
+    ``Image URL returned status 404``.
+    """
+    fetcher = download or download_image
+    ordered = [str(url).strip() for url in urls if str(url).strip()]
+    classified = [(url, _attachment_asset_id(url)) for url in ordered]
+    html_ok = False
+    rendered = ""
+    if any(asset for _url, asset in classified):
+        parsed = parse_github_repo(repo_url)
+        number = _issue_number(issue)
+        if parsed and number:
+            owner, repo = parsed
+            html_ok, rendered, _err = fetch_issue_body_html(
+                owner, repo, number, api=api
+            )
+    images: list[IssuePicture] = []
+    dropped: list[str] = []
+    for url, asset in classified:
+        if not asset:
+            images.append(IssuePicture(url=url))
+            continue
+        signed = signed_attachment_url(rendered, asset) if html_ok else ""
+        if signed:
+            try:
+                data, mime = fetcher(signed)
+            except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+                dropped.append(url)
+                continue
+            if not data:
+                dropped.append(url)
+                continue
+            images.append(IssuePicture(data=data, mime_type=mime))
+            continue
+        if html_ok and _public_attachment_src(rendered, asset):
+            images.append(IssuePicture(url=url))
+            continue
+        dropped.append(url)
+    return images, dropped
+
+
+def fetch_issue_body_html(
+    owner: str,
+    repo: str,
+    number: str,
+    *,
+    api: Optional[GitHubRequest] = None,
+) -> tuple[bool, str, str]:
+    """``(ok, body_html, error)``. HTML is what rewrites private attachments."""
+    client = _client(api)
+    ok, payload, err = client(
+        "GET",
+        _api_path("repos", owner, repo, "issues", number),
+        accept=ISSUE_HTML_ACCEPT,
+    )
+    if not ok or not isinstance(payload, dict):
+        return False, "", err or "Issue HTML unavailable"
+    return True, str(payload.get("body_html") or ""), ""
+
+
+def signed_attachment_url(body_html: str, asset_id: str) -> str:
+    """Signed ``private-user-images`` URL for this asset, or ``""``."""
+    if not asset_id:
+        return ""
+    text = html.unescape(body_html or "")
+    for match in _HTML_IMAGE.finditer(text):
+        src = html.unescape(match.group(1).strip())
+        parsed = urlparse(src)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host != _PRIVATE_IMAGE_HOST:
+            continue
+        if asset_id not in (parsed.path or ""):
+            continue
+        return src
+    return ""
+
+
+def download_image(url: str) -> tuple[bytes, str]:
+    """Bytes and mime type for a signed private-user-images URL.
+
+    Refuses every other host. The signed URL already carries its JWT, so
+    this request sends no GitHub token.
+    """
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or host != _PRIVATE_IMAGE_HOST
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError("refusing image host")
+    request = urllib.request.Request(url, headers={"User-Agent": "MegaDesk"})
+    with urllib.request.urlopen(request, timeout=GH_TIMEOUT_SEC) as response:
+        header = response.headers.get("Content-Type") or ""
+        length = response.headers.get("Content-Length") or ""
+        if length.isdigit() and int(length) > MAX_PROMPT_IMAGE_BYTES:
+            raise ValueError("image too large")
+        data = response.read(MAX_PROMPT_IMAGE_BYTES + 1)
+    if len(data) > MAX_PROMPT_IMAGE_BYTES:
+        raise ValueError("image too large")
+    return data, _image_mime(header, data)
+
+
+def _public_attachment_src(body_html: str, asset_id: str) -> bool:
+    """True when the rendered ``<img>`` still points at the public asset URL."""
+    text = html.unescape(body_html or "")
+    needle = f"github.com/user-attachments/assets/{asset_id}"
+    for match in _HTML_IMAGE.finditer(text):
+        src = html.unescape(match.group(1).strip())
+        host = (urlparse(src).hostname or "").lower()
+        if host in ("github.com", "www.github.com") and needle in src:
+            return True
+    return False
+
+
+def _attachment_asset_id(url: str) -> str:
+    match = _USER_ATTACHMENT.match((url or "").strip())
+    return match.group(1) if match else ""
+
+
+def _issue_number(issue: str) -> str:
+    text = (issue or "").strip().lstrip("#")
+    return text if text.isdigit() else ""
+
+
+def _image_mime(header: str, data: bytes) -> str:
+    mime = (header or "").split(";", 1)[0].strip().lower()
+    if mime.startswith("image/"):
+        return mime
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise ValueError(f"not an image ({mime or 'unknown'})")
 
 
 def check_repo(

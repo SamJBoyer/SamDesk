@@ -237,3 +237,129 @@ def test_list_merge_prs_prefers_merge_check_over_native_mergeable() -> None:
         method == "GET" and path.endswith("/pulls/12")
         for method, path, _query, _body in gh.calls
     )
+
+
+_ASSET = "08d5d85a-b329-47c0-b725-f90ab78835e6"
+_ATTACHMENT = f"https://github.com/user-attachments/assets/{_ASSET}"
+_SIGNED = (
+    "https://private-user-images.githubusercontent.com/1/"
+    f"{_ASSET}.png?jwt=abc&sig=def"
+)
+
+
+def test_resolve_issue_pictures_inlines_private_attachment() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    html = (
+        '<p><img src="https://private-user-images.githubusercontent.com/1/'
+        f'{_ASSET}.png?jwt=abc&amp;sig=def" alt="Image"></p>'
+    )
+    seen: dict[str, str] = {}
+
+    def api(method, path, **kwargs):
+        seen["accept"] = kwargs.get("accept", "")
+        seen["path"] = path
+        return True, {"body_html": html}, ""
+
+    def download(url):
+        seen["download"] = url
+        return b"\x89PNG\r\n\x1a\n", "image/png"
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT, "https://example.com/plain.png"],
+        repo_url="https://github.com/acme/widgets",
+        issue="145",
+        api=api,
+        download=download,
+    )
+    assert dropped == []
+    assert seen["accept"] == "application/vnd.github.html+json"
+    assert seen["path"].endswith("/issues/145")
+    assert seen["download"] == _SIGNED
+    assert images[0].data.startswith(b"\x89PNG")
+    assert images[0].mime_type == "image/png"
+    assert images[0].url == ""
+    assert images[1].url == "https://example.com/plain.png"
+    assert images[1].data == b""
+
+
+def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    html = f'<img src="{_ATTACHMENT}">'
+
+    def api(method, path, **kwargs):
+        return True, {"body_html": html}, ""
+
+    def download(url):
+        raise AssertionError(url)
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT],
+        repo_url="https://github.com/acme/widgets",
+        issue="#145",
+        api=api,
+        download=download,
+    )
+    assert dropped == []
+    assert images[0].url == _ATTACHMENT
+    assert images[0].data == b""
+
+
+def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
+    from megadesk_contracts.human_gate import resolve_issue_pictures
+
+    def api(method, path, **kwargs):
+        return False, None, "HTTP 404: Not Found"
+
+    images, dropped = resolve_issue_pictures(
+        [_ATTACHMENT, "https://example.com/plain.png"],
+        repo_url="https://github.com/acme/widgets",
+        issue="145",
+        api=api,
+        download=lambda url: (_ for _ in ()).throw(AssertionError(url)),
+    )
+    assert len(images) == 1
+    assert images[0].url == "https://example.com/plain.png"
+    assert images[0].data == b""
+    assert dropped == [_ATTACHMENT]
+
+
+def test_download_image_refuses_the_web_attachment_url() -> None:
+    import pytest
+    from megadesk_contracts.human_gate import download_image
+
+    with pytest.raises(ValueError, match="refusing"):
+        download_image(_ATTACHMENT)
+
+
+def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
+    from megadesk_contracts.human_gate import download_image
+
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    captured: dict[str, str] = {}
+
+    class _Response:
+        headers = {"Content-Type": "image/png", "Content-Length": "8"}
+
+        def read(self, _n):
+            return b"\x89PNG\r\n\x1a\n"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    def fake_urlopen(request, timeout=None):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured["url"] = request.full_url
+        captured["auth"] = headers.get("authorization", "")
+        return _Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    data, mime = download_image(_SIGNED)
+    assert data.startswith(b"\x89PNG")
+    assert mime == "image/png"
+    assert captured["auth"] == ""
+    assert captured["url"].startswith("https://private-user-images.githubusercontent.com/")

@@ -40,6 +40,7 @@ from megadesk_contracts import (
     repo_name_from_url,
 )
 from megadesk_contracts.factory import prompt_payload
+from megadesk_contracts.human_gate import resolve_issue_pictures
 from megadesk_contracts.wire._fields import parse_pictures
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire.factory import normalize_status
@@ -266,6 +267,14 @@ class CursorCloudFactory:
         pictures = parse_pictures(order.get("pictures"))
 
         url, name = canonical_github_repo(repo_url)
+        if pictures:
+            pictures, dropped = resolve_issue_pictures(
+                pictures,
+                repo_url=url,
+                issue=str(order.get("issue") or ""),
+            )
+            for raw in dropped:
+                log.warning("Omitting picture Cursor cannot fetch: %s", raw)
         machine = str(order.get("machine") or "").strip()
         CloudAgentOptions = self._options_cls()
         options = cloud_launch_options(
@@ -305,7 +314,7 @@ class CursorCloudFactory:
         instructions: str,
         title: str,
         repo_url: str = "",
-        pictures: Optional[list[str]] = None,
+        pictures: Optional[list[Any]] = None,
     ) -> RunHandle:
         client = await self._ensure_client()
         if repo_url:

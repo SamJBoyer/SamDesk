@@ -117,6 +117,26 @@ def test_prompt_payload_stays_a_string_without_pictures() -> None:
     assert prompt_payload("do the work") == "do the work"
 
 
+def test_prompt_payload_inlines_picture_bytes() -> None:
+    from megadesk_contracts.factory import prompt_payload
+    from megadesk_contracts.human_gate import IssuePicture
+
+    payload = prompt_payload(
+        "look",
+        [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")],
+    )
+    if isinstance(payload, dict):
+        image = payload["images"][0]
+        assert "url" not in image
+        assert image["mime_type"] == "image/png"
+        assert image["data"]
+    else:
+        image = payload.images[0]
+        assert not getattr(image, "url", None)
+        assert getattr(image, "mime_type", "") == "image/png"
+        assert getattr(image, "data", "")
+
+
 def test_pictures_round_trip_on_a_work_hash() -> None:
     from megadesk_contracts.human_gate import extract_issue_pictures
 

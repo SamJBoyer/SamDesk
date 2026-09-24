@@ -794,7 +794,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     from megadesk_contracts import RunHandle
 
     sent: list[object] = []
-    shot = "https://github.com/user-attachments/assets/cloud-shot"
+    shot = "https://example.com/cloud-shot.png"
 
     class _Agent:
         agent_id = "bc-pics01"
@@ -843,6 +843,92 @@ def test_launch_attaches_order_pictures_to_the_prompt(
         images = getattr(payload, "images", None) or []
     assert "Reference images are attached" in str(text)
     assert any(shot in str(item) for item in images)
+
+
+def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    import CloudFactoryManager.runtime as runtime_module
+    from CloudFactoryManager.runtime import CursorCloudFactory
+    from megadesk_contracts import RunHandle
+    from megadesk_contracts.human_gate import IssuePicture
+
+    sent: list[object] = []
+    private = "https://github.com/user-attachments/assets/deadbeef"
+
+    class _Agent:
+        agent_id = "bc-pics02"
+
+        async def send(self, payload):
+            sent.append(payload)
+            return SimpleNamespace(id="run-2")
+
+    class _Agents:
+        async def create(self, **kwargs):
+            return _Agent()
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+
+    def inline(urls, **kwargs):
+        return [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")], []
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", inline)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle == RunHandle(run_key="bc-pics02", run_id="run-2")
+    payload = sent[-1]
+    images = (
+        payload.get("images")
+        if isinstance(payload, dict)
+        else getattr(payload, "images", None)
+    )
+    assert images
+    blob = str(images[0])
+    assert private not in blob
+    assert "89PNG" in blob or getattr(images[0], "data", "") or (
+        isinstance(images[0], dict) and images[0].get("data")
+    )
+
+    def omit(urls, **kwargs):
+        return [], list(urls)
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", omit)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle.run_key == "bc-pics02"
+    assert isinstance(sent[-1], str)
 
 
 # --- the frontend ----------------------------------------------------------

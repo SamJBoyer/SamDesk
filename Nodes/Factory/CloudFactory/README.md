@@ -87,6 +87,15 @@ a second pull request.
 fastest way to check the key works. `python -m CloudFactoryManager runs` prints the
 registry, which is what the FE renders.
 
+A launch that fails with `[validation_error] Image 1: Image URL returned status 404`
+is a private-repo screenshot. Issue bodies store those at
+`github.com/user-attachments/assets/…`, and that URL 404s unless the request
+is a logged-in browser — Cursor's fetcher is not, and neither is a token sent
+at that same URL. CloudFactory loads the issue HTML
+(`application/vnd.github.html+json`), downloads the short-lived signed
+`private-user-images` URL, and sends the bytes inline. If that download fails
+the picture is left off the prompt and the order still starts.
+
 A launch that fails with `[validation_error] Failed to verify existence of branch
 '<ref>'` is almost never about the ref. Cursor says the same thing for every
 branch, including the repository's real default, when the repo is not connected
