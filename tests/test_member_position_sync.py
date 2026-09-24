@@ -13,6 +13,9 @@ def _member(position=(0.0, 0.0), tag="megadesk::m-1"):
         position=list(position),
         _node_tag=tag,
         hosted_tag=lambda t=tag: t,
+        member_id="m-1",
+        width=160.0,
+        height=120.0,
     )
 
 
@@ -58,6 +61,25 @@ def test_sliding_display_is_treated_as_a_live_drag(monkeypatch):
 
     engine.apply_member_view.assert_not_called()
     assert member.position == [80.0, 40.0]
+
+
+def test_idle_move_magnetizes_to_a_neighbor(monkeypatch):
+    display = (100.4, 40.6)
+    engine = _engine(monkeypatch, display=display, active=False, mouse_down=False)
+    member = _member()
+    peer = SimpleNamespace(
+        member_id="m-2",
+        position=[108.0, 200.0],
+        width=160.0,
+        height=120.0,
+    )
+    engine.model = SimpleNamespace(members={"m-1": member, "m-2": peer})
+    engine._last_node_display[member._node_tag] = display
+
+    engine._sync_member_world_position(member)
+
+    engine.apply_member_view.assert_called_once_with(member)
+    assert member.position == [108.0, 41.0]
 
 
 def test_idle_move_snaps_and_applies(monkeypatch):

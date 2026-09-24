@@ -2,6 +2,7 @@
 
 from megadesk_contracts.zoom import (  # noqa: F401
     GRID_BASE,
+    NODE_MAGNET_PX,
     ZOOM_FACTOR,
     ZOOM_MAX,
     ZOOM_MIN,
@@ -14,6 +15,7 @@ from megadesk_contracts.zoom import (  # noqa: F401
     screen_to_grid,
     scaled_size,
     scaled_span,
+    snap_origin_to_peers,
     snap_point_to_unit,
     snap_px,
     snap_style,

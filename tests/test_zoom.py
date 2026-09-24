@@ -11,6 +11,7 @@ from megadesk_contracts.zoom import (
     screen_to_grid,
     scaled_size,
     scaled_span,
+    snap_origin_to_peers,
     snap_point_to_unit,
     snap_px,
     snap_style,
@@ -150,6 +151,63 @@ def test_unit_step_grows_as_zoom_shrinks() -> None:
     snapped = snap_point_to_unit((13.4, 8.2), 0.4)
     assert snapped[0] == snap_to_unit(13.4, 0.4)
     assert snapped[1] == snap_to_unit(8.2, 0.4)
+
+
+def test_peer_snap_aligns_each_axis_independently() -> None:
+    snapped = snap_origin_to_peers(
+        (108.0, 40.4), (160, 120), [(100.0, 200.0, 160, 120)], 1.0
+    )
+    assert snapped == [100.0, 40.0]
+
+
+def test_peer_snap_aligns_right_and_bottom_edges() -> None:
+    snapped = snap_origin_to_peers(
+        (146.0, 26.0), (40, 20), [(100.0, 0.0, 80, 40)], 1.0
+    )
+    assert snapped == [140.0, 20.0]
+
+
+def test_peer_snap_aligns_centers() -> None:
+    snapped = snap_origin_to_peers(
+        (44.0, 44.0), (10, 10), [(40.0, 0.0, 20, 100)], 1.0
+    )
+    assert snapped == [45.0, 45.0]
+
+
+def test_peer_snap_abuts_a_neighbor() -> None:
+    snapped = snap_origin_to_peers(
+        (147.0, 76.0), (30, 10), [(100.0, 0.0, 40, 80)], 1.0
+    )
+    assert snapped == [140.0, 80.0]
+
+
+def test_peer_snap_picks_the_nearest_guide() -> None:
+    snapped = snap_origin_to_peers(
+        (20.0, 0.4),
+        (10, 10),
+        [(0.0, 100.0, 10, 10), (24.0, 100.0, 10, 10)],
+        1.0,
+    )
+    assert snapped[0] == 24.0
+    assert snapped[1] == snap_to_unit(0.4, 1.0)
+
+
+def test_peer_snap_falls_back_to_the_unit_grid_when_far() -> None:
+    origin = (13.4, 8.6)
+    peers = [(200.0, 200.0, 40, 20)]
+    assert snap_origin_to_peers(origin, (40, 20), peers, 1.0) == snap_point_to_unit(
+        origin, 1.0
+    )
+    assert snap_origin_to_peers(origin, (40, 20), [], 1.0) == snap_point_to_unit(
+        origin, 1.0
+    )
+
+
+def test_peer_snap_radius_is_in_screen_pixels() -> None:
+    near = snap_origin_to_peers((103.0, 0.0), (10, 10), [(100.0, 50.0, 10, 10)], 2.0)
+    far = snap_origin_to_peers((105.0, 0.2), (10, 10), [(100.0, 50.0, 10, 10)], 2.0)
+    assert near[0] == 100.0
+    assert far[0] == snap_to_unit(105.0, 2.0)
 
 
 def test_theme_style_snaps_to_pixels() -> None:

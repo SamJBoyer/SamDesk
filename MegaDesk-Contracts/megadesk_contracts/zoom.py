@@ -2,7 +2,8 @@
 
 World positions stay zoom-independent. The canvas maps them through
 ``zoom`` + ``pan``, then pixel-snaps edges so repeated wheel notches cannot
-drift nodes into each other. The visible grid coarsens (1-2-5 / binary
+drift nodes into each other. A released node magnetizes each axis to a
+nearby peer edge or center. The visible grid coarsens (1-2-5 / binary
 steps) as you zoom out so cells stay readable.
 """
 
@@ -15,6 +16,8 @@ ZOOM_MAX = 2.5
 ZOOM_FACTOR = 1.1
 # On-screen grid at 100% zoom; matches ``mvNodeStyleVar_GridSpacing``.
 GRID_BASE = 28.0
+# Screen-pixel radius where a released node sticks to a neighbor guide.
+NODE_MAGNET_PX = 8.0
 _GRID_ZOOM_IN = 2.0
 _GRID_ZOOM_OUT = 0.75
 _GRID_SPACING_MAX = 224
@@ -83,6 +86,70 @@ def snap_to_unit(value: float, zoom: float, base: float = 1.0) -> float:
 
 def snap_point_to_unit(pos, zoom: float, base: float = 1.0) -> list[float]:
     return [snap_to_unit(pos[0], zoom, base), snap_to_unit(pos[1], zoom, base)]
+
+
+def _axis_guides(origin: float, size: float) -> tuple[float, float, float]:
+    """Start, end, and center of one rect edge in world units."""
+    end = origin + size
+    return (origin, end, (origin + end) * 0.5)
+
+
+def _magnet_axis(origin: float, size: float, peers, threshold: float) -> float | None:
+    """Shift ``origin`` onto the closest peer guide within ``threshold``, if any.
+
+    Guides pair start-to-start, end-to-end, and center-to-center so nodes line
+    up, plus start-to-end so an edge can sit flush against a neighbor.
+    """
+    guides = _axis_guides(origin, size)
+    best_delta: float | None = None
+    best_dist: float | None = None
+    for peer_origin, peer_size in peers:
+        targets = _axis_guides(float(peer_origin), float(peer_size))
+        pairs = (
+            (guides[0], targets[0]),
+            (guides[1], targets[1]),
+            (guides[2], targets[2]),
+            (guides[0], targets[1]),
+            (guides[1], targets[0]),
+        )
+        for guide, target in pairs:
+            delta = target - guide
+            dist = abs(delta)
+            if dist > threshold:
+                continue
+            if best_dist is None or dist < best_dist:
+                best_delta = delta
+                best_dist = dist
+    if best_delta is None:
+        return None
+    return origin + best_delta
+
+
+def snap_origin_to_peers(
+    origin,
+    size,
+    peers,
+    zoom: float,
+    magnet_px: float = NODE_MAGNET_PX,
+) -> list[float]:
+    """Align a rect origin to nearby peers, one axis at a time.
+
+    ``peers`` are ``(x, y, width, height)`` in the same world space as
+    ``origin``. Each axis sticks to the closest matching edge or center, or
+    sits flush against a neighbor edge, within ``magnet_px`` screen pixels.
+    An axis with no peer in range falls back to :func:`snap_to_unit`.
+    """
+    threshold = float(magnet_px) / max(float(zoom), 1e-6)
+    peer_rects = tuple(peers)
+    x_peers = ((float(peer[0]), float(peer[2])) for peer in peer_rects)
+    y_peers = ((float(peer[1]), float(peer[3])) for peer in peer_rects)
+    x = _magnet_axis(float(origin[0]), float(size[0]), x_peers, threshold)
+    y = _magnet_axis(float(origin[1]), float(size[1]), y_peers, threshold)
+    if x is None:
+        x = snap_to_unit(float(origin[0]), zoom)
+    if y is None:
+        y = snap_to_unit(float(origin[1]), zoom)
+    return [x, y]
 
 
 def world_to_display(pos, zoom: float, pan=(0.0, 0.0)) -> list[float]:

@@ -41,6 +41,7 @@ from engine.zoom import (
     pan_after_zoom,
     scaled_span,
     screen_to_grid,
+    snap_origin_to_peers,
     snap_point_to_unit,
     world_to_display,
     zoom_after_wheel,
@@ -948,6 +949,29 @@ class DisplayEngine:
         except Exception:
             return False
 
+    def _peer_rects(self, member: MegaDeskMember) -> list[tuple[float, float, float, float]]:
+        """World rects of the other hosted nodes, for release-time alignment."""
+        members = getattr(self.model, "members", None)
+        if not isinstance(members, dict):
+            return []
+        moving_id = getattr(member, "member_id", None)
+        rects: list[tuple[float, float, float, float]] = []
+        for other in members.values():
+            if other is member or getattr(other, "member_id", None) == moving_id:
+                continue
+            pos = getattr(other, "position", None)
+            if pos is None or len(pos) < 2:
+                continue
+            rects.append(
+                (
+                    float(pos[0]),
+                    float(pos[1]),
+                    float(other.width),
+                    float(other.height),
+                )
+            )
+        return rects
+
     def _sync_member_world_position(self, member: MegaDeskMember) -> None:
         """Write a user drag back into world units; snap once the node is idle."""
         tag = member._node_tag or member.hosted_tag()
@@ -968,7 +992,12 @@ class DisplayEngine:
         if moved:
             world = display_to_world(display, self.zoom, self.pan)
             if not dragging:
-                world = snap_point_to_unit(world, self.zoom)
+                world = snap_origin_to_peers(
+                    world,
+                    (float(member.width), float(member.height)),
+                    self._peer_rects(member),
+                    self.zoom,
+                )
             member.position[0] = world[0]
             member.position[1] = world[1]
         if moved and not dragging:
