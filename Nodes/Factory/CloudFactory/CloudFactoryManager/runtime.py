@@ -168,7 +168,11 @@ _LISTING_UNSUPPORTED = object()
 
 
 def cloud_launch_options(
-    *, repo_url: str, auto_pr: bool = True, ref: str = ""
+    *,
+    repo_url: str,
+    auto_pr: bool = True,
+    ref: str = "",
+    machine: str = "",
 ) -> dict[str, Any]:
     """Kwargs for ``CloudAgentOptions``. ``repos`` must be ``{url, ...}`` mappings.
 
@@ -184,19 +188,35 @@ def cloud_launch_options(
     ``CURSOR_API_KEY``. The runtime asks Cursor which repos it can see
     *before* ``agents.create``, so that case fails as a GitHub-app problem
     rather than a missing branch.
+
+    ``machine`` sets ``env.type`` to ``machine`` so tool calls run on that
+    self-hosted worker. Omit it for a Cursor-hosted VM.
     """
     url, _name = canonical_github_repo(repo_url)
     repo: dict[str, Any] = {
         "url": url,
         "startingRef": str(ref).strip() or DEFAULT_REF,
     }
-    return {
+    options: dict[str, Any] = {
         "repos": [repo],
         # Unattended runs must not page a human, and a run with no PR is a
         # branch nobody will ever find again.
         "auto_create_pr": bool(auto_pr),
         "skip_reviewer_request": True,
     }
+    # A named machine routes tool calls onto a self-hosted worker. Cursor
+    # still runs the agent loop, so the id stays ``bc-`` and the PR path
+    # is the same. Empty means a Cursor-hosted VM.
+    name = str(machine).strip()
+    if name:
+        try:
+            from cursor_sdk import CloudEnvironment
+        except ImportError as exc:
+            raise AgentStartupError(
+                "cursor-sdk is not installed in this environment"
+            ) from exc
+        options["env"] = CloudEnvironment(type="machine", name=name)
+    return options
 
 
 def _first_attr(obj: Any, *names: str) -> str:
@@ -246,18 +266,20 @@ class CursorCloudFactory:
         pictures = parse_pictures(order.get("pictures"))
 
         url, name = canonical_github_repo(repo_url)
+        machine = str(order.get("machine") or "").strip()
         CloudAgentOptions = self._options_cls()
         options = cloud_launch_options(
-            repo_url=url, auto_pr=auto_pr, ref=ref
+            repo_url=url, auto_pr=auto_pr, ref=ref, machine=machine
         )
 
         chosen = str(order.get("model") or self.model).strip() or DEFAULT_MODEL
         log.info(
-            "Launching cloud agent model=%s name=%s url=%s ref=%s",
+            "Launching cloud agent model=%s name=%s url=%s ref=%s%s",
             chosen,
             name,
             url,
             options["repos"][0]["startingRef"],
+            f" machine={machine}" if machine else "",
         )
         try:
             return self._run(

@@ -482,6 +482,7 @@ class FakeCloudFactory:
                 "model": str(order.get("model") or ""),
                 "auto_pr": bool(order.get("auto_pr", True)),
                 "ref": str(order.get("ref") or ""),
+                "machine": str(order.get("machine") or ""),
             }
         )
         return RunHandle(run_key=agent_id, run_id=f"run_{self._seq:03d}")

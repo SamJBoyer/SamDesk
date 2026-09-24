@@ -41,8 +41,8 @@
       "nickname": "git",
       "node_name": "git",
       "position": [
-        190.0,
-        -208.0
+        96.71254999999958,
+        -302.5009900000001
       ],
       "parameters": {
         "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
@@ -59,8 +59,8 @@
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
-        232.68369999999996,
-        -39.15490000000011
+        102.62302205463166,
+        -138.87961859841897
       ],
       "parameters": {
         "TIMER_SEC": "1.0",

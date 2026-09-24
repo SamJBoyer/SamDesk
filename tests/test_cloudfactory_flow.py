@@ -477,6 +477,16 @@ def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
         **cloud_launch_options(repo_url=REPO_URL, ref="main")
     ).to_json()
     assert with_ref["repos"] == [{"url": REPO_URL, "startingRef": "main"}]
+    assert "env" not in payload
+
+    on_machine = CloudAgentOptions(
+        **cloud_launch_options(repo_url=REPO_URL, machine="devbox")
+    ).to_json()
+    assert on_machine["env"] == {
+        "type": "CLOUD_ENVIRONMENT_TYPE_MACHINE",
+        "name": "devbox",
+    }
+    assert on_machine["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
 
 
 def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(

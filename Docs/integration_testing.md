@@ -107,6 +107,10 @@ WORK hashes keep extra keys. Tests assert the contract names are present — see
 CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
 and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
 
+CloudRemote is the same cut: `FakeCloudFactory` plus a `CLOUDTARGET` machine
+name. With no name, the order stays pending. Live rows are `REMOTERUN`, not
+`CLOUDRUN`. See [`tests/test_cloudremote_flow.py`](../tests/test_cloudremote_flow.py).
+
 ---
 
 ## Harness

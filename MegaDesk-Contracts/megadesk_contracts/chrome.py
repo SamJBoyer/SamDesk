@@ -110,6 +110,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (36, 48, 118, 255),
         (72, 92, 190, 255),
     ),
+    "cloud_remote": NodeCostume(
+        "  CLOUDREMOTE",
+        "09   machine",
+        (24, 72, 88, 255),
+        (40, 118, 140, 255),
+    ),
     "auto_integrate": NodeCostume(
         "  AUTOINTEGRATE",
         "03   splice",

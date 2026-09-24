@@ -63,6 +63,7 @@ Examples in-repo:
 | Node | Entry point | Modes |
 |------|-------------|-------|
 | CloudFactory (`Nodes/Factory/CloudFactory`) | `cloud_factory` | FE + BE |
+| CloudRemote (`Nodes/Factory/CloudRemote`) | `cloud_remote` | FE + BE |
 | PRManager | `pr_manager` | FE only |
 | WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
@@ -72,7 +73,7 @@ Examples in-repo:
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
 Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
-CloudFactory, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
+CloudFactory and CloudRemote, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
 `pyproject.toml`, its own entry point and its own identity on the canvas.
 
 ---

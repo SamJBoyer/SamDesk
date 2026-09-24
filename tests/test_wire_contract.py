@@ -12,7 +12,7 @@ from conftest import (
     CLOUDRUN_CANONICAL_FIELDS,
     WORK_CONTRACT_FIELDS,
 )
-from megadesk_contracts.wire import cloud, factory as factory_wire, work
+from megadesk_contracts.wire import cloud, factory as factory_wire, remote, work
 
 
 WORK_SAMPLE = {
@@ -56,6 +56,30 @@ def test_cloudrun_writer_emits_only_canonical_fields() -> None:
     )
     assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS)
     assert all(isinstance(v, str) for v in fields.values())
+
+
+def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
+    fields = remote.remoterun_fields(
+        order_id="order-1",
+        repo_url="https://github.com/acme/widgets",
+        title="add-widget-tests",
+        status=remote.STATUS_RUNNING,
+        machine="devbox",
+        run_id="run_001",
+    )
+    assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS) | {"machine"}
+    assert fields["machine"] == "devbox"
+    assert remote.cloudrun_key("bc-1") == "REMOTERUN:bc-1"
+    assert remote.parse_remoterun(fields)["machine"] == "devbox"
+    assert remote.cloudfinished_fields is cloud.cloudfinished_fields
+    with pytest.raises(ValueError):
+        remote.remoterun_fields(
+            order_id="order-1",
+            repo_url="https://github.com/acme/widgets",
+            title="add-widget-tests",
+            status=remote.STATUS_RUNNING,
+            machine="",
+        )
 
 
 def test_every_writer_shares_one_definition() -> None:

@@ -4,9 +4,10 @@ A Factory deploys agents. It reads orders, builds somewhere for an agent to work
 starts a harness that carries instructions in and results out, and follows the run
 until it is over.
 
-[CloudFactory](CloudFactory/README.md) is the factory that remains: Cursor-hosted
-VMs, the cloud agent SDK, a pull request on GitHub. Orders arrive as `CLOUDORDER`
-from WorkDispatcher or AutoIntegrate.
+[CloudFactory](CloudFactory/README.md) runs the agent on a Cursor-hosted VM.
+[CloudRemote](CloudRemote/README.md) is the same cloud agent, with a dropdown
+that picks which connected local machine runs the tools. Orders arrive as
+WORK from WorkDispatcher or AutoIntegrate.
 
 ```text
 CLOUDORDER  →  manager.py  →  runtime.py  →  Cursor VM
@@ -40,7 +41,10 @@ order dies, and steady when it is ready. Node logs are in the Supervisor Logs ta
 
 ```text
 Nodes/Factory/
-  CloudFactory/       CLOUDORDER → Cursor VM → GitHub PR (CLOUDFINISHED on failure only)
+  CloudFactory/       WORK → Cursor VM → GitHub PR (CLOUDFINISHED on failure only)
+  CloudRemote/        WORK → cloud agent on a named local machine
 ```
 
-The wire format is defined once in `megadesk_contracts.wire.cloud`.
+CloudFactory's wire format is `megadesk_contracts.wire.cloud`. CloudRemote
+uses `megadesk_contracts.wire.remote` (`REMOTERUN`, `CLOUDMACHINES`,
+`CLOUDTARGET`) and the same `CLOUDFINISHED` stream for failure and cancel.

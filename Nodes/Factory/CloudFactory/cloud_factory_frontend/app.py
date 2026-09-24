@@ -28,7 +28,13 @@ from megadesk_contracts.chrome import (
 )
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire import work as work_wire
-from megadesk_contracts.wire.factory import TERMINAL_STATUSES, is_terminal
+from megadesk_contracts.wire.factory import (
+    STATUS_CANCELLED,
+    STATUS_ERROR,
+    STATUS_STARTUP_ERROR,
+    TERMINAL_STATUSES,
+    is_terminal,
+)
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -84,9 +90,9 @@ def _tooltip(parent: str, text: str) -> None:
 def _lamp_tip(kind: str, status: str) -> str:
     if kind != "queue":
         return status or "running"
-    if status in {wire.STATUS_ERROR, wire.STATUS_STARTUP_ERROR}:
+    if status in {STATUS_ERROR, STATUS_STARTUP_ERROR}:
         return "died"
-    if status == wire.STATUS_CANCELLED:
+    if status == STATUS_CANCELLED:
         return "cancelled"
     if not status:
         return "in progress"
@@ -129,6 +135,8 @@ class CloudFactoryFE:
         self._list_h = DEFAULT_SLOTS * TICKET_H
         self._width = DEFAULT_WIDTH
         self._height = DEFAULT_HEIGHT
+        self.wire = wire
+        self._side_lamp = True
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -167,19 +175,10 @@ class CloudFactoryFE:
         self._ensure_theme()
 
         with dpg.group(parent=parent, tag=self._tag("board")):
+            self._build_top()
             with dpg.group(horizontal=True):
-                with dpg.group(tag=self._tag("error_lamp_hit")):
-                    with dpg.drawlist(
-                        width=LAMP, height=LAMP, tag=self._tag("error_lamp_dl")
-                    ):
-                        dpg.draw_circle(
-                            (LAMP // 2, LAMP // 2),
-                            6,
-                            fill=COLOR_DIM,
-                            color=COLOR_DIM,
-                            tag=self._tag("error_lamp"),
-                        )
-                _tooltip(self._tag("error_lamp_hit"), "factory")
+                if self._side_lamp:
+                    self._build_node_lamp()
                 self._build_column(
                     kind="queue",
                     heading="queued",
@@ -197,7 +196,7 @@ class CloudFactoryFE:
                     callback=self._on_abort_live,
                 )
 
-        pin = add_work_pin(tag_prefix, role="in", node="cloud_factory")
+        pin = add_work_pin(tag_prefix, role="in", node=self._pin_node())
         siblings = dpg.get_item_children(tag_prefix, slot=1) or []
         if siblings and siblings[0] != pin:
             dpg.move_item(pin, parent=tag_prefix, before=siblings[0])
@@ -207,6 +206,30 @@ class CloudFactoryFE:
             frame_pump.register(self._on_frame)
             self._frame_registered = True
         _LIVE[tag_prefix] = self
+
+    def _pin_node(self) -> str:
+        return "cloud_factory"
+
+    def _lamp_caption(self) -> str:
+        return "factory"
+
+    def _top_reserve(self) -> int:
+        return 0
+
+    def _build_top(self) -> None:
+        return
+
+    def _build_node_lamp(self) -> None:
+        with dpg.group(tag=self._tag("error_lamp_hit")):
+            with dpg.drawlist(width=LAMP, height=LAMP, tag=self._tag("error_lamp_dl")):
+                dpg.draw_circle(
+                    (LAMP // 2, LAMP // 2),
+                    6,
+                    fill=COLOR_DIM,
+                    color=COLOR_DIM,
+                    tag=self._tag("error_lamp"),
+                )
+        _tooltip(self._tag("error_lamp_hit"), self._lamp_caption())
 
     def _build_column(
         self,
@@ -283,8 +306,8 @@ class CloudFactoryFE:
     def _measure(self, width: int, height: int) -> None:
         self._width = max(int(width), 280)
         self._height = max(int(height), 120)
-        gutter = PAD
-        cols = max(self._width - LAMP - gutter, 200)
+        gutter = (LAMP + PAD) if self._side_lamp else PAD
+        cols = max(self._width - gutter, 200)
         self._col_w = max(96, cols // 2)
         self._title_w = max(
             48,
@@ -297,7 +320,7 @@ class CloudFactoryFE:
         )
         self._list_h = max(
             TICKET_H * DEFAULT_SLOTS,
-            self._height - HEADER_H - ABORT_H - PAD * 2,
+            self._height - HEADER_H - ABORT_H - PAD * 2 - self._top_reserve(),
         )
 
     def _apply_sizes(self) -> None:
@@ -404,10 +427,10 @@ class CloudFactoryFE:
         assert client is not None
         try:
             client.xadd(
-                wire.CLOUDFINISHED_STREAM,
-                wire.cloudfinished_fields(
+                self.wire.CLOUDFINISHED_STREAM,
+                self.wire.cloudfinished_fields(
                     order_id=order_id,
-                    status=wire.STATUS_CANCELLED,
+                    status=self.wire.STATUS_CANCELLED,
                     agent_id=agent_id,
                 ),
             )
@@ -442,11 +465,11 @@ class CloudFactoryFE:
         runs: dict[str, dict[str, str]] = {}
         try:
             for key in client.scan_iter(
-                match=f"{wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
+                match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
             ):
                 try:
-                    agent_id = wire.agent_id_from_key(key)
-                    parsed = wire.parse_cloudrun(client.hgetall(key))
+                    agent_id = self.wire.agent_id_from_key(key)
+                    parsed = self.wire.parse_cloudrun(client.hgetall(key))
                 except ValueError:
                     continue
                 runs[agent_id] = parsed
@@ -456,13 +479,13 @@ class CloudFactoryFE:
 
     def _finished_by_order(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         try:
-            entries = client.xrevrange(wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
+            entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
         except RedisError:
             return {}
         by_order: dict[str, dict[str, str]] = {}
         for _entry_id, fields in entries:
             try:
-                parsed = wire.parse_cloudfinished(fields)
+                parsed = self.wire.parse_cloudfinished(fields)
             except ValueError:
                 continue
             by_order.setdefault(parsed["order_id"], parsed)
@@ -511,9 +534,9 @@ class CloudFactoryFE:
             status = str(done.get("status") or "")
             pr_url = str(done.get("pr_url") or "")
             if pr_url and status not in {
-                wire.STATUS_ERROR,
-                wire.STATUS_CANCELLED,
-                wire.STATUS_STARTUP_ERROR,
+                self.wire.STATUS_ERROR,
+                self.wire.STATUS_CANCELLED,
+                self.wire.STATUS_STARTUP_ERROR,
             }:
                 continue
             rows.append(
@@ -571,9 +594,9 @@ class CloudFactoryFE:
                 if run["pr_url"]
                 and run["status"]
                 not in {
-                    wire.STATUS_ERROR,
-                    wire.STATUS_CANCELLED,
-                    wire.STATUS_STARTUP_ERROR,
+                    self.wire.STATUS_ERROR,
+                    self.wire.STATUS_CANCELLED,
+                    self.wire.STATUS_STARTUP_ERROR,
                 }
             }
             live_by_order = {
@@ -589,10 +612,10 @@ class CloudFactoryFE:
             )
             self._live = self._live_from_runs(runs, finished)
             self._has_error = any(
-                done.get("status") in {wire.STATUS_ERROR, wire.STATUS_STARTUP_ERROR}
+                done.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
                 for done in finished.values()
             ) or any(
-                run.get("status") in {wire.STATUS_ERROR, wire.STATUS_STARTUP_ERROR}
+                run.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
                 for run in runs.values()
             )
             self._starting = any(not row.status for row in self._orders)
@@ -628,10 +651,10 @@ class CloudFactoryFE:
         return mix_rgba(COLOR_BLUE_DIM, COLOR_BLUE, t)
 
     def _ticket_lamp_color(self, status: str, *, live: bool) -> tuple[int, int, int, int]:
-        if status in {wire.STATUS_ERROR, wire.STATUS_STARTUP_ERROR, wire.STATUS_CANCELLED}:
+        if status in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR, self.wire.STATUS_CANCELLED}:
             return COLOR_ERR
         if live:
-            return self._blink(fast=False) if status == wire.STATUS_RUNNING else COLOR_OK
+            return self._blink(fast=False) if status == self.wire.STATUS_RUNNING else COLOR_OK
         if not status:
             return self._blink(fast=True)
         return COLOR_OK

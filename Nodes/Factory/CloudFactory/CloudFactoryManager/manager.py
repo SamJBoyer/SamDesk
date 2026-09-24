@@ -82,6 +82,9 @@ class CloudFactoryManager:
         self._next_run_poll = 0.0
         self._blocked_until: dict[str, float] = {}
         self._attempts: dict[str, int] = {}
+        # CloudRemote points this at wire.remote (REMOTERUN). The call
+        # shape matches wire.cloud.
+        self.wire = wire
 
     # --- Redis ---
 
@@ -123,8 +126,8 @@ class CloudFactoryManager:
 
     # --- orders ---
 
-    def poll_orders(self) -> int:
-        """Drain WORK references published on this sink. Returns how many launched."""
+    def _ingest(self) -> None:
+        """Append WORK references published on this sink since the last pass."""
         self.ensure_listen()
         assert self._inbox is not None
         for ref in self._inbox.drain(timeout=0.2):
@@ -135,9 +138,16 @@ class CloudFactoryManager:
                 log.error("Unusable WORK reference: %s", exc)
                 continue
             self._pending.append((key, fields))
+
+    def poll_orders(self) -> int:
+        """Drain WORK references published on this sink. Returns how many launched."""
+        self._ingest()
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
         for entry_id, fields in self._pending:
+            if not self._launch_ready(fields):
+                still.append((entry_id, fields))
+                continue
             if self.handle_order(entry_id, fields):
                 launched += 1
                 continue
@@ -149,6 +159,23 @@ class CloudFactoryManager:
                 still.append((entry_id, fields))
         self._pending = still
         return launched
+
+    def _launch_ready(self, fields: dict[str, Any]) -> bool:
+        """Whether this pass may start the order. CloudFactory always may."""
+        _ = fields
+        return True
+
+    def _order_for_launch(self, order: dict[str, Any]) -> dict[str, Any]:
+        return order
+
+    def _run_fields(self, order: dict[str, Any], handle: Any) -> dict[str, str]:
+        return self.wire.cloudrun_fields(
+            order_id=order["order_id"],
+            repo_url=order["repo_url"],
+            title=order["title"],
+            status=self.wire.STATUS_RUNNING,
+            run_id=handle.run_id,
+        )
 
     def handle_order(self, entry_id: str, fields: dict[str, Any]) -> bool:
         """Launch one order. Returns whether an agent now exists for it."""
@@ -176,6 +203,7 @@ class CloudFactoryManager:
             # next pass rather than dropped.
             return False
 
+        order = self._order_for_launch(order)
         try:
             handle = self.runtime.launch(order)
         except AgentStartupError as exc:
@@ -204,14 +232,8 @@ class CloudFactoryManager:
         # Registered as soon as Cursor mints an id, so a crash leaves a visible
         # run rather than an order that silently launched nothing.
         self.redis.hset(
-            wire.cloudrun_key(handle.run_key),
-            mapping=wire.cloudrun_fields(
-                order_id=order_id,
-                repo_url=order["repo_url"],
-                title=order["title"],
-                status=wire.STATUS_RUNNING,
-                run_id=handle.run_id,
-            ),
+            self.wire.cloudrun_key(handle.run_key),
+            mapping=self._run_fields(order, handle),
         )
         self._attempts.pop(order_id, None)
         self._blocked_until.pop(order_id, None)
@@ -248,12 +270,12 @@ class CloudFactoryManager:
     def _finish_without_agent(self, order: dict[str, Any], detail: str) -> None:
         """Report a launch that produced no agent, so the FE stops waiting."""
         self.redis.xadd(
-            wire.CLOUDFINISHED_STREAM,
-            wire.cloudfinished_fields(
-                order_id=order["order_id"], status=wire.STATUS_STARTUP_ERROR
+            self.wire.CLOUDFINISHED_STREAM,
+            self.wire.cloudfinished_fields(
+                order_id=order["order_id"], status=self.wire.STATUS_STARTUP_ERROR
             ),
         )
-        log.info("Order %s reported as %s: %s", order["order_id"], wire.STATUS_STARTUP_ERROR, detail)
+        log.info("Order %s reported as %s: %s", order["order_id"], self.wire.STATUS_STARTUP_ERROR, detail)
 
     # --- runs ---
 
@@ -268,7 +290,7 @@ class CloudFactoryManager:
         already = self._finished_by_order()
         for agent_id, run in self.live_runs():
             done = already.get(run["order_id"])
-            if done and done["status"] == wire.STATUS_CANCELLED:
+            if done and done["status"] == self.wire.STATUS_CANCELLED:
                 if self._honor_reject(agent_id, run):
                     settled += 1
                 continue
@@ -289,13 +311,13 @@ class CloudFactoryManager:
             log.warning("Could not cancel rejected agent %s: %s", agent_id, exc)
             return False
         self.redis.hset(
-            wire.cloudrun_key(agent_id), "status", wire.STATUS_CANCELLED
+            self.wire.cloudrun_key(agent_id), "status", self.wire.STATUS_CANCELLED
         )
         log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
         return True
 
     def _apply_state(self, agent_id: str, run: dict[str, str], state: Any) -> bool:
-        status = str(getattr(state, "status", "") or wire.STATUS_RUNNING)
+        status = str(getattr(state, "status", "") or self.wire.STATUS_RUNNING)
         # ``result`` is the shared name for whatever a run produced; here it is
         # a pull request URL — a VM kill switch, not a MegaDesk done flag.
         pr_url = str(getattr(state, "result", "") or "")
@@ -312,7 +334,7 @@ class CloudFactoryManager:
             # not self.cancel: the manager method writes cancelled and would
             # look like the operator killed a successful run.
             self.redis.hset(
-                wire.cloudrun_key(agent_id),
+                self.wire.cloudrun_key(agent_id),
                 mapping={"pr_url": pr_url},
             )
             try:
@@ -322,32 +344,32 @@ class CloudFactoryManager:
             log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
             return True
 
-        if status == wire.STATUS_FINISHED:
+        if status == self.wire.STATUS_FINISHED:
             # Runtime must not return this; a success with no PR is a failed run.
-            status = wire.STATUS_ERROR
+            status = self.wire.STATUS_ERROR
 
         changed = status != run["status"]
         if changed:
             self.redis.hset(
-                wire.cloudrun_key(agent_id),
+                self.wire.cloudrun_key(agent_id),
                 mapping={"status": status},
             )
         if status not in {
-            wire.STATUS_ERROR,
-            wire.STATUS_CANCELLED,
-            wire.STATUS_STARTUP_ERROR,
+            self.wire.STATUS_ERROR,
+            self.wire.STATUS_CANCELLED,
+            self.wire.STATUS_STARTUP_ERROR,
         }:
             return False
 
-        if status == wire.STATUS_ERROR:
+        if status == self.wire.STATUS_ERROR:
             try:
                 self.runtime.cancel(agent_id)
             except AgentError as exc:
                 log.warning("Could not cancel failed agent %s: %s", agent_id, exc)
 
         self.redis.xadd(
-            wire.CLOUDFINISHED_STREAM,
-            wire.cloudfinished_fields(
+            self.wire.CLOUDFINISHED_STREAM,
+            self.wire.cloudfinished_fields(
                 agent_id=agent_id,
                 order_id=run["order_id"],
                 status=status,
@@ -360,34 +382,34 @@ class CloudFactoryManager:
         """Runs still on a Cursor VM: not failed, not cancelled, not handed off."""
         out: list[tuple[str, dict[str, str]]] = []
         for key in self.redis.scan_iter(
-            match=f"{wire.CLOUDRUN_PREFIX}*", count=100
+            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=100
         ):
             fields = self.redis.hgetall(key)
             try:
-                run = wire.parse_cloudrun(fields)
+                run = self.wire.parse_cloudrun(fields)
             except ValueError as exc:
                 log.warning("Unusable %s: %s", key, exc)
                 continue
-            if run["status"] in wire.TERMINAL_STATUSES or run["pr_url"]:
+            if run["status"] in self.wire.TERMINAL_STATUSES or run["pr_url"]:
                 continue
-            out.append((wire.agent_id_from_key(key), run))
+            out.append((self.wire.agent_id_from_key(key), run))
         return out
 
     def run_for_order(self, order_id: str) -> Optional[str]:
         """The agent id launched for an order, if one already was."""
         for key in self.redis.scan_iter(
-            match=f"{wire.CLOUDRUN_PREFIX}*", count=100
+            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=100
         ):
             if self.redis.hget(key, "order_id") == order_id:
-                return wire.agent_id_from_key(key)
+                return self.wire.agent_id_from_key(key)
         return None
 
     def _finished_by_order(self) -> dict[str, dict[str, str]]:
         by_order: dict[str, dict[str, str]] = {}
-        entries = self.redis.xrevrange(wire.CLOUDFINISHED_STREAM, count=200)
+        entries = self.redis.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=200)
         for _entry_id, fields in entries or []:
             try:
-                parsed = wire.parse_cloudfinished(fields)
+                parsed = self.wire.parse_cloudfinished(fields)
             except ValueError:
                 continue
             by_order.setdefault(parsed["order_id"], parsed)
@@ -408,16 +430,16 @@ class CloudFactoryManager:
         if agent_id:
             return self.cancel(agent_id)
         self.redis.xadd(
-            wire.CLOUDFINISHED_STREAM,
-            wire.cloudfinished_fields(
-                order_id=order_id, status=wire.STATUS_CANCELLED
+            self.wire.CLOUDFINISHED_STREAM,
+            self.wire.cloudfinished_fields(
+                order_id=order_id, status=self.wire.STATUS_CANCELLED
             ),
         )
         log.info("Order %s rejected", order_id)
         return True
 
     def cancel(self, agent_id: str) -> bool:
-        key = wire.cloudrun_key(agent_id)
+        key = self.wire.cloudrun_key(agent_id)
         if not self.redis.exists(key):
             return False
         try:
@@ -425,14 +447,14 @@ class CloudFactoryManager:
         except AgentError as exc:
             log.warning("Could not cancel %s: %s", agent_id, exc)
             return False
-        run = wire.parse_cloudrun(self.redis.hgetall(key))
-        self.redis.hset(key, "status", wire.STATUS_CANCELLED)
+        run = self.wire.parse_cloudrun(self.redis.hgetall(key))
+        self.redis.hset(key, "status", self.wire.STATUS_CANCELLED)
         self.redis.xadd(
-            wire.CLOUDFINISHED_STREAM,
-            wire.cloudfinished_fields(
+            self.wire.CLOUDFINISHED_STREAM,
+            self.wire.cloudfinished_fields(
                 agent_id=agent_id,
                 order_id=run["order_id"],
-                status=wire.STATUS_CANCELLED,
+                status=self.wire.STATUS_CANCELLED,
             ),
         )
         return True
@@ -444,7 +466,8 @@ class CloudFactoryManager:
 
     def run_forever(self) -> None:
         log.info(
-            "CloudFactoryManager up: listening on %s (WORK hashes are the contract)",
+            "%s up: listening on %s (WORK hashes are the contract)",
+            type(self).__name__,
             work_wire.work_channel(self.sink_id) if self.sink_id else "(no sink)",
         )
         from megadesk_contracts import node_should_stop
