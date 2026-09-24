@@ -1,1 +1,3 @@
 - DRAFT # the chat text
+- PENDING # request an unchanged enter retries
+- SETTLED # 1 when the chat is a result this node wrote
