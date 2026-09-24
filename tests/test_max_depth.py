@@ -1,10 +1,10 @@
-"""PRManager and AutoIntegrate size their lists from MAX_DEPTH, like WorkDispatcher."""
+"""PRManager, AutoIntegrate, and CloudFactory size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.layout import well_height
+from megadesk_contracts.layout import fitted_well_height, well_height
 
 pytestmark = pytest.mark.canvas
 
@@ -60,3 +60,36 @@ def test_auto_integrate_depth_caps_the_rows_shown(harness) -> None:
     gate.set("max_depth", 9)
     gate.fire("max_depth", 9)
     assert height() == well_height(6), "the list never reserves rows nothing fills"
+
+
+def test_factory_queue_grows_up_to_max_depth(harness) -> None:
+    """The queue grows with orders, up to MAX_DEPTH, then scrolls."""
+    from cloud_factory_frontend.app import OrderRow, _LIVE, read_parameters
+
+    gate = harness.drop("cloud_factory")
+    remote = harness.drop("cloud_remote")
+    assert gate.exists("max_depth")
+    assert not remote.exists("max_depth")
+
+    inst = _LIVE[gate.tag_prefix]
+    inst._poll = lambda force=False: None
+    inst._orders = [OrderRow(f"ord-{n}", f"order {n}", "") for n in range(1, 7)]
+    inst._refresh_widgets()
+    harness.pump(1)
+
+    def height(suffix: str = "queue_list") -> int:
+        return dpg.get_item_configuration(gate.require(suffix))["height"]
+
+    assert height() == fitted_well_height(2, 1.0)
+    assert height("live_list") == height()
+    gate.set("max_depth", 5)
+    gate.fire("max_depth", 5)
+    assert height() == fitted_well_height(5, 1.0)
+    assert height("live_list") == height()
+    gate.set("max_depth", 9)
+    gate.fire("max_depth", 9)
+    assert height() == fitted_well_height(6, 1.0), (
+        "the list never reserves rows nothing fills"
+    )
+    assert height("live_list") == height()
+    assert read_parameters(gate.tag_prefix) == {"MAX_DEPTH": "9"}
