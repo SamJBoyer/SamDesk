@@ -62,19 +62,17 @@ Examples in-repo:
 
 | Node | Entry point | Modes |
 |------|-------------|-------|
-| CloudFactory (`Nodes/Factory/CloudFactory`) | `cloud_factory` | FE + BE |
-| CloudRemote (`Nodes/Factory/CloudRemote`) | `cloud_remote` | FE + BE |
+| CloudFactory (`Nodes/CloudFactory`) | `cloud_factory` | FE + BE |
+| CloudRemote (`Nodes/CloudRemote`) | `cloud_remote` | FE + BE |
 | PRManager | `pr_manager` | FE only |
-| WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
-| AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
+| WorkDispatcher (`Nodes/WorkDispatcher`) | `work_dispatcher` | FE only |
+| AutoIntegrate (`Nodes/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
-Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
-CloudFactory and CloudRemote, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
-`pyproject.toml`, its own entry point and its own identity on the canvas.
+Each node is a direct child of `Nodes/`. It keeps its own `pyproject.toml`, its own entry point, and its own identity on the canvas.
 
 ---
 
@@ -188,7 +186,7 @@ def get_fe_spec():
     return None
 ```
 
-FE+BE example: `get_fe_spec()` returns an `FeSpec` with `backends=(name,)`; `get_be_spec()` returns the `BeSpec` (see `Nodes/Factory/CloudFactory/cloud_factory_node.py`).
+FE+BE example: `get_fe_spec()` returns an `FeSpec` with `backends=(name,)`; `get_be_spec()` returns the `BeSpec` (see `Nodes/CloudFactory/cloud_factory_node.py`).
 
 ## Discovery API (`megadesk_contracts`)
 
@@ -246,7 +244,7 @@ Closing via the node **x** (or Delete) removes the member from the board and fro
 
 ### Graph parameters
 
-A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/HumanGates/WorkDispatcher/parameters.yaml`):
+A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/WorkDispatcher/parameters.yaml`):
 
 ```yaml
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
