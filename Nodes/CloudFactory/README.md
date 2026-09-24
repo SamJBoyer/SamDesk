@@ -132,18 +132,26 @@ Checked against installed `cursor-sdk` 1.0.32:
   Unary calls keep their default.
 - A stream that ends or errors while `CLOUDRUN` is still `running` with no
   `pr_url` resumes with `run.observe(after_offset=...)` (`ObserveRun`) from
-  the last offset that task saw. The cursor stays in the task. `get_run`
-  still answers `Run <id> not found` for cloud runs and is not used.
-- If ObserveRun fails with that same not-found error, the task polls
-  `run.conversation()` and then `agent.list_messages()`. It appends new
-  turns, and new steps on the turn already in progress — one cloud run is
-  often a single turn that keeps growing. That path logs
+  the last offset that task saw. The cursor stays in the task. Before every
+  ObserveRun the task calls `list_runs(agent_id, runtime="cloud")`. That is
+  what puts the cloud run in the bridge registry. ObserveRun on an empty
+  registry calls `Agent.getRun` without `runtime: "cloud"`, and the local
+  store answers `Run <id> not found`. `get_run` is still not used.
+- If ObserveRun still fails with `Run <id> not found` or
+  `not_found: Unknown run`, the task polls `run.conversation()`. It appends
+  new turns, and new steps on the turn already in progress — one cloud run
+  is often a single turn that keeps growing. That path logs
   `conversation a few seconds behind` and prefixes later lines with
-  `conversation`.
+  `conversation`. In cursor-sdk 1.0.32 a cloud `Run.conversation()` waits
+  until the stream ends, and `agent.list_messages()` raises unimplemented
+  for cloud agents, so this poll is only the fallback when ObserveRun still
+  reports the run missing. Live lines after a restart come from ObserveRun
+  once `list_runs` has registered the run.
 - A backend restart has no Send stream. The manager starts the same follow
   for each `CLOUDRUN` that is still `running`, has a `run_id`, and has no
-  `pr_url`. The first block is marked `replay` because starting ObserveRun
-  with no cursor can reprint earlier turns once.
+  `pr_url`. The first step is `list_runs(runtime="cloud")`, then ObserveRun.
+  The first block is marked `replay` because starting ObserveRun with no
+  cursor can reprint earlier turns once.
 - On handoff or error, one `agent.get_usage()` call logs `raw_cost_cents`
   and `charged_cents` when the RPC returns them. Cost is eventually
   consistent: a miss is a `cost` line with no figures, not a failed run.

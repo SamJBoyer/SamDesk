@@ -12,10 +12,15 @@ line; they are not stored on the node or on ``CLOUDRUN``.
 ``run.stream()`` drops the offset ``observe(after_offset=)`` needs, so a run
 that exposes ``events()`` is followed there — it is the same Send stream
 plus the resume cursor. A stream that ends or raises while ``CLOUDRUN`` is
-still ``running`` with no ``pr_url`` is resumed with ``observe``. If
-ObserveRun fails the way ``get_run`` does (``Run <id> not found``), the task
-polls ``conversation()`` and then ``list_messages()``. That path is a few
-seconds behind and says so. Nothing here writes ``CLOUDRUN`` or
+still ``running`` with no ``pr_url`` is resumed with ``observe``. Before
+that call the task runs ``list_runs(runtime="cloud")``, which registers the
+run on a cold bridge. ObserveRun on an empty registry calls ``getRun``
+without cloud runtime and misses. If ObserveRun still fails with
+``Run <id> not found`` or ``Unknown run``, the task polls ``conversation()``.
+That path is a few seconds behind and says so. In cursor-sdk 1.0.32 a cloud
+``conversation()`` waits until the stream ends and ``list_messages`` is
+unimplemented, so live lines after a restart come from ObserveRun once
+``list_runs`` has registered the run. Nothing here writes ``CLOUDRUN`` or
 ``CLOUDFINISHED``.
 """
 
@@ -127,11 +132,20 @@ class _Totals:
 
 
 def _run_not_found(exc: BaseException) -> bool:
-    """ObserveRun failed the same way ``get_run`` does for a cloud run."""
+    """The bridge registry does not have this run.
+
+    cursor-sdk 1.0.32 says ``Run <id> not found`` when ``getRun`` hits the
+    local store, and ``not_found: Unknown run: <id>`` when the bridge
+    registry itself misses. Cloud ``list_messages`` is unimplemented and is
+    not this case.
+    """
     text = str(exc).lower()
+    if "unknown run" in text:
+        return True
     if "not found" in text and "run" in text:
         return True
-    return False
+    code = str(getattr(exc, "code", "") or "").lower().replace("-", "_")
+    return code == "not_found" and "run" in text
 
 
 def _assistant_text(message: Any) -> str:
@@ -310,7 +324,44 @@ class Transcript:
             if offset:
                 self.offset = offset
 
+    async def _prime_cloud_runs(self) -> None:
+        """Register this agent's cloud runs before ObserveRun.
+
+        A new bridge process has an empty registry. ObserveRun then calls
+        ``Agent.getRun`` without ``runtime: "cloud"``, and the local store
+        answers ``Run <id> not found``. ``list_runs(runtime="cloud")`` is
+        the call that registers those runs. A failure here is ignored so
+        the observe error is the one ``_recover`` sees.
+        """
+        try:
+            client = await self.factory._ensure_client()
+        except Exception:  # noqa: BLE001 — observe reports the real failure
+            log.debug(
+                "%s could not open the bridge before observe",
+                self.suffix,
+                exc_info=True,
+            )
+            return
+        method = getattr(client, "list_runs", None)
+        if not callable(method):
+            return
+        try:
+            await _wait(
+                method(
+                    self.agent_id,
+                    runtime="cloud",
+                    api_key=getattr(self.factory, "api_key", None),
+                )
+            )
+        except Exception:  # noqa: BLE001 — observe reports the real failure
+            log.debug(
+                "%s could not list cloud runs before observe",
+                self.suffix,
+                exc_info=True,
+            )
+
     async def _observe_source(self) -> Any:
+        await self._prime_cloud_runs()
         run = self.run
         observe = getattr(run, "observe", None) if run is not None else None
         if callable(observe):
