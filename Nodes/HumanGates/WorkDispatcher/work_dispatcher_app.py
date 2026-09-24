@@ -43,8 +43,8 @@ DEFAULT_LABEL = LABEL_AGENT_READY
 MODEL_LEVELS = ("low", "medium", "high")
 MODEL_LEVEL_IDS = {
     "low": "composer-2.5",
-    "medium": "grok-4.7-xhigh",
-    "high": "claude-opus-5-5-high",
+    "medium": "grok-4.7",
+    "high": "claude-opus-5-5",
 }
 DEFAULT_MODEL_LEVEL = "medium"
 
