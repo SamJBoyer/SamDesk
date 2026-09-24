@@ -27,7 +27,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | Tag | Role |
 | --- | --- |
 | `graph_window` | Primary window (no title bar) |
-| `graph_bar` | HUD: brand, LIVE, graph combo, save / capture / delete |
+| `graph_bar` | HUD: brand, graph combo, save / capture / delete |
 | `canvas_body` | Horizontal row: Catalog + editor + Supervisor |
 | `catalog_sidebar` | Left Catalog pane; collapsible |
 | `catalog_sidebar::toggle` | `catalog` header — click to collapse / expand; stays visible as a rail |

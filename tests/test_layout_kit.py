@@ -93,14 +93,16 @@ def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
         layout.status_line("kit_window", "kit_status", "idle")
 
     recorded = {tag: (w, h) for tag, w, h in scope.zoomable_items()}
-    flex_w = layout.fit_width(layout.W_XS, layout.LAMP)
+    flex_w = layout.fit_width(
+        layout.W_XS, layout.LAMP, total=layout.well_inner_width()
+    )
     assert recorded == {
         "kit_btn": (layout.W_S, layout.ROW_H),
         "kit_combo": (layout.W_M, None),
         "kit_well": (layout.W_XL, layout.well_height(3)),
         "kit_flex": (flex_w, None),
         "kit_row_btn": (layout.W_XS, layout.ROW_H),
-        "kit_lamp": (layout.LAMP, layout.LAMP),
+        "kit_lamp": (layout.LAMP, layout.ROW_H),
     }
     assert layout.is_flex("kit_flex") and not layout.is_flex("kit_row_btn")
     assert dpg.get_item_configuration("kit_flex")["width"] == flex_w
@@ -118,9 +120,9 @@ def test_layout_scope_zoom_scales_recorded_items(dpg_context) -> None:
     scope.apply_zoom(2.0)
     btn = dpg.get_item_configuration("zoom_btn")
     assert (btn["width"], btn["height"]) == (2 * layout.W_S, 2 * layout.ROW_H)
-    assert dpg.get_item_configuration("zoom_dot")["radius"] == pytest.approx(
-        2 * layout.LAMP_RADIUS
-    )
+    dot = dpg.get_item_configuration("zoom_dot")
+    assert dot["radius"] == pytest.approx(2 * layout.LAMP_RADIUS)
+    assert list(dot["center"]) == pytest.approx([float(layout.LAMP), float(layout.ROW_H)])
 
 
 def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
@@ -134,3 +136,117 @@ def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
 
 def test_body_theme_is_built_once(dpg_context) -> None:
     assert layout.node_body_theme() == layout.node_body_theme()
+
+
+def test_well_inner_width_subtracts_frame_padding() -> None:
+    assert layout.well_inner_width() == layout.W_XL - 2 * layout.FRAME_PADDING[0]
+    assert layout.well_inner_width(100) == 100 - 2 * layout.FRAME_PADDING[0]
+
+
+def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
+    """Independent rounding used to make the row wider and taller than the well."""
+    from megadesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
+
+    fixed = (layout.W_XS, layout.LAMP)
+    base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
+    saw_wide = False
+    saw_tall = False
+    zoom = 1.0
+    steps = [zoom]
+    for _ in range(10):
+        zoom = zoom_after_wheel(zoom, 1)
+        steps.append(zoom)
+    zoom = 1.0
+    for _ in range(10):
+        zoom = zoom_after_wheel(zoom, -1)
+        steps.append(zoom)
+
+    for zoom in steps:
+        pad_x = int(snap_style(layout.FRAME_PADDING[0] * zoom, layout.FRAME_PADDING[0]))
+        gap_x = int(snap_style(layout.ITEM_SPACING[0] * zoom, layout.ITEM_SPACING[0]))
+        available = scaled_size(layout.W_XL, zoom) - 2 * pad_x
+        flex = layout.fitted_flex_width(fixed, layout.W_XL, zoom)
+        needed = flex + sum(scaled_size(w, zoom) for w in fixed) + gap_x * len(fixed)
+        assert needed == available
+
+        old = (
+            scaled_size(base_flex, zoom)
+            + sum(scaled_size(w, zoom) for w in fixed)
+            + gap_x * len(fixed)
+        )
+        saw_wide = saw_wide or old > available
+
+        pad_y = int(snap_style(layout.FRAME_PADDING[1] * zoom, layout.FRAME_PADDING[1]))
+        gap_y = int(snap_style(layout.ITEM_SPACING[1] * zoom, layout.ITEM_SPACING[1]))
+        row = layout.fitted_row_height(zoom)
+        content_h = 3 * row + 2 * gap_y
+        assert layout.fitted_well_height(3, zoom) == content_h + 2 * pad_y
+        old_h = scaled_size(layout.well_height(3), zoom)
+        old_content = 3 * scaled_size(layout.ROW_H, zoom) + 2 * gap_y
+        saw_tall = saw_tall or old_content + 2 * pad_y > old_h
+
+    assert saw_wide and saw_tall
+    assert layout.fitted_well_height(3, 1.0) == layout.well_height(3)
+    assert layout.fitted_row_height(1.0) == layout.ROW_H
+
+
+def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> None:
+    dpg = dpg_context
+    scope = layout.LayoutScope()
+    with scope:
+        layout.list_well("kit_window", "z_well", rows=3)
+        layout.list_row(
+            "z_well",
+            "z_row",
+            [
+                ("input", layout.FLEX, "z_flex"),
+                ("button", layout.W_XS, "z_btn", {"label": "send"}),
+                ("lamp", layout.LAMP, "z_lamp", {"dot": "z_dot"}),
+            ],
+        )
+        layout.list_row(
+            "z_well",
+            "z_full",
+            [("input", layout.FLEX, "z_full_flex")],
+            total=layout.W_XL,
+        )
+    zoom = 1.21
+    scope.apply_zoom(zoom)
+    from megadesk_contracts.zoom import scaled_size
+
+    assert dpg.get_item_configuration("z_flex")["width"] == layout.fitted_flex_width(
+        (layout.W_XS, layout.LAMP), layout.W_XL, zoom
+    )
+    assert dpg.get_item_configuration("z_well")["height"] == layout.fitted_well_height(3, zoom)
+    assert dpg.get_item_configuration("z_btn")["height"] == layout.fitted_row_height(zoom)
+    assert dpg.get_item_configuration("z_lamp")["height"] == layout.fitted_row_height(zoom)
+    dot = dpg.get_item_configuration("z_dot")
+    assert list(dot["center"]) == pytest.approx(
+        [scaled_size(layout.LAMP, zoom) / 2.0, layout.fitted_row_height(zoom) / 2.0]
+    )
+    # An explicit total stays on the plain scale; it does not shrink to the well.
+    assert dpg.get_item_configuration("z_full_flex")["width"] == scaled_size(layout.W_XL, zoom)
+
+
+def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
+    dpg = dpg_context
+    with layout.LayoutScope():
+        layout.list_well("kit_window", "fit_well", rows=1)
+        layout.list_row(
+            "fit_well",
+            "fit_row",
+            [
+                ("input", layout.FLEX, "fit_flex"),
+                ("button", layout.W_XS, "fit_btn", {"label": "ok"}),
+            ],
+        )
+        layout.list_row(
+            "fit_well",
+            "full_row",
+            [("input", layout.FLEX, "full_flex")],
+            total=layout.W_XL,
+        )
+    flex = dpg.get_item_configuration("fit_flex")["width"]
+    btn = dpg.get_item_configuration("fit_btn")["width"]
+    assert flex + btn + layout.ITEM_SPACING[0] == layout.well_inner_width()
+    assert dpg.get_item_configuration("full_flex")["width"] == layout.W_XL

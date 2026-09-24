@@ -17,17 +17,18 @@ _ICON = str(_CLOUD_FACTORY_ROOT / "Etc" / "Artwork" / "icon.png")
 
 
 def get_fe_spec() -> FeSpec | None:
-    from cloud_factory_frontend.app import build_ui
+    from cloud_factory_frontend.app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui
 
     icon = _ICON if Path(_ICON).is_file() else None
     return FeSpec(
         name=NODE_NAME,
         description="Run agents in the cloud — queued orders, running agents, abort.",
         icon=icon,
-        default_width=440,
-        default_height=140,
+        default_width=DEFAULT_WIDTH,
+        default_height=DEFAULT_HEIGHT,
         build=build_ui,
         backends=(NODE_NAME,),
+        native_graph=True,
     )
 
 
