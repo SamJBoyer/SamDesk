@@ -964,6 +964,7 @@ def test_a_run_that_never_started_turns_the_lamp_red(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
+    from megadesk_contracts.chrome import STATUS_WARN
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -989,15 +990,33 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
         f"queue_lamp_{dead_id}"
     )
 
-    list_tag = fe.tag("queue_list")
-    qx0, qy0 = dpg.get_item_rect_min(list_tag)
-    qx1, qy1 = dpg.get_item_rect_max(list_tag)
+    def _rgb(fill) -> tuple[int, int, int]:
+        values = tuple(fill or ())
+        if len(values) < 3:
+            return (0, 0, 0)
+        scale = 255 if max(values[:3]) <= 1 else 1
+        return tuple(int(round(channel * scale)) for channel in values[:3])
+
+    waiting_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
+    )
+    dead_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+    )
+    assert dead_fill == STATUS_WARN[:3]
+    assert waiting_fill != dead_fill
+
+    queue = fe.tag("queue_list")
     for order_id in (waiting_id, dead_id):
-        lamp = fe.require(f"queue_lamp_dl_{order_id}")
-        lx0, ly0 = dpg.get_item_rect_min(lamp)
-        lx1, ly1 = dpg.get_item_rect_max(lamp)
-        assert lx1 > lx0 and ly1 > ly0
-        assert qx0 <= lx0 and qy0 <= ly0 and lx1 <= qx1 + 1 and ly1 <= qy1 + 1
+        lamp = fe.require(f"queue_lamp_{order_id}")
+        parent = dpg.get_item_parent(lamp)
+        seen = set()
+        while parent and parent not in seen:
+            if parent == queue:
+                break
+            seen.add(parent)
+            parent = dpg.get_item_parent(parent)
+        assert parent == queue
     harness.screenshot("queue-status-lamps")
 
 
