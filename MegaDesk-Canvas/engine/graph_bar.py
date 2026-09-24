@@ -27,7 +27,6 @@ GRAPH_BAR_TAG = "graph_bar"
 BAR_HEIGHT = 36
 BRAND_TAG = f"{GRAPH_BAR_TAG}::brand"
 LIVE_TAG = f"{GRAPH_BAR_TAG}::live"
-STATS_TAG = f"{GRAPH_BAR_TAG}::stats"
 
 SELECT_TAG = f"{GRAPH_BAR_TAG}::select"
 BROWSE_TAG = f"{GRAPH_BAR_TAG}::browse"
@@ -100,7 +99,6 @@ class GraphBar:
             dpg.add_button(
                 label="delete", width=48, tag=DELETE_TAG, callback=self._on_delete
             )
-            dpg.add_text("", tag=STATS_TAG, color=MUTED)
 
         status_parent = "bottom_bar" if dpg.does_item_exist("bottom_bar") else parent
         dpg.add_text("", tag=STATUS_TAG, parent=status_parent, color=MUTED)
@@ -165,7 +163,6 @@ class GraphBar:
         current_label = current.stem if current.parent == GRAPHS_DIR else str(current)
         dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
         dpg.set_value(SELECT_TAG, current_label)
-        self.update_live_stats()
 
     def _status(self, text: str, color: tuple[int, int, int, int] = MUTED) -> None:
         if dpg.does_item_exist(STATUS_TAG):
@@ -177,21 +174,6 @@ class GraphBar:
 
     def _member_count(self) -> int:
         return len(self.engine.model.members)
-
-    def update_live_stats(self) -> None:
-        if not dpg.does_item_exist(STATS_TAG):
-            return
-        current = self.engine.graph_path()
-        bus = getattr(self.engine, "cables", None)
-        cables = len(bus.links) if bus is not None else 0
-        zoom = getattr(self.engine, "zoom", 1.0)
-        text = (
-            f"  {self._member_count()} nodes    {cables} cables    "
-            f"{zoom:.0%}    {current.stem}"
-        )
-        if dpg.get_value(STATS_TAG) == text:
-            return
-        dpg.set_value(STATS_TAG, text)
 
     # --- callbacks ---
 

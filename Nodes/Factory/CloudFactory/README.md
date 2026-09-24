@@ -10,7 +10,7 @@ cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, running agents, boot lamp, abort |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 ## How a cloud agent works
@@ -86,6 +86,15 @@ a second pull request.
 `python -m CloudFactoryManager models` lists the models the account can use — the
 fastest way to check the key works. `python -m CloudFactoryManager runs` prints the
 registry, which is what the FE renders.
+
+A launch that fails with `[validation_error] Image 1: Image URL returned status 404`
+is a private-repo screenshot. Issue bodies store those at
+`github.com/user-attachments/assets/…`, and that URL 404s unless the request
+is a logged-in browser — Cursor's fetcher is not, and neither is a token sent
+at that same URL. CloudFactory loads the issue HTML
+(`application/vnd.github.html+json`), downloads the short-lived signed
+`private-user-images` URL, and sends the bytes inline. If that download fails
+the picture is left off the prompt and the order still starts.
 
 A launch that fails with `[validation_error] Failed to verify existence of branch
 '<ref>'` is almost never about the ref. Cursor says the same thing for every

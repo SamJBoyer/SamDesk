@@ -7,6 +7,7 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
+from conftest import signal_poll
 from megadesk_contracts.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
@@ -64,6 +65,7 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
         assert not driver.exists("git_url")
         assert driver.get("label_combo") == "needs-a-human"
         assert harness.driver_for("git").get("git_url") == GIT_URL
+        signal_poll(driver)
         harness.wait_until(
             lambda: driver.get("status_text").startswith("Connected"),
             message="WorkDispatcher to take the cabled Git URL",

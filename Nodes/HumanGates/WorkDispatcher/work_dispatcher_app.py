@@ -34,10 +34,14 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
     relabel_issue,
 )
-from megadesk_contracts.cables import add_git_pin, add_work_pin, connected_git_url
+from megadesk_contracts.cables import (
+    add_git_pin,
+    add_poll_pin,
+    add_work_pin,
+    connected_git_url,
+)
 from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 
-POLL_INTERVAL_SEC = 3.0
 DEFAULT_LABEL = LABEL_AGENT_READY
 
 MODEL_LEVELS = ("low", "medium", "high")
@@ -55,19 +59,16 @@ PARAM_MAX_DEPTH = "MAX_DEPTH"
 COLOR_GREEN = STATUS_LIVE
 COLOR_RED = STATUS_WARN
 COLOR_BLUE = SIGNAL
-COLOR_DIM = MUTED
 
-# Dear PyGui payload_type must be < 32 characters.
-TICKET_PAYLOAD = "WD_TICKET"
-HEADER_H = 28
+HEADER_H = 52
 TICKET_H = 36
 ISSUE_W = 50
 MODEL_W = 84
+LABEL_W = 156
 DEFAULT_DEPTH = 2
-DEFAULT_WIDTH = 780
-DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * TICKET_H + 10
+DEFAULT_WIDTH = 440
+DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * TICKET_H + 12
 MAX_DEPTH_LIMIT = 20
-DRAG_THRESHOLD = 8
 
 # Keep live instances alive while their embed windows exist.
 _LIVE: dict[str, "WorkDispatcher"] = {}
@@ -113,6 +114,7 @@ class WorkDispatcher:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         values = coerce_parameters(parameters)
@@ -122,7 +124,6 @@ class WorkDispatcher:
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._labels_for = ""
         self._tickets: dict[int, IssueTicket] = {}
-        self._sequence: list[int] = []
         self._dispatched: set[int] = set()
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
@@ -130,10 +131,7 @@ class WorkDispatcher:
         self._content_parent = ""
         self._frame_registered = False
         self._row_h = TICKET_H
-        self._col_w = 400
-        self._drag_ticket: Optional[int] = None
-        self._drag_active = False
-        self._clear_drag = False
+        self._panel_w = DEFAULT_WIDTH
         self._connect_redis()
 
     def _tag(self, suffix: str) -> str:
@@ -153,7 +151,7 @@ class WorkDispatcher:
         return self._max_depth * self._row_h
 
     def _name_width(self) -> int:
-        return max(64, self._col_w - ISSUE_W - MODEL_W - 40)
+        return max(64, self._panel_w - ISSUE_W - MODEL_W - 48)
 
     def build_ui(
         self,
@@ -167,10 +165,10 @@ class WorkDispatcher:
         self._root_tag = tag_prefix
         self._content_parent = parent
         self._row_h = TICKET_H
-        panel_w = max(int(width), 480)
-        gutter = 10
-        self._col_w = max(240, (panel_w - gutter) // 2)
+        self._panel_w = max(int(width), 320)
+        _ = height
         col_h = self._column_height()
+        label_pad = max(8, self._panel_w - LABEL_W - 20)
 
         ticket_theme = self._tag("ticket_theme")
         if not dpg.does_item_exist(ticket_theme):
@@ -183,89 +181,72 @@ class WorkDispatcher:
                     dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
                 with dpg.theme_component(dpg.mvChildWindow):
-                    dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 6)
+                    dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 4)
-                    dpg.add_theme_style(dpg.mvStyleVar_ChildBorderSize, 0)
+                    dpg.add_theme_style(dpg.mvStyleVar_ChildBorderSize, 1)
 
         with dpg.group(parent=parent):
             with dpg.group(horizontal=True):
-                with dpg.drawlist(width=16, height=16, tag=self._tag("conn_light_dl")):
-                    dpg.draw_circle(
-                        (8, 8),
-                        6,
-                        fill=COLOR_DIM,
-                        color=COLOR_DIM,
-                        tag=self._tag("conn_light"),
-                    )
+                dpg.add_spacer(width=label_pad, tag=self._tag("label_pad"))
                 dpg.add_combo(
                     items=[self._label],
                     default_value=self._label,
-                    width=140,
+                    width=LABEL_W,
                     height_mode=dpg.mvComboHeight_Small,
                     tag=self._tag("label_combo"),
                     callback=self._on_label_changed,
                 )
-                dpg.add_input_int(
-                    tag=self._tag("max_depth"),
-                    default_value=self._max_depth,
-                    width=48,
-                    min_value=1,
-                    max_value=MAX_DEPTH_LIMIT,
-                    min_clamped=True,
-                    max_clamped=True,
-                    callback=self._on_depth_changed,
-                )
-                dpg.add_text(
-                    "Idle", tag=self._tag("status_text"), color=MUTED
-                )
-            with dpg.group(horizontal=True):
-                dpg.add_child_window(
-                    tag=self._tag("ticket_scroll"),
-                    width=self._col_w,
-                    height=col_h,
-                    border=True,
-                )
-                dpg.add_child_window(
-                    tag=self._tag("sequence_scroll"),
-                    width=self._col_w,
-                    height=col_h,
-                    border=True,
-                    payload_type=TICKET_PAYLOAD,
-                    drop_callback=self._on_sequence_drop,
-                )
-            dpg.bind_item_theme(self._tag("ticket_scroll"), ticket_theme)
-            dpg.bind_item_theme(self._tag("sequence_scroll"), ticket_theme)
-            self._sync_sequence_hint()
+            dpg.add_text("Idle", tag=self._tag("status_text"), color=MUTED)
+            dpg.add_child_window(
+                tag=self._tag("ticket_scroll"),
+                width=-1,
+                height=col_h,
+                border=True,
+            )
+        dpg.bind_item_theme(self._tag("ticket_scroll"), ticket_theme)
+        self._tooltip(self._tag("label_combo"), "target label")
 
-        add_work_pin(tag_prefix, role="out", node="work_dispatcher")
-        add_git_pin(tag_prefix, role="in", node="work_dispatcher")
+        git_pin = add_git_pin(
+            tag_prefix, role="in", node="work_dispatcher", caption=""
+        )
+        poll_pin = add_poll_pin(
+            tag_prefix,
+            role="in",
+            node="work_dispatcher",
+            on_pulse=self.poll_remote,
+            caption="",
+        )
+        work_pin = add_work_pin(
+            tag_prefix, role="out", node="work_dispatcher", caption=""
+        )
+        self._seat_top_pins(git_pin, poll_pin, work_pin)
+        self._tooltip(git_pin, "git sink")
+        self._tooltip(poll_pin, "poll the remote")
+        self._tooltip(work_pin, "work source")
+
         self._apply_layout()
-        self._install_drag_handlers()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
         _LIVE[tag_prefix] = self
 
-    def _install_drag_handlers(self) -> None:
-        """Drag is mouse-threshold based so any part of the ticket can start it.
+    def _tooltip(self, tag: str, text: str) -> None:
+        if not dpg.does_item_exist(tag):
+            return
+        with dpg.tooltip(tag):
+            dpg.add_text(text, color=MUTED)
 
-        Dear PyGui only treats some widgets as drag sources. Combos and child
-        windows do not, so a payload on the name button is not enough. A
-        registry on this instance watches the left button; once the cursor
-        has moved, the hovered ticket is the payload until release.
-        """
-        reg = self._tag("drag_handlers")
-        if dpg.does_item_exist(reg):
-            dpg.delete_item(reg)
-        with dpg.handler_registry(tag=reg):
-            dpg.add_mouse_drag_handler(
-                button=dpg.mvMouseButton_Left,
-                threshold=DRAG_THRESHOLD,
-                callback=self._on_mouse_drag,
-            )
-            dpg.add_mouse_release_handler(
-                button=dpg.mvMouseButton_Left,
-                callback=self._on_mouse_release,
-            )
+    def _seat_top_pins(self, *pins: str) -> None:
+        """Park cable pins above the body so they sit under the title bar."""
+        node = self._root_tag
+        if not dpg.does_item_exist(node):
+            return
+        children = dpg.get_item_children(node, slot=1) or []
+        if not children:
+            return
+        anchor = children[0]
+        for pin in pins:
+            if dpg.does_item_exist(pin):
+                dpg.move_item(pin, parent=node, before=anchor)
 
     def _start_services(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():
@@ -282,28 +263,17 @@ class WorkDispatcher:
             return
         self._sync_url_from_connection()
         self._drain_ui_queue()
-        if self._clear_drag:
-            self._drag_active = False
-            self._drag_ticket = None
-            self._clear_drag = False
 
     def shutdown(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._frame_registered:
             frame_pump.unregister(self._on_frame)
             self._frame_registered = False
-        handlers = self._tag("drag_handlers")
-        if dpg.does_item_exist(handlers):
-            dpg.delete_item(handlers)
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
         _LIVE.pop(self._root_tag, None)
-
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
 
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
@@ -312,78 +282,22 @@ class WorkDispatcher:
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Retarget the gate: a different label is a different queue of work."""
+        _ = sender, user_data
         chosen = (app_data or "").strip() or DEFAULT_LABEL
         with self._state_lock:
             self._label = chosen
         self._clear_rows()
         self._ui_queue.put(("status", f"Tracking {chosen}…", STATUS_WARN))
+        self.poll_remote()
 
-    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
-        depth = _clamp_depth(
-            app_data if app_data is not None else dpg.get_value(sender)
-        )
-        self._max_depth = depth
-        if dpg.does_item_exist(sender):
-            dpg.set_value(sender, depth)
-        self._apply_layout()
+    def poll_remote(self) -> None:
+        """Fetch labeled issues from the cabled git remote.
 
-    def sequence_ids(self) -> list[int]:
-        """Ticket ids in sequencer order. Not wired to dispatch yet."""
-        return list(self._sequence)
-
-    def place_in_sequence(
-        self, ticket_id: int, *, before: Optional[int] = None
-    ) -> list[int]:
-        """Move ``ticket_id`` into the sequencer, optionally before another id."""
-        self._place_in_sequence(ticket_id, before_id=before)
-        self._move_ticket_to_sequence(ticket_id, before_id=before)
-        return self.sequence_ids()
-
-    def _place_in_sequence(
-        self, ticket_id: int, before_id: Optional[int] = None
-    ) -> None:
-        if ticket_id in self._sequence:
-            self._sequence.remove(ticket_id)
-        if before_id is not None and before_id in self._sequence:
-            self._sequence.insert(self._sequence.index(before_id), ticket_id)
-        else:
-            self._sequence.append(ticket_id)
-
-    def _move_ticket_to_sequence(
-        self, ticket_id: int, before_id: Optional[int] = None
-    ) -> None:
-        row = self._tag(f"ticket_row_{ticket_id}")
-        scroll = self._tag("sequence_scroll")
-        if not dpg.does_item_exist(row) or not dpg.does_item_exist(scroll):
-            return
-        before_item = 0
-        if before_id is not None:
-            before_tag = self._tag(f"ticket_row_{before_id}")
-            if dpg.does_item_exist(before_tag):
-                before_item = before_tag
-        self._sync_sequence_hint()
-        dpg.move_item(row, parent=scroll, before=before_item)
-        dpg.set_item_user_data(scroll, list(self._sequence))
-
-    def _sync_sequence_hint(self) -> None:
-        scroll = self._tag("sequence_scroll")
-        hint = self._tag("sequence_hint")
-        if not dpg.does_item_exist(scroll):
-            return
-        if self._sequence:
-            if dpg.does_item_exist(hint):
-                dpg.delete_item(hint)
-            return
-        if dpg.does_item_exist(hint):
-            return
-        dpg.add_text(
-            "drag tickets here",
-            parent=scroll,
-            tag=hint,
-            color=COLOR_DIM,
-            payload_type=TICKET_PAYLOAD,
-            drop_callback=self._on_sequence_drop,
-        )
+        A POLL or WILDCARD cable calls this. The git URL is copied here, on
+        the UI thread, and the fetch runs once. Nothing polls on a timer.
+        """
+        self._sync_url_from_connection()
+        self._wake.set()
 
     def _clear_rows(self) -> None:
         for ticket_id in list(self._tickets):
@@ -391,70 +305,59 @@ class WorkDispatcher:
             if dpg.does_item_exist(row):
                 dpg.delete_item(row)
         self._tickets.clear()
-        self._sequence.clear()
-        self._sync_sequence_hint()
-        scroll = self._tag("sequence_scroll")
-        if dpg.does_item_exist(scroll):
-            dpg.set_item_user_data(scroll, [])
 
     def _remove_ticket(self, ticket_id: int) -> None:
         row = self._tag(f"ticket_row_{ticket_id}")
         if dpg.does_item_exist(row):
             dpg.delete_item(row)
         self._tickets.pop(ticket_id, None)
-        if ticket_id in self._sequence:
-            self._sequence.remove(ticket_id)
-        self._sync_sequence_hint()
-        scroll = self._tag("sequence_scroll")
-        if dpg.does_item_exist(scroll):
-            dpg.set_item_user_data(scroll, list(self._sequence))
 
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
-            with self._state_lock:
-                url = self._current_repo_url
-                label = self._label
+            self._wake.wait()
+            if self._stop.is_set():
+                return
+            self._wake.clear()
+            self._fetch_once()
 
-            if not url:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(("status", "No Git connection", MUTED))
-                self._stop.wait(POLL_INTERVAL_SEC)
-                continue
+    def _fetch_once(self) -> None:
+        with self._state_lock:
+            url = self._current_repo_url
+            label = self._label
 
-            parsed = parse_github_repo(url)
-            if not parsed:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    (
-                        "status",
-                        "Unsupported URL (GitHub https or SSH required)",
-                        COLOR_RED,
-                    )
+        if not url:
+            self._ui_queue.put(("status", "No Git connection", MUTED))
+            return
+
+        parsed = parse_github_repo(url)
+        if not parsed:
+            self._ui_queue.put(
+                (
+                    "status",
+                    "Unsupported URL (GitHub https or SSH required)",
+                    COLOR_RED,
                 )
-                self._stop.wait(POLL_INTERVAL_SEC)
-                continue
+            )
+            return
 
-            owner, repo = parsed
-            repo_url = normalize_repo_url(url, owner, repo)
-            ok, issues, err = self._fetch_labeled(owner, repo, label)
+        owner, repo = parsed
+        repo_url = normalize_repo_url(url, owner, repo)
+        ok, issues, err = self._fetch_labeled(owner, repo, label)
 
-            if not ok:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(("status", err or "Connection failed", COLOR_RED))
-            else:
-                self._ui_queue.put(("conn", True))
-                self._ui_queue.put(
-                    (
-                        "status",
-                        f"Connected — {len(issues)} {label} issue(s)",
-                        COLOR_GREEN,
-                    )
-                )
-                for issue in issues:
-                    issue.url = repo_url
-                self._ui_queue.put(("sync", issues))
+        if not ok:
+            self._ui_queue.put(("status", err or "Connection failed", COLOR_RED))
+            return
 
-            self._stop.wait(POLL_INTERVAL_SEC)
+        self._ui_queue.put(
+            (
+                "status",
+                f"Connected — {len(issues)} {label} issue(s)",
+                COLOR_GREEN,
+            )
+        )
+        for issue in issues:
+            issue.url = repo_url
+        self._ui_queue.put(("sync", issues))
 
     def _refresh_labels(self, owner: str, repo: str) -> None:
         """Offer the repo's own labels once per repo, so the target is real."""
@@ -497,9 +400,7 @@ class WorkDispatcher:
                 break
 
             kind = msg[0]
-            if kind == "conn":
-                self._set_conn_light(COLOR_GREEN if msg[1] else COLOR_RED)
-            elif kind == "status":
+            if kind == "status":
                 _, text, color = msg
                 status = self._tag("status_text")
                 if dpg.does_item_exist(status):
@@ -522,10 +423,9 @@ class WorkDispatcher:
 
     def _apply_layout(self) -> None:
         col_h = self._column_height()
-        for suffix in ("ticket_scroll", "sequence_scroll"):
-            tag = self._tag(suffix)
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, height=col_h)
+        scroll = self._tag("ticket_scroll")
+        if dpg.does_item_exist(scroll):
+            dpg.configure_item(scroll, height=col_h)
         content = self._content_parent or f"{self._root_tag}::content"
         if content and dpg.does_item_exist(content):
             dpg.configure_item(content, height=HEADER_H + col_h + 10)
@@ -541,11 +441,9 @@ class WorkDispatcher:
 
     def _ensure_ticket_row(self, ticket: IssueTicket) -> None:
         row_tag = self._tag(f"ticket_row_{ticket.id}")
-        if ticket.id in self._sequence or dpg.does_item_exist(row_tag):
-            self._tickets[ticket.id] = ticket
-            return
-
         self._tickets[ticket.id] = ticket
+        if dpg.does_item_exist(row_tag):
+            return
         self._add_ticket_row(ticket, self._tag("ticket_scroll"))
 
     def _add_ticket_row(self, ticket: IssueTicket, parent: str) -> None:
@@ -559,12 +457,10 @@ class WorkDispatcher:
             tag=row_tag,
             width=-1,
             height=self._row_h,
-            border=False,
+            border=True,
             no_scrollbar=True,
             no_scroll_with_mouse=True,
             user_data=ticket.id,
-            payload_type=TICKET_PAYLOAD,
-            drop_callback=self._on_sequence_drop,
         ):
             dpg.bind_item_theme(row_tag, self._tag("ticket_theme"))
             with dpg.group(horizontal=True):
@@ -593,109 +489,11 @@ class WorkDispatcher:
                     height_mode=dpg.mvComboHeight_Small,
                     tag=self._tag(f"ticket_model_{ticket.id}"),
                 )
-            self._attach_drag(row_tag, ticket, "row")
-            self._attach_drag(num, ticket, "num")
-            self._attach_drag(btn, ticket, "btn")
-
-    def _attach_drag(self, parent: str | int, ticket: IssueTicket, kind: str) -> None:
-        if not dpg.does_item_exist(parent):
-            return
-        payload = self._tag(f"ticket_drag_{kind}_{ticket.id}")
-        if dpg.does_item_exist(payload):
-            return
-        with dpg.drag_payload(
-            parent=parent,
-            drag_data=ticket.id,
-            payload_type=TICKET_PAYLOAD,
-            tag=payload,
-        ):
-            dpg.add_text(f"#{ticket.id} {ticket.name}")
-
-    def _is_hovered(self, suffix: str) -> bool:
-        tag = self._tag(suffix)
-        try:
-            return dpg.does_item_exist(tag) and bool(dpg.is_item_hovered(tag))
-        except Exception:
-            return False
-
-    def _is_ticket_hovered(self, ticket_id: int) -> bool:
-        for kind in (
-            "ticket_row_",
-            "ticket_btn_",
-            "ticket_num_",
-            "ticket_model_",
-        ):
-            if self._is_hovered(f"{kind}{ticket_id}"):
-                return True
-        return False
-
-    def _ticket_id_under_mouse(self) -> Optional[int]:
-        for ticket_id in self._tickets:
-            if self._is_ticket_hovered(ticket_id):
-                return ticket_id
-        return None
-
-    def _drop_before_under_mouse(self) -> object:
-        """Where a release should land.
-
-        ``None`` appends on the sequence column. An ``int`` inserts before
-        that sequenced ticket. ``False`` means the cursor is not over the
-        sequence column.
-        """
-        for ticket_id in self._sequence:
-            if self._is_ticket_hovered(ticket_id):
-                return ticket_id
-        if self._is_hovered("sequence_scroll") or self._is_hovered("sequence_hint"):
-            return None
-        return False
-
-    def _on_mouse_drag(self, sender, app_data, user_data=None) -> None:
-        if self._drag_ticket is not None:
-            return
-        ticket_id = self._ticket_id_under_mouse()
-        if ticket_id is None:
-            return
-        self._drag_ticket = ticket_id
-        self._drag_active = True
-
-    def _on_mouse_release(self, sender, app_data, user_data=None) -> None:
-        ticket_id = self._drag_ticket
-        dragging = self._drag_active
-        self._clear_drag = True
-        if not dragging or ticket_id is None:
-            return
-        before = self._drop_before_under_mouse()
-        if before is False:
-            return
-        before_id = before if isinstance(before, int) else None
-        if before_id == ticket_id:
-            return
-        self.place_in_sequence(ticket_id, before=before_id)
-
-    def _on_sequence_drop(self, sender, app_data, user_data=None) -> None:
-        try:
-            ticket_id = int(app_data)
-        except (TypeError, ValueError):
-            return
-        if ticket_id not in self._tickets:
-            return
-        sender_alias = str(dpg.get_item_alias(sender) or sender)
-        if sender_alias in (
-            self._tag("sequence_scroll"),
-            self._tag("sequence_hint"),
-        ):
-            before_id = None
-        elif isinstance(user_data, int) and user_data == ticket_id:
-            return
-        elif isinstance(user_data, int):
-            before_id = user_data
-        else:
-            before_id = None
-        self.place_in_sequence(ticket_id, before=before_id)
+        self._tooltip(btn, ticket.name)
+        self._tooltip(self._tag(f"ticket_model_{ticket.id}"), "model")
 
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
-        if self._drag_active:
-            return
+        _ = sender, app_data
         issue_id = user_data
         ticket = self._tickets.get(issue_id)
         if ticket is None:
@@ -795,43 +593,32 @@ def build_ui(
     )
 
 
+def poll_remote(tag_prefix: str) -> None:
+    """POLL_REMOTE. Fetch labeled issues on the hosted node ``tag_prefix``."""
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return
+    node.poll_remote()
+
+
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current parameter values of the instance hosted under ``tag_prefix``.
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GIT sink.
+    it arrives on the GIT sink. List depth has no control on this node; the
+    saved ``MAX_DEPTH`` is what sized the list.
     """
     label_tag = f"{tag_prefix}::label_combo"
     if not dpg.does_item_exist(label_tag):
         return {}
     label = (dpg.get_value(label_tag) or "").strip()
-    depth_tag = f"{tag_prefix}::max_depth"
-    depth = DEFAULT_DEPTH
-    if dpg.does_item_exist(depth_tag):
-        depth = _clamp_depth(dpg.get_value(depth_tag))
+    node = _LIVE.get(tag_prefix)
+    depth = node._max_depth if node is not None else DEFAULT_DEPTH
     return {
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
         PARAM_MAX_DEPTH: str(depth),
     }
-
-
-def read_sequence(tag_prefix: str) -> list[int]:
-    """Current sequencer order as ticket ids, top to bottom.
-
-    Walks the sequence column widgets so callers see what the operator sees.
-    The order is not wired to dispatch yet.
-    """
-    scroll = f"{tag_prefix}::sequence_scroll"
-    if not dpg.does_item_exist(scroll):
-        return []
-    children = dpg.get_item_children(scroll, slot=1) or []
-    order: list[int] = []
-    for child in children:
-        data = dpg.get_item_user_data(child)
-        if isinstance(data, int):
-            order.append(data)
-    return order
 
 
 def main() -> None:

@@ -4,7 +4,7 @@ How to make something feel like this canvas: a night studio instrument, not a da
 
 The graph is the product. Chrome is quiet. Color is typed. Motion is the signal itself.
 
-Source of truth for tokens lives in `nodes/base.py` and `_build_themes()` in `src/aether_canvas.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
+Source of truth for tokens: colors and node costumes in `MegaDesk-Contracts/megadesk_contracts/chrome.py`, node sizes and spacing in `MegaDesk-Contracts/megadesk_contracts/layout.py`, and the canvas theme in `MegaDesk-Canvas/engine/theme.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
 
 ---
 
@@ -220,8 +220,9 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 | color | triangle | `COLOR` |
 | gate | square | `GATE` |
 | wildcard | hollow triangle | `GATE` (MegaDesk method trigger; not a fourth accent) |
+| poll | hollow circle | `GATE` (trigger that polls a remote; same accent as wildcard) |
 
-Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why.
+Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
 
 ---
 
@@ -308,6 +309,31 @@ LIVE padding in the label (`  LIVE  `) is deliberate — the pill needs horizont
 - Cinema well: fill `#06080E`, inner wash `#080A10` at trail alpha, rim `(40, 48, 64, 90)`, rounding 4. Drawings may use the patched RGB plus `shift_hue` for siblings. White appears only as a 25–60 alpha rim on discs, or a gate flash.
 
 Unconnected color inputs fall back to a dead slate `(90, 100, 120)` — obviously “off,” not a second magenta.
+
+---
+
+## Building a node UI
+
+Build every node front-end with `megadesk_contracts.layout`. The golden node is `Nodes/Git/git_app.py`; copy it, not an older node.
+
+- Widths come from the tokens (`W_XS` … `W_XL`). The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens.
+- Never use `width=-1`, and never compute a width from the panel or node width.
+- Bind `layout.node_body_theme()` on the body. Do not build a private padding or spacing theme.
+- Lists are `list_well(rows=N)` of `list_row`s: the height comes from the row count, not from leftover space.
+- Build inside `with LayoutScope():`. Return `scope.zoomable_items()` from `zoomable_items()` and attach `scope.apply_zoom`.
+- Every interactive item gets `tooltip=`. On-node text stays short.
+- After any front-end change, run `python scripts/node_preview.py <name>` for every state at 1x and 2x, read each PNG, and walk the checklist below (see `.cursor/skills/visual-qa`, node mode). `pytest -m canvas tests/test_node_layout.py` checks the measurable half.
+
+A node may keep a `layout.spec.md` next to `layout.png` that lists each element's width token and row height.
+
+### Pre-ship checklist (against the PNGs)
+
+- [ ] Nothing stretches past its content
+- [ ] No gap bigger than one row height (`ROW_H`)
+- [ ] No text is truncated; full text lives in a tooltip
+- [ ] Every width is from the token set
+- [ ] The header is padded
+- [ ] Everything scales cleanly at 2x
 
 ---
 

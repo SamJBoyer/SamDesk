@@ -7,6 +7,7 @@ import threading
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
+from megadesk_contracts import layout
 from megadesk_contracts.cables import add_git_pin, current_graph, pin_tag
 from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import check_repo, parse_github_repo
@@ -15,8 +16,6 @@ from megadesk_contracts.parameters import coerce_parameters
 POLL_INTERVAL_SEC = 3.0
 PARAM_GIT_URL = "GIT_URL"
 
-URL_W = 240
-LIGHT = 16
 DEFAULT_WIDTH = 280
 DEFAULT_HEIGHT = 72
 
@@ -36,6 +35,7 @@ class GitNode:
         self._poll_thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._root_tag = "primary"
+        self._layout = layout.LayoutScope()
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -51,26 +51,38 @@ class GitNode:
         self._root_tag = tag_prefix
         _ = width, height
 
-        with dpg.node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static):
-            with dpg.group(horizontal=True):
-                dpg.add_input_text(
-                    tag=self._tag("git_url"),
-                    default_value=self._current_repo_url,
-                    width=URL_W,
-                    hint="https://github.com/owner/repo",
-                    callback=self._on_url_changed,
-                    on_enter=True,
-                )
-                with dpg.drawlist(
-                    width=LIGHT, height=LIGHT, tag=self._tag("conn_light_dl")
-                ):
-                    dpg.draw_circle(
-                        (8, 8),
-                        6,
-                        fill=COLOR_DIM,
-                        color=COLOR_DIM,
-                        tag=self._tag("conn_light"),
-                    )
+        with self._layout, dpg.node_attribute(
+            parent=parent, attribute_type=dpg.mvNode_Attr_Static
+        ) as body:
+            dpg.bind_item_theme(body, layout.node_body_theme())
+            layout.list_row(
+                body,
+                self._tag("url_row"),
+                [
+                    (
+                        "input",
+                        layout.FLEX,
+                        self._tag("git_url"),
+                        {
+                            "default_value": self._current_repo_url,
+                            "hint": "https://github.com/owner/repo",
+                            "callback": self._on_url_changed,
+                            "on_enter": True,
+                            "tooltip": "GitHub repo url, broadcast on the GIT pin. Enter to apply.",
+                        },
+                    ),
+                    (
+                        "lamp",
+                        layout.LAMP,
+                        self._tag("conn_light_dl"),
+                        {
+                            "dot": self._tag("conn_light"),
+                            "color": COLOR_DIM,
+                            "tooltip": "cyan: repo reachable · amber: unreachable · grey: no url",
+                        },
+                    ),
+                ],
+            )
 
         add_git_pin(tag_prefix, role="out", node="git")
         dpg.set_item_user_data(parent, self.attach())
@@ -78,10 +90,7 @@ class GitNode:
         _LIVE[tag_prefix] = self
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return [
-            (self._tag("git_url"), URL_W, None),
-            (self._tag("conn_light_dl"), LIGHT, LIGHT),
-        ]
+        return self._layout.zoomable_items()
 
     def attach(self):
         bus = current_graph()
@@ -90,6 +99,7 @@ class GitNode:
             bus.attach(
                 key,
                 evaluate=self.evaluate,
+                apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
 
@@ -192,3 +202,40 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     if not dpg.does_item_exist(tag):
         return {}
     return {PARAM_GIT_URL: (dpg.get_value(tag) or "").strip()}
+
+
+_PREVIEW_URLS = {
+    "one": ("https://github.com/acme/widgets", COLOR_OK),
+    "long": (
+        "https://github.com/acme-industrial-automation/an-unusually-long-repository-name",
+        COLOR_ERR,
+    ),
+}
+
+
+def preview_fixtures(state: str) -> Optional[dict]:
+    """Fake data for ``scripts/node_preview.py``. ``None``: state does not apply."""
+    if state == "empty":
+        return {}
+    if state not in _PREVIEW_URLS:
+        return None
+    url, color = _PREVIEW_URLS[state]
+
+    def feed(tag_prefix: str) -> None:
+        node = _LIVE.get(tag_prefix)
+        if node is None:
+            return
+        # The poll thread may already have queued its own color. Stop it and
+        # drop that result so the fixture color is the one that sticks.
+        node._stop.set()
+        thread = node._poll_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+        while True:
+            try:
+                node._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+        node._set_conn_light(color)
+
+    return {"parameters": {PARAM_GIT_URL: url}, "feed": feed}

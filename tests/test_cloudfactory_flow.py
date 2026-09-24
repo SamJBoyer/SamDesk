@@ -19,6 +19,7 @@ from conftest import (
     WORK_CONTRACT_FIELDS,
     attach_factory,
     attach_git,
+    signal_poll,
 )
 from megadesk_contracts import AgentStartupError
 from megadesk_contracts.wire import cloud as wire
@@ -476,6 +477,16 @@ def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
         **cloud_launch_options(repo_url=REPO_URL, ref="main")
     ).to_json()
     assert with_ref["repos"] == [{"url": REPO_URL, "startingRef": "main"}]
+    assert "env" not in payload
+
+    on_machine = CloudAgentOptions(
+        **cloud_launch_options(repo_url=REPO_URL, machine="devbox")
+    ).to_json()
+    assert on_machine["env"] == {
+        "type": "CLOUD_ENVIRONMENT_TYPE_MACHINE",
+        "name": "devbox",
+    }
+    assert on_machine["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
 
 
 def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
@@ -783,7 +794,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     from megadesk_contracts import RunHandle
 
     sent: list[object] = []
-    shot = "https://github.com/user-attachments/assets/cloud-shot"
+    shot = "https://example.com/cloud-shot.png"
 
     class _Agent:
         agent_id = "bc-pics01"
@@ -834,6 +845,92 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     assert any(shot in str(item) for item in images)
 
 
+def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    import CloudFactoryManager.runtime as runtime_module
+    from CloudFactoryManager.runtime import CursorCloudFactory
+    from megadesk_contracts import RunHandle
+    from megadesk_contracts.human_gate import IssuePicture
+
+    sent: list[object] = []
+    private = "https://github.com/user-attachments/assets/deadbeef"
+
+    class _Agent:
+        agent_id = "bc-pics02"
+
+        async def send(self, payload):
+            sent.append(payload)
+            return SimpleNamespace(id="run-2")
+
+    class _Agents:
+        async def create(self, **kwargs):
+            return _Agent()
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+
+    def inline(urls, **kwargs):
+        return [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")], []
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", inline)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle == RunHandle(run_key="bc-pics02", run_id="run-2")
+    payload = sent[-1]
+    images = (
+        payload.get("images")
+        if isinstance(payload, dict)
+        else getattr(payload, "images", None)
+    )
+    assert images
+    blob = str(images[0])
+    assert private not in blob
+    assert "89PNG" in blob or getattr(images[0], "data", "") or (
+        isinstance(images[0], dict) and images[0].get("data")
+    )
+
+    def omit(urls, **kwargs):
+        return [], list(urls)
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", omit)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle.run_key == "bc-pics02"
+    assert isinstance(sent[-1], str)
+
+
 # --- the frontend ----------------------------------------------------------
 
 
@@ -857,6 +954,7 @@ def test_work_dispatcher_publishes_a_work_hash(
     dispatcher = harness.drop("work_dispatcher")
     factory = attach_factory(harness, dispatcher, manager=cloud_factory)
     attach_git(harness, dispatcher, REPO_URL)
+    signal_poll(dispatcher)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
@@ -899,7 +997,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
         assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
-    assert fe.exists("error_lamp")
+    assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
     assert fe.exists("work.in")
@@ -944,28 +1042,69 @@ def test_a_run_leaves_the_board_after_handoff(
 
 
 @pytest.mark.canvas
-def test_a_run_that_never_started_turns_the_lamp_red(
-    harness, redis_client, read_stream
-) -> None:
-    fe = harness.drop("cloud_factory")
+def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
+    import dearpygui.dearpygui as dpg
+    from megadesk_contracts.chrome import STATUS_WARN
+
+    waiting_id = store_order(redis_client, title="waiting ticket")
+    dead_id = store_order(redis_client, title="dead ticket")
     redis_client.xadd(
         wire.CLOUDFINISHED_STREAM,
         wire.cloudfinished_fields(
-            order_id=wire.new_order_id(), status=wire.STATUS_STARTUP_ERROR
+            order_id=dead_id, status=wire.STATUS_STARTUP_ERROR
         ),
     )
+    fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: fe.user_data("error_lamp") is True,
-        message="the error lamp to turn red",
+        lambda: shows_ticket(fe, "queue", "waiting ticket")
+        and shows_ticket(fe, "queue", "dead ticket"),
+        message="both queued orders to appear",
     )
+    harness.wait_until(
+        lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
+        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each queued order to carry its own lamp state",
+    )
+    assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
+        f"queue_lamp_{dead_id}"
+    )
+
+    def _rgb(fill) -> tuple[int, int, int]:
+        values = tuple(fill or ())
+        if len(values) < 3:
+            return (0, 0, 0)
+        scale = 255 if max(values[:3]) <= 1 else 1
+        return tuple(int(round(channel * scale)) for channel in values[:3])
+
+    waiting_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
+    )
+    dead_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+    )
+    assert dead_fill == STATUS_WARN[:3]
+    assert waiting_fill != dead_fill
+
+    queue = fe.tag("queue_list")
+    for order_id in (waiting_id, dead_id):
+        lamp = fe.require(f"queue_lamp_{order_id}")
+        parent = dpg.get_item_parent(lamp)
+        seen = set()
+        while parent and parent not in seen:
+            if parent == queue:
+                break
+            seen.add(parent)
+            parent = dpg.get_item_parent(parent)
+        assert parent == queue
+    harness.screenshot("queue-status-lamps")
 
 
 @pytest.mark.canvas
 def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
-    store_order(redis_client)
+    order_id = store_order(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
@@ -973,9 +1112,10 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
         message="the queued order to appear",
     )
     harness.wait_until(
-        lambda: fe.user_data("error_lamp") == "starting",
+        lambda: fe.user_data(f"queue_lamp_{order_id}") == "starting",
         message="the lamp to blink starting while the agent is still booting",
     )
+    assert not fe.exists("error_lamp")
     assert ticket_labels(fe, "live") == []
 
 
@@ -1000,7 +1140,6 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
-    assert fe.user_data("error_lamp") is False
 
 
 @pytest.mark.canvas

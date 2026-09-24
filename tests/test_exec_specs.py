@@ -12,6 +12,15 @@ def test_be_nodes_declare_their_launch_endpoints() -> None:
     assert cloud_be().name == "cloud_factory"
     assert cloud_fe().kind == KIND_MACHINE
 
+    from cloud_remote_node import get_be_spec as remote_be
+    from cloud_remote_node import get_fe_spec as remote_fe
+
+    assert remote_fe().backends == ("cloud_remote",)
+    assert remote_fe().parameters == ("MACHINE",)
+    assert remote_fe().read_parameters is not None
+    assert remote_be().name == "cloud_remote"
+    assert remote_fe().kind == KIND_MACHINE
+
 
 def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from auto_integrate_node import get_be_spec as ai_be
@@ -28,15 +37,15 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from chroma_node import get_fe_spec as chroma_fe
     from stage_node import get_be_spec as stage_be
     from stage_node import get_fe_spec as stage_fe
+    from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
     from work_dispatcher_node import get_be_spec as wd_be
     from work_dispatcher_node import get_fe_spec as wd_fe
-    from work_dispatcher_node import read_sequence
 
     assert wd_fe().backends == ()
     assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH")
     assert wd_fe().read_parameters is not None
-    assert wd_fe().default_width >= 700
-    assert callable(read_sequence)
+    assert wd_fe().default_width == DEFAULT_WIDTH
+    assert wd_fe().default_height == DEFAULT_HEIGHT
     assert wd_be() is None
     assert git_fe().backends == ()
     assert git_fe().parameters == ("GIT_URL",)
@@ -69,6 +78,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
     import auto_integrate_node
     import chroma_node
     import cloud_factory_node
+    import cloud_remote_node
     import git_node
     import pr_manager_node
     import oscillator_node
@@ -80,6 +90,7 @@ def test_remaining_nodes_do_not_declare_tools() -> None:
         auto_integrate_node,
         chroma_node,
         cloud_factory_node,
+        cloud_remote_node,
         git_node,
         pr_manager_node,
         oscillator_node,

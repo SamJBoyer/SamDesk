@@ -106,12 +106,52 @@ class SupervisorPanel:
             path = str(session_log_path(endpoint))
         except Exception as exc:
             return f"(no log for {endpoint}: {exc})"
-        return self._tail_file(path)
+        text = self._tail_file(path)
+        # ``_tail_file`` embeds the filesystem path in its error strings. The
+        # Logs tab must not show that path when the session file is missing.
+        if (
+            text.startswith("(log file missing")
+            or text.startswith("(failed to read log")
+            or text == "(no log_path)"
+        ):
+            return "(no log)"
+        return text
+
+    def _running_by_uid(self, uid: str) -> Optional[dict[str, str]]:
+        for entry in self._running:
+            if entry.get("unique_id") == uid:
+                return entry
+        return None
+
+    def _show_entry_log(self, entry: dict[str, str]) -> None:
+        path = (entry.get("log_path") or "").strip()
+        # A stale RUNNINGNODES path (session rotated, file not created yet)
+        # should not hide the session log, and should not print that path.
+        # The file's presence decides that, so a real log that starts with
+        # the missing-file wording is still shown. A failed read falls
+        # through so its exception text, which includes the path, is not.
+        if path and Path(path).is_file():
+            text = self._tail_file(path)
+            if not text.startswith("(failed to read log"):
+                self._set_process_log(text)
+                return
+        endpoint = (entry.get("node_endpoint") or "").strip() or (
+            self._log_endpoint or ""
+        )
+        if endpoint:
+            self._set_process_log(self._session_log_text(endpoint))
+            return
+        self._set_process_log("(no log_path)")
 
     def _refresh_process_log(self) -> None:
-        entry = self._selected_running_entry()
-        if entry:
-            self._set_process_log(self._tail_file(entry.get("log_path") or ""))
+        # The running listbox highlights its first row without a click. That
+        # default is not a selection: it must not cover the open log, and Stop
+        # must not treat it as the process to kill.
+        entry = None
+        if self._selected_running_uid:
+            entry = self._running_by_uid(self._selected_running_uid)
+        if entry is not None:
+            self._show_entry_log(entry)
             return
         if self._log_endpoint:
             self._set_process_log(self._session_log_text(self._log_endpoint))
@@ -329,7 +369,10 @@ class SupervisorPanel:
 
         if entry is not None:
             self._selected_running_uid = entry.get("unique_id")
-            self._log_endpoint = None
+            # Keep the endpoint. When this process leaves the running list the
+            # canvas node is still selected, and the session log has to stay.
+            endpoint = (entry.get("node_endpoint") or "").strip()
+            self._log_endpoint = endpoint or (endpoints[0] if endpoints else name) or None
             self._restore_running_selection()
             self._refresh_process_log()
         else:
@@ -348,12 +391,12 @@ class SupervisorPanel:
 
     def _on_running_select(self, sender, app_data, user_data=None) -> None:
         label = str(app_data if app_data is not None else "").strip()
-        self._selected_running_uid = None
-        self._log_endpoint = None
         for entry, entry_label in zip(self._running, self._running_labels):
             if entry_label == label:
                 self._selected_running_uid = entry.get("unique_id")
+                self._log_endpoint = (entry.get("node_endpoint") or "").strip() or None
                 self._refresh_process_log()
+                self._focus_logs_tab()
                 return
 
     def _selected_catalog_name(self) -> Optional[str]:
@@ -367,18 +410,11 @@ class SupervisorPanel:
         return None
 
     def _selected_running_entry(self) -> Optional[dict[str, str]]:
+        """The running row the operator clicked, not the listbox's default highlight."""
         uid = self._selected_running_uid
-        if uid:
-            for entry in self._running:
-                if entry.get("unique_id") == uid:
-                    return entry
-        tag = self._tag("running")
-        if dpg.does_item_exist(tag):
-            label = str(dpg.get_value(tag) or "").strip()
-            for entry, entry_label in zip(self._running, self._running_labels):
-                if entry_label == label:
-                    return entry
-        return None
+        if not uid:
+            return None
+        return self._running_by_uid(uid)
 
     def _on_send(self) -> None:
         if not self._ensure_backend():
@@ -407,7 +443,9 @@ class SupervisorPanel:
             return
         entry_id = self.client.kill_node(endpoint, uid)
         self._append_log(f"KILLREQUEST {endpoint} {uid[:8]}… -> {entry_id}")
-        self._selected_running_uid = None
+        # Keep the clicked row. KILLREQUEST is async, and Dear PyGui does not
+        # run the listbox callback when that row is already highlighted, so
+        # clearing the id here makes the next Stop a no-op.
         self._poll_status(force=True)
 
     def _on_stop_all(self) -> None:
@@ -417,7 +455,8 @@ class SupervisorPanel:
             return
         n = self.client.kill_all_running()
         self._append_log(f"KILLREQUEST queued for {n} running node(s)")
-        self._selected_running_uid = None
+        # Same as Stop: a survivor stays selected so a later Stop still
+        # targets the row the operator clicked.
         self._poll_status(force=True)
 
 

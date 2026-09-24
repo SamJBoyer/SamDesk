@@ -1,0 +1,168 @@
+"""WORK in, a cloud agent on the selected local machine, a PR out.
+
+Same loop as CloudFactory. Two differences: live hashes are REMOTERUN, and
+an order stays queued until the dropdown has named a machine. The selection
+lives on ``CLOUDTARGET:<sink_id>`` so it can change without relaunching
+this process. The machine list is refreshed onto ``CLOUDMACHINES`` for the
+front end.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Callable, Optional
+
+from CloudFactoryManager.manager import CloudFactoryManager
+from megadesk_contracts import parameters_from_env
+from megadesk_contracts.wire import remote as remote_wire
+from megadesk_contracts.wire import work as work_wire
+
+from CloudRemoteManager.machines import list_personal_machines
+
+log = logging.getLogger("cloud_remote.manager")
+
+MACHINE_POLL_INTERVAL_SEC = 15.0
+
+
+class CloudRemoteManager(CloudFactoryManager):
+    """Turn orders into cloud agents on one chosen machine."""
+
+    def __init__(
+        self,
+        *,
+        machines: Optional[Callable[[], list[str]]] = None,
+        machine_poll_interval: float = MACHINE_POLL_INTERVAL_SEC,
+        **kwargs: Any,
+    ) -> None:
+        kwargs.setdefault("group", "cloud_remote")
+        super().__init__(**kwargs)
+        self.wire = remote_wire
+        self._list_machines = machines or list_personal_machines
+        self._machine_poll_interval = float(machine_poll_interval)
+        self._next_machine_poll = 0.0
+
+    @property
+    def runtime(self) -> Any:
+        if self._runtime is None:
+            from CloudRemoteManager.runtime import CursorRemoteFactory
+
+            self._runtime = CursorRemoteFactory()
+        return self._runtime
+
+    def selected_machine(self) -> str:
+        """The dropdown's current target, or empty when none is chosen."""
+        if not self.sink_id:
+            return ""
+        try:
+            raw = self.redis.hget(remote_wire.cloudtarget_key(self.sink_id), "machine")
+        except Exception:  # noqa: BLE001 - a missing Redis read holds the queue
+            log.debug("Could not read the selected machine", exc_info=True)
+            return ""
+        return str(raw or "").strip()
+
+    def machine_names(self) -> list[str]:
+        try:
+            raw = self.redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
+        except Exception:  # noqa: BLE001
+            log.debug("Could not read the machine list", exc_info=True)
+            return []
+        return remote_wire.parse_machine_names(raw)
+
+    def refresh_machines(self, *, force: bool = False) -> list[str]:
+        """Publish connected personal machines for the dropdown."""
+        now = time.monotonic()
+        if not force and now < self._next_machine_poll:
+            return self.machine_names()
+        self._next_machine_poll = now + self._machine_poll_interval
+        try:
+            names = list(self._list_machines())
+        except Exception:  # noqa: BLE001 - keep the last good list
+            log.warning("Could not list local machines", exc_info=True)
+            return self.machine_names()
+        self.redis.hset(
+            remote_wire.CLOUDMACHINES_KEY,
+            mapping={"names": remote_wire.machine_names_json(names)},
+        )
+        return remote_wire.parse_machine_names(remote_wire.machine_names_json(names))
+
+    def seed_target_from_env(self) -> None:
+        """Graph parameter MACHINE, used only when the dropdown has not written yet."""
+        machine = str(parameters_from_env().get("MACHINE") or "").strip()
+        if not machine or not self.sink_id or self.selected_machine():
+            return
+        self.redis.hset(
+            remote_wire.cloudtarget_key(self.sink_id),
+            mapping={"machine": machine},
+        )
+
+    def _launch_ready(self, fields: dict[str, Any]) -> bool:
+        _ = fields
+        return bool(self.selected_machine())
+
+    def _order_for_launch(self, order: dict[str, Any]) -> dict[str, Any]:
+        return {**order, "machine": self.selected_machine()}
+
+    def _run_fields(self, order: dict[str, Any], handle: Any) -> dict[str, str]:
+        return self.wire.cloudrun_fields(
+            order_id=order["order_id"],
+            repo_url=order["repo_url"],
+            title=order["title"],
+            status=self.wire.STATUS_RUNNING,
+            run_id=handle.run_id,
+            machine=str(order.get("machine") or ""),
+        )
+
+    def _requeue_open_orders(self) -> None:
+        """Pick up WORK still addressed here after a restart.
+
+        A held order lives in memory until a machine is chosen. The hash
+        is the copy that survives this process. Only this sink's orders
+        qualify — an unscoped hash is not a launch.
+        """
+        if not self.sink_id:
+            return
+        pending: set[str] = set()
+        for _key, fields in self._pending:
+            pending.add(str(fields.get("order_id") or "").strip())
+        try:
+            rows = work_wire.list_work(self.redis, sink_id=self.sink_id)
+        except Exception:  # noqa: BLE001
+            log.debug("Could not reread open WORK", exc_info=True)
+            return
+        for fields in rows:
+            if str(fields.get("sink_id") or "").strip() != self.sink_id:
+                continue
+            try:
+                order_id = work_wire.cloud_order_from_work(fields)["order_id"]
+            except ValueError:
+                continue
+            if not order_id or order_id in pending:
+                continue
+            if self.run_for_order(order_id) is not None:
+                continue
+            if self.settled_order(order_id) is not None:
+                continue
+            self._pending.append((work_wire.work_key(order_id), dict(fields)))
+            pending.add(order_id)
+
+    def poll_orders(self) -> int:
+        self._ingest()
+        self._requeue_open_orders()
+        return super().poll_orders()
+
+    def poll_once(self) -> int:
+        self.refresh_machines()
+        return super().poll_once()
+
+    def run_forever(self) -> None:
+        self.seed_target_from_env()
+        super().run_forever()
+
+
+def main() -> None:
+    CloudRemoteManager().run_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -14,12 +14,15 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
     wire.factory.normalize_status(...)
 
 ``wire.work`` is the order contract (hash + sink-addressed PUBLISH).
-``wire.cloud`` is CloudFactory's run registry. ``wire.factory`` holds statuses.
+``wire.cloud`` is CloudFactory's run registry. ``wire.remote`` is CloudRemote's
+(REMOTERUN, plus the machine list and the selected target). Both failure
+paths write ``CLOUDFINISHED``. ``wire.factory`` holds statuses.
 """
 
 from megadesk_contracts.wire import (
     cloud,
     factory,
+    remote,
     signal,
     work,
 )
@@ -32,6 +35,7 @@ __all__ = [
     "cloud",
     "factory",
     "is_true",
+    "remote",
     "signal",
     "work",
 ]

@@ -3,9 +3,8 @@
 AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
-learn that branch: the ``mergeable`` check merge-check posts, the PR
-list in ``megadesk_contracts.human_gate``, and the order that comes out the
-other side.
+learn that branch: GitHub's ``mergeable`` field, the PR list in
+``megadesk_contracts.human_gate``, and the order that comes out the other side.
 
 `FakeGh` stands in for GitHub. Everything else is real.
 
@@ -15,7 +14,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git
+from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git, signal_poll
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -30,6 +29,8 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
+    if node == "work_dispatcher":
+        signal_poll(driver)
     return driver
 
 
@@ -91,6 +92,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
 
     dead = next(issue for issue in fake_gh.issues if issue.number == 50)
     dead.labels = ("in-progress",)
+    signal_poll(gate)
 
     harness.wait_until(
         lambda: not gate.exists("ticket_btn_50"),
@@ -158,7 +160,7 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
 
     inst = _LIVE[gate.tag_prefix]
     assert 12 in inst._stale
-    ok, rows, err = inst._fetch_rows("acme", "widgets")
+    ok, rows, err, _unscored = inst._fetch_rows("acme", "widgets")
     assert ok and err is None
     assert {row.id for row in rows} == {12, 13}
     inst._sync_rows(rows)
@@ -168,6 +170,51 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     assert len(workorders()) == 1
 
 
+def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
+    fake_gh, harness, workorders
+) -> None:
+    """A null ``mergeable`` is GitHub recalculating, not a resolved conflict."""
+    from auto_integrate_app import _LIVE
+
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+
+    gate = connect_gate(harness, "auto_integrate", factory=True)
+    press_row(harness, gate, 12)
+    harness.wait_until(
+        lambda: not gate.exists("issue_btn_12"),
+        message="the clicked ticket to leave the bar",
+    )
+    assert len(workorders()) == 1
+
+    pr = next(item for item in fake_gh.pull_requests if item.number == 12)
+    pr.mergeable = None
+    inst = _LIVE[gate.tag_prefix]
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert rows == []
+    assert unscored == [12]
+    inst._sync_rows(rows, unscored)
+    assert 12 in inst._stale
+
+    pr.mergeable = False
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert [row.id for row in rows] == [12]
+    inst._sync_rows(rows, unscored)
+    harness.pump(2)
+    assert not gate.exists("issue_btn_12"), (
+        "a still-failing PR came back after GitHub finished calculating"
+    )
+    assert 12 in inst._stale
+    assert len(workorders()) == 1
+
+    pr.mergeable = True
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None and unscored == []
+    inst._sync_rows(rows, unscored)
+    assert 12 not in inst._stale
+
+
 # --- H3: a PR with no head branch is not dispatchable ----------------------
 
 
@@ -175,7 +222,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
     fake_gh, harness, workorders
 ) -> None:
     fake_gh.add_pull_request(
-        12, head="", url=PR_URL, title="stuck", merge_check="failure"
+        12, head="", url=PR_URL, title="stuck", mergeable=False
     )
 
     gate = connect_gate(harness, "auto_integrate")

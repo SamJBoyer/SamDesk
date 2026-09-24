@@ -8,7 +8,6 @@ from typing import Mapping, Optional
 from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
-from work_dispatcher_app import read_sequence as read_sequence
 
 _ICON = str(
     Path(__file__).resolve().parent / "Etc" / "Artwork" / "ticket.png"
@@ -30,7 +29,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="work_dispatcher",
-        description="Dispatch labeled GitHub issues on a WORK source pin.",
+        description="Dispatch labeled GitHub issues. A POLL or WILDCARD cable refreshes the remote.",
         icon=icon,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

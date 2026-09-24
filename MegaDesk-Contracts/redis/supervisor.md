@@ -53,8 +53,10 @@ subprocess.Popen(
 )
 ```
 
-Each launch gets a global `unique_id` (UUID4). Multiple instances of the same
-`node_endpoint` may run concurrently; they append to the same session file.
+Each launch gets a global `unique_id` (UUID4). A BE type is a singleton:
+if that `node_endpoint` is already running, a later `LAUNCHREQUEST` keeps
+the existing process and does not start a second one. Session transcripts
+stay one file per node.
 
 Log path convention: `<worktree>/Logs/<session>/<node_endpoint>.md`
 resolved from `MEGADESK_LOGS_DIR` (the live session folder), else
@@ -104,10 +106,11 @@ Supervisor BE — see `MegaDesk-Canvas/supervisor/redis_provision.py`.
 
 ### On consume
 
-1. Assign `unique_id` (UUID4)
-2. Resolve `node_endpoint` via `discover_backends()` / `get_backend`
-3. Open `Logs/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `MEGADESK_*` env
-4. `HSET RUNNINGNODES:<unique_id>` with identity, PID, `status=running`, `log_path`, `launched_at`
+1. If this `node_endpoint` already has a live process (in-memory registry, or a `RUNNINGNODES` hash that still heartbeats), keep that `unique_id` and stop. Kills in the same read are applied before launches, so a graph switch can replace the process.
+2. Assign `unique_id` (UUID4)
+3. Resolve `node_endpoint` via `discover_backends()` / `get_backend`
+4. Open `Logs/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `MEGADESK_*` env
+5. `HSET RUNNINGNODES:<unique_id>` with identity, PID, `status=running`, `log_path`, `launched_at`
 
 ### Example
 

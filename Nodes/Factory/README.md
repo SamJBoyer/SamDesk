@@ -4,9 +4,10 @@ A Factory deploys agents. It reads orders, builds somewhere for an agent to work
 starts a harness that carries instructions in and results out, and follows the run
 until it is over.
 
-[CloudFactory](CloudFactory/README.md) is the factory that remains: Cursor-hosted
-VMs, the cloud agent SDK, a pull request on GitHub. Orders arrive as `CLOUDORDER`
-from WorkDispatcher or AutoIntegrate.
+[CloudFactory](CloudFactory/README.md) runs the agent on a Cursor-hosted VM.
+[CloudRemote](CloudRemote/README.md) is the same cloud agent, with a dropdown
+that picks which connected local machine runs the tools. Orders arrive as
+WORK from WorkDispatcher or AutoIntegrate.
 
 ```text
 CLOUDORDER  →  manager.py  →  runtime.py  →  Cursor VM
@@ -32,15 +33,18 @@ provider vocabulary onto them, and an unknown word reads as `running`.
 `AgentStartupError` means no agent ever existed (auth, config, rate limit) and
 is the only one retried. A run that started and failed reports `error`.
 
-The FE shows queued work orders and running agents, with a lamp that blinks cyan
-while an agent is still booting and turns amber on launch or run error. Node logs
-are in the Supervisor Logs tab.
+The FE shows queued work orders and running agents. Each queued order has its
+own lamp: cyan and blinking while that order is still booting, amber if that
+order dies, and steady when it is ready. Node logs are in the Supervisor Logs tab.
 
 ## Layout
 
 ```text
 Nodes/Factory/
-  CloudFactory/       CLOUDORDER → Cursor VM → GitHub PR (CLOUDFINISHED on failure only)
+  CloudFactory/       WORK → Cursor VM → GitHub PR (CLOUDFINISHED on failure only)
+  CloudRemote/        WORK → cloud agent on a named local machine
 ```
 
-The wire format is defined once in `megadesk_contracts.wire.cloud`.
+CloudFactory's wire format is `megadesk_contracts.wire.cloud`. CloudRemote
+uses `megadesk_contracts.wire.remote` (`REMOTERUN`, `CLOUDMACHINES`,
+`CLOUDTARGET`) and the same `CLOUDFINISHED` stream for failure and cancel.

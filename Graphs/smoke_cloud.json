@@ -19,32 +19,14 @@
         "node_name": "work_dispatcher"
       }
     },
-    "c4e5aa14-af24-4b6a-a436-d1e08524929b": {
-      "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
-      "type": "megadesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        596.0,
-        172.0
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 560.0,
-        "height": 160.0,
-        "node_name": "pr_manager"
-      }
-    },
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
       "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
       "type": "megadesk",
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1455.0,
-        -115.0
+        1386.5468999999998,
+        -204.72090000000017
       ],
       "parameters": {},
       "data": {
@@ -59,8 +41,8 @@
       "nickname": "git",
       "node_name": "git",
       "position": [
-        190.0,
-        -208.0
+        96.71254999999958,
+        -302.5009900000001
       ],
       "parameters": {
         "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
@@ -69,6 +51,25 @@
         "width": 280.0,
         "height": 120.0,
         "node_name": "git"
+      }
+    },
+    "9e0b6bdc-457e-4932-9143-815b09d75108": {
+      "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
+      "type": "megadesk",
+      "nickname": "pulse",
+      "node_name": "pulse",
+      "position": [
+        102.62302205463166,
+        -138.87961859841897
+      ],
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "pulse"
       }
     }
   },
@@ -88,19 +89,6 @@
     },
     {
       "src": {
-        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
-        "name": "git",
-        "role": "in"
-      },
-      "kind": "git"
-    },
-    {
-      "src": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
         "name": "work",
         "role": "out"
@@ -111,6 +99,19 @@
         "role": "in"
       },
       "kind": "work"
+    },
+    {
+      "src": {
+        "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "poll",
+        "role": "in"
+      },
+      "kind": "wildcard"
     }
   ]
 }
