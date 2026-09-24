@@ -72,7 +72,10 @@ def pin_shape(kind: str):
 
 
 def pin_label_color(kind: str):
-    """Label color for a pin kind. WILDCARD reuses GATE; it is a trigger, not a new accent."""
+    """Label color for a pin kind.
+
+    WORK is its own accent. Git reuses SIGNAL. WILDCARD and POLL reuse GATE.
+    """
     from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
     return {
