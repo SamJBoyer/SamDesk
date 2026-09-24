@@ -14,12 +14,14 @@ is genuinely different, not because the panel is:
 
 ## What they share
 
-A connection lamp and a list of tickets. The repo URL comes from a GIT sink
+A list of tickets. The repo URL comes from a GIT sink
 cabled to a Git node; the gates do not have a URL field. WorkDispatcher also
 has a **target label** dropdown filled from the labels that actually exist on
-the connected repo, saved into the graph as `ISSUE_LABEL`. Both gates have a
-**depth** field that sizes the node to fit that many tickets. AutoIntegrate has
-no label: merge-check's fail signal *is* its queue. Clicking a WorkDispatcher
+the connected repo, saved into the graph as `ISSUE_LABEL`, and a POLL sink that
+fetches that remote when a POLL or WILDCARD cable fires. It does not poll
+on a timer. AutoIntegrate has a connection lamp
+and a **depth** field that sizes the node to fit that many tickets, and no
+label: merge-check's fail signal *is* its queue. Clicking a WorkDispatcher
 ticket dispatches it and moves the GitHub issue from `agent-ready` to
 `in-progress`. Each poll is a snapshot, so an issue that lost the target
 label leaves the board. Clicking an AutoIntegrate ticket dispatches a fix and

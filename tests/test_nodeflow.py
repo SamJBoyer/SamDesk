@@ -15,7 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git
+from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git, signal_poll
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -29,6 +29,7 @@ def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
     attach_git(harness, dispatcher, url)
     if factory:
         attach_factory(harness, dispatcher)
+    signal_poll(dispatcher)
     return dispatcher
 
 
@@ -74,7 +75,7 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["auto_pr"] == "true"
     assert fields["title"] == "add-widget-tests"
     assert fields["instructions"] == "Cover the widget module with tests."
-    assert fields["model"] == "grok-4.6"
+    assert fields["model"] == "grok-4.7-xhigh"
     assert fields["issue"] == "41"
     issued = next(item for item in fake_gh.issues if item.number == 41)
     assert "in-progress" in issued.labels
@@ -124,7 +125,7 @@ def test_t2_per_row_model_combo_reaches_the_payload(
     dispatch(harness, dispatcher, 42, model="high")
 
     _order_id, fields = workorders()[0]
-    assert fields["model"] == "claude-opus-5"
+    assert fields["model"] == "claude-opus-5-5-high"
     assert fields["issue"] == "42"
 
 
@@ -254,6 +255,7 @@ def test_t8_full_chain_from_dispatch_to_mergeable_pr(
     assert len(workorders()) == 1
 
     harness.wait_for_widget(manager, "name::12")
+    signal_poll(dispatcher)
 
     harness.wait_until(
         lambda: "agent-ready" in dispatcher.get("status_text"),

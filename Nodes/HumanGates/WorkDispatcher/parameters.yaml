@@ -1,2 +1,2 @@
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
-- MAX_DEPTH # how many tickets the columns fit without scrolling
+- MAX_DEPTH # how many tickets the list fits without scrolling

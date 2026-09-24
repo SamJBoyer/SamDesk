@@ -28,15 +28,15 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from chroma_node import get_fe_spec as chroma_fe
     from stage_node import get_be_spec as stage_be
     from stage_node import get_fe_spec as stage_fe
+    from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
     from work_dispatcher_node import get_be_spec as wd_be
     from work_dispatcher_node import get_fe_spec as wd_fe
-    from work_dispatcher_node import read_sequence
 
     assert wd_fe().backends == ()
     assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH")
     assert wd_fe().read_parameters is not None
-    assert wd_fe().default_width >= 700
-    assert callable(read_sequence)
+    assert wd_fe().default_width == DEFAULT_WIDTH
+    assert wd_fe().default_height == DEFAULT_HEIGHT
     assert wd_be() is None
     assert git_fe().backends == ()
     assert git_fe().parameters == ("GIT_URL",)

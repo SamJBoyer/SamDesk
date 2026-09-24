@@ -220,8 +220,9 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 | color | triangle | `COLOR` |
 | gate | square | `GATE` |
 | wildcard | hollow triangle | `GATE` (MegaDesk method trigger; not a fourth accent) |
+| poll | hollow circle | `GATE` (trigger that polls a remote; same accent as wildcard) |
 
-Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why.
+Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
 
 ---
 

@@ -15,7 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git
+from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git, signal_poll
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -30,6 +30,8 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
+    if node == "work_dispatcher":
+        signal_poll(driver)
     return driver
 
 
@@ -91,6 +93,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
 
     dead = next(issue for issue in fake_gh.issues if issue.number == 50)
     dead.labels = ("in-progress",)
+    signal_poll(gate)
 
     harness.wait_until(
         lambda: not gate.exists("ticket_btn_50"),

@@ -12,6 +12,7 @@ import json
 
 import dearpygui.dearpygui as dpg
 import pytest
+from conftest import signal_poll
 from megadesk_contracts.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
@@ -49,8 +50,10 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
     # Tags the FE derives from the tag_prefix the host handed to FeSpec.build.
-    for suffix in ("status_text", "ticket_scroll", "sequence_scroll", "max_depth"):
+    for suffix in ("status_text", "ticket_scroll", "label_combo", "git.in", "poll.in", "work.out"):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
+    assert not driver.exists("sequence_scroll")
+    assert not driver.exists("max_depth")
     assert not driver.exists("git_url")
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
@@ -68,10 +71,10 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     driver = harness.drop("work_dispatcher")
 
-    driver.set("max_depth", 4)
-    driver.fire("max_depth", app_data=4)
-    assert driver.get("max_depth") == 4
-    # The poll thread writes status through the frame pump once there is no cable.
+    driver.set("label_combo", "docs")
+    driver.fire("label_combo", app_data="docs")
+    assert driver.get("label_combo") == "docs"
+    # Changing the label asks for a fetch; the frame pump drains that status.
     harness.wait_until(
         lambda: driver.get("status_text") != "Idle",
         message="WorkDispatcher status to leave Idle",
@@ -124,6 +127,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
     assert dpg.get_frame_count() > 1
 
     driver = harness.drop("work_dispatcher")
+    signal_poll(driver)
 
     # Only reachable if the FE's per-frame drain is actually running: the text
     # is written by the poll thread through _ui_queue.
@@ -135,6 +139,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
 
 def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     dispatcher = harness.drop("work_dispatcher")
+    signal_poll(dispatcher)
     manager = harness.drop("pr_manager")
 
     probe = harness.install_pump_probe()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from conftest import signal_poll
 from megadesk_contracts.cables import pin_tag
 from megadesk_contracts.chrome import STATUS_LIVE, STATUS_WARN
 
@@ -64,6 +65,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
     _link_git(harness, git, dispatcher)
     _link_git(harness, git, manager)
     _link_git(harness, git, splice)
+    signal_poll(dispatcher)
 
     assert not dispatcher.exists("git_url")
     assert not manager.exists("git_url")

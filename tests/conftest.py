@@ -151,11 +151,9 @@ def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     import auto_integrate_app
     import git_app
     import pr_manager_app
-    import work_dispatcher_app
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
-        work_dispatcher_app,
         auto_integrate_app,
         pr_manager_app,
         cloud_factory_app,
@@ -283,6 +281,13 @@ def attach_factory(harness, source, manager=None):
     """Drop CloudFactory, cable WORK, and optionally rebind the test manager."""
     factory = harness.drop("cloud_factory")
     return wire_work(harness, source, factory, manager=manager)
+
+
+def signal_poll(driver) -> None:
+    """Fire WorkDispatcher's poll the way a POLL or WILDCARD cable would."""
+    from work_dispatcher_app import poll_remote
+
+    poll_remote(driver.tag_prefix)
 
 
 def attach_git(harness, sink, url: str):

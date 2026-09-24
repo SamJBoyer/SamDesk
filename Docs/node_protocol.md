@@ -249,7 +249,7 @@ A node that takes parameters ships `parameters.yaml` next to its entry-point mod
 
 ```yaml
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
-- MAX_DEPTH # how many tickets the columns fit without scrolling
+- MAX_DEPTH # how many tickets the list fits without scrolling
 ```
 
 Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business. A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.
@@ -274,7 +274,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 
 `icon` and Catalog black-square fallback live on `FeSpec`, not on the member record.
 
-`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`, `wildcard`):
+`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`, `wildcard`, `poll`):
 
 ```json
 {
@@ -284,7 +284,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 }
 ```
 
-WILDCARD cables are discrete events. `CableGraph.emit` on a WILDCARD source calls the callable bound to each cabled WILDCARD sink (`add_wildcard_pin(..., on_pulse=…)`). Pulse binds its sink to `PULSE`; `PULSE` emits on the source. Downstream methods are whoever those sinks bound — the source does not name them.
+WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher binds its POLL sink to `poll_remote`, which fetches labeled issues from the cabled git remote. It does not poll on a timer; the cable is the only clock. Downstream methods are whoever those sinks bound — the source does not name them.
 
 Missing pins (uninstalled node, renamed pin) are skipped on restore rather than refusing the graph.
 

@@ -19,6 +19,7 @@ from conftest import (
     WORK_CONTRACT_FIELDS,
     attach_factory,
     attach_git,
+    signal_poll,
 )
 from megadesk_contracts import AgentStartupError
 from megadesk_contracts.wire import cloud as wire
@@ -857,6 +858,7 @@ def test_work_dispatcher_publishes_a_work_hash(
     dispatcher = harness.drop("work_dispatcher")
     factory = attach_factory(harness, dispatcher, manager=cloud_factory)
     attach_git(harness, dispatcher, REPO_URL)
+    signal_poll(dispatcher)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 

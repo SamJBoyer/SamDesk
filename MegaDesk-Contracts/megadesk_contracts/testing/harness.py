@@ -335,6 +335,13 @@ class CanvasHarness:
         """
         if self.model is None:
             return
+        # Drop cable widgets while the pins still exist. Deleting a node that
+        # still owns a link access-violates inside Dear PyGui.
+        if self.engine is not None:
+            try:
+                self.engine.cables.clear_links()
+            except Exception:
+                pass
         try:
             self.model.close_all()
         except Exception:
