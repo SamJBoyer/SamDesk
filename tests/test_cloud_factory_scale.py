@@ -6,7 +6,6 @@ import dearpygui.dearpygui as dpg
 import pytest
 from cloud_factory_frontend.app import (
     ABORT_H,
-    LAMP,
     PAD,
     TICKET_H,
     OrderRow,
@@ -43,20 +42,19 @@ def _assert_factory(factory, zoom: float) -> None:
     content = _cfg(factory.content_tag)
     queue = _cfg(factory.tag("queue_list"))
     live = _cfg(factory.tag("live_list"))
-    lamp = _cfg(factory.tag("error_lamp_dl"))
     abort = _cfg(factory.tag("abort_btn"))
     reject = _cfg(factory.tag("reject_btn"))
     row = _cfg(factory.tag("queue_row_ord-1"))
     title = _cfg(factory.tag("queue_title_ord-1"))
 
+    assert not dpg.does_item_exist(factory.tag("error_lamp"))
     assert queue["width"] == live["width"] == abort["width"] == reject["width"]
     assert queue["height"] == live["height"]
     assert abort["height"] == reject["height"] == scaled_size(ABORT_H, zoom)
-    assert lamp["width"] == lamp["height"] == scaled_size(LAMP, zoom)
     assert row["height"] == scaled_size(TICKET_H, zoom)
     assert title["height"] < row["height"]
     assert title["width"] < queue["width"]
-    assert lamp["width"] + queue["width"] + live["width"] <= content["width"]
+    assert queue["width"] + live["width"] <= content["width"]
     live_x = dpg.get_item_pos(factory.tag("live_col"))[0]
     assert live_x + live["width"] <= content["width"]
     abort_y = dpg.get_item_pos(factory.tag("abort_btn"))[1]
