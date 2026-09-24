@@ -10,7 +10,6 @@ from megadesk_contracts.testing import CanvasHarness
 
 from engine.display_engine import (
     EDITOR_HOST_TAG,
-    NODE_EDITOR,
     SIDEBAR_TAG,
     SUPERVISOR_PANEL_TAG,
     VOICE_DECK_PANEL_TAG,
@@ -58,7 +57,6 @@ def test_empty_editor_unlocks_canvas_wheel_scroll(harness, monkeypatch) -> None:
         mouse=(400.0, 300.0),
         rects={
             EDITOR_HOST_TAG: ((240.0, 32.0), (900.0, 640.0)),
-            NODE_EDITOR: ((240.0, 32.0), (900.0, 640.0)),
         },
     )
     harness.engine.apply_canvas_wheel_lock()
@@ -75,7 +73,6 @@ def test_cursor_on_a_node_locks_canvas_wheel_scroll(harness, monkeypatch) -> Non
         mouse=(320.0, 220.0),
         rects={
             EDITOR_HOST_TAG: ((240.0, 32.0), (900.0, 640.0)),
-            NODE_EDITOR: ((240.0, 32.0), (900.0, 640.0)),
             node: ((280.0, 180.0), (520.0, 360.0)),
             content: ((288.0, 210.0), (512.0, 352.0)),
         },

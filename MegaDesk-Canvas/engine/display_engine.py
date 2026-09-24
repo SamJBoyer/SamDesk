@@ -80,7 +80,7 @@ def mouse_inside_item(tag: str) -> bool:
 
 def is_plain_canvas_hovered(engine: Optional["DisplayEngine"] = None) -> bool:
     """True only when the cursor is on empty editor grid, not a node or panel."""
-    if not mouse_inside_item(EDITOR_HOST_TAG) and not mouse_inside_item(NODE_EDITOR):
+    if not mouse_inside_item(EDITOR_HOST_TAG):
         return False
     for tag in _CANVAS_SCROLL_BLOCKERS:
         if mouse_inside_item(tag):
@@ -107,6 +107,7 @@ class DisplayEngine:
         self.voice_deck_enabled = False
         self.on_member_selected: Optional[Callable[[str, tuple[str, ...]], None]] = None
         self._selected_member_id: Optional[str] = None
+        self._canvas_wheel_locked: Optional[bool] = True
 
     # --- drop position (Canvas2 REF_NODE technique) ---
 
@@ -245,16 +246,18 @@ class DisplayEngine:
             self.host_member(member)
             self._maybe_launch_backend(member.spec)
 
-    def apply_canvas_wheel_lock(self) -> None:
+    def apply_canvas_wheel_lock(self, *_args: object, **_kwargs: object) -> None:
         """Allow editor-host wheel scroll only over empty canvas."""
         if not dpg.does_item_exist(EDITOR_HOST_TAG):
             return
-        allow = is_plain_canvas_hovered(self)
-        dpg.configure_item(EDITOR_HOST_TAG, no_scroll_with_mouse=not allow)
+        lock = not is_plain_canvas_hovered(self)
+        if lock is self._canvas_wheel_locked:
+            return
+        dpg.configure_item(EDITOR_HOST_TAG, no_scroll_with_mouse=lock)
+        self._canvas_wheel_locked = lock
 
     def sync_members(self) -> None:
         """Sync node positions into the model; process close-button deletes."""
-        self.apply_canvas_wheel_lock()
         pending_delete: list[str] = []
         for member in list(self.model.members.values()):
             if member.consume_pending_delete():

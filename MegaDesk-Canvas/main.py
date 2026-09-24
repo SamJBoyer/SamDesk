@@ -104,6 +104,7 @@ def build_canvas(
 
     with dpg.handler_registry():
         dpg.add_key_press_handler(callback=engine.on_key_press)
+        dpg.add_mouse_move_handler(callback=engine.apply_canvas_wheel_lock)
 
     with dpg.theme() as ref_theme:
         with dpg.theme_component(dpg.mvNode):
@@ -232,6 +233,7 @@ def build_canvas(
         build_voice_deck_panel(VOICE_DECK_BODY_TAG)
     engine.on_viewport_resize()
     engine.host_all_members()
+    engine.apply_canvas_wheel_lock()
 
     def _on_resize(*_args: object) -> None:
         engine.on_viewport_resize()
