@@ -72,7 +72,7 @@ Hover and press only *lift* the same navy. Do not jump to a different hue family
 
 ### The three cable languages
 
-These are the only saturated colors in the chrome. They appear on pins, pin labels, HUD legend, live cables, slider grabs, and check marks.
+These are the only saturated colors in the chrome. They appear on pins, pin labels, live cables, slider grabs, and check marks.
 
 | Kind | Token | RGB | Hex | Shape |
 |---|---|---|---|---|
