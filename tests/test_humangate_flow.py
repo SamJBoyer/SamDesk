@@ -160,7 +160,7 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
 
     inst = _LIVE[gate.tag_prefix]
     assert 12 in inst._stale
-    ok, rows, err = inst._fetch_rows("acme", "widgets")
+    ok, rows, err, _unscored = inst._fetch_rows("acme", "widgets")
     assert ok and err is None
     assert {row.id for row in rows} == {12, 13}
     inst._sync_rows(rows)
@@ -168,6 +168,51 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     assert not gate.exists("issue_btn_12"), "a still-failing PR came back after dispatch"
     assert gate.exists("issue_btn_13")
     assert len(workorders()) == 1
+
+
+def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
+    fake_gh, harness, workorders
+) -> None:
+    """A null ``mergeable`` is GitHub recalculating, not a resolved conflict."""
+    from auto_integrate_app import _LIVE
+
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+
+    gate = connect_gate(harness, "auto_integrate", factory=True)
+    press_row(harness, gate, 12)
+    harness.wait_until(
+        lambda: not gate.exists("issue_btn_12"),
+        message="the clicked ticket to leave the bar",
+    )
+    assert len(workorders()) == 1
+
+    pr = next(item for item in fake_gh.pull_requests if item.number == 12)
+    pr.mergeable = None
+    inst = _LIVE[gate.tag_prefix]
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert rows == []
+    assert unscored == [12]
+    inst._sync_rows(rows, unscored)
+    assert 12 in inst._stale
+
+    pr.mergeable = False
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert [row.id for row in rows] == [12]
+    inst._sync_rows(rows, unscored)
+    harness.pump(2)
+    assert not gate.exists("issue_btn_12"), (
+        "a still-failing PR came back after GitHub finished calculating"
+    )
+    assert 12 in inst._stale
+    assert len(workorders()) == 1
+
+    pr.mergeable = True
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None and unscored == []
+    inst._sync_rows(rows, unscored)
+    assert 12 not in inst._stale
 
 
 # --- H3: a PR with no head branch is not dispatchable ----------------------

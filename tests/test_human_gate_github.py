@@ -222,6 +222,62 @@ def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:
     )
 
 
+def test_list_merge_prs_records_unscored_pulls_and_omits_them() -> None:
+    """Null mergeable is not success and not failure."""
+    gh = FakeGh()
+    gh.add_pull_request(12, title="pending", mergeable=None, head="cursor/pending")
+    gh.add_pull_request(13, title="stuck", mergeable=False, head="cursor/stuck")
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
+    )
+    assert ok and not err
+    assert success == []
+    assert unscored == [12]
+    failed_unscored: list[int] = []
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, unscored=failed_unscored
+    )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [13]
+    assert failed_unscored == [12]
+
+
+def test_list_merge_prs_fails_when_a_pull_cannot_be_read() -> None:
+    """A rate limit must not look like an empty, healthy queue."""
+    gh = FakeGh()
+    gh.add_merge_success(12, "clean", branch="ok")
+    gh.add_merge_fail(13, "stuck", branch="nope")
+    gh.pull_view_errors[13] = "HTTP 403: rate limit exceeded"
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
+    )
+    assert not ok
+    assert success == []
+    assert unscored == []
+    assert "403" in err
+
+
+def test_list_merge_prs_treats_a_missing_pull_as_gone() -> None:
+    gh = FakeGh()
+    gh.add_merge_success(12, "clean", branch="ok")
+    gh.add_merge_fail(13, "stuck", branch="nope")
+    gh.pull_view_errors[13] = "HTTP 404: Not Found"
+    unscored: list[int] = []
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh, unscored=unscored
+    )
+    assert ok and not err
+    assert [pr.number for pr in success] == [12]
+    assert unscored == []
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh
+    )
+    assert ok and not err
+    assert failed == []
+
+
 _ASSET = "08d5d85a-b329-47c0-b725-f90ab78835e6"
 _ATTACHMENT = f"https://github.com/user-attachments/assets/{_ASSET}"
 _SIGNED = (
