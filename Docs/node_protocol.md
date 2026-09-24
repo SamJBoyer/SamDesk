@@ -291,7 +291,7 @@ Missing pins (uninstalled node, renamed pin) are skipped on restore rather than 
 
 ### Engine interaction (brief)
 
-`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
+`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. The idle snap writes the display pose back only after the editor drag has stopped — a live drag is not fought. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
 
 ---
 
