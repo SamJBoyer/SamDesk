@@ -883,8 +883,6 @@ class DisplayEngine:
             self.apply_member_view(member)
         self.cables.apply_zoom_hooks(new)
         self.note(f"zoom {new:.0%}")
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def apply_member_view(self, member: MegaDeskMember) -> None:
         """Place and size a hosted node from its canonical world rect."""
@@ -977,8 +975,6 @@ class DisplayEngine:
         self._last_tick = now
         self.cables.tick(dt)
         self._clamp_scroll()
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def _clamp_scroll(self) -> None:
         for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):
