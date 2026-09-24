@@ -13,7 +13,7 @@ Individual modules:
   - PRManager: FE-only Dear PyGui tool that lists open PRs GitHub marks mergeable, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
   - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).
     - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER. It does not poll on a timer. A POLL sink (`poll_remote`) fetches that remote when a POLL or WILDCARD cable fires.
-    - AutoIntegrate: FE-only tool that lists PRs GitHub marks `mergeable: false` and orders CloudFactory to fix that pull request on the PR's own branch.
+    - AutoIntegrate (title MERGEMANAGER): FE-only, native-hosted merge board on the layout kit. Lists PRs GitHub marks `mergeable: false`; pressing a row (`issue_btn_<pr>`) orders CloudFactory to fix that PR on its own branch with the node-level `model` combo. Row lamps: amber conflicting, pulsing cyan fixing (dispatched, disarmed until GitHub stops listing the PR), grey no head branch. `status_text` reads `Connected · N conflicts · M fixing`. The GIT sink sits on the status row, the WORK source on the model/depth row. `MAX_DEPTH` caps visible rows; the well shrinks to the rows that exist and hides when nothing conflicts.
 
 Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, tree discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `MegaDesk-Contracts/` on `PYTHONPATH` (the image entrypoint and `apply_import_path()` do this).
 
@@ -23,8 +23,8 @@ Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSp
 
 - Tokens: `W_XS=160`, `W_S=170`, `W_M=216`, `W_L=220`, `W_XL=320` (`ALLOWED_WIDTHS` frozenset), `ROW_H=22`, `LAMP=16`, `ITEM_SPACING=(8, 5)`, `NODE_PADDING=(10, 8)`, `FRAME_PADDING=(4, 3)`, `ROUND_CONTROL=4`, `ROUND_NODE=7`.
 - `node_body_theme()` — one cached Dear PyGui theme (spacing, padding, rounding, `chrome.py` colors). Bind it on the node's body attribute instead of a per-node theme.
-- Builders (take `parent`, `tag`; return the tag; record size with the active `LayoutScope`): `status_line`, `row` (context manager), `button`, `combo`, `text_input`, `lamp(parent, tag, dot, color)`, `list_well(parent, tag, rows, row_h=ROW_H, width=W_XL)`, `list_row(parent, tag, cells, total=W_XL)`, `tooltip(tag, text)`. Every builder takes `tooltip=`.
-- `list_row` cells are `(kind, width, tag, {options})`; kind is `button` / `input` / `combo` / `lamp`. At most one cell uses `FLEX`; its width is `fit_width(*others, total=...)`, the only width math allowed. `is_flex(tag)` reports it.
+- Builders (take `parent`, `tag`; return the tag; record size with the active `LayoutScope`): `status_line`, `row` (context manager), `button`, `combo`, `text_input`, `int_input`, `lamp(parent, tag, dot, color)`, `list_well(parent, tag, rows, row_h=ROW_H, width=W_XL)`, `list_row(parent, tag, cells, total=W_XL)`, `tooltip(tag, text)`. Every builder takes `tooltip=`.
+- `list_row` cells are `(kind, width, tag, {options})`; kind is `button` / `input` / `int` / `combo` / `lamp`. At most one cell uses `FLEX`; its width is `fit_width(*others, total=...)`, the only width math allowed. `is_flex(tag)` reports it.
 - `LayoutScope()` — `with scope:` while building; then `zoomable_items()` for `bus.attach(zoomable=...)` and `apply_zoom` for `bus.attach(apply_zoom=...)` (scales recorded sizes, lamp dots, and the body theme).
 - Golden node: `Nodes/Git/git_app.py`.
 

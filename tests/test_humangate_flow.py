@@ -137,10 +137,10 @@ def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
     )
 
 
-def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
+def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     fake_gh, harness, workorders
 ) -> None:
-    """A dispatched PR must drop off so a later poll cannot send a second agent."""
+    """A dispatched PR stays visible but disarmed, so a later poll cannot send a second agent."""
     from auto_integrate_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
@@ -152,11 +152,9 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     press_row(harness, gate, 12)
 
     assert len(workorders()) == 1
-    harness.wait_until(
-        lambda: not gate.exists("issue_btn_12"),
-        message="the clicked ticket to leave the bar",
-    )
-    assert gate.exists("issue_btn_13")
+    assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
+    assert gate.enabled("issue_btn_13")
+    assert "fixing" in gate.get("status_text")
 
     inst = _LIVE[gate.tag_prefix]
     assert 12 in inst._stale
@@ -165,9 +163,14 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     assert {row.id for row in rows} == {12, 13}
     inst._sync_rows(rows)
     harness.pump(2)
-    assert not gate.exists("issue_btn_12"), "a still-failing PR came back after dispatch"
-    assert gate.exists("issue_btn_13")
+    assert not gate.enabled("issue_btn_12"), "a still-failing PR re-armed after dispatch"
+    gate.click("issue_btn_12")
     assert len(workorders()) == 1
+
+    inst._sync_rows([row for row in rows if row.id != 12])
+    harness.pump(2)
+    assert not gate.exists("issue_btn_12"), "a PR GitHub can merge again must leave"
+    assert 12 not in inst._stale
 
 
 # --- H3: a PR with no head branch is not dispatchable ----------------------

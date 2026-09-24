@@ -21,7 +21,6 @@ pytestmark = pytest.mark.canvas
 
 KNOWN_FAILING: dict[str, str] = {
     "agent": "face row drifts at 2x: spacing not registered for zoom",
-    "auto_integrate": "fixed 520x110 content window mostly empty; 53px depth input, no tooltip",
     "chroma": "off-token widths (259px combo, 40px knobs); knobs do not zoom; no tooltips",
     "cloud_factory": "columns overflow the content window; 208px buttons do not zoom",
     "cloud_remote": "408px combo; columns overflow at 2x; buttons and lamp do not zoom",

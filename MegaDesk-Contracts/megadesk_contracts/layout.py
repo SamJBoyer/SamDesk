@@ -309,6 +309,25 @@ def text_input(
     return tag
 
 
+def int_input(
+    parent: Any,
+    tag: str,
+    width: int = W_S,
+    *,
+    tooltip: Optional[str] = None,
+    scope: Optional[LayoutScope] = None,
+    **kwargs: Any,
+) -> str:
+    """Integer input with +/- steps. ``kwargs`` pass through (``min_value``, …)."""
+    import dearpygui.dearpygui as dpg
+
+    dpg.add_input_int(parent=parent, tag=tag, width=width, **kwargs)
+    _record(scope, tag, width)
+    if tooltip:
+        _attach_tooltip(tag, tooltip)
+    return tag
+
+
 def lamp(
     parent: Any,
     tag: str,
@@ -354,7 +373,7 @@ def list_well(
     return tag
 
 
-_CELL_KINDS = frozenset({"button", "input", "combo", "lamp"})
+_CELL_KINDS = frozenset({"button", "input", "int", "combo", "lamp"})
 
 
 def list_row(
@@ -367,7 +386,7 @@ def list_row(
 ) -> str:
     """Fixed-height row of ``(kind, width, tag, options)`` cells.
 
-    ``kind`` is one of button / input / combo / lamp. At most one cell
+    ``kind`` is one of button / input / int / combo / lamp. At most one cell
     may use ``FLEX`` as its width; it gets :func:`fit_width` of the others
     within ``total``.
     """
@@ -414,6 +433,8 @@ def _build_cell(
         combo(parent, tag, opts.pop("items", ()), width, tooltip=tip, scope=scope, **opts)
     elif kind == "input":
         text_input(parent, tag, width, tooltip=tip, scope=scope, **opts)
+    elif kind == "int":
+        int_input(parent, tag, width, tooltip=tip, scope=scope, **opts)
     else:
         dot = opts.pop("dot", f"{tag}::dot")
         lamp(parent, tag, dot, opts.pop("color", MUTED), tooltip=tip, scope=scope)
