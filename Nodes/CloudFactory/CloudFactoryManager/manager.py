@@ -173,6 +173,7 @@ class CloudFactoryManager:
 
     def poll_orders(self) -> int:
         """Drain WORK references published on this sink. Returns how many launched."""
+        self._bind_transcripts()
         self._ingest()
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
@@ -329,10 +330,12 @@ class CloudFactoryManager:
 
     def poll_runs(self, *, force: bool = False) -> int:
         """Ask Cursor about every live run. Returns how many handed off or failed."""
+        self._bind_transcripts()
         now = time.monotonic()
         if not force and now < self._next_run_poll:
             return 0
         self._next_run_poll = now + self.run_poll_interval
+        self._follow_open_runs()
 
         settled = 0
         already = self._finished_by_order()
@@ -439,6 +442,52 @@ class CloudFactoryManager:
             self._write_status(run, LABEL_AGENT_FAILED, reason=reason)
         log.info("Agent %s %s", agent_id, status)
         return True
+
+    def _bind_transcripts(self) -> None:
+        """Let a dead Send stream see whether ``CLOUDRUN`` is still open."""
+        if getattr(self, "_transcript_bound", False):
+            return
+        bind = getattr(self.runtime, "bind_run_open", None)
+        if not callable(bind):
+            return
+        bind(self._transcript_still_open)
+        self._transcript_bound = True
+
+    def _transcript_still_open(self, agent_id: str) -> bool:
+        """True while the registry says the VM is still writing and has no PR."""
+        try:
+            raw = self.redis.hgetall(self.wire.cloudrun_key(agent_id))
+        except Exception:  # noqa: BLE001 — a missed read keeps the transcript
+            log.debug("Could not read %s for the transcript", agent_id, exc_info=True)
+            return True
+        if not raw:
+            return True
+        try:
+            run = self.wire.parse_cloudrun(raw)
+        except ValueError:
+            return True
+        if run["pr_url"]:
+            return False
+        return run["status"] == self.wire.STATUS_RUNNING
+
+    def _follow_open_runs(self) -> None:
+        """Reattach transcripts for runs that outlived this process.
+
+        ``bc-`` ids survive a restart; the Send stream does not. One follow
+        per agent, and only while the hash is still ``running`` with a
+        ``run_id`` and no ``pr_url`` — ``live_runs`` already drops the rest.
+        """
+        follow = getattr(self.runtime, "follow", None)
+        if not callable(follow):
+            return
+        for agent_id, run in self.live_runs():
+            run_id = str(run.get("run_id") or "").strip()
+            if not run_id:
+                continue
+            try:
+                follow(agent_id, run_id)
+            except Exception as exc:  # noqa: BLE001 — status polls must still run
+                log.warning("Could not follow %s: %s", agent_id, exc)
 
     def live_runs(self) -> list[tuple[str, dict[str, str]]]:
         """Runs still on a Cursor VM: not failed, not cancelled, not handed off."""
