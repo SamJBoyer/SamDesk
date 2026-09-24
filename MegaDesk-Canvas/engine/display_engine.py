@@ -37,11 +37,15 @@ from engine.megadesk_registry import (
 )
 from engine.theme import apply_theme_zoom
 from engine.zoom import (
+    SCROLL_STEP,
     display_to_world,
+    lock_scroll_offset,
     pan_after_zoom,
     scaled_span,
     screen_to_grid,
+    scroll_after_wheel,
     snap_point_to_unit,
+    wheel_steps,
     world_to_display,
     zoom_after_wheel,
 )
@@ -94,6 +98,8 @@ class DisplayEngine:
         self._last_tick = time.perf_counter()
         # Last editor-grid pose per hosted node, used to detect an in-progress drag.
         self._last_node_display: dict[str, tuple[float, float]] = {}
+        # Child windows whose mouse-wheel scroll this engine owns (10px steps).
+        self._discrete_scroll_tags: set = set()
 
     def on_pointer_move(self, sender, app_data, user_data=None) -> None:
         """Cache viewport pointer so wheel zoom can follow the live cursor."""
@@ -762,6 +768,7 @@ class DisplayEngine:
         try:
             if self._canvas_hovered():
                 self.zoom_by(float(app_data or 0))
+            self._scroll_at_pointer(float(app_data or 0))
             self._clamp_scroll()
         except Exception:
             log.exception("zoom failed")
@@ -898,6 +905,7 @@ class DisplayEngine:
         self._last_tick = now
         self.cables.tick(dt)
         self._clamp_scroll()
+        self._lock_scroll_positions()
         if self.graph_bar is not None:
             self.graph_bar.update_live_stats()
 
@@ -912,3 +920,184 @@ class DisplayEngine:
                     dpg.set_x_scroll(tag, 0)
             except Exception:
                 pass
+
+    def _child_ids(self, tag) -> list:
+        try:
+            children = dpg.get_item_children(tag)
+        except Exception:
+            return []
+        if not children:
+            return []
+        if isinstance(children, dict):
+            kids = []
+            for slot_kids in children.values():
+                if slot_kids:
+                    kids.extend(slot_kids)
+            return kids
+        return list(children)
+
+    def _is_scroll_window(self, tag) -> bool:
+        try:
+            itype = str(dpg.get_item_type(tag) or "")
+        except Exception:
+            return False
+        return "Window" in itype
+
+    def _scroll_limits(self, tag) -> tuple[float, float]:
+        try:
+            return float(dpg.get_y_scroll_max(tag) or 0), float(dpg.get_x_scroll_max(tag) or 0)
+        except Exception:
+            return 0.0, 0.0
+
+    def _remember_tag(self, tag):
+        """Alias when the item has one. Digit strings are not Dear PyGui ids."""
+        if isinstance(tag, str):
+            return tag
+        try:
+            alias = dpg.get_item_alias(tag)
+        except Exception:
+            alias = None
+        if alias:
+            return str(alias)
+        return tag
+
+    def _claim_scroll_window(self, tag) -> bool:
+        """Take over mouse-wheel scrolling so ImGui's font-sized step cannot apply."""
+        key = self._remember_tag(tag)
+        if key in self._discrete_scroll_tags:
+            return True
+        try:
+            cfg = dpg.get_item_configuration(tag) or {}
+        except Exception:
+            cfg = {}
+        if cfg.get("no_scroll_with_mouse"):
+            return False
+        self._discrete_scroll_tags.add(key)
+        try:
+            dpg.configure_item(tag, no_scroll_with_mouse=True)
+        except Exception:
+            pass
+        return True
+
+    def _read_scroll(self, tag, axis: str) -> float:
+        getter = dpg.get_y_scroll if axis == "y" else dpg.get_x_scroll
+        try:
+            return float(getter(tag) or 0)
+        except Exception:
+            return 0.0
+
+    def _write_scroll(self, tag, axis: str, value: float) -> None:
+        setter = dpg.set_y_scroll if axis == "y" else dpg.set_x_scroll
+        kwargs = {}
+        flag = getattr(dpg, "mvSetScrollFlags_Both", None)
+        if flag is not None:
+            kwargs["when"] = flag
+        try:
+            setter(tag, float(value), **kwargs)
+        except TypeError:
+            try:
+                setter(tag, float(value))
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _wheel_axis(self, y_max: float, x_max: float) -> str | None:
+        horizontal = False
+        for name in ("mvKey_Shift", "mvKey_ModShift"):
+            code = getattr(dpg, name, None)
+            if code is None:
+                continue
+            try:
+                horizontal = bool(dpg.is_key_down(code))
+            except Exception:
+                horizontal = False
+            if horizontal:
+                break
+        if horizontal and x_max > 0:
+            return "x"
+        if y_max > 0:
+            return "y"
+        if x_max > 0:
+            return "x"
+        return None
+
+    def _snap_window_scroll(self, tag, y_max: float, x_max: float) -> None:
+        for axis, limit in (("y", y_max), ("x", x_max)):
+            if limit <= 0:
+                continue
+            current = self._read_scroll(tag, axis)
+            locked = lock_scroll_offset(current, SCROLL_STEP, limit)
+            if abs(locked - current) >= 0.5:
+                self._write_scroll(tag, axis, locked)
+
+    def _lock_scroll_positions(self) -> None:
+        """Keep resting scroll positions on the 10px grid."""
+        try:
+            dragging = bool(dpg.is_mouse_button_down(dpg.mvMouseButton_Left))
+        except Exception:
+            dragging = False
+        seen: set = set()
+
+        def walk(tag) -> None:
+            key = self._remember_tag(tag)
+            if key in seen or not dpg.does_item_exist(tag):
+                return
+            seen.add(key)
+            for child in self._child_ids(tag):
+                walk(child)
+            if key in (GRAPH_WINDOW, EDITOR_HOST_TAG) or not self._is_scroll_window(tag):
+                return
+            y_max, x_max = self._scroll_limits(tag)
+            if y_max <= 0 and x_max <= 0:
+                return
+            if not self._claim_scroll_window(tag):
+                return
+            if not dragging:
+                self._snap_window_scroll(tag, y_max, x_max)
+
+        if dpg.does_item_exist(GRAPH_WINDOW):
+            walk(GRAPH_WINDOW)
+        self._discrete_scroll_tags = {
+            tag for tag in self._discrete_scroll_tags if dpg.does_item_exist(tag)
+        }
+
+    def _scroll_at_pointer(self, wheel_delta: float) -> None:
+        """Move the scrollable window under the pointer by exactly 10px per notch."""
+        if wheel_steps(wheel_delta) == 0.0:
+            return
+        best: tuple[int, object, str, float] | None = None
+        seen: set = set()
+
+        def walk(tag, depth: int) -> bool:
+            nonlocal best
+            key = self._remember_tag(tag)
+            if key in seen or not dpg.does_item_exist(tag):
+                return False
+            seen.add(key)
+            hit = self._is_hovered(tag)
+            for child in self._child_ids(tag):
+                if walk(child, depth + 1):
+                    hit = True
+            if (
+                hit
+                and key not in (GRAPH_WINDOW, EDITOR_HOST_TAG)
+                and self._is_scroll_window(tag)
+            ):
+                y_max, x_max = self._scroll_limits(tag)
+                axis = self._wheel_axis(y_max, x_max)
+                if axis is not None and self._claim_scroll_window(tag):
+                    limit = y_max if axis == "y" else x_max
+                    if best is None or depth >= best[0]:
+                        best = (depth, tag, axis, limit)
+            return hit
+
+        if dpg.does_item_exist(GRAPH_WINDOW):
+            walk(GRAPH_WINDOW, 0)
+        if best is None:
+            return
+        _depth, tag, axis, limit = best
+        current = self._read_scroll(tag, axis)
+        updated = scroll_after_wheel(current, wheel_delta, SCROLL_STEP, limit)
+        if abs(updated - current) >= 0.5:
+            self._write_scroll(tag, axis, updated)

@@ -2,8 +2,9 @@
 
 World positions stay zoom-independent. The canvas maps them through
 ``zoom`` + ``pan``, then pixel-snaps edges so repeated wheel notches cannot
-drift nodes into each other. The visible grid coarsens (1-2-5 / binary
-steps) as you zoom out so cells stay readable.
+drift nodes into each other. Panel scrolling moves in fixed ``SCROLL_STEP``
+pixel increments. The visible grid coarsens (1-2-5 / binary steps) as you
+zoom out so cells stay readable.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ import math
 ZOOM_MIN = 0.4
 ZOOM_MAX = 2.5
 ZOOM_FACTOR = 1.1
+# Mouse-wheel and resting scrollbar positions stay on this pixel grid.
+SCROLL_STEP = 10.0
 # On-screen grid at 100% zoom; matches ``mvNodeStyleVar_GridSpacing``.
 GRID_BASE = 28.0
 _GRID_ZOOM_IN = 2.0
@@ -35,6 +38,51 @@ def wheel_steps(wheel_delta: float) -> float:
 
 def zoom_after_wheel(current: float, wheel_delta: float, factor: float = ZOOM_FACTOR) -> float:
     return clamp_zoom(current * (factor ** wheel_steps(wheel_delta)))
+
+
+def lock_scroll_offset(
+    value: float, step: float = SCROLL_STEP, limit: float | None = None
+) -> float:
+    """Snap a scroll offset onto ``step``-pixel increments.
+
+    Offsets stay non-negative. A value at or past ``limit`` stays on that end
+    so the last partial page can still be reached.
+    """
+    step = float(step)
+    if step <= 0:
+        step = SCROLL_STEP
+    value = float(value)
+    if limit is not None:
+        limit = max(0.0, float(limit))
+        if value >= limit - 1e-9:
+            return limit
+    if value <= 0:
+        return 0.0
+    snapped = math.floor(value / step + 0.5) * step
+    if snapped < 0:
+        return 0.0
+    if limit is not None and snapped > limit:
+        snapped = math.floor(limit / step) * step
+    return float(snapped)
+
+
+def scroll_after_wheel(
+    current: float,
+    wheel_delta: float,
+    step: float = SCROLL_STEP,
+    limit: float | None = None,
+) -> float:
+    """Move a scroll offset by one ``step`` per wheel notch.
+
+    Positive ``wheel_delta`` moves toward the start, matching Dear ImGui.
+    A large OS delta such as 120 is still one notch. The result stays on
+    ``step`` increments except when clamped to a shorter end limit.
+    """
+    base = lock_scroll_offset(current, step, limit)
+    notches = wheel_steps(wheel_delta)
+    if notches == 0.0:
+        return base
+    return lock_scroll_offset(base - notches * step, step, limit)
 
 
 def scale_point(pos, origin, ratio: float) -> list[float]:

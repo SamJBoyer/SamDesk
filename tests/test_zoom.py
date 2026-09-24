@@ -1,16 +1,19 @@
 import pytest
 from megadesk_contracts.zoom import (
     GRID_BASE,
+    SCROLL_STEP,
     ZOOM_MAX,
     ZOOM_MIN,
     clamp_zoom,
     display_to_world,
     grid_spacing,
+    lock_scroll_offset,
     pan_after_zoom,
     scale_point,
     screen_to_grid,
     scaled_size,
     scaled_span,
+    scroll_after_wheel,
     snap_point_to_unit,
     snap_px,
     snap_style,
@@ -150,6 +153,24 @@ def test_unit_step_grows_as_zoom_shrinks() -> None:
     snapped = snap_point_to_unit((13.4, 8.2), 0.4)
     assert snapped[0] == snap_to_unit(13.4, 0.4)
     assert snapped[1] == snap_to_unit(8.2, 0.4)
+
+
+def test_scroll_is_locked_to_increments_of_ten() -> None:
+    assert SCROLL_STEP == 10.0
+    offset = 0.0
+    for _ in range(10):
+        offset = scroll_after_wheel(offset, -1)
+    assert offset == 100.0
+    # A large OS wheel delta is still one notch.
+    assert scroll_after_wheel(offset, 120) == 90.0
+    assert scroll_after_wheel(90.0, -120) == 100.0
+    assert scroll_after_wheel(0.0, 1) == 0.0
+    assert lock_scroll_offset(14.0) == 10.0
+    assert lock_scroll_offset(15.0) == 20.0
+    assert scroll_after_wheel(14.0, 0) == 10.0
+    # The short tail of a list is reachable; the step back lands on the grid.
+    assert scroll_after_wheel(40.0, -1, limit=47) == 47.0
+    assert scroll_after_wheel(47.0, 1, limit=47) == 40.0
 
 
 def test_theme_style_snaps_to_pixels() -> None:
