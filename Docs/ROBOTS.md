@@ -45,7 +45,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
 
-- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `MEGADESK_*` env (including `MEGADESK_PARAMETERS`)
+- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `MEGADESK_*` env (including `MEGADESK_PARAMETERS`). Each BE type is a singleton: a second request for a `node_endpoint` that is already running keeps that process.
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
 - **WORK:<order_id>** — work-order hash (repo, ticket, title, model, instructions, graphtype, …). Dispatch is HSET then PUBLISH the Redis key on **WORK:<sink_id>** (the graph member that owns the WORK sink). Leftover hashes do not start work.
