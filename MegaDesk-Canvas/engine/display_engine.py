@@ -253,7 +253,11 @@ class DisplayEngine:
         )
         self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
+        # The node theme is created at 1×. Scale it before the board measures,
+        # or a drop while zoomed lays out against full-size item gaps.
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
@@ -394,6 +398,7 @@ class DisplayEngine:
                 member, force_relaunch=force, launched=launched
             )
         apply_theme_zoom(self.zoom)
+        self.cables.apply_zoom_hooks(self.zoom)
         seated = self.cables.restore_connections(self.model.connections)
         if seated:
             log.info("Seated %s saved cable(s)", seated)
@@ -959,11 +964,12 @@ class DisplayEngine:
             member.position[1] = world[1]
         if moved and not dragging:
             self.apply_member_view(member)
+            self.cables.apply_zoom_hooks(self.zoom)
 
     def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
-        apply_theme_zoom(self.zoom)
 
     def tick(self) -> None:
         now = time.perf_counter()
