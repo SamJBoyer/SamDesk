@@ -1787,6 +1787,58 @@ def test_a_restart_replays_an_open_run(
         logs.close()
 
 
+def test_a_restart_observes_the_bridge_that_just_listed_the_run() -> None:
+    """A second client is a second empty registry. ObserveRun would miss."""
+    import asyncio
+
+    from CloudFactoryManager.transcript import Transcript
+
+    class _Client:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.listed = 0
+            self.observed: list[str] = []
+
+        async def list_runs(self, _agent_id, *, runtime=None, api_key=None):
+            assert runtime == "cloud"
+            assert api_key == "key"
+            self.listed += 1
+            return []
+
+        def observe_run(self, run_id, after_offset=None):
+            self.observed.append(run_id)
+
+            async def _gen():
+                yield None
+
+            return _gen()
+
+    class _Factory:
+        def __init__(self) -> None:
+            self.api_key = "key"
+            self.calls = 0
+            self.first = _Client("first")
+            self.second = _Client("second")
+
+        async def _ensure_client(self) -> _Client:
+            self.calls += 1
+            return self.first if self.calls == 1 else self.second
+
+    factory = _Factory()
+    follower = Transcript(factory, "bc-agent", "run-restart")
+
+    async def _once() -> None:
+        source = await follower._observe_source()
+        async for _item in source:
+            break
+
+    asyncio.run(_once())
+    assert factory.first.listed == 1
+    assert factory.first.observed == ["run-restart"]
+    assert factory.second.listed == 0
+    assert factory.second.observed == []
+
+
 def test_run_not_found_matches_a_bridge_registry_miss() -> None:
     from CloudFactoryManager.transcript import _run_not_found
 
@@ -1919,3 +1971,51 @@ def test_launch_bridge_disables_only_the_stream_cap(monkeypatch: pytest.MonkeyPa
     bridged = asyncio.run(runtime._ensure_client())
     assert named["stream_timeout"] is None
     assert bridged._transport.stream_timeout is None
+
+
+def test_overlapping_client_opens_share_one_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The status poll and the restart follow both open the client at once."""
+    import asyncio
+    import sys
+    import types
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    launches = 0
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    class _Client:
+        pass
+
+    class _AsyncClient:
+        @classmethod
+        async def launch_bridge(cls, command=None, *, workspace=None, **kwargs):
+            nonlocal launches
+            launches += 1
+            entered.set()
+            await release.wait()
+            return _Client()
+
+    package = types.ModuleType("cursor_sdk")
+    package.__path__ = []  # type: ignore[attr-defined]
+    submodule = types.ModuleType("cursor_sdk.asyncio")
+    submodule.AsyncClient = _AsyncClient
+    monkeypatch.setitem(sys.modules, "cursor_sdk", package)
+    monkeypatch.setitem(sys.modules, "cursor_sdk.asyncio", submodule)
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def _both():
+        first = asyncio.create_task(runtime._ensure_client())
+        await entered.wait()
+        second = asyncio.create_task(runtime._ensure_client())
+        await asyncio.sleep(0)
+        assert launches == 1
+        assert not second.done()
+        release.set()
+        opened = await asyncio.gather(first, second)
+        assert opened[0] is opened[1]
+        assert launches == 1
+
+    asyncio.run(_both())

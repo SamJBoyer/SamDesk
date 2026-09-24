@@ -133,10 +133,11 @@ Checked against installed `cursor-sdk` 1.0.32:
 - A stream that ends or errors while `CLOUDRUN` is still `running` with no
   `pr_url` resumes with `run.observe(after_offset=...)` (`ObserveRun`) from
   the last offset that task saw. The cursor stays in the task. Before every
-  ObserveRun the task calls `list_runs(agent_id, runtime="cloud")`. That is
-  what puts the cloud run in the bridge registry. ObserveRun on an empty
-  registry calls `Agent.getRun` without `runtime: "cloud"`, and the local
-  store answers `Run <id> not found`. `get_run` is still not used.
+  ObserveRun the task calls `list_runs(agent_id, runtime="cloud")` and then
+  observes on that same bridge client. The list is what puts the cloud run
+  in the registry. A second bridge is still empty, and ObserveRun there
+  calls `Agent.getRun` without `runtime: "cloud"`, so the local store
+  answers `Run <id> not found`. `get_run` is still not used.
 - If ObserveRun still fails with `Run <id> not found` or
   `not_found: Unknown run`, the task polls `run.conversation()`. It appends
   new turns, and new steps on the turn already in progress — one cloud run
@@ -149,7 +150,8 @@ Checked against installed `cursor-sdk` 1.0.32:
   once `list_runs` has registered the run.
 - A backend restart has no Send stream. The manager starts the same follow
   for each `CLOUDRUN` that is still `running`, has a `run_id`, and has no
-  `pr_url`. The first step is `list_runs(runtime="cloud")`, then ObserveRun.
+  `pr_url`. The first step is `list_runs(runtime="cloud")`, then ObserveRun
+  on that same client.
   The first block is marked `replay` because starting ObserveRun with no
   cursor can reprint earlier turns once.
 - On handoff or error, one `agent.get_usage()` call logs `raw_cost_cents`

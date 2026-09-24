@@ -14,8 +14,8 @@ that exposes ``events()`` is followed there — it is the same Send stream
 plus the resume cursor. A stream that ends or raises while ``CLOUDRUN`` is
 still ``running`` with no ``pr_url`` is resumed with ``observe``. Before
 that call the task runs ``list_runs(runtime="cloud")``, which registers the
-run on a cold bridge. ObserveRun on an empty registry calls ``getRun``
-without cloud runtime and misses. If ObserveRun still fails with
+run on that bridge. ObserveRun has to use the same client: a second bridge
+still has an empty registry and calls ``getRun`` without cloud runtime. If ObserveRun still fails with
 ``Run <id> not found`` or ``Unknown run``, the task polls ``conversation()``.
 That path is a few seconds behind and says so. In cursor-sdk 1.0.32 a cloud
 ``conversation()`` waits until the stream ends and ``list_messages`` is
@@ -324,14 +324,17 @@ class Transcript:
             if offset:
                 self.offset = offset
 
-    async def _prime_cloud_runs(self) -> None:
-        """Register this agent's cloud runs before ObserveRun.
+    async def _prime_cloud_runs(self) -> Any:
+        """Register this agent's cloud runs and return that bridge client.
 
         A new bridge process has an empty registry. ObserveRun then calls
         ``Agent.getRun`` without ``runtime: "cloud"``, and the local store
         answers ``Run <id> not found``. ``list_runs(runtime="cloud")`` is
-        the call that registers those runs. A failure here is ignored so
-        the observe error is the one ``_recover`` sees.
+        the call that registers those runs. The caller must ObserveRun on
+        this same client: a second ``_ensure_client`` can be a different
+        bridge whose registry is still empty. A failure here is ignored so
+        the observe error is the one ``_recover`` sees. ``None`` means the
+        bridge could not be opened.
         """
         try:
             client = await self.factory._ensure_client()
@@ -341,10 +344,10 @@ class Transcript:
                 self.suffix,
                 exc_info=True,
             )
-            return
+            return None
         method = getattr(client, "list_runs", None)
         if not callable(method):
-            return
+            return client
         try:
             await _wait(
                 method(
@@ -359,9 +362,10 @@ class Transcript:
                 self.suffix,
                 exc_info=True,
             )
+        return client
 
     async def _observe_source(self) -> Any:
-        await self._prime_cloud_runs()
+        client = await self._prime_cloud_runs()
         run = self.run
         observe = getattr(run, "observe", None) if run is not None else None
         if callable(observe):
@@ -369,7 +373,8 @@ class Transcript:
             if _awaitable(source):
                 source = await source
             return source
-        client = await self.factory._ensure_client()
+        if client is None:
+            client = await self.factory._ensure_client()
         method = getattr(client, "observe_run", None)
         if not callable(method):
             raise RuntimeError(f"Run {self.run_id} not found")

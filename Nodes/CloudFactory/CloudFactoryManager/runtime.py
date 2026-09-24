@@ -254,6 +254,11 @@ class CursorCloudFactory:
         )
         self.model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self._client: Any = None
+        # One launch at a time. A restart follow and the status poll both open
+        # the client, and two bridges would leave the follow observing a
+        # registry the list call never filled.
+        self._client_lock: Optional[asyncio.Lock] = None
+        self._client_lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._loop_thread: Optional[threading.Thread] = None
         self._follows: dict[str, asyncio.Task[Any]] = {}
@@ -539,26 +544,35 @@ class CursorCloudFactory:
     async def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
-        try:
-            from cursor_sdk.asyncio import AsyncClient
-        except ImportError as exc:
-            raise AgentStartupError(
-                "cursor-sdk is not installed in this environment"
-            ) from exc
-        # ``launch_bridge`` has no ``stream_timeout`` (cursor-sdk 1.0.32).
-        # ``client_timeout=None`` would disable unary calls too, and poll
-        # needs those to time out. Disable only the stream cap, in place,
-        # so this client still owns the bridge subprocess.
-        kwargs: dict[str, Any] = {"workspace": os.getcwd()}
-        parameters = inspect.signature(AsyncClient.launch_bridge).parameters
-        if "stream_timeout" in parameters:
-            kwargs["stream_timeout"] = None
-        client = await AsyncClient.launch_bridge(**kwargs)
-        transport = getattr(client, "_transport", None)
-        if transport is not None and hasattr(transport, "stream_timeout"):
-            transport.stream_timeout = None
-        self._client = client
-        return self._client
+        loop = asyncio.get_running_loop()
+        # A lock is bound to the loop that first acquires it. Tests open a
+        # fresh loop per ``asyncio.run``; a restart uses the SDK loop.
+        if self._client_lock is None or self._client_lock_loop is not loop:
+            self._client_lock = asyncio.Lock()
+            self._client_lock_loop = loop
+        async with self._client_lock:
+            if self._client is not None:
+                return self._client
+            try:
+                from cursor_sdk.asyncio import AsyncClient
+            except ImportError as exc:
+                raise AgentStartupError(
+                    "cursor-sdk is not installed in this environment"
+                ) from exc
+            # ``launch_bridge`` has no ``stream_timeout`` (cursor-sdk 1.0.32).
+            # ``client_timeout=None`` would disable unary calls too, and poll
+            # needs those to time out. Disable only the stream cap, in place,
+            # so this client still owns the bridge subprocess.
+            kwargs: dict[str, Any] = {"workspace": os.getcwd()}
+            parameters = inspect.signature(AsyncClient.launch_bridge).parameters
+            if "stream_timeout" in parameters:
+                kwargs["stream_timeout"] = None
+            client = await AsyncClient.launch_bridge(**kwargs)
+            transport = getattr(client, "_transport", None)
+            if transport is not None and hasattr(transport, "stream_timeout"):
+                transport.stream_timeout = None
+            self._client = client
+            return self._client
 
     def _ensure_loop(self) -> None:
         if self._loop is not None:
