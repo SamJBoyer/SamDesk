@@ -9,12 +9,13 @@ is genuinely different, not because the panel is:
 
 | Node | Tracks | Pressing a row |
 |------|--------|----------------|
-| WorkDispatcher | `agent-ready` issues (or whichever label the operator picks) | orders a factory to do that ticket |
-| AutoIntegrate | open PRs whose merge-check `mergeable` status failed | orders a factory to fix that pull request, on the PR's own branch |
+| WorkDispatcher | `agent-ready` issues (or whichever label the operator picks) | orders CloudFactory to do that ticket |
+| AutoIntegrate | open PRs whose merge-check `mergeable` status failed | orders CloudFactory to fix that pull request, on the PR's own branch |
 
 ## What they share
 
-A repo URL with a connection lamp, and a list of tickets. WorkDispatcher also
+A repo URL with a connection lamp, and a list of tickets. The URL can be typed
+on the gate or received on a GIT sink from a Git node. WorkDispatcher also
 has a **target label** dropdown filled from the labels that actually exist on
 the connected repo, saved into the graph as `ISSUE_LABEL`. Both gates have a
 **depth** field that sizes the node to fit that many tickets. AutoIntegrate has
@@ -28,14 +29,16 @@ same conflict; the stale mark drops if the PR leaves the fail list.
 The GitHub reading half is shared code — `megadesk_contracts.human_gate` —
 because "which labels does this repo have", "which issues carry this one", and
 "which PRs did merge-check mark mergeable / conflicting" should each have one
-answer. The deciding half is not shared, and there is no base class: these are
+answer. Those reads use GitHub's REST API (`GH_TOKEN` / `GITHUB_TOKEN`) so a
+poll can pull a page of issue bodies in one HTTP call instead of shelling out
+to `gh`. The deciding half is not shared, and there is no base class: these are
 the same idea wearing two different backends, and forcing them through one
 would only move the difference somewhere less visible.
 
 ```text
 Nodes/HumanGates/
-  WorkDispatcher/   agent-ready issue  → WORKORDER / CLOUDORDER (ref: default)
-  AutoIntegrate/    mergeable=failure  → WORKORDER / CLOUDORDER (ref: the PR branch)
+  WorkDispatcher/   agent-ready issue  → CLOUDORDER (ref: default)
+  AutoIntegrate/    mergeable=failure  → CLOUDORDER (ref: the PR branch)
 ```
 
 Each is its own installable node with its own `MegaDesk.nodes` entry point
@@ -45,8 +48,8 @@ them.
 ## Why AutoIntegrate needs a branch
 
 A merge conflict lives on the pull request's branch, so an agent sent to fix one
-has to stand on that branch. Both factories therefore take an optional `ref` on
-the order and fall back to `dev` when it is absent — see
+has to stand on that branch. CloudFactory therefore takes an optional `ref` on
+the order and falls back to `dev` when it is absent — see
 `megadesk_contracts.wire.factory.DEFAULT_STARTING_REF`. WorkDispatcher never
 sets it; AutoIntegrate always does.
 
@@ -54,4 +57,5 @@ AutoIntegrate learns the branch from the PR itself.
 `.github/workflows/merge-check.yml` posts a check named
 `mergeable` onto each PR head (and re-posts when `dev` moves).
 `list_merge_prs` in `megadesk_contracts.human_gate` is how AutoIntegrate and
-PRManager both read that signal.
+PRManager both read that signal. If the check is missing, they fall back to
+the pull's native `mergeable` field so a new cloud PR still appears.

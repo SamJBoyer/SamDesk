@@ -15,13 +15,14 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import coerce_parameters, frame_pump
+from megadesk_contracts.cables import add_git_pin, apply_connected_git_url
+from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
-    run_gh,
 )
 from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
 
@@ -39,10 +40,10 @@ DEFAULT_WIDTH = 560
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * ROW_H + 10
 MAX_DEPTH_LIMIT = 20
 
-COLOR_OK = (80, 200, 80, 255)
-COLOR_ERR = (220, 70, 70, 255)
-COLOR_DIM = (140, 140, 140, 255)
-COLOR_INFO = (70, 140, 230, 255)
+COLOR_OK = STATUS_LIVE
+COLOR_ERR = STATUS_WARN
+COLOR_DIM = MUTED
+COLOR_INFO = SIGNAL
 
 # Keep live instances alive while their embed windows exist.
 _LIVE: dict[str, "PRManager"] = {}
@@ -164,11 +165,10 @@ def pull_pr(
 
     ref = f"pr-{int(pr_number)}"
     _git(
-        ["fetch", "origin", f"+refs/pull/{int(pr_number)}/head:refs/heads/{ref}"],
+        ["fetch", "origin", f"+refs/pull/{int(pr_number)}/head"],
         cwd=dest,
     )
-    _git(["checkout", "--force", ref], cwd=dest)
-    _git(["reset", "--hard", ref], cwd=dest)
+    _git(["checkout", "--force", "-B", ref, "FETCH_HEAD"], cwd=dest)
     _git(["clean", "-fd"], cwd=dest)
     return dest
 
@@ -242,7 +242,7 @@ class PRManager:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _poll_loop(self) -> None:
         last_list = 0.0
@@ -278,7 +278,7 @@ class PRManager:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 continue
 
@@ -313,13 +313,11 @@ class PRManager:
     def _fetch_merge_success(
         self, owner: str, repo: str
     ) -> tuple[bool, list[MergeIssue], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
-        ok, listed, err = list_merge_prs(
-            owner, repo, MERGE_CHECK_SUCCESS, gh=run_gh
-        )
+        ok, listed, err = list_merge_prs(owner, repo, MERGE_CHECK_SUCCESS)
         if not ok:
             return False, [], err
 
@@ -646,7 +644,7 @@ class PRManager:
                 )
 
             dpg.add_text(
-                "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                "Idle", tag=self._tag("status_text"), color=MUTED
             )
             dpg.add_child_window(
                 tag=self._tag("issue_scroll"),
@@ -655,6 +653,7 @@ class PRManager:
                 border=True,
             )
 
+        add_git_pin(tag_prefix, role="in", node="pr_manager")
         self._apply_layout()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
@@ -675,6 +674,7 @@ class PRManager:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
 

@@ -10,7 +10,12 @@ Nodes/Factory/*/Floor/
 Nodes/*/Scope/
 tests/
 Prompts/
-Graphs/
+.cursor/
+# Graphs/CURRENT is local; keep default.json so the canvas image can boot
+# without a bind-mount. MachineFactory's sandbox context stays small.
+Graphs/**
+!Graphs/
+!Graphs/default.json
 
 __pycache__/
 *.py[cod]

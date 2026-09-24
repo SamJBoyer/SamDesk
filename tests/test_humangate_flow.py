@@ -1,6 +1,6 @@
 """Human gates: WorkDispatcher still tracks issue labels; AutoIntegrate tracks PRs.
 
-AutoIntegrate is the reason both factories learned an optional ``ref``. A merge
+AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
 learn that branch: the ``mergeable`` check merge-check posts, the PR
@@ -15,10 +15,7 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import (
-    CLOUDORDER_CANONICAL_FIELDS,
-    WORKORDER_CANONICAL_FIELDS,
-)
+from conftest import WORK_CONTRACT_FIELDS, attach_factory
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -28,20 +25,20 @@ PR_URL = "https://github.com/acme/widgets/pull/12"
 BRANCH = "cursor/add-widget-tests-ed2e"
 
 
-def connect_gate(harness, node: str, url: str = REPO_URL):
+def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     driver = harness.drop(node)
     driver.type_into("git_url", url)
+    if factory:
+        attach_factory(harness, driver)
     return driver
 
 
-def press_row(harness, gate, issue_id: int, *, factory: str | None = None):
+def press_row(harness, gate, issue_id: int) -> None:
     harness.wait_for_widget(gate, f"issue_btn_{issue_id}")
     harness.wait_until(
         lambda: gate.label(f"issue_btn_{issue_id}") != "",
         message="the row to know which branch it is about",
     )
-    if factory is not None:
-        gate.select(f"issue_factory_{issue_id}", factory)
     gate.click(f"issue_btn_{issue_id}")
 
 
@@ -111,35 +108,18 @@ def test_h2_auto_integrate_orders_a_fix_on_the_pull_requests_branch(
     """The whole point: the agent has to start on the branch that is stuck."""
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "auto_integrate", factory=True)
     press_row(harness, gate, 12)
 
     entries = workorders()
-    assert len(entries) == 1, f"expected one WORKORDER, got {entries}"
-    _entry_id, fields = entries[0]
-    assert set(fields) == set(WORKORDER_CANONICAL_FIELDS)
+    assert len(entries) == 1, f"expected one WORK hash, got {entries}"
+    _order_id, fields = entries[0]
+    assert WORK_CONTRACT_FIELDS <= set(fields)
     assert fields["ref"] == BRANCH
-    assert fields["repo"] == REPO
-    assert fields["URL"] == REPO_URL
-    assert "12" in fields["ticket_name"]
+    assert fields["repo_url"] == REPO_URL
+    assert "12" in fields["title"]
     assert BRANCH in fields["instructions"]
     assert "dev" in fields["instructions"]
-
-
-def test_h2b_the_cloud_factory_is_told_the_same_branch(
-    fake_gh, harness, cloudorders, workorders
-) -> None:
-    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
-
-    gate = connect_gate(harness, "auto_integrate")
-    press_row(harness, gate, 12, factory="cloud")
-
-    orders = cloudorders()
-    assert len(orders) == 1, f"expected one CLOUDORDER, got {orders}"
-    _entry_id, fields = orders[0]
-    assert set(fields) == set(CLOUDORDER_CANONICAL_FIELDS)
-    assert fields["ref"] == BRANCH
-    assert workorders() == []
 
 
 def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
@@ -166,7 +146,7 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
         13, "also-stuck", "https://github.com/acme/widgets/pull/13"
     )
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "auto_integrate", factory=True)
     press_row(harness, gate, 12)
 
     assert len(workorders()) == 1
@@ -230,14 +210,36 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
     gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)
     gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13")
 
-    ok, success, err = list_merge_prs("acme", "widgets", MERGE_CHECK_SUCCESS, gh=gh)
+    ok, success, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_SUCCESS, api=gh
+    )
     assert ok and not err
     assert [pr.number for pr in success] == [12]
     assert success[0].branch == BRANCH
 
-    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, gh=gh)
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh
+    )
     assert ok and not err
     assert [pr.number for pr in failed] == [13]
+
+
+def test_h4c_native_mergeable_failure_reaches_auto_integrate(
+    fake_gh, harness
+) -> None:
+    fake_gh.add_pull_request(
+        12, title="stuck", url=PR_URL, head=BRANCH, mergeable=False
+    )
+    fake_gh.add_pull_request(
+        13,
+        title="clean",
+        url="https://github.com/acme/widgets/pull/13",
+        mergeable=True,
+    )
+
+    gate = connect_gate(harness, "auto_integrate")
+    harness.wait_for_widget(gate, "issue_btn_12")
+    assert not gate.exists("issue_btn_13")
 
 
 # --- H5: the default branch stays the default -------------------------------
@@ -248,15 +250,15 @@ def test_h5_work_dispatcher_leaves_the_ref_empty(
 ) -> None:
     """An empty ``ref`` is what makes ``dev`` the fallback for every other order."""
     from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
-    from megadesk_contracts.wire.machine import parse_workorder
+    from megadesk_contracts.wire.work import cloud_order_from_work
 
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
 
-    gate = connect_gate(harness, "work_dispatcher")
+    gate = connect_gate(harness, "work_dispatcher", factory=True)
     harness.wait_for_widget(gate, "ticket_btn_41")
     gate.click("ticket_btn_41")
 
     entries = workorders()
     assert len(entries) == 1
-    assert parse_workorder(entries[0][1])["ref"] == ""
+    assert cloud_order_from_work(entries[0][1])["ref"] == ""
     assert DEFAULT_STARTING_REF == "dev"

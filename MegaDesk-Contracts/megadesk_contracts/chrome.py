@@ -1,0 +1,178 @@
+"""AETHER-derived visual tokens for MegaDesk canvas and hosted FEs.
+
+Source of feel: MegaDesk-Canvas/docs/STYLE.md (ported from Aether). Nodes import
+this module instead of inventing a fourth palette.
+"""
+
+from __future__ import annotations
+
+import colorsys
+from dataclasses import dataclass
+
+INK = (10, 12, 18, 255)
+GRID_BG = (8, 9, 14, 255)
+NODE_BG = (16, 18, 26, 255)
+CHROME = (8, 10, 16, 255)
+FRAME = (22, 26, 36, 255)
+BUTTON = (28, 34, 48, 255)
+POPUP = (14, 16, 24, 250)
+
+PAPER = (228, 232, 240, 255)
+MUTED = (140, 150, 168, 255)
+HINT = (90, 98, 114, 255)
+HAIRLINE = (36, 42, 58, 255)
+GRID_LINE = (26, 30, 42, 255)
+GRID_PRIMARY = (42, 50, 70, 255)
+
+SIGNAL = (64, 220, 255, 255)
+COLOR = (232, 92, 196, 255)
+GATE = (255, 186, 72, 255)
+# WILDCARD is a trigger cable. It reuses GATE so the chrome stays three accents.
+WILDCARD = GATE
+
+LIVE = (16, 88, 96, 255)
+LIVE_HOVER = (24, 120, 130, 255)
+LIVE_ACTIVE = (20, 150, 160, 255)
+
+NODE_HOVER = (20, 22, 32, 255)
+NODE_SELECTED = (24, 26, 38, 255)
+
+# Typed status: live / warn / off. Never a fourth saturated UI red/green.
+STATUS_LIVE = SIGNAL
+STATUS_WARN = GATE
+STATUS_OFF = MUTED
+
+
+def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    return lo if value < lo else hi if value > hi else value
+
+
+def lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * t
+
+
+def mix_rgba(a, b, t: float):
+    t = clamp(t)
+    return (
+        int(lerp(a[0], b[0], t)),
+        int(lerp(a[1], b[1], t)),
+        int(lerp(a[2], b[2], t)),
+        int(lerp(a[3] if len(a) > 3 else 255, b[3] if len(b) > 3 else 255, t)),
+    )
+
+
+def scale_rgb(color, amount: float, alpha: int | None = None):
+    return (
+        int(clamp(color[0] * amount, 0, 255)),
+        int(clamp(color[1] * amount, 0, 255)),
+        int(clamp(color[2] * amount, 0, 255)),
+        color[3] if alpha is None else alpha,
+    )
+
+
+def as_rgb(color) -> tuple[int, int, int]:
+    if len(color) >= 3 and color[0] <= 1.0 and color[1] <= 1.0 and color[2] <= 1.0:
+        return (int(color[0] * 255), int(color[1] * 255), int(color[2] * 255))
+    return (int(color[0]), int(color[1]), int(color[2]))
+
+
+def shift_hue(rgb, degrees: float, saturation: float = 1.0, value: float = 1.0):
+    r, g, b = [c / 255.0 for c in rgb[:3]]
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    h = (h + degrees / 360.0) % 1.0
+    s = clamp(s * saturation)
+    v = clamp(v * value)
+    nr, ng, nb = colorsys.hsv_to_rgb(h, s, v)
+    return (int(nr * 255), int(ng * 255), int(nb * 255), 255)
+
+
+@dataclass(frozen=True)
+class NodeCostume:
+    """Identity on the title bar — costume, not a new cable language."""
+
+    title: str
+    caption: str
+    title_color: tuple[int, int, int, int]
+    hover_color: tuple[int, int, int, int]
+
+
+# Dark / bright pairs in one hue. Full SIGNAL/COLOR/GATE stay off title bars.
+_COSTUMES: dict[str, NodeCostume] = {
+    "work_dispatcher": NodeCostume(
+        "  WORKDISPATCHER",
+        "01   gate",
+        (18, 92, 110, 255),
+        (28, 130, 150, 255),
+    ),
+    "cloud_factory": NodeCostume(
+        "  CLOUDFACTORY",
+        "02   factory",
+        (36, 48, 118, 255),
+        (72, 92, 190, 255),
+    ),
+    "auto_integrate": NodeCostume(
+        "  AUTOINTEGRATE",
+        "03   splice",
+        (110, 72, 28, 255),
+        (168, 118, 48, 255),
+    ),
+    "pr_manager": NodeCostume(
+        "  PRMANAGER",
+        "04   review",
+        (112, 36, 92, 255),
+        (168, 58, 132, 255),
+    ),
+    "git": NodeCostume(
+        "  GIT",
+        "05   remote",
+        (32, 56, 52, 255),
+        (52, 92, 84, 255),
+    ),
+    "pulse": NodeCostume(
+        "  PULSE",
+        "06   timer",
+        (18, 92, 110, 255),
+        (28, 130, 150, 255),
+    ),
+    "agent": NodeCostume("  AGENT", "07   agent", (58, 40, 110, 255), (96, 70, 170, 255)),
+    "squad": NodeCostume("  SQUAD", "08   squad", (44, 34, 96, 255), (80, 62, 150, 255)),
+    "oscillator": NodeCostume(
+        "  OSCILLATOR",
+        "01   source",
+        (18, 92, 110, 255),
+        (28, 130, 150, 255),
+    ),
+    "chroma": NodeCostume(
+        "  CHROMA",
+        "02   alchemy",
+        (112, 36, 92, 255),
+        (168, 58, 132, 255),
+    ),
+    "stage": NodeCostume(
+        "  STAGE",
+        "03   cinema",
+        (36, 48, 118, 255),
+        (72, 92, 190, 255),
+    ),
+}
+
+_DEFAULT_COSTUME = NodeCostume(
+    "  NODE",
+    "node",
+    (40, 48, 64, 255),
+    (70, 86, 110, 255),
+)
+
+
+def costume_for(name: str) -> NodeCostume:
+    known = _COSTUMES.get(name)
+    if known is not None:
+        return known
+    slug = "".join(ch for ch in (name or "") if ch.isalnum())
+    title = f"  {slug.upper()}" if slug else _DEFAULT_COSTUME.title
+    return NodeCostume(
+        title,
+        "node",
+        _DEFAULT_COSTUME.title_color,
+        _DEFAULT_COSTUME.hover_color,
+    )

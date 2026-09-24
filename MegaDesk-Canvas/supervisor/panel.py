@@ -8,11 +8,10 @@ from typing import Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import SupervisorClient, discover_backends, ensure_supervisor_running, frame_pump
+from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_OFF
 from megadesk_contracts.log_session import session_log_path
 
-COLOR_GREEN = (46, 204, 113, 255)
-COLOR_RED = (231, 76, 60, 255)
-COLOR_DIM = (120, 120, 130, 255)
+COLOR_DIM = MUTED
 
 SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
@@ -61,7 +60,7 @@ class SupervisorPanel:
             dpg.set_value(tag, text)
 
     def _dot_color(self, ok: bool) -> tuple[int, int, int, int]:
-        return COLOR_GREEN if ok else COLOR_RED
+        return STATUS_LIVE if ok else STATUS_OFF
 
     def _refresh_status_widgets(self) -> None:
         if dpg.does_item_exist(self._tag("redis_dot")):
@@ -152,7 +151,11 @@ class SupervisorPanel:
         try:
             self._redis_ok = self.client.redis_ok()
             self._backend_ok = self.client.backend_ok() if self._redis_ok else False
-            self._backends = sorted(discover_backends())
+            # Rescan only on an explicit action. The status tick used to call
+            # discover_backends(), which walks the bind-mounted node tree, and
+            # that stall blocked wheel zoom.
+            if force:
+                self._backends = sorted(discover_backends())
             self._running = self.client.list_running() if self._redis_ok else []
             self._status = f"running={len(self._running)}"
         except Exception as exc:  # noqa: BLE001 — UI must stay up if Redis is down
@@ -192,55 +195,55 @@ class SupervisorPanel:
         _ = width, height
 
         with dpg.tab_bar(parent=parent, tag=self._tag("tabs")):
-            with dpg.tab(label="Nodes", tag=self._tag("tab_nodes")):
+            with dpg.tab(label="nodes", tag=self._tag("tab_nodes")):
                 with dpg.group(horizontal=True):
-                    dpg.add_text("Redis:")
-                    dpg.add_text("*", tag=self._tag("redis_dot"), color=COLOR_RED)
+                    dpg.add_text("redis:")
+                    dpg.add_text("*", tag=self._tag("redis_dot"), color=STATUS_OFF)
                     dpg.add_spacer(width=10)
-                    dpg.add_text("Backend:")
-                    dpg.add_text("*", tag=self._tag("backend_dot"), color=COLOR_RED)
+                    dpg.add_text("backend:")
+                    dpg.add_text("*", tag=self._tag("backend_dot"), color=STATUS_OFF)
                     dpg.add_spacer(width=8)
                     dpg.add_text("", tag=self._tag("status_lbl"), wrap=180)
 
                 with dpg.group(horizontal=True):
-                    dpg.add_button(label="Send", width=70, callback=self._on_send)
-                    dpg.add_button(label="Stop", width=70, callback=self._on_stop)
-                    dpg.add_button(label="Stop all", width=70, callback=self._on_stop_all)
+                    dpg.add_button(label="send", width=70, callback=self._on_send)
+                    dpg.add_button(label="stop", width=70, callback=self._on_stop)
+                    dpg.add_button(label="stop all", width=70, callback=self._on_stop_all)
 
                 with dpg.group(horizontal=True):
                     dpg.add_button(
-                        label="Refresh",
+                        label="refresh",
                         width=70,
                         callback=lambda: self._poll_status(force=True),
                     )
                     dpg.add_button(
-                        label="Start BE",
+                        label="start be",
                         width=70,
                         callback=lambda: self._ensure_backend(),
                     )
 
                 dpg.add_separator()
-                dpg.add_text("Catalog", color=COLOR_DIM)
+                dpg.add_text("catalog", color=COLOR_DIM)
                 dpg.add_listbox(
                     items=["(loading…)"],
                     tag=self._tag("catalog"),
-                    num_items=5,
+                    num_items=2,
                     width=-1,
                     callback=self._on_catalog_select,
                 )
 
                 dpg.add_separator()
-                dpg.add_text("Running nodes", color=COLOR_DIM)
+                dpg.add_text("running", color=COLOR_DIM)
                 dpg.add_listbox(
                     items=["(none running)"],
                     tag=self._tag("running"),
-                    num_items=5,
+                    num_items=2,
                     width=-1,
                     callback=self._on_running_select,
                 )
 
                 dpg.add_separator()
-                dpg.add_text("Actions", color=COLOR_DIM)
+                dpg.add_text("actions", color=COLOR_DIM)
                 dpg.add_input_text(
                     tag=self._tag("log"),
                     default_value="",
@@ -250,7 +253,7 @@ class SupervisorPanel:
                     height=-1,
                 )
 
-            with dpg.tab(label="Logs", tag=self._tag("tab_logs")):
+            with dpg.tab(label="logs", tag=self._tag("tab_logs")):
                 with dpg.child_window(
                     tag=self._tag("log_host"),
                     width=-1,

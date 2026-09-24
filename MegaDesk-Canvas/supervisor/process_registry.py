@@ -220,6 +220,9 @@ def launch_spec(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_handle: TextIO = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
 
+    from megadesk_contracts.discovery import apply_import_path
+
+    apply_import_path()
     env = os.environ.copy()
     env[ENV_UNIQUE_ID] = unique_id
     env[ENV_NODE] = spec.name

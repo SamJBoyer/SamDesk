@@ -37,12 +37,10 @@ def _utc_now_iso() -> str:
 class ExecutionEngine:
     def __init__(
         self,
-        ephemeral: redis.Redis,
-        persistent: redis.Redis,
+        redis: redis.Redis,
         registry: Optional[ProcessRegistry] = None,
     ) -> None:
-        self.ephemeral = ephemeral
-        self.persistent = persistent
+        self.redis = redis
         self.registry = registry or ProcessRegistry()
         self._backends: dict[str, BeSpec] = {}
         self._lock = threading.RLock()
@@ -100,7 +98,7 @@ class ExecutionEngine:
             raise NodeLaunchError(f"Failed to launch {node_endpoint}: {exc}") from exc
 
         self.registry.store(entry)
-        self.persistent.hset(
+        self.redis.hset(
             running_nodes_key(unique_id),
             mapping={
                 "node_endpoint": entry.node_endpoint,
@@ -134,7 +132,7 @@ class ExecutionEngine:
         if entry is None:
             # Stale / exited hash without in-memory process — still clear Redis.
             key = running_nodes_key(unique_id)
-            stored = self.persistent.hgetall(key)
+            stored = self.redis.hgetall(key)
             if not stored:
                 raise NodeKillError(f"No managed process for unique_id: {unique_id}")
             if node_endpoint and stored.get("node_endpoint") != node_endpoint:
@@ -142,7 +140,7 @@ class ExecutionEngine:
                     f"node_endpoint mismatch for {unique_id}: "
                     f"expected {stored.get('node_endpoint')!r}, got {node_endpoint!r}"
                 )
-            self.persistent.delete(key)
+            self.redis.delete(key)
             log.info("Cleared stale RUNNINGNODES for unique_id=%s", unique_id)
             return
 
@@ -152,9 +150,9 @@ class ExecutionEngine:
                 f"expected {entry.node_endpoint!r}, got {node_endpoint!r}"
             )
 
-        request_shutdown(self.persistent, unique_id)
+        request_shutdown(self.redis, unique_id)
         self.registry.stop(unique_id)
-        self.persistent.delete(running_nodes_key(unique_id))
+        self.redis.delete(running_nodes_key(unique_id))
         log.info("Killed %s unique_id=%s", entry.node_endpoint, unique_id)
 
     def kill_all(self) -> None:
@@ -162,13 +160,13 @@ class ExecutionEngine:
         self.registry.kill_all()
         for unique_id in ids:
             try:
-                self.persistent.delete(running_nodes_key(unique_id))
+                self.redis.delete(running_nodes_key(unique_id))
             except Exception:
                 pass
         # Also clear any exited Redis-only hashes left behind by the reaper.
         try:
-            for key in self.persistent.scan_iter(match="RUNNINGNODES:*", count=100):
-                self.persistent.delete(key)
+            for key in self.redis.scan_iter(match="RUNNINGNODES:*", count=100):
+                self.redis.delete(key)
         except Exception:
             pass
 
@@ -193,8 +191,8 @@ class ExecutionEngine:
             self.registry.pop(unique_id)
             key = running_nodes_key(unique_id)
             try:
-                if self.persistent.exists(key):
-                    self.ephemeral.xadd(
+                if self.redis.exists(key):
+                    self.redis.xadd(
                         NODEEXIT_STREAM,
                         {
                             "unique_id": unique_id,
@@ -204,7 +202,7 @@ class ExecutionEngine:
                             "exited_at": exited_at,
                         },
                     )
-                    self.persistent.delete(key)
+                    self.redis.delete(key)
                 reaped += 1
                 log.info(
                     "Reaped %s unique_id=%s exit_code=%s log=%s",
@@ -225,19 +223,19 @@ class ExecutionEngine:
     def reconcile_stale(self) -> int:
         """Delete RUNNINGNODES hashes that have no heartbeat and are past grace.
 
-        After a Supervisor restart the in-memory registry is empty, but DB 1
+        After a Supervisor restart the in-memory registry is empty, but Redis
         still holds hashes from the previous process. A present NODEHB key
         means the node is running — do not delete that hash.
         """
         dropped = 0
         try:
-            keys = list(self.persistent.scan_iter(match="RUNNINGNODES:*", count=100))
+            keys = list(self.redis.scan_iter(match="RUNNINGNODES:*", count=100))
         except Exception:
             return 0
         in_memory = set(self.registry.all_ids())
         for key in keys:
             try:
-                data = self.persistent.hgetall(key)
+                data = self.redis.hgetall(key)
             except Exception:
                 continue
             if not data:
@@ -245,10 +243,10 @@ class ExecutionEngine:
             uid = (data.get("unique_id") or "").strip()
             if uid and uid in in_memory:
                 continue
-            if is_reported_node_alive(data, self.persistent):
+            if is_reported_node_alive(data, self.redis):
                 continue
             try:
-                self.persistent.delete(key)
+                self.redis.delete(key)
                 dropped += 1
                 log.info(
                     "Dropped stale RUNNINGNODES unique_id=%s pid=%s",

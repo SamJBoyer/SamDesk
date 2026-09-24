@@ -10,32 +10,18 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
 
     from megadesk_contracts import wire
 
-    wire.machine.workorder_fields(...)
-    wire.cloud.cloudorder_fields(...)
-    wire.code_scope.ask_fields(...)
-    wire.sargent.ask_fields(...)
-    wire.voice.event_fields(...)
-    wire.graph.graph_run_fields(...)
-    wire.notepad.command_fields(...)
-    wire.canvas.command_fields(...)
+    wire.work.dispatch_work(...)
+    wire.factory.normalize_status(...)
 
-``wire.factory`` holds what the two Factory families share — the run statuses —
-so ``wire.machine`` and ``wire.cloud`` can stay separate without inventing two
-words for the same outcome. ``wire.graph`` reuses those same statuses one level
-down, for the nodes inside a single run.
+``wire.work`` is the order contract (hash + sink-addressed PUBLISH).
+``wire.cloud`` is CloudFactory's run registry. ``wire.factory`` holds statuses.
 """
 
 from megadesk_contracts.wire import (
-    canvas,
     cloud,
-    code_scope,
     factory,
-    graph,
-    machine,
-    notepad,
-    sargent,
     signal,
-    voice,
+    work,
 )
 from megadesk_contracts.wire._fields import BOOL_FALSE, BOOL_TRUE, bool_field, is_true
 
@@ -43,15 +29,9 @@ __all__ = [
     "BOOL_FALSE",
     "BOOL_TRUE",
     "bool_field",
-    "canvas",
     "cloud",
-    "code_scope",
     "factory",
-    "graph",
     "is_true",
-    "machine",
-    "notepad",
-    "sargent",
     "signal",
-    "voice",
+    "work",
 ]

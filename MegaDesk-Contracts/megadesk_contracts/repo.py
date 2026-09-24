@@ -1,11 +1,9 @@
 """Read-only repo clones for nodes that only need to look at code.
 
-MachineFactory agents write inside a Docker sandbox clone and open a PR; they do
-not share a host worktree. A node that only answers questions about code needs a
-plain clone with a refresh that throws local changes away — sharing a tree with a
-writing agent would race it.
+PRManager pulls a tracked PR into a disposable Scope clone. That tree is for
+looking at the agent's work, not for sharing with a writing agent.
 
-``safe_repo_name`` here is the shared sanitizer (also used by MachineFactory).
+``safe_repo_name`` here is the shared sanitizer for those checkout directories.
 """
 
 from __future__ import annotations

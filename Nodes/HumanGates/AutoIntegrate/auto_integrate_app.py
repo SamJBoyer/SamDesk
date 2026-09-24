@@ -20,8 +20,15 @@ from megadesk_contracts import (
     coerce_parameters,
     frame_pump,
     redis_connect,
-    resolve_ephemeral_db,
     resolve_redis_url,
+)
+from megadesk_contracts.chrome import (
+    BUTTON,
+    MUTED,
+    PAPER,
+    SIGNAL,
+    STATUS_LIVE,
+    STATUS_WARN,
 )
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
@@ -29,26 +36,13 @@ from megadesk_contracts.human_gate import (
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
-    run_gh,
 )
-from megadesk_contracts.wire.cloud import (
-    CLOUDORDER_CHANNEL,
-    cloudorder_fields,
-    new_order_id,
-    publish_cloudorder,
-)
-from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
-from megadesk_contracts.wire.machine import (
-    DEFAULT_MODEL,
-    WORKORDER_CHANNEL,
-    publish_workorder,
-    workorder_fields,
-)
+from megadesk_contracts.cables import add_git_pin, add_work_pin, apply_connected_git_url
+from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
 
 POLL_INTERVAL_SEC = 3.0
 MODEL_OPTIONS = ("auto", "grok-4.6", "claude-opus-5")
-FACTORY_OPTIONS = ("machine", "cloud")
-DEFAULT_FACTORY = "machine"
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_GIT_URL = "GIT_URL"
@@ -61,10 +55,10 @@ DEFAULT_WIDTH = 520
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * ROW_H + 10
 MAX_DEPTH_LIMIT = 20
 
-COLOR_GREEN = (80, 200, 80, 255)
-COLOR_RED = (220, 70, 70, 255)
-COLOR_BLUE = (70, 140, 230, 255)
-COLOR_DIM = (90, 90, 90, 255)
+COLOR_GREEN = STATUS_LIVE
+COLOR_RED = STATUS_WARN
+COLOR_BLUE = SIGNAL
+COLOR_DIM = MUTED
 
 FIX_INSTRUCTIONS = """Pull request #{pr} on branch `{branch}` no longer merges into `{base}`.
 
@@ -122,7 +116,6 @@ class AutoIntegrate:
         try:
             self._redis = redis_connect(
                 self.redis_url,
-                db=resolve_ephemeral_db(self.redis_url),
                 socket_connect_timeout=2,
             )
             self._redis.ping()
@@ -146,11 +139,11 @@ class AutoIntegrate:
         if not dpg.does_item_exist(theme_tag):
             with dpg.theme(tag=theme_tag):
                 with dpg.theme_component(dpg.mvButton):
-                    dpg.add_theme_color(dpg.mvThemeCol_Button, (210, 215, 225, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (190, 198, 210, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (175, 185, 200, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, (30, 32, 38, 255))
-                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 3)
 
         with dpg.group(parent=parent):
@@ -183,7 +176,7 @@ class AutoIntegrate:
                 )
 
             dpg.add_text(
-                "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                "Idle", tag=self._tag("status_text"), color=MUTED
             )
             dpg.add_child_window(
                 tag=self._tag("issue_scroll"),
@@ -192,6 +185,8 @@ class AutoIntegrate:
                 border=True,
             )
 
+        add_work_pin(tag_prefix, role="out", node="auto_integrate")
+        add_git_pin(tag_prefix, role="in", node="auto_integrate")
         self._apply_layout()
         dpg.set_item_user_data(parent, self.shutdown)
         self._start_services()
@@ -212,6 +207,7 @@ class AutoIntegrate:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
 
@@ -241,7 +237,7 @@ class AutoIntegrate:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _drop_row(self, rid: int) -> None:
         tag = self._tag(f"issue_row_{rid}")
@@ -270,7 +266,7 @@ class AutoIntegrate:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
@@ -309,13 +305,11 @@ class AutoIntegrate:
     def _fetch_rows(
         self, owner: str, repo: str
     ) -> tuple[bool, list[GateRow], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
-        ok, prs, err = list_merge_prs(
-            owner, repo, MERGE_CHECK_FAILURE, gh=run_gh
-        )
+        ok, prs, err = list_merge_prs(owner, repo, MERGE_CHECK_FAILURE)
         if not ok:
             return False, [], err
 
@@ -409,7 +403,7 @@ class AutoIntegrate:
                 )
             btn = dpg.add_button(
                 label=self._row_label(row),
-                width=-250,
+                width=-160,
                 height=22,
                 tag=self._tag(f"issue_btn_{row.id}"),
                 user_data=row.id,
@@ -417,13 +411,6 @@ class AutoIntegrate:
                 enabled=bool(row.branch),
             )
             dpg.bind_item_theme(btn, self._tag("gate_theme"))
-            dpg.add_combo(
-                items=list(FACTORY_OPTIONS),
-                default_value=DEFAULT_FACTORY,
-                width=90,
-                height_mode=dpg.mvComboHeight_Small,
-                tag=self._tag(f"issue_factory_{row.id}"),
-            )
             dpg.add_combo(
                 items=list(MODEL_OPTIONS),
                 default_value=DEFAULT_MODEL,
@@ -472,11 +459,6 @@ class AutoIntegrate:
         if dpg.does_item_exist(model_tag):
             model = (dpg.get_value(model_tag) or "").strip() or DEFAULT_MODEL
 
-        factory = DEFAULT_FACTORY
-        factory_tag = self._tag(f"issue_factory_{issue_id}")
-        if dpg.does_item_exist(factory_tag):
-            factory = (dpg.get_value(factory_tag) or "").strip() or DEFAULT_FACTORY
-
         ticket_name = f"merge-fix-pr-{row.id}"
         instructions = FIX_INSTRUCTIONS.format(
             pr=row.id,
@@ -485,36 +467,15 @@ class AutoIntegrate:
             detail=(row.name or "").strip(),
         )
 
-        try:
-            if factory == "machine":
-                channel = WORKORDER_CHANNEL
-                fields = workorder_fields(
-                    repo=repo,
-                    url=repo_url,
-                    ref=branch,
-                    ticket_name=ticket_name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                )
-                publish = publish_workorder
-            elif factory == "cloud":
-                channel = CLOUDORDER_CHANNEL
-                fields = cloudorder_fields(
-                    order_id=new_order_id(),
-                    repo_url=repo_url,
-                    ref=branch,
-                    title=ticket_name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                )
-                publish = publish_cloudorder
-            else:
-                raise ValueError(f"unknown factory {factory!r}")
-        except ValueError as exc:
-            self._set_status(f"Cannot dispatch #{issue_id}: {exc}", COLOR_RED)
-            return
+        contract = {
+            "repo_url": repo_url,
+            "ref": branch,
+            "title": ticket_name,
+            "instructions": instructions,
+            "model": model,
+            "auto_pr": True,
+            "issue": str(issue_id),
+        }
 
         if self._redis is None:
             self._connect_redis()
@@ -523,7 +484,15 @@ class AutoIntegrate:
             return
 
         try:
-            publish(self._redis, fields)
+            order_ids = dispatch_to_connected_sinks(
+                self._redis, self._root_tag, contract
+            )
+        except WorkUnrouted:
+            self._set_status("no WORK sink", COLOR_RED)
+            return
+        except ValueError as exc:
+            self._set_status(f"Cannot dispatch #{issue_id}: {exc}", COLOR_RED)
+            return
         except redis.RedisError as exc:
             self._set_status(f"Redis publish failed: {exc}", COLOR_RED)
             self._redis = None
@@ -531,8 +500,8 @@ class AutoIntegrate:
 
         self._stale.add(issue_id)
         self._drop_row(issue_id)
-        self._resize_scroll()
-        self._set_status(f"Dispatched {branch} → {channel}", COLOR_BLUE)
+        self._apply_layout()
+        self._set_status(f"Dispatched {branch} → {len(order_ids)} WORK", COLOR_BLUE)
 
 
 def build_ui(

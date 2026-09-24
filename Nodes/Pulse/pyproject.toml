@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pulse-node"
+version = "0.1.0"
+description = "MegaDesk Pulse: timer and tap that fire WILDCARD"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+pulse = "pulse_node"
+
+[tool.setuptools]
+py-modules = ["pulse_app", "pulse_node"]

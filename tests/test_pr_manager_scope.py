@@ -6,27 +6,67 @@ exercised with a fake Popen so the real ``code`` / ``cursor`` CLIs never start.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
-import pytest
-from megadesk_contracts.testing import GitFloor, git
 
-pytestmark = pytest.mark.git
+def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=MegaDesk Test",
+            "-c",
+            "user.email=test@megadesk.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        cwd=str(cwd),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"git {' '.join(args)} failed in {cwd} (exit {result.returncode})\n"
+            f"stdout: {result.stdout.strip()}\nstderr: {result.stderr.strip()}"
+        )
+    return result
+
+
+def local_origin(root: Path) -> tuple[Path, Path]:
+    """Bare origin plus a working clone used to publish ``refs/pull/*/head``."""
+    root.mkdir(parents=True, exist_ok=True)
+    seed = root / "seed"
+    seed.mkdir()
+    _git("init", "-b", "dev", ".", cwd=seed)
+    (seed / "README.md").write_text("seed repo\n", encoding="utf-8")
+    _git("add", "README.md", cwd=seed)
+    _git("commit", "-m", "seed: initial commit", cwd=seed)
+    origin = root / "origin.git"
+    _git("clone", "--bare", str(seed), str(origin), cwd=root)
+    work = root / "work"
+    _git("clone", str(origin), str(work), cwd=root)
+    return origin, work
 
 
 def publish_pull_ref(
-    floor: GitFloor,
+    origin: Path,
+    work: Path,
     number: int,
     *,
     relpath: str = "pr.txt",
     text: str | None = None,
-) -> str:
+) -> None:
     """Push a GitHub-style ``refs/pull/<n>/head`` onto the local origin."""
-    ticket = floor.add_ticket(f"pr-{number}")
     body = f"changes from pr {number}\n" if text is None else text
-    sha = floor.commit(ticket, relpath, body, f"pr {number}")
-    git("push", str(floor.origin), f"HEAD:refs/pull/{number}/head", cwd=ticket)
-    return sha
+    target = work / relpath
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+    _git("add", "--", relpath, cwd=work)
+    _git("commit", "-m", f"pr {number}", cwd=work)
+    _git("push", str(origin), f"HEAD:refs/pull/{number}/head", cwd=work)
 
 
 def test_pr_number_from_url() -> None:
@@ -38,12 +78,13 @@ def test_pr_number_from_url() -> None:
     assert pr_number_from_url("https://github.com/acme/widgets") is None
 
 
-def test_pull_pr_checks_out_the_pull_ref(git_floor, tmp_path: Path) -> None:
+def test_pull_pr_checks_out_the_pull_ref(tmp_path: Path) -> None:
     from pr_manager_app import pull_pr
 
-    publish_pull_ref(git_floor, 4)
+    origin, work = local_origin(tmp_path / "origin-root")
+    publish_pull_ref(origin, work, 4)
     dest = pull_pr(
-        url=str(git_floor.origin),
+        url=str(origin),
         repo="widgets",
         pr_number=4,
         root=tmp_path / "Scope",
@@ -52,22 +93,20 @@ def test_pull_pr_checks_out_the_pull_ref(git_floor, tmp_path: Path) -> None:
     assert dest == tmp_path / "Scope" / "widgets" / "pr-4"
     assert (dest / ".git").exists()
     assert (dest / "pr.txt").read_text(encoding="utf-8") == "changes from pr 4\n"
-    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=dest).stdout.strip() == "pr-4"
+    assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=dest).stdout.strip() == "pr-4"
 
 
-def test_pull_pr_again_resets_to_the_new_head(git_floor, tmp_path: Path) -> None:
+def test_pull_pr_again_resets_to_the_new_head(tmp_path: Path) -> None:
     from pr_manager_app import pull_pr
 
-    publish_pull_ref(git_floor, 4, text="first\n")
+    origin, work = local_origin(tmp_path / "origin-root")
+    publish_pull_ref(origin, work, 4, text="first\n")
     root = tmp_path / "Scope"
-    dest = pull_pr(url=str(git_floor.origin), repo="widgets", pr_number=4, root=root)
+    dest = pull_pr(url=str(origin), repo="widgets", pr_number=4, root=root)
     assert (dest / "pr.txt").read_text(encoding="utf-8") == "first\n"
 
-    ticket = git_floor.ticket_dir("pr-4")
-    git_floor.commit(ticket, "pr.txt", "second\n", "pr 4 follow-up")
-    git("push", str(git_floor.origin), f"HEAD:refs/pull/4/head", cwd=ticket)
-
-    again = pull_pr(url=str(git_floor.origin), repo="widgets", pr_number=4, root=root)
+    publish_pull_ref(origin, work, 4, text="second\n")
+    again = pull_pr(url=str(origin), repo="widgets", pr_number=4, root=root)
     assert again == dest
     assert (dest / "pr.txt").read_text(encoding="utf-8") == "second\n"
 

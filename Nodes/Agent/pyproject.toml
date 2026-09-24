@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-node"
+version = "0.1.0"
+description = "MegaDesk Agent: a persistent teammate on the board, and a squad of them"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+agent = "agent_node"
+squad = "squad_node"
+
+[tool.setuptools]
+py-modules = ["agent_faces", "agent_app", "agent_node", "squad_app", "squad_node"]

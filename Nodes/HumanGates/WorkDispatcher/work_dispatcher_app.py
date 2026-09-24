@@ -1,4 +1,4 @@
-"""Work Dispatcher — a human gate that hands labeled git issues to a factory."""
+"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory."""
 
 from __future__ import annotations
 
@@ -13,8 +13,15 @@ from megadesk_contracts import (
     coerce_parameters,
     frame_pump,
     redis_connect,
-    resolve_ephemeral_db,
     resolve_redis_url,
+)
+from megadesk_contracts.chrome import (
+    BUTTON,
+    MUTED,
+    PAPER,
+    SIGNAL,
+    STATUS_LIVE,
+    STATUS_WARN,
 )
 from megadesk_contracts.human_gate import (
     LABEL_AGENT_READY,
@@ -26,25 +33,11 @@ from megadesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
     relabel_issue,
-    run_gh,
 )
-from megadesk_contracts.wire.cloud import (
-    CLOUDORDER_CHANNEL,
-    cloudorder_fields,
-    new_order_id,
-    publish_cloudorder,
-)
-from megadesk_contracts.wire.machine import (
-    WORKORDER_CHANNEL,
-    publish_workorder,
-    workorder_fields,
-)
+from megadesk_contracts.cables import add_git_pin, add_work_pin, apply_connected_git_url
+from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 
 POLL_INTERVAL_SEC = 3.0
-FACTORY_OPTIONS = ("machine", "cloud")
-DEFAULT_FACTORY = "machine"
-GRAPH_OPTIONS = ("work", "massive")
-DEFAULT_GRAPH = "work"
 DEFAULT_LABEL = LABEL_AGENT_READY
 
 MODEL_LEVELS = ("low", "medium", "high")
@@ -60,21 +53,19 @@ PARAM_GIT_URL = "GIT_URL"
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
-COLOR_GREEN = (80, 200, 80, 255)
-COLOR_RED = (220, 70, 70, 255)
-COLOR_BLUE = (70, 140, 230, 255)
-COLOR_DIM = (90, 90, 90, 255)
+COLOR_GREEN = STATUS_LIVE
+COLOR_RED = STATUS_WARN
+COLOR_BLUE = SIGNAL
+COLOR_DIM = MUTED
 
 # Dear PyGui payload_type must be < 32 characters.
 TICKET_PAYLOAD = "WD_TICKET"
 HEADER_H = 28
 TICKET_H = 36
 ISSUE_W = 50
-FACTORY_W = 92
 MODEL_W = 84
-GRAPH_W = 80
 DEFAULT_DEPTH = 2
-DEFAULT_WIDTH = 960
+DEFAULT_WIDTH = 780
 DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * TICKET_H + 10
 MAX_DEPTH_LIMIT = 20
 DRAG_THRESHOLD = 8
@@ -153,7 +144,6 @@ class WorkDispatcher:
         try:
             self._redis = redis_connect(
                 self.redis_url,
-                db=resolve_ephemeral_db(self.redis_url),
                 socket_connect_timeout=2,
             )
             self._redis.ping()
@@ -164,7 +154,7 @@ class WorkDispatcher:
         return self._max_depth * self._row_h
 
     def _name_width(self) -> int:
-        return max(64, self._col_w - ISSUE_W - FACTORY_W - MODEL_W - GRAPH_W - 40)
+        return max(64, self._col_w - ISSUE_W - MODEL_W - 40)
 
     def build_ui(
         self,
@@ -187,11 +177,11 @@ class WorkDispatcher:
         if not dpg.does_item_exist(ticket_theme):
             with dpg.theme(tag=ticket_theme):
                 with dpg.theme_component(dpg.mvButton):
-                    dpg.add_theme_color(dpg.mvThemeCol_Button, (210, 215, 225, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (190, 198, 210, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (175, 185, 200, 255))
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, (30, 32, 38, 255))
-                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+                    dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
                     dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
                 with dpg.theme_component(dpg.mvChildWindow):
                     dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 6)
@@ -235,7 +225,7 @@ class WorkDispatcher:
                     callback=self._on_depth_changed,
                 )
                 dpg.add_text(
-                    "Idle", tag=self._tag("status_text"), color=(160, 160, 160)
+                    "Idle", tag=self._tag("status_text"), color=MUTED
                 )
             with dpg.group(horizontal=True):
                 dpg.add_child_window(
@@ -256,6 +246,8 @@ class WorkDispatcher:
             dpg.bind_item_theme(self._tag("sequence_scroll"), ticket_theme)
             self._sync_sequence_hint()
 
+        add_work_pin(tag_prefix, role="out", node="work_dispatcher")
+        add_git_pin(tag_prefix, role="in", node="work_dispatcher")
         self._apply_layout()
         self._install_drag_handlers()
         dpg.set_item_user_data(parent, self.shutdown)
@@ -297,6 +289,7 @@ class WorkDispatcher:
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
+        apply_connected_git_url(self._root_tag, self._tag("git_url"))
         self._sync_url_from_input()
         self._drain_ui_queue()
         if self._clear_drag:
@@ -331,7 +324,7 @@ class WorkDispatcher:
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         self._sync_url_from_input()
-        self._ui_queue.put(("status", "Checking remote…", (180, 180, 100)))
+        self._ui_queue.put(("status", "Checking remote…", STATUS_WARN))
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Retarget the gate: a different label is a different queue of work."""
@@ -339,7 +332,7 @@ class WorkDispatcher:
         with self._state_lock:
             self._label = chosen
         self._clear_rows()
-        self._ui_queue.put(("status", f"Tracking {chosen}…", (180, 180, 100)))
+        self._ui_queue.put(("status", f"Tracking {chosen}…", STATUS_WARN))
 
     def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
         depth = _clamp_depth(
@@ -400,7 +393,7 @@ class WorkDispatcher:
         if dpg.does_item_exist(hint):
             return
         dpg.add_text(
-            "Drag tickets here",
+            "drag tickets here",
             parent=scroll,
             tag=hint,
             color=COLOR_DIM,
@@ -441,7 +434,7 @@ class WorkDispatcher:
             if not url:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(
-                    ("status", "Enter a GitHub repository URL", (160, 160, 160))
+                    ("status", "Enter a GitHub repository URL", MUTED)
                 )
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
@@ -486,7 +479,7 @@ class WorkDispatcher:
         slug = f"{owner}/{repo}"
         if self._labels_for == slug:
             return
-        ok, labels, _err = list_repo_labels(owner, repo, gh=run_gh)
+        ok, labels, _err = list_repo_labels(owner, repo)
         if not ok:
             return
         self._labels_for = slug
@@ -495,13 +488,13 @@ class WorkDispatcher:
     def _fetch_labeled(
         self, owner: str, repo: str, label: str
     ) -> tuple[bool, list[IssueTicket], Optional[str]]:
-        ok, err = check_repo(owner, repo, gh=run_gh)
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
         self._refresh_labels(owner, repo)
 
-        ok, issues, err = list_labeled_issues(owner, repo, label, gh=run_gh)
+        ok, issues, err = list_labeled_issues(owner, repo, label)
         if not ok:
             return False, [], err
 
@@ -612,25 +605,11 @@ class WorkDispatcher:
                 dpg.bind_item_theme(num, self._tag("ticket_theme"))
                 dpg.bind_item_theme(btn, self._tag("ticket_theme"))
                 dpg.add_combo(
-                    items=list(FACTORY_OPTIONS),
-                    default_value=DEFAULT_FACTORY,
-                    width=FACTORY_W,
-                    height_mode=dpg.mvComboHeight_Small,
-                    tag=self._tag(f"ticket_factory_{ticket.id}"),
-                )
-                dpg.add_combo(
                     items=list(MODEL_LEVELS),
                     default_value=DEFAULT_MODEL_LEVEL,
                     width=MODEL_W,
                     height_mode=dpg.mvComboHeight_Small,
                     tag=self._tag(f"ticket_model_{ticket.id}"),
-                )
-                dpg.add_combo(
-                    items=list(GRAPH_OPTIONS),
-                    default_value=DEFAULT_GRAPH,
-                    width=GRAPH_W,
-                    height_mode=dpg.mvComboHeight_Small,
-                    tag=self._tag(f"ticket_graph_{ticket.id}"),
                 )
             self._attach_drag(row_tag, ticket, "row")
             self._attach_drag(num, ticket, "num")
@@ -662,9 +641,7 @@ class WorkDispatcher:
             "ticket_row_",
             "ticket_btn_",
             "ticket_num_",
-            "ticket_factory_",
             "ticket_model_",
-            "ticket_graph_",
         ):
             if self._is_hovered(f"{kind}{ticket_id}"):
                 return True
@@ -751,66 +728,25 @@ class WorkDispatcher:
         if parsed:
             owner, repo = parsed
             repo_url = normalize_repo_url(repo_url, owner, repo)
-            repo_name = repo
-        else:
-            repo_name = repo_url.rstrip("/").rsplit("/", 1)[-1]
-            if repo_name.endswith(".git"):
-                repo_name = repo_name[:-4]
 
         model = resolve_model(DEFAULT_MODEL_LEVEL)
         model_tag = self._tag(f"ticket_model_{issue_id}")
         if dpg.does_item_exist(model_tag):
             model = resolve_model(dpg.get_value(model_tag) or "")
 
-        factory = DEFAULT_FACTORY
-        factory_tag = self._tag(f"ticket_factory_{issue_id}")
-        if dpg.does_item_exist(factory_tag):
-            factory = (dpg.get_value(factory_tag) or "").strip() or DEFAULT_FACTORY
-
-        graph = DEFAULT_GRAPH
-        graph_tag = self._tag(f"ticket_graph_{issue_id}")
-        if dpg.does_item_exist(graph_tag):
-            graph = (dpg.get_value(graph_tag) or "").strip() or DEFAULT_GRAPH
-
         status = self._tag("status_text")
         instructions = ticket.body or ticket.name
         pictures = extract_issue_pictures(ticket.body)
         issue = str(issue_id)
-        try:
-            if factory == "machine":
-                channel = WORKORDER_CHANNEL
-                fields = workorder_fields(
-                    repo=repo_name,
-                    url=repo_url,
-                    ticket_name=ticket.name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                    pictures=pictures,
-                    issue=issue,
-                    graph=graph,
-                )
-                publish = publish_workorder
-            elif factory == "cloud":
-                channel = CLOUDORDER_CHANNEL
-                fields = cloudorder_fields(
-                    order_id=new_order_id(),
-                    repo_url=repo_url,
-                    title=ticket.name,
-                    instructions=instructions,
-                    model=model,
-                    auto_pr=True,
-                    pictures=pictures,
-                    issue=issue,
-                )
-                publish = publish_cloudorder
-            else:
-                raise ValueError(f"unknown factory {factory!r}")
-        except ValueError as exc:
-            if dpg.does_item_exist(status):
-                dpg.set_value(status, f"Cannot dispatch #{issue_id}: {exc}")
-                dpg.configure_item(status, color=COLOR_RED)
-            return
+        contract = {
+            "repo_url": repo_url,
+            "title": ticket.name,
+            "instructions": instructions,
+            "model": model,
+            "auto_pr": True,
+            "pictures": pictures,
+            "issue": issue,
+        }
 
         if self._redis is None:
             self._connect_redis()
@@ -822,8 +758,20 @@ class WorkDispatcher:
             return
 
         try:
-            publish(self._redis, fields)
+            order_ids = dispatch_to_connected_sinks(
+                self._redis, self._root_tag, contract
+            )
             self._dispatched.add(issue_id)
+        except WorkUnrouted:
+            if dpg.does_item_exist(status):
+                dpg.set_value(status, "no WORK sink")
+                dpg.configure_item(status, color=COLOR_RED)
+            return
+        except ValueError as exc:
+            if dpg.does_item_exist(status):
+                dpg.set_value(status, f"Cannot dispatch #{issue_id}: {exc}")
+                dpg.configure_item(status, color=COLOR_RED)
+            return
         except redis.RedisError as exc:
             if dpg.does_item_exist(status):
                 dpg.set_value(status, f"Redis publish failed: {exc}")
@@ -831,7 +779,7 @@ class WorkDispatcher:
             self._redis = None
             return
 
-        note = f"Dispatched #{issue_id} → {channel}"
+        note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
         if owner and repo:
             ok, err = relabel_issue(
                 owner,
@@ -839,7 +787,6 @@ class WorkDispatcher:
                 issue_id,
                 add=LABEL_IN_PROGRESS,
                 remove=tracked_label,
-                gh=run_gh,
             )
             if not ok:
                 note = f"{note}; label update failed: {err}"

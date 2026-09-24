@@ -1,21 +1,27 @@
 """Graph load/save and the in-memory graph document.
 
 A **graph** is what MegaDesk boots from: which nodes sit on the board, where they
-sit, and the parameters each one starts with. Graphs are plain ``.json`` files
-and do not have to be named ``graph.json``, so the graph bar can be pointed at
-any file — reading one is therefore a validation step (``read_graph_document``)
-that raises :class:`GraphError`, never a bare ``json.load``.
+sit, the parameters each one starts with, and the typed cables between them.
+Graphs are plain ``.json`` files and do not have to be named ``graph.json``, so
+the graph bar can be pointed at any file — reading one is therefore a
+validation step (``read_graph_document``) that raises :class:`GraphError`, never
+a bare ``json.load``.
 
-Persistence is members-only: ``{"members": {member_id: {...}}}``.
+Persistence is ``{"members": {member_id: {...}}, "connections": [...]}``.
+Older files without ``connections`` still load (as an empty cable list).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
 from uuid import uuid4
+
+from megadesk_contracts.cables import PIN_KINDS
 
 from engine.megadesk_member import TYPE_DISCRIMINATOR, MegaDeskMember
 from engine.megadesk_registry import get_fe_spec
@@ -29,15 +35,45 @@ DEFAULT_GRAPH_PATH = GRAPHS_DIR / "default.json"
 GRAPH_SUFFIX = ".json"
 # Pointer at the last open graph (same idea as Logs/CURRENT). Not a graph file.
 CURRENT_FILENAME = "CURRENT"
+ENV_GRAPHS_ROOT = "MEGADESK_GRAPHS_ROOT"
+
+
+def graphs_dir() -> Path:
+    """Graphs home at call time: ``MEGADESK_GRAPHS_ROOT`` when set, else ``GRAPHS_DIR``.
+
+    Reading the env on every call (not at import) lets tests fence the pointer
+    without rewriting the module constant, while monkeypatching ``GRAPHS_DIR``
+    still works when the env var is unset.
+    """
+    env = (os.environ.get(ENV_GRAPHS_ROOT) or "").strip()
+    if env:
+        return Path(env).expanduser()
+    return GRAPHS_DIR
+
+
+def default_graph_path() -> Path:
+    """``default.json`` under the active graphs home."""
+    env = (os.environ.get(ENV_GRAPHS_ROOT) or "").strip()
+    if env:
+        return graphs_dir() / "default.json"
+    return DEFAULT_GRAPH_PATH
 
 
 class GraphError(Exception):
     """The file is not a usable graph. The message is shown in the graph bar."""
 
 
+@dataclass
+class GraphDocument:
+    """Validated graph file: members by id plus typed cables."""
+
+    members: dict[str, dict[str, Any]]
+    connections: list[dict[str, Any]] = field(default_factory=list)
+
+
 def available_graphs(directory: Optional[Path] = None) -> list[Path]:
     """Every ``.json`` file in the graphs directory, alphabetically."""
-    root = Path(directory) if directory else GRAPHS_DIR
+    root = Path(directory) if directory else graphs_dir()
     try:
         return sorted(p for p in root.glob(f"*{GRAPH_SUFFIX}") if p.is_file())
     except OSError:
@@ -46,21 +82,22 @@ def available_graphs(directory: Optional[Path] = None) -> list[Path]:
 
 def graph_path_for_name(name: str, directory: Optional[Path] = None) -> Path:
     """Resolve a typed-in graph name to a path inside the graphs directory."""
-    root = Path(directory) if directory else GRAPHS_DIR
+    root = Path(directory) if directory else graphs_dir()
     stem = Path(str(name).strip()).stem or "graph"
     return root / f"{stem}{GRAPH_SUFFIX}"
 
 
 def last_graph_pointer_path() -> Path:
-    return GRAPHS_DIR / CURRENT_FILENAME
+    return graphs_dir() / CURRENT_FILENAME
 
 
 def remember_last_graph(path: Path) -> None:
     """Atomically record ``path`` as the graph to open on the next boot."""
-    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    root = graphs_dir()
+    root.mkdir(parents=True, exist_ok=True)
     pointer = last_graph_pointer_path()
     payload = {"path": str(Path(path).resolve())}
-    tmp = GRAPHS_DIR / f"{CURRENT_FILENAME}.tmp"
+    tmp = root / f"{CURRENT_FILENAME}.tmp"
     tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     tmp.replace(pointer)
 
@@ -95,11 +132,11 @@ def read_last_graph_path() -> Optional[Path]:
 
 def boot_graph_path() -> Path:
     """Graph to open at canvas start: last open if still valid, else ``default.json``."""
-    return read_last_graph_path() or DEFAULT_GRAPH_PATH
+    return read_last_graph_path() or default_graph_path()
 
 
-def read_graph_document(path: Any) -> dict[str, dict[str, Any]]:
-    """Validate ``path`` as a graph and return its member records by id.
+def read_graph_document(path: Any) -> GraphDocument:
+    """Validate ``path`` as a graph and return members plus connections.
 
     Raises :class:`GraphError` with a message worth showing an operator who just
     picked the wrong ``.json``.
@@ -147,7 +184,51 @@ def read_graph_document(path: Any) -> dict[str, dict[str, Any]]:
         record["member_id"] = member_id
         record["node_name"] = str(node_name)
         records[member_id] = record
-    return records
+    return GraphDocument(
+        members=records,
+        connections=_read_connections(label, document),
+    )
+
+
+def _read_connections(label: str, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    if "connections" not in document:
+        return []
+    raw = document["connections"]
+    if not isinstance(raw, list):
+        raise GraphError(f"{label}: not a graph ('connections' is not a list)")
+    return [_read_connection(label, index, item) for index, item in enumerate(raw)]
+
+
+def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise GraphError(f"{label}: connection {index} is not an object")
+    src = _read_connection_end(label, index, "src", item.get("src"))
+    dst = _read_connection_end(label, index, "dst", item.get("dst"))
+    kind = item.get("kind")
+    if kind is None:
+        raise GraphError(f"{label}: connection {index} has no kind")
+    kind_text = str(kind).strip()
+    if kind_text not in PIN_KINDS:
+        raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
+    return {"src": src, "dst": dst, "kind": kind_text}
+
+
+def _read_connection_end(
+    label: str, index: int, which: str, end: Any
+) -> dict[str, str]:
+    if not isinstance(end, dict):
+        raise GraphError(f"{label}: connection {index} {which} is not an object")
+    member_id = str(end.get("member_id") or "").strip()
+    name = str(end.get("name") or "").strip()
+    role = str(end.get("role") or "").strip()
+    expected = "out" if which == "src" else "in"
+    if not member_id or not name:
+        raise GraphError(f"{label}: connection {index} {which} is incomplete")
+    if role != expected:
+        raise GraphError(
+            f"{label}: connection {index} {which} role must be {expected!r}"
+        )
+    return {"member_id": member_id, "name": name, "role": role}
 
 
 def is_graph_file(path: Any) -> bool:
@@ -160,11 +241,12 @@ def is_graph_file(path: Any) -> bool:
 
 
 class GraphModel:
-    """Owns the graph's members and persists them to its ``.json`` file."""
+    """Owns the graph's members and cables, and persists them to its ``.json`` file."""
 
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path) if path else boot_graph_path()
         self.members: dict[str, MegaDeskMember] = {}
+        self.connections: list[dict[str, Any]] = []
 
     # --- persistence ---
 
@@ -183,14 +265,15 @@ class GraphModel:
         untouched.
         """
         candidate = Path(path)
-        records = read_graph_document(candidate)
+        document = read_graph_document(candidate)
         self.close_all()
         self.path = candidate
-        self._populate(records)
+        self._populate(document)
 
-    def _populate(self, records: Mapping[str, dict[str, Any]]) -> None:
+    def _populate(self, document: GraphDocument) -> None:
         self.members.clear()
-        for member_id, record in records.items():
+        self.connections = [dict(conn) for conn in document.connections]
+        for record in document.members.values():
             node_name = str(record.get("node_name"))
             spec = get_fe_spec(node_name, parameters=record.get("parameters"))
             if spec is None:
@@ -209,6 +292,7 @@ class GraphModel:
                 member_id: member.to_member_dict()
                 for member_id, member in self.members.items()
             },
+            "connections": [dict(conn) for conn in self.connections],
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
@@ -252,6 +336,12 @@ class GraphModel:
             return
         member.destroy_node()
         del self.members[member_id]
+        self.connections = [
+            conn
+            for conn in self.connections
+            if conn["src"]["member_id"] != member_id
+            and conn["dst"]["member_id"] != member_id
+        ]
         self.save()
 
     def close_all(self) -> None:
@@ -259,6 +349,7 @@ class GraphModel:
         for member in list(self.members.values()):
             member.destroy_node()
         self.members.clear()
+        self.connections = []
 
     def move_node(self, member_id: str, dx: float, dy: float) -> None:
         member = self.members.get(member_id)

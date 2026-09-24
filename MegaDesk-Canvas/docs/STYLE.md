@@ -1,0 +1,99 @@
+# MegaDesk visual language
+
+MegaDesk keeps its graph protocol, Supervisor, and nodes. The *look* is Aether:
+a night studio instrument, not a daytime dashboard.
+
+The graph is the product. Chrome is quiet. Color is typed. Source of tokens:
+`megadesk_contracts.chrome` and `engine/theme.py`.
+
+## The feeling in one sentence
+
+A dark navy workbench with three living identities — gate, factory, review —
+nodes that read as instruments, and copy that sounds like a technician talking
+to the machine.
+
+If you squint: **black field → colored title bars → cyan / magenta / amber
+accents → almost nothing else**.
+
+## Principles
+
+1. **The canvas is the stage.** Menu, HUD, catalog, and supervisor exist only
+   to stay out of the way. They are darker and smaller than the graph.
+2. **Three accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
+   Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Do not invent a
+   fourth accent for decoration. Identity hues on node title bars are costume.
+3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy
+   (`#0A0C12`). True black is the void around a mis-sized window — it reads as
+   a bug.
+4. **Quiet type, loud nouns.** Body copy is lowercase and short. Brand, node
+   titles, and typed words get the emphasis.
+5. **Round just enough.** 4px on controls, 7px on nodes. Milled aluminum, not a
+   phone UI.
+6. **No glow on chrome.** Windows, buttons, and menus stay flat.
+
+## Palette
+
+Surfaces: `INK` `#0A0C12`, grid `#08090E`, `NODE_BG` `#10121A`, chrome `#080A10`.
+Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
+
+| Kind | Token | Hex | Used for |
+|---|---|---|---|
+| live / factory | `SIGNAL` | `#40DCFF` | LIVE pill, factory, ok lamps |
+| review | `COLOR` | `#E85CC4` | PRManager costume, HUD legend |
+| gate | `GATE` | `#FFBA48` | human gates, warnings |
+
+Never red-for-error or green-for-success in chrome. Failures go to the status
+line in `GATE`. Off / down is `MUTED`.
+
+## Node costumes
+
+| Node | Title | Caption | Title hue |
+|---|---|---|---|
+| Pulse | `  PULSE` | `06   timer` | teal |
+| Oscillator | `  OSCILLATOR` | `01   source` | teal |
+| Chroma | `  CHROMA` | `02   alchemy` | magenta |
+| Stage | `  STAGE` | `03   cinema` | indigo |
+| WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | teal |
+| CloudFactory | `  CLOUDFACTORY` | `02   factory` | indigo |
+| AutoIntegrate | `  AUTOINTEGRATE` | `03   splice` | amber |
+| PRManager | `  PRMANAGER` | `04   review` | magenta |
+| Git | `  GIT` | `05   remote` | pine |
+| Agent | `  AGENT` | `07   agent` | violet |
+| Squad | `  SQUAD` | `08   squad` | deep violet |
+
+Native `dpg.node` title bar carries the name. Do not double-add a title inside
+the FE. Close is a quiet `cut` (Delete also removes the member).
+
+## Layout
+
+```
+┌ Graph  View ────────────────────────────────────────────────┐
+│ MEGADESK  infinite canvas  LIVE  gate · factory · review     │
+│ graph combo  save  capture  delete                           │
+├──────────┬─────────────────────────────────────┬─────────────┤
+│ catalog  │           node graph                │ supervisor  │
+├──────────┴─────────────────────────────────────┴─────────────┤
+│ status note                    del cut  ·  wheel zoom  ·  drag catalog │
+└──────────────────────────────────────────────────────────────┘
+```
+
+Reservations: **80px** top chrome, **40px** bottom chrome. On a filled display
+the viewport is undecorated and flush to `(0, 0)`. Letterboxing against true
+black is a layout failure.
+
+## Voice
+
+- `infinite canvas`
+- `del cut  ·  wheel zoom  ·  drag catalog onto the graph`
+- `N nodes seated`
+- `blocked — …` / `error — …  (see logs)`
+
+Do not Title Case chrome. Do not add verbose function explanations on the
+board. Allocate list space as rows populate (two slots to start).
+
+## Porting a new node
+
+1. Register a costume in `megadesk_contracts.chrome` (dark/bright pair in one hue).
+2. Build into the host content parent only (unless `FeSpec.native_graph` — then pins go on the hosted node).
+3. Use `PAPER` / `MUTED` / typed colors. Ticket rows sit on `NODE_BG`.
+4. Keep widget tags stable — tests address them.

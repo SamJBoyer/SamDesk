@@ -58,22 +58,21 @@ def main() -> int:
         log.error("Redis provision failed: %s", exc)
         return 1
 
-    if not acquire_supervisor_singleton(handles.persistent, owner=owner):
+    if not acquire_supervisor_singleton(handles.client, owner=owner):
         log.error(
             "Supervisor singleton already held — another Supervisor BE is running. Exiting."
         )
         return 2
 
-    engine = ExecutionEngine(handles.ephemeral, handles.persistent)
+    engine = ExecutionEngine(handles.client)
     server = SupervisorServer(
-        handles.ephemeral,
-        handles.persistent,
+        handles.client,
         engine,
         singleton_owner=owner,
     )
     server.start()
     log.info(
-        "Supervisor BE running. Redis %s db0=streams db1=persistent. Ctrl+C to stop.",
+        "Supervisor BE running. Redis %s. Ctrl+C to stop.",
         handles.redis_url,
     )
 
@@ -81,8 +80,8 @@ def main() -> int:
         log.info("Shutting down…")
         server.stop()
         engine.kill_all()
-        clear_supervisor_alive(handles.persistent)
-        release_supervisor_singleton(handles.persistent, owner=owner)
+        clear_supervisor_alive(handles.client)
+        release_supervisor_singleton(handles.client, owner=owner)
         sys.exit(0)
 
     signal.signal(signal.SIGINT, _shutdown)

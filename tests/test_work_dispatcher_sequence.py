@@ -60,7 +60,7 @@ def test_a_drag_does_not_dispatch_the_ticket() -> None:
 def test_relabel_issue_swaps_agent_ready_for_in_progress() -> None:
     gh = FakeGh()
     gh.add_issue(41, "x")
-    ok, err = relabel_issue("acme", "widgets", 41, gh=gh)
+    ok, err = relabel_issue("acme", "widgets", 41, api=gh)
     assert ok and not err
     assert LABEL_IN_PROGRESS in gh.issues[0].labels
     assert LABEL_AGENT_READY not in gh.issues[0].labels
@@ -91,7 +91,6 @@ def test_dropping_tickets_into_the_sequence_moves_the_whole_row(
     assert read_sequence(gate.tag_prefix) == []
     assert gate.exists("sequence_hint")
 
-    gate.select("ticket_factory_42", "cloud")
     gate.select("ticket_model_42", "high")
     gate.drop("sequence_scroll", 42)
     gate.drop("sequence_scroll", 41)
@@ -99,9 +98,7 @@ def test_dropping_tickets_into_the_sequence_moves_the_whole_row(
     assert read_sequence(gate.tag_prefix) == [42, 41, 43]
     assert gate.exists("ticket_btn_42")
     assert gate.exists("ticket_row_41")
-    assert gate.exists("ticket_factory_42")
     assert gate.exists("ticket_model_42")
-    assert gate.get("ticket_factory_42") == "cloud"
     assert gate.get("ticket_model_42") == "high"
     assert not gate.exists("sequence_hint")
     assert _parent_alias(gate.require("ticket_row_42")) == gate.tag("sequence_scroll")
@@ -112,7 +109,7 @@ def test_dropping_tickets_into_the_sequence_moves_the_whole_row(
 
 
 @pytest.mark.canvas
-def test_a_mouse_drag_from_the_factory_combo_moves_the_ticket(
+def test_a_mouse_drag_from_the_model_combo_moves_the_ticket(
     fake_gh, harness, monkeypatch
 ) -> None:
     """Combos are not DPG drag sources; the mouse-threshold path has to cover them."""
@@ -121,9 +118,9 @@ def test_a_mouse_drag_from_the_factory_combo_moves_the_ticket(
     fake_gh.add_issue(42, "second-ticket", "Do the second thing.")
     gate = harness.drop("work_dispatcher")
     gate.type_into("git_url", REPO_URL)
-    harness.wait_for_widget(gate, "ticket_factory_42")
+    harness.wait_for_widget(gate, "ticket_model_42")
     inst = _LIVE[gate.tag_prefix]
-    hovered = [gate.tag("ticket_factory_42")]
+    hovered = [gate.tag("ticket_model_42")]
     monkeypatch.setattr(
         "work_dispatcher_app.dpg.is_item_hovered",
         lambda item, **kwargs: str(dpg.get_item_alias(item) or item) in hovered
@@ -137,7 +134,7 @@ def test_a_mouse_drag_from_the_factory_combo_moves_the_ticket(
     inst._on_mouse_release(None, None)
     assert read_sequence(gate.tag_prefix) == [42]
     assert _parent_alias(gate.require("ticket_row_42")) == gate.tag("sequence_scroll")
-    assert gate.get("ticket_factory_42") == "machine"
+    assert gate.get("ticket_model_42") == "medium"
 
 
 @pytest.mark.canvas

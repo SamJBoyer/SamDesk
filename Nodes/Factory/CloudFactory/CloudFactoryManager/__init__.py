@@ -1,1 +1,1 @@
-"""CloudFactory BE: CLOUDORDER in, Cursor cloud agents and PR links out."""
+"""CloudFactory BE: WORK in, Cursor cloud agents and PR links out."""

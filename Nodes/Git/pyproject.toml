@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-node"
+version = "0.1.0"
+description = "MegaDesk GIT source: a repo URL broadcast on a GIT pin"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+git = "git_node"
+
+[tool.setuptools]
+py-modules = ["git_app", "git_node"]

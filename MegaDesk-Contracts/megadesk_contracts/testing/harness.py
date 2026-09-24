@@ -6,9 +6,9 @@ same code a click would: it addresses widgets by tag, invokes their real bound
 callbacks, and advances frames itself instead of handing control to
 ``while dpg.is_dearpygui_running()``.
 
-The viewport is positioned off-screen rather than minimized: a minimized
-viewport renders nothing and ``output_frame_buffer`` writes an empty PNG. That
-means these tests need a desktop session; they are not headless.
+The viewport is shown on the framebuffer origin (Xvfb). A minimized viewport
+renders nothing and ``output_frame_buffer``
+writes an empty PNG. These tests need a display; they are not headless.
 """
 
 from __future__ import annotations
@@ -22,8 +22,6 @@ import dearpygui.dearpygui as dpg
 from megadesk_contracts import frame_pump
 from megadesk_contracts.testing.driver import NodeDriver
 
-# Far enough left to be off any real monitor, but still a shown viewport.
-OFFSCREEN_VIEWPORT_POS = (-2400, 0)
 DEFAULT_TIMEOUT_SEC = 10.0
 
 
@@ -85,9 +83,8 @@ class CanvasHarness:
         graph_path: Path,
         width: int = 1280,
         height: int = 800,
-        viewport_pos: Optional[tuple[int, int]] = OFFSCREEN_VIEWPORT_POS,
+        viewport_pos: Optional[tuple[int, int]] = (0, 0),
         supervisor_panel: bool = False,
-        voice_deck_panel: bool = True,
         graph_bar: bool = True,
         artifacts_dir: Optional[Path] = None,
         warmup_frames: int = 5,
@@ -97,7 +94,6 @@ class CanvasHarness:
         self.height = height
         self.viewport_pos = viewport_pos
         self.supervisor_panel = supervisor_panel
-        self.voice_deck_panel = voice_deck_panel
         self.graph_bar = graph_bar
         self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else None
         self.warmup_frames = warmup_frames
@@ -131,7 +127,6 @@ class CanvasHarness:
             height=self.height,
             viewport_pos=self.viewport_pos,
             supervisor_panel=self.supervisor_panel,
-            voice_deck_panel=self.voice_deck_panel,
             graph_bar=self.graph_bar,
         )
         self._booted = True
@@ -151,14 +146,19 @@ class CanvasHarness:
         try:
             self.clear_board()
         finally:
+            self._drivers.clear()
+            if self.engine is not None:
+                try:
+                    self.engine.shutdown_bus()
+                except Exception:
+                    pass
+            frame_pump.reset()
             try:
-                from voice_deck.panel import shutdown_voice_deck_panel
+                from engine.theme import reset_node_themes
 
-                shutdown_voice_deck_panel()
+                reset_node_themes()
             except Exception:
                 pass
-            self._drivers.clear()
-            frame_pump.reset()
             try:
                 dpg.destroy_context()
             except Exception:
@@ -307,6 +307,10 @@ class CanvasHarness:
         if member is None:
             return
         member.position = [x, y]
+        apply = getattr(self.engine, "apply_member_view", None)
+        if callable(apply):
+            apply(member)
+            return
         tag = member.hosted_tag()
         if dpg.does_item_exist(tag):
             dpg.set_item_pos(tag, [x, y])
@@ -318,17 +322,6 @@ class CanvasHarness:
             if member_id in (self.model.members or {})
         ]
 
-    def voice_deck(self) -> NodeDriver:
-        """Driver for the always-on VoiceDeck chrome panel."""
-        if not self.voice_deck_panel:
-            raise AssertionError("VoiceDeck panel was not built for this harness")
-        return NodeDriver(
-            self,
-            member_id="voice_deck",
-            node_name="voice_deck",
-            tag_prefix="voice_deck_panel_window",
-        )
-
     def driver_for(self, node_name: str) -> NodeDriver:
         for driver in self.drivers():
             if driver.node_name == node_name:
@@ -336,14 +329,17 @@ class CanvasHarness:
         raise AssertionError(f"No {node_name!r} node on the board")
 
     def clear_board(self) -> None:
-        """Remove every member, running each FE's cleanup."""
+        """Tear every FE down without persisting an emptied members map.
+
+        Uses ``GraphModel.close_all`` (destroy + clear, no ``save``) so shutdown
+        cannot rewrite the open graph file as ``{"members": {}}``.
+        """
         if self.model is None:
             return
-        for member_id in list(self.model.members):
-            try:
-                self.model.delete_node(member_id)
-            except Exception:
-                pass
+        try:
+            self.model.close_all()
+        except Exception:
+            pass
         self._drivers.clear()
         if self._booted:
             self.pump(2)

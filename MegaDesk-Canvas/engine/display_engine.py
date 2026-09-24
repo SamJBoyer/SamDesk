@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import dearpygui.dearpygui as dpg
 
 from megadesk_contracts import KIND_CLOUD, KIND_MACHINE, FeSpec
+from megadesk_contracts.cables import bind_graph
+from megadesk_contracts.chrome import MUTED
 
-from engine.graph_model import GraphModel, available_graphs, remember_last_graph
+from engine.cables import CableGraph
+from engine.display import editor_host_height
+from engine.fonts import bind_font_tree, node_font_tag
+from engine.graph_model import (
+    GraphModel,
+    available_graphs,
+    read_graph_document,
+    remember_last_graph,
+)
 from engine.icons import ICON_PX, get_icon_texture_for_path
 from engine.megadesk_member import (
     NODE_EDITOR,
@@ -24,6 +35,16 @@ from engine.megadesk_registry import (
     palette_key,
     parse_palette_key,
 )
+from engine.theme import apply_theme_zoom
+from engine.zoom import (
+    display_to_world,
+    pan_after_zoom,
+    scaled_span,
+    screen_to_grid,
+    snap_point_to_unit,
+    world_to_display,
+    zoom_after_wheel,
+)
 
 log = logging.getLogger("megadesk.canvas")
 
@@ -35,19 +56,20 @@ CANVAS_BODY_TAG = "canvas_body"
 EDITOR_HOST_TAG = "graph_editor_host"
 REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "MEGADESK_NODE"
-NODE_PADDING = (8, 8)
 SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
-VOICE_DECK_PANEL_TAG = "voice_deck_panel_window"
-VOICE_DECK_BODY_TAG = "voice_deck_panel_window::body"
-VOICE_DECK_TOGGLE_TAG = "voice_deck_panel_window::toggle"
+BOTTOM_BAR_TAG = "bottom_bar"
 
-CATALOG_WIDTH = 240
-SUPERVISOR_WIDTH = 360
-VOICE_DECK_HEIGHT = 140
-COLLAPSED_PANEL_WIDTH = 22
-_WINDOW_PAD = 16
+CATALOG_WIDTH = 196
+SUPERVISOR_WIDTH = 300
+CATALOG_TOGGLE_LABEL = "catalog"
+SUPERVISOR_TOGGLE_LABEL = "supervisor"
+PANE_HEADER_HEIGHT = 22
+COLLAPSED_PANEL_WIDTH = 108
+_WINDOW_PAD = 24
+_PANE_GAP = 8
+MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 
 
 class DisplayEngine:
@@ -59,38 +81,116 @@ class DisplayEngine:
         self.catalog_expanded = True
         self.supervisor_expanded = True
         self.supervisor_enabled = False
-        self.voice_deck_expanded = True
-        self.voice_deck_enabled = False
         self.on_member_selected: Optional[Callable[[str, tuple[str, ...]], None]] = None
         self._selected_member_id: Optional[str] = None
+        self.minimap = True
+        self.fill_display = False
+        self.display_size: Optional[tuple[int, int]] = None
+        self._display_check_at = 0.0
+        self.zoom = 1.0
+        self.pan = [0.0, 0.0]
+        self._pointer: Optional[list[float]] = None
+        self.cables = CableGraph()
+        self._last_tick = time.perf_counter()
 
-    # --- drop position (Canvas2 REF_NODE technique) ---
+    def on_pointer_move(self, sender, app_data, user_data=None) -> None:
+        """Cache viewport pointer so wheel zoom can follow the live cursor."""
+        try:
+            mouse = dpg.get_mouse_pos(local=False)
+            if mouse is not None and len(mouse) >= 2:
+                self._pointer = [float(mouse[0]), float(mouse[1])]
+                return
+        except Exception:
+            pass
+        if app_data is None:
+            return
+        try:
+            self._pointer = [float(app_data[0]), float(app_data[1])]
+        except (TypeError, ValueError, IndexError):
+            pass
+
+    def _viewport_pointer(self) -> list[float]:
+        if self._pointer is not None:
+            return list(self._pointer)
+        try:
+            mouse = dpg.get_mouse_pos(local=False)
+        except Exception:
+            mouse = None
+        if mouse is not None and len(mouse) >= 2:
+            return [float(mouse[0]), float(mouse[1])]
+        return [0.0, 0.0]
+
+    def _item_alias(self, tag) -> str:
+        try:
+            alias = dpg.get_item_alias(tag)
+            if alias:
+                return str(alias)
+        except Exception:
+            pass
+        return str(tag)
+
+    def _grid_sample(self, tag) -> Optional[tuple[list[float], list[float]]]:
+        """Screen top-left + editor-grid pos for a laid-out node, or None."""
+        if not tag or not dpg.does_item_exist(tag):
+            return None
+        try:
+            if not dpg.is_item_shown(tag):
+                return None
+        except Exception:
+            return None
+        try:
+            screen = dpg.get_item_rect_min(tag)
+            grid = dpg.get_item_pos(tag)
+        except Exception:
+            return None
+        if screen is None or grid is None or len(screen) < 2 or len(grid) < 2:
+            return None
+        return [float(screen[0]), float(screen[1])], [float(grid[0]), float(grid[1])]
+
+    def _editor_grid_sample(self) -> Optional[tuple[list[float], list[float]]]:
+        """A live screen↔grid pair. Hidden REF_NODE rects are not usable."""
+        for member in self.model.members.values():
+            sample = self._grid_sample(member.hosted_tag())
+            if sample is not None:
+                return sample
+        if dpg.does_item_exist(NODE_EDITOR):
+            for child in dpg.get_item_children(NODE_EDITOR, slot=1) or []:
+                if self._item_alias(child) == REF_NODE:
+                    continue
+                sample = self._grid_sample(child)
+                if sample is not None:
+                    return sample
+        return self._grid_sample(REF_NODE)
 
     def editor_drop_pos(self) -> list[float]:
-        """Map global mouse to node_editor grid coordinates."""
-        mouse = dpg.get_mouse_pos(local=False)
-        children = dpg.get_item_children(NODE_EDITOR, slot=1) or []
-        ref = children[0] if children else REF_NODE
-        if ref == REF_NODE:
-            dpg.show_item(REF_NODE)
-            dpg.split_frame()
-            ref_screen = dpg.get_item_rect_min(REF_NODE)
-            ref_grid = dpg.get_item_pos(REF_NODE)
-            dpg.hide_item(REF_NODE)
-        else:
-            ref_screen = dpg.get_item_rect_min(ref)
-            ref_grid = dpg.get_item_pos(ref)
-
-        return [
-            mouse[0] - (ref_screen[0] - NODE_PADDING[0]) + ref_grid[0],
-            mouse[1] - (ref_screen[1] - NODE_PADDING[1]) + ref_grid[1],
-        ]
+        """Map the live pointer to node_editor grid coordinates."""
+        mouse = self._viewport_pointer()
+        sample = self._editor_grid_sample()
+        if sample is not None:
+            return screen_to_grid(mouse, sample[0], sample[1])
+        try:
+            origin = dpg.get_item_rect_min(NODE_EDITOR)
+        except Exception:
+            origin = None
+        if origin is not None and len(origin) >= 2:
+            return [mouse[0] - float(origin[0]), mouse[1] - float(origin[1])]
+        return mouse
 
     # --- selection / delete ---
 
     def delete_selected(self) -> None:
         if not dpg.does_item_exist(NODE_EDITOR):
             return
+        try:
+            selected_links = list(dpg.get_selected_links(NODE_EDITOR) or [])
+        except Exception:
+            selected_links = []
+        for item in selected_links:
+            self.cables.on_delink(NODE_EDITOR, item)
+        if selected_links:
+            self._store_connections()
+            self.note(self.cables.last_note)
+
         try:
             selected = list(dpg.get_selected_nodes(NODE_EDITOR) or [])
         except Exception:
@@ -107,8 +207,11 @@ class DisplayEngine:
                 to_delete.append(member_id)
 
         for member_id in to_delete:
+            node_tag = hosted_node_tag(member_id)
+            self.cables.forget_node(node_tag)
+            self._store_connections()
             self.model.delete_node(member_id)
-            destroy_hosted_node(hosted_node_tag(member_id))
+            destroy_hosted_node(node_tag)
 
         try:
             dpg.clear_selected_nodes(NODE_EDITOR)
@@ -139,26 +242,100 @@ class DisplayEngine:
         megadesk_name = parse_palette_key(str(key)) if key else None
         if megadesk_name is None:
             return
-        pos = self.editor_drop_pos()
-        member = self.model.add_megadesk_node(
-            megadesk_name, position=(float(pos[0]), float(pos[1]))
+        display = self.editor_drop_pos()
+        world = snap_point_to_unit(
+            display_to_world(display, self.zoom, self.pan), self.zoom
         )
-        self._maybe_launch_backend(member.spec)
+        member = self.model.add_megadesk_node(
+            megadesk_name, position=(float(world[0]), float(world[1]))
+        )
+        self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
+        self.apply_member_view(member)
         self._notify_graph_changed()
 
-    def _maybe_launch_backend(self, spec: Optional[FeSpec]) -> None:
+    def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
+        """FeSpec.backends listed on graph members (not chrome like VoiceDeck)."""
+        endpoints: set[str] = set()
+        for member in members:
+            spec = member.spec
+            if spec is None:
+                continue
+            endpoints.update(str(ep) for ep in (spec.backends or ()) if ep)
+        return endpoints
+
+    def _kill_running_backends(self, endpoints: set[str]) -> set[str]:
+        """Queue KILLREQUEST for running BEs whose endpoint is in ``endpoints``.
+
+        Fire-and-forget: the old process may still appear in ``list_running``
+        when the new graph launches. Returns the endpoints we asked to kill so
+        the caller can force-relaunch those only. Redis / Supervisor down is
+        logged and ignored — graph load must not fail the UI.
+        """
+        if not endpoints:
+            return set()
+        killed: set[str] = set()
+        try:
+            from megadesk_contracts import SupervisorClient
+
+            client = SupervisorClient()
+            if not client.redis_ok():
+                log.warning(
+                    "Skip BE kill on graph switch: Redis not reachable at %s",
+                    client.redis_url,
+                )
+                return set()
+            if not client.backend_ok():
+                log.warning(
+                    "Skip BE kill on graph switch: Supervisor BE not alive"
+                )
+                return set()
+            for entry in client.list_running():
+                endpoint = (entry.get("node_endpoint") or "").strip()
+                unique_id = (entry.get("unique_id") or "").strip()
+                if not endpoint or endpoint not in endpoints or not unique_id:
+                    continue
+                entry_id = client.kill_node(endpoint, unique_id)
+                killed.add(endpoint)
+                log.info(
+                    "KILLREQUEST %s unique_id=%s -> %s",
+                    endpoint,
+                    unique_id,
+                    entry_id,
+                )
+        except Exception:
+            log.exception("BE kill on graph switch failed; continuing load")
+        return killed
+
+    def _maybe_launch_backend(
+        self,
+        member: Optional[MegaDeskMember],
+        *,
+        force_relaunch: frozenset[str] | set[str] | None = None,
+        launched: set[str] | None = None,
+    ) -> None:
         """XADD LAUNCHREQUEST for each BE the hosted FeSpec lists.
 
         The spec is the member's own — built around its graph parameters — so
         ``backend_parameters`` is whatever subset that node wants its BE to
-        start with.
+        start with. ``MEMBER_ID`` is always the graph member id so a WORK
+        sink BE can subscribe to ``WORK:<member_id>``.
+
+        Endpoints in ``force_relaunch`` are launched even if ``list_running``
+        still shows them (async kill after a graph switch). Catalog drop leaves
+        ``force_relaunch`` empty so an already-alive BE is not duplicated.
         """
+        if member is None:
+            return
+        spec = member.spec
         endpoints = tuple(spec.backends) if spec is not None else ()
-        if not endpoints or spec is None:
+        if not endpoints:
             return
         node_name = spec.name
         parameters = dict(spec.backend_parameters or {})
+        parameters["MEMBER_ID"] = member.member_id
+        force = frozenset(force_relaunch or ())
+        launched_now = launched if launched is not None else set()
         try:
             from megadesk_contracts import SupervisorClient
 
@@ -182,10 +359,17 @@ class DisplayEngine:
                 for e in client.list_running()
             }
             for endpoint in endpoints:
-                if endpoint in already:
+                if endpoint in launched_now:
+                    log.info(
+                        "BE %s already requested this pass; skip LAUNCHREQUEST",
+                        endpoint,
+                    )
+                    continue
+                if endpoint in already and endpoint not in force:
                     log.info("BE %s already alive; skip LAUNCHREQUEST", endpoint)
                     continue
                 entry_id = client.launch_node(endpoint, parameters=parameters)
+                launched_now.add(endpoint)
                 log.info("LAUNCHREQUEST %s -> %s", endpoint, entry_id)
         except Exception:
             log.exception("BE launch failed for MegaDesk node %s", node_name)
@@ -194,12 +378,23 @@ class DisplayEngine:
 
     def host_member(self, member: MegaDeskMember) -> None:
         member.open_on_graph(parent=NODE_EDITOR)
+        self.apply_member_view(member)
 
-    def host_all_members(self) -> None:
+    def host_all_members(
+        self, *, force_relaunch: frozenset[str] | set[str] | None = None
+    ) -> None:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
+        force = frozenset(force_relaunch or ())
+        launched: set[str] = set()
         for member in self.model.members.values():
             self.host_member(member)
-            self._maybe_launch_backend(member.spec)
+            self._maybe_launch_backend(
+                member, force_relaunch=force, launched=launched
+            )
+        apply_theme_zoom(self.zoom)
+        seated = self.cables.restore_connections(self.model.connections)
+        if seated:
+            log.info("Seated %s saved cable(s)", seated)
 
     def sync_members(self) -> None:
         """Sync node positions into the model; process close-button deletes."""
@@ -209,20 +404,25 @@ class DisplayEngine:
                 pending_delete.append(member.member_id)
                 continue
             if member.is_hosted():
-                member.sync_position_from_node()
+                self._sync_member_world_position(member)
             elif dpg.does_item_exist(member.hosted_tag()):
                 # Stale binding — re-attach or destroy.
                 member._node_tag = member.hosted_tag()
-                member.sync_position_from_node()
+                self._sync_member_world_position(member)
 
         for member_id in pending_delete:
             if member_id == self._selected_member_id:
                 self._selected_member_id = None
+            node_tag = hosted_node_tag(member_id)
+            self.cables.forget_node(node_tag)
+            self._store_connections()
             self.model.delete_node(member_id)
-            destroy_hosted_node(hosted_node_tag(member_id))
+            destroy_hosted_node(node_tag)
         if pending_delete:
             self._notify_graph_changed()
         self._sync_canvas_selection()
+        self.tick()
+        self.follow_display()
 
     # --- graph file operations (driven by the graph bar) ---
 
@@ -250,19 +450,33 @@ class DisplayEngine:
 
         ``GraphError`` propagates so the bar can show why a file was refused;
         the open graph is still intact when it does.
+
+        Order matters: while old pins still exist, delete live cable widgets and
+        their themes; kill outgoing member backends; then tear down frontends,
+        seat the new graph, and LAUNCHREQUEST even if a just-killed endpoint is
+        still listed in ``list_running``.
         """
-        self.model.load_from(path)
+        candidate = Path(path)
+        # Validate before tearing cables or the board so refusal leaves both intact.
+        read_graph_document(candidate)
+
+        outgoing = self._backend_endpoints_for(self.model.members.values())
+        self.cables.reset()
+        force_relaunch = self._kill_running_backends(outgoing)
+        self.model.load_from(candidate)
         remember_last_graph(self.model.path)
-        self.host_all_members()
+        self.host_all_members(force_relaunch=force_relaunch)
         self._notify_graph_changed()
 
     def save_graph(self) -> None:
         self.sync_members()
+        self._store_connections()
         self.model.save()
         self._notify_graph_changed()
 
     def save_graph_as(self, path: Path) -> None:
         self.sync_members()
+        self._store_connections()
         self.model.save_as(path)
         remember_last_graph(self.model.path)
         self._notify_graph_changed()
@@ -278,15 +492,23 @@ class DisplayEngine:
         if remaining:
             self.load_graph(remaining[0])
             return
+        outgoing = self._backend_endpoints_for(self.model.members.values())
+        self.cables.reset()
+        self._kill_running_backends(outgoing)
         self.model.close_all()
         self._notify_graph_changed()
 
     def capture_parameters(self) -> dict[str, dict[str, str]]:
-        """Push what the sub-GUIs currently show into the graph, and save it."""
+        """Push live sub-GUI values and cables into the graph, and save it."""
         captured = self.model.capture_parameters()
+        self._store_connections()
         self.model.save()
         self._notify_graph_changed()
         return captured
+
+    def _store_connections(self) -> None:
+        """Copy live cables into the graph document (disk write is the caller's)."""
+        self.model.connections = self.cables.export_connections()
 
     def _sync_canvas_selection(self) -> None:
         """When the operator selects a hosted node, show that node's Supervisor log."""
@@ -335,14 +557,24 @@ class DisplayEngine:
         self.supervisor_expanded = not self.supervisor_expanded
         self.relayout_chrome()
 
-    def toggle_voice_deck(self) -> None:
-        if not self.voice_deck_enabled:
+    def toggle_minimap(self) -> None:
+        self.minimap = not self.minimap
+        if dpg.does_item_exist(NODE_EDITOR):
+            dpg.configure_item(NODE_EDITOR, minimap=self.minimap)
+
+    def _configure_pane_toggle(self, tag: str, *, expanded: bool, label: str) -> None:
+        if not dpg.does_item_exist(tag):
             return
-        self.voice_deck_expanded = not self.voice_deck_expanded
-        self.relayout_chrome()
+        dpg.configure_item(
+            tag,
+            label=label,
+            show=True,
+            width=-1,
+            height=-1 if not expanded else PANE_HEADER_HEIGHT,
+        )
 
     def relayout_chrome(self) -> None:
-        """Size Catalog, editor, Supervisor, and VoiceDeck as one chrome row + strip."""
+        """Size Catalog, editor, and Supervisor as one chrome row."""
         vp_w = dpg.get_viewport_client_width() or 1280
         vp_h = dpg.get_viewport_client_height() or 800
         if dpg.does_item_exist(GRAPH_WINDOW):
@@ -355,31 +587,19 @@ class DisplayEngine:
             sup_w = (
                 SUPERVISOR_WIDTH if self.supervisor_expanded else COLLAPSED_PANEL_WIDTH
             )
-        editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD)
-
-        bar_h = 0
-        if dpg.does_item_exist("graph_bar"):
-            try:
-                bar_h = int(dpg.get_item_height("graph_bar") or 0)
-            except Exception:
-                bar_h = 32
-        voice_h = 0
-        if self.voice_deck_enabled and dpg.does_item_exist(VOICE_DECK_PANEL_TAG):
-            voice_h = (
-                VOICE_DECK_HEIGHT
-                if self.voice_deck_expanded
-                else COLLAPSED_PANEL_WIDTH
-            )
-        body_h = max(120, int(vp_h) - bar_h - voice_h - _WINDOW_PAD)
+        gaps = _PANE_GAP + (_PANE_GAP if sup_w else 0)
+        editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD - gaps)
+        body_h = editor_host_height(vp_h)
 
         if dpg.does_item_exist(SIDEBAR_TAG):
-            dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h)
+            dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h, show=True)
         if dpg.does_item_exist(CATALOG_BODY_TAG):
             dpg.configure_item(CATALOG_BODY_TAG, show=self.catalog_expanded)
-        if dpg.does_item_exist(CATALOG_TOGGLE_TAG):
-            dpg.configure_item(
-                CATALOG_TOGGLE_TAG, label="<" if self.catalog_expanded else ">"
-            )
+        self._configure_pane_toggle(
+            CATALOG_TOGGLE_TAG,
+            expanded=self.catalog_expanded,
+            label=CATALOG_TOGGLE_LABEL,
+        )
         if dpg.does_item_exist(EDITOR_HOST_TAG):
             dpg.configure_item(EDITOR_HOST_TAG, width=editor_w, height=body_h)
         if dpg.does_item_exist(SUPERVISOR_PANEL_TAG):
@@ -391,25 +611,11 @@ class DisplayEngine:
             )
         if dpg.does_item_exist(SUPERVISOR_BODY_TAG):
             dpg.configure_item(SUPERVISOR_BODY_TAG, show=self.supervisor_expanded)
-        if dpg.does_item_exist(SUPERVISOR_TOGGLE_TAG):
-            dpg.configure_item(
-                SUPERVISOR_TOGGLE_TAG,
-                label=">" if self.supervisor_expanded else "<",
-            )
-        if dpg.does_item_exist(VOICE_DECK_PANEL_TAG):
-            dpg.configure_item(
-                VOICE_DECK_PANEL_TAG,
-                width=max(160, int(vp_w) - _WINDOW_PAD),
-                height=voice_h,
-                show=self.voice_deck_enabled,
-            )
-        if dpg.does_item_exist(VOICE_DECK_BODY_TAG):
-            dpg.configure_item(VOICE_DECK_BODY_TAG, show=self.voice_deck_expanded)
-        if dpg.does_item_exist(VOICE_DECK_TOGGLE_TAG):
-            dpg.configure_item(
-                VOICE_DECK_TOGGLE_TAG,
-                label="v" if self.voice_deck_expanded else "^",
-            )
+        self._configure_pane_toggle(
+            SUPERVISOR_TOGGLE_TAG,
+            expanded=self.supervisor_expanded,
+            label=SUPERVISOR_TOGGLE_LABEL,
+        )
 
     # --- Catalog sidebar ---
 
@@ -428,20 +634,11 @@ class DisplayEngine:
         cols = 3
         cell_w = ICON_PX + 16
 
-        dpg.add_text("Catalog", parent=parent, color=(40, 45, 55, 255))
-        dpg.add_text(
-            "Drag an icon onto the graph",
-            parent=parent,
-            wrap=220,
-            color=(90, 95, 105, 255),
-        )
-        dpg.add_separator(parent=parent)
-
         with dpg.child_window(
             parent=parent,
             width=-1,
             height=-1,
-            border=True,
+            border=False,
             autosize_x=False,
             autosize_y=False,
         ):
@@ -449,7 +646,8 @@ class DisplayEngine:
             machine = [spec for spec in specs if spec.kind != KIND_CLOUD]
             cloud = [spec for spec in specs if spec.kind == KIND_CLOUD]
             self._add_palette_kind(KIND_MACHINE, machine, cols=cols, cell_w=cell_w)
-            self._add_palette_kind(KIND_CLOUD, cloud, cols=cols, cell_w=cell_w)
+            if cloud:
+                self._add_palette_kind(KIND_CLOUD, cloud, cols=cols, cell_w=cell_w)
 
     def _add_palette_kind(
         self,
@@ -459,7 +657,7 @@ class DisplayEngine:
         cols: int,
         cell_w: int,
     ) -> None:
-        dpg.add_text(kind.title(), color=(90, 95, 105, 255))
+        dpg.add_text(kind, color=MUTED)
         if not specs:
             dpg.add_spacer(height=4)
             return
@@ -487,21 +685,204 @@ class DisplayEngine:
                             drag_data=key,
                             payload_type=PAYLOAD_TYPE,
                         ):
-                            dpg.add_text(f"Drop: {label}")
-                        dpg.add_text(
-                            label,
-                            wrap=cell_w - 4,
-                            color=(40, 40, 45, 255),
-                        )
+                            dpg.add_text(label)
                         with dpg.tooltip(btn):
                             dpg.add_text(label)
                             if description:
                                 dpg.add_text(
                                     description,
                                     wrap=220,
-                                    color=(90, 90, 95, 255),
+                                    color=MUTED,
                                 )
             dpg.add_spacer(height=6)
 
+    def follow_display(self) -> None:
+        """When filling Xvfb, follow RandR (Selkies resize)."""
+        if not self.fill_display:
+            return
+        import time
+
+        from engine import display
+
+        now = time.perf_counter()
+        if now - self._display_check_at < 0.5:
+            return
+        self._display_check_at = now
+        size = display.read_display_size()
+        if not size or size == self.display_size:
+            return
+        self.display_size = size
+        dpg.set_viewport_width(size[0])
+        dpg.set_viewport_height(size[1])
+        dpg.set_viewport_pos([0, 0])
+        self.relayout_chrome()
+
     def on_viewport_resize(self) -> None:
         self.relayout_chrome()
+
+    # --- cables / zoom ---
+
+    def bind(self) -> None:
+        bind_graph(self.cables)
+        self.cables.ensure_themes()
+
+    def shutdown_bus(self) -> None:
+        bind_graph(None)
+        self.cables.reset()
+
+    def note(self, text: str) -> None:
+        self.cables.last_note = text
+        bar = self.graph_bar
+        if bar is not None:
+            bar.note(text)
+
+    def on_link(self, sender, app_data, user_data=None) -> None:
+        note = self.cables.on_link(sender, app_data)
+        self._store_connections()
+        if note:
+            self.note(note)
+
+    def on_delink(self, sender, app_data, user_data=None) -> None:
+        note = self.cables.on_delink(sender, app_data)
+        self._store_connections()
+        self.note(note)
+
+    def clear_cables(self) -> None:
+        self.note(self.cables.clear_links())
+        self._store_connections()
+
+    def rewire_demo(self) -> None:
+        self.note(self.cables.rewire_demo(self.model.members))
+        self._store_connections()
+
+    def on_wheel(self, sender, app_data, user_data=None) -> None:
+        try:
+            if self._canvas_hovered():
+                self.zoom_by(float(app_data or 0))
+            self._clamp_scroll()
+        except Exception:
+            log.exception("zoom failed")
+            self.note("error — zoom failed  (see logs)")
+
+    def _item_state(self, tag) -> dict:
+        if not dpg.does_item_exist(tag):
+            return {}
+        try:
+            return dpg.get_item_state(tag) or {}
+        except Exception:
+            return {}
+
+    def _is_hovered(self, tag) -> bool:
+        return bool(self._item_state(tag).get("hovered"))
+
+    def _canvas_hovered(self) -> bool:
+        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
+            if self._is_hovered(tag):
+                return False
+        for tag in (EDITOR_HOST_TAG, NODE_EDITOR):
+            if self._is_hovered(tag):
+                return True
+        for member in self.model.members.values():
+            if self._is_hovered(member.hosted_tag()):
+                return True
+        return True
+
+    def zoom_by(self, wheel_delta: float, origin=None) -> None:
+        old = self.zoom
+        new = zoom_after_wheel(old, wheel_delta)
+        if abs(new - old) < 1e-6:
+            return
+        if origin is None:
+            origin = self.editor_drop_pos()
+        self.pan = pan_after_zoom(self.pan, old, new, origin)
+        self.zoom = new
+        self.cables.zoom = new
+        apply_theme_zoom(new)
+        for member in self.model.members.values():
+            self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(new)
+        self.note(f"zoom {new:.0%}")
+        if self.graph_bar is not None:
+            self.graph_bar.update_live_stats()
+
+    def apply_member_view(self, member: MegaDeskMember) -> None:
+        """Place and size a hosted node from its canonical world rect."""
+        tag = member.hosted_tag()
+        if dpg.does_item_exist(tag):
+            try:
+                dpg.set_item_pos(
+                    tag, world_to_display(member.position, self.zoom, self.pan)
+                )
+            except Exception:
+                pass
+        self._scale_member_content(member)
+        font = node_font_tag(self.zoom)
+        if font and dpg.does_item_exist(tag):
+            bind_font_tree(tag, font)
+
+    def _scale_member_content(self, member: MegaDeskMember) -> None:
+        content = member.content_tag()
+        if not dpg.does_item_exist(content):
+            return
+        dpg.configure_item(
+            content,
+            width=scaled_span(member.position[0], member.width, self.zoom, self.pan[0]),
+            height=scaled_span(
+                member.position[1], member.height, self.zoom, self.pan[1]
+            ),
+        )
+
+    def _sync_member_world_position(self, member: MegaDeskMember) -> None:
+        """Write a user drag back into world units; snap once the node is idle."""
+        tag = member._node_tag or member.hosted_tag()
+        if not dpg.does_item_exist(tag):
+            return
+        try:
+            display = dpg.get_item_pos(tag)
+        except Exception:
+            return
+        if display is None or len(display) < 2:
+            return
+        expected = world_to_display(member.position, self.zoom, self.pan)
+        moved = (
+            abs(float(display[0]) - expected[0]) > 0.5
+            or abs(float(display[1]) - expected[1]) > 0.5
+        )
+        if moved:
+            world = snap_point_to_unit(
+                display_to_world(display, self.zoom, self.pan), self.zoom
+            )
+            member.position[0] = world[0]
+            member.position[1] = world[1]
+        try:
+            active = bool(dpg.is_item_active(tag))
+        except Exception:
+            active = False
+        if not active and moved:
+            self.apply_member_view(member)
+
+    def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
+        apply_theme_zoom(self.zoom)
+
+    def tick(self) -> None:
+        now = time.perf_counter()
+        dt = min(now - self._last_tick, 0.05)
+        self._last_tick = now
+        self.cables.tick(dt)
+        self._clamp_scroll()
+        if self.graph_bar is not None:
+            self.graph_bar.update_live_stats()
+
+    def _clamp_scroll(self) -> None:
+        for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):
+            if not dpg.does_item_exist(tag):
+                continue
+            try:
+                if dpg.get_y_scroll(tag) != 0:
+                    dpg.set_y_scroll(tag, 0)
+                if dpg.get_x_scroll(tag) != 0:
+                    dpg.set_x_scroll(tag, 0)
+            except Exception:
+                pass

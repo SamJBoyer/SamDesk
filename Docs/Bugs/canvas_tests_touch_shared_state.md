@@ -1,0 +1,17 @@
+# Canvas tests no longer write shared Graphs/ or live Redis (fixed)
+
+Previously: harness shutdown emptied tracked graph files via `delete_node` →
+`save`, `remember_last_graph` repointed worktree `Graphs/CURRENT`, and
+`redis_client` / default `REDIS_URL` flushed compose Redis on `6379`.
+
+## Fix that landed
+
+- `MEGADESK_GRAPHS_ROOT` — `graphs_dir()` / pointer / listing / boot helpers
+  honor it at call time. The `harness` fixture sets it to a tmp `Graphs/`
+  (same idea as `MEGADESK_LOGS_ROOT`). Unset → existing `GRAPHS_DIR`
+  monkeypatches still work.
+- `CanvasHarness.clear_board` / shutdown use `GraphModel.close_all()` (FE
+  teardown, no save) so an emptied members map is not persisted.
+- Autouse fixture fences `REDIS_URL` to `redis://127.0.0.1:6390/0`.
+  `redis_client` opts back into the pre-fence operator URL and may flush
+  that DB only; modules keep reading via `resolve_redis_url()` at call time.

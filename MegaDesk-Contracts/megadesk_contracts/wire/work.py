@@ -1,0 +1,196 @@
+"""WORK orders: a hash per contract, a pub/sub wake-up on the sink.
+
+A WORK source pin does not publish on a global channel. Cabling it to a
+WORK sink means: the source posts the contract at ``WORK:<order_id>`` and
+PUBLISHes that Redis key on ``WORK:<sink_id>``, where ``sink_id`` is the
+graph member id that owns the sink pin.
+
+The hash is an open string map. Common names (repo, ticket, title, model,
+instructions, graphtype, …) are conventional, not a frozen wire. A factory
+reads the fields it needs when it wakes. Leftover hashes do not start work —
+only a PUBLISH does.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Mapping
+
+from megadesk_contracts.wire._fields import (
+    bool_field,
+    is_true,
+    parse_pictures,
+    pictures_field,
+    require,
+    stripped,
+    text_field,
+)
+from megadesk_contracts.wire.factory import DEFAULT_MODEL
+from megadesk_contracts.wire.signal import publish_fields
+
+WORK_PREFIX = "WORK:"
+WORK_CHANNEL_PREFIX = "WORK:"
+
+# Names a gate usually fills. Extra keys on the hash are kept.
+WORK_CONTRACT_FIELDS = (
+    "order_id",
+    "repo_url",
+    "issue",
+    "title",
+    "model",
+    "instructions",
+    "graphtype",
+    "sink_id",
+)
+
+_BOOL_KEYS = frozenset({"auto_pr"})
+_PICTURE_KEYS = frozenset({"pictures"})
+_TEXT_KEYS = frozenset({"instructions"})
+
+
+class WorkUnrouted(ValueError):
+    """Dispatch was asked with no WORK sink cabled to the source."""
+
+
+def new_order_id() -> str:
+    return uuid.uuid4().hex
+
+
+def work_key(order_id: str) -> str:
+    text = stripped(order_id)
+    if not text:
+        raise ValueError("WORK hash requires an order_id")
+    return f"{WORK_PREFIX}{text}"
+
+
+def work_channel(sink_id: str) -> str:
+    text = stripped(sink_id)
+    if not text:
+        raise ValueError("WORK channel requires a sink_id")
+    return f"{WORK_CHANNEL_PREFIX}{text}"
+
+
+def order_id_from_key(key: str) -> str:
+    text = stripped(key)
+    if not text.startswith(WORK_PREFIX):
+        raise ValueError(f"Key {key!r} is not a {WORK_PREFIX}* hash")
+    order_id = text[len(WORK_PREFIX) :]
+    if not order_id:
+        raise ValueError(f"Empty order_id in key {key!r}")
+    return order_id
+
+
+def work_ref_fields(*, key: str) -> dict[str, str]:
+    fields = {"key": stripped(key)}
+    require("WORK ref", fields, ("key",))
+    return fields
+
+
+def parse_work_ref(fields: Mapping[str, Any]) -> str:
+    key = stripped(fields.get("key"))
+    if not key:
+        raise ValueError("WORK reference requires key")
+    return key
+
+
+def stringify_work(contract: Mapping[str, Any]) -> dict[str, str]:
+    """String kvps for a WORK hash. Unknown keys are kept."""
+    out: dict[str, str] = {}
+    for raw_key, value in contract.items():
+        name = str(raw_key)
+        if name in _PICTURE_KEYS:
+            out[name] = pictures_field(value)
+        elif name in _BOOL_KEYS:
+            out[name] = bool_field(True if value == "" else value)
+        elif name in _TEXT_KEYS:
+            out[name] = text_field(value)
+        elif value is None:
+            out[name] = ""
+        else:
+            out[name] = stripped(value) if name != "instructions" else text_field(value)
+    return out
+
+
+def dispatch_work(
+    redis: Any, sink_id: str, contract: Mapping[str, Any]
+) -> str:
+    """HSET the contract, then PUBLISH the hash key on the sink's channel."""
+    sink = stripped(sink_id)
+    if not sink:
+        raise ValueError("WORK dispatch requires a sink_id")
+    fields = stringify_work(contract)
+    order_id = fields.get("order_id") or new_order_id()
+    fields["order_id"] = order_id
+    fields["sink_id"] = sink
+    if "repo_url" not in fields and fields.get("repo"):
+        fields["repo_url"] = fields["repo"]
+    if "issue" not in fields and fields.get("ticket"):
+        fields["issue"] = fields["ticket"]
+    key = work_key(order_id)
+    redis.hset(key, mapping=fields)
+    publish_fields(redis, work_channel(sink), work_ref_fields(key=key))
+    return order_id
+
+
+def load_work(redis: Any, key: str) -> dict[str, str]:
+    fields = redis.hgetall(key)
+    if not fields:
+        raise ValueError(f"missing work hash {key}")
+    return {str(k): "" if v is None else str(v) for k, v in fields.items()}
+
+
+def list_work(redis: Any, *, sink_id: str = "") -> list[dict[str, str]]:
+    """Hashes matching ``WORK:*``. Optionally only those addressed to ``sink_id``."""
+    wanted = stripped(sink_id)
+    out: list[dict[str, str]] = []
+    for key in redis.scan_iter(match=f"{WORK_PREFIX}*", count=100):
+        try:
+            fields = load_work(redis, key)
+        except ValueError:
+            continue
+        owner = stripped(fields.get("sink_id"))
+        if wanted and owner and owner != wanted:
+            continue
+        out.append(fields)
+    return out
+
+
+def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The mapping CloudFactory.launch needs. Extra hash keys are ignored here."""
+    parsed = {
+        "order_id": stripped(fields.get("order_id")),
+        "repo_url": stripped(fields.get("repo_url") or fields.get("repo")),
+        "ref": stripped(fields.get("ref")),
+        "title": stripped(fields.get("title")),
+        "instructions": text_field(fields.get("instructions")),
+        "model": stripped(fields.get("model")) or DEFAULT_MODEL,
+        "auto_pr": is_true(fields.get("auto_pr", True)),
+        "pictures": parse_pictures(fields.get("pictures")),
+        "issue": stripped(fields.get("issue") or fields.get("ticket")),
+        "graphtype": stripped(fields.get("graphtype")),
+    }
+    require("WORK", parsed, ("order_id", "repo_url", "title", "instructions"))
+    return parsed
+
+
+def dispatch_to_connected_sinks(
+    redis: Any, source_node_tag: str, contract: Mapping[str, Any]
+) -> list[str]:
+    """Post one WORK hash per cabled sink and publish each Redis reference."""
+    from megadesk_contracts.cables import (
+        connected_work_sinks,
+        member_id_from_node,
+    )
+
+    sinks = connected_work_sinks(source_node_tag)
+    if not sinks:
+        raise WorkUnrouted("no WORK sink connected")
+    source_id = member_id_from_node(source_node_tag)
+    order_ids: list[str] = []
+    for sink in sinks:
+        payload = dict(contract)
+        payload.setdefault("graphtype", sink.get("graphtype") or "")
+        payload["source_id"] = source_id
+        payload["order_id"] = new_order_id()
+        order_ids.append(dispatch_work(redis, sink["sink_id"], payload))
+    return order_ids
