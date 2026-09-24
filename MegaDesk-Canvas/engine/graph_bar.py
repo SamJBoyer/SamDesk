@@ -16,7 +16,13 @@ import dearpygui.dearpygui as dpg
 from megadesk_contracts.chrome import MUTED, PAPER, SIGNAL, STATUS_WARN
 
 from engine.display_engine import DisplayEngine
-from engine.graph_model import GRAPH_SUFFIX, GRAPHS_DIR, GraphError, graph_path_for_name
+from engine.graph_model import (
+    GRAPH_SUFFIX,
+    GraphError,
+    graph_choice_label,
+    graph_path_for_name,
+    graphs_dir,
+)
 
 log = logging.getLogger("megadesk.canvas")
 
@@ -92,7 +98,7 @@ class GraphBar:
             directory_selector=False,
             width=560,
             height=380,
-            default_path=str(GRAPHS_DIR if GRAPHS_DIR.is_dir() else Path.cwd()),
+            default_path=self._dialog_default_path(),
             callback=self._on_dialog_pick,
         ):
             dpg.add_file_extension(GRAPH_SUFFIX)
@@ -108,13 +114,20 @@ class GraphBar:
             return
         self._by_label = {}
         for path in self.engine.graph_choices():
-            label = path.stem if path.parent == GRAPHS_DIR else str(path)
-            self._by_label[label] = path
+            self._by_label[graph_choice_label(path)] = path
         current = self.engine.graph_path()
-        current_label = current.stem if current.parent == GRAPHS_DIR else str(current)
         dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
-        dpg.set_value(SELECT_TAG, current_label)
+        dpg.set_value(SELECT_TAG, graph_choice_label(current))
+        if dpg.does_item_exist(DIALOG_TAG):
+            dpg.configure_item(DIALOG_TAG, default_path=self._dialog_default_path())
         self.update_live_stats()
+
+    def _dialog_default_path(self) -> str:
+        """Open the file dialog in the graphs home, including a fenced root."""
+        home = graphs_dir()
+        if home.is_dir():
+            return str(home)
+        return str(Path.cwd())
 
     def _status(self, text: str, color: tuple[int, int, int, int] = MUTED) -> None:
         if dpg.does_item_exist(STATUS_TAG):
