@@ -6,8 +6,7 @@ VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
 PRManager does not read Redis. It takes the same Git cable WorkDispatcher
-uses and lists open PRs that are mergeable (merge-check success, or GitHub's
-native ``mergeable`` field when that check has not spoken).
+uses and lists open PRs GitHub marks mergeable.
 
 Scenario numbers match the table in `Docs/integration_testing.md`.
 """
@@ -204,7 +203,7 @@ def test_t5_a_pr_without_a_mergeable_status_is_not_listed(fake_gh, harness) -> N
 def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
     fake_gh, harness
 ) -> None:
-    """Cursor cloud PRs land on repos that do not run merge-check.yml."""
+    """An open PR GitHub marks mergeable is listed."""
     pr_url = "https://github.com/acme/widgets/pull/176"
     fake_gh.add_pull_request(
         176, title="Create a file called faq.txt", url=pr_url, mergeable=True
@@ -233,6 +232,39 @@ def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
     assert not manager.exists("pull::7")
     assert not manager.exists("vscode::7")
     assert not manager.exists("cursor::7")
+
+
+def test_t7b_an_unscored_poll_does_not_bring_back_a_dismissed_row(
+    fake_gh, harness
+) -> None:
+    """Dismiss sticks across the window where GitHub nulls ``mergeable``."""
+    from pr_manager_app import _LIVE
+
+    fake_gh.add_merge_success(7, "t7-ticket", "https://github.com/acme/widgets/pull/7")
+    manager = connect_manager(harness)
+    harness.wait_for_widget(manager, "name::7")
+    manager.click("dismiss::7")
+    harness.pump(4)
+    assert not manager.exists("name::7")
+
+    pr = next(item for item in fake_gh.pull_requests if item.number == 7)
+    pr.mergeable = None
+    inst = _LIVE[manager.tag_prefix]
+    ok, issues, err, unscored = inst._fetch_merge_success("acme", "widgets")
+    assert ok and err is None
+    assert issues == []
+    assert unscored == [7]
+    inst._sync_rows(issues, unscored)
+    assert 7 in inst._dismissed
+
+    pr.mergeable = True
+    ok, issues, err, unscored = inst._fetch_merge_success("acme", "widgets")
+    assert ok and err is None and unscored == []
+    assert [issue.id for issue in issues] == [7]
+    inst._sync_rows(issues, unscored)
+    harness.pump(2)
+    assert not manager.exists("name::7"), "a dismissed PR returned after GitHub scored it"
+    assert 7 in inst._dismissed
 
 
 def test_t8_full_chain_from_dispatch_to_mergeable_pr(

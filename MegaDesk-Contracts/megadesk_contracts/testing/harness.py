@@ -309,6 +309,9 @@ class CanvasHarness:
         apply = getattr(self.engine, "apply_member_view", None)
         if callable(apply):
             apply(member)
+            hooks = getattr(getattr(self.engine, "cables", None), "apply_zoom_hooks", None)
+            if callable(hooks):
+                hooks(getattr(self.engine, "zoom", 1.0))
             return
         tag = member.hosted_tag()
         if dpg.does_item_exist(tag):

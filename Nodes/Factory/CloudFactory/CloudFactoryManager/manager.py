@@ -12,7 +12,7 @@ is the source of truth rather than anything held in memory:
 * ``poll_runs`` walks that registry, asks Cursor where each run got to, and
   either hands off (first PR URL: store it, cancel the VM, no stream entry) or
   publishes CLOUDFINISHED for a real failure. Success for a cloud order lives
-  on GitHub — merge-check posts a ``mergeable`` check on the PR — not on
+  on GitHub — the pull's ``mergeable`` field — not on
   ``CLOUDFINISHED``.
 
 The order of the first loop is set by Cursor: it mints the agent id, so the

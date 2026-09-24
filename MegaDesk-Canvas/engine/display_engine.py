@@ -201,11 +201,9 @@ class DisplayEngine:
             return
 
         to_delete: list[str] = []
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            member_id = member_id_from_hosted_tag(tag)
-            if member_id and member_id in self.model.members:
+        for raw in selected:
+            member_id = self._member_id_from_selection(raw)
+            if member_id:
                 to_delete.append(member_id)
 
         for member_id in to_delete:
@@ -253,7 +251,11 @@ class DisplayEngine:
         )
         self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
+        # The node theme is created at 1×. Scale it before the board measures,
+        # or a drop while zoomed lays out against full-size item gaps.
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
@@ -394,6 +396,7 @@ class DisplayEngine:
                 member, force_relaunch=force, launched=launched
             )
         apply_theme_zoom(self.zoom)
+        self.cables.apply_zoom_hooks(self.zoom)
         seated = self.cables.restore_connections(self.model.connections)
         if seated:
             log.info("Seated %s saved cable(s)", seated)
@@ -522,11 +525,9 @@ class DisplayEngine:
         except Exception:
             selected = []
         member_id: Optional[str] = None
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            parsed = member_id_from_hosted_tag(tag)
-            if parsed and parsed in self.model.members:
+        for raw in selected:
+            parsed = self._member_id_from_selection(raw)
+            if parsed:
                 member_id = parsed
                 break
         if member_id == self._selected_member_id:
@@ -537,6 +538,21 @@ class DisplayEngine:
         member = self.model.members[member_id]
         backends = tuple(member.spec.backends or ())
         self.on_member_selected(member.name, backends)
+
+    def _member_id_from_selection(self, raw) -> Optional[str]:
+        """Map a node-editor selection to a hosted member.
+
+        ``get_selected_nodes`` returns the numeric item id. Hosted nodes are
+        addressed by their ``megadesk::`` alias, so the id has to be resolved
+        before it can open that node's log.
+        """
+        tag = self._item_alias(raw)
+        if tag == REF_NODE:
+            return None
+        member_id = member_id_from_hosted_tag(tag)
+        if member_id and member_id in self.model.members:
+            return member_id
+        return None
 
     def notify_member_clicked(self, member_id: str) -> None:
         """Show logs for a canvas member (same path as a node_editor selection)."""
@@ -878,8 +894,6 @@ class DisplayEngine:
             self.apply_member_view(member)
         self.cables.apply_zoom_hooks(new)
         self.note(f"zoom {new:.0%}")
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def apply_member_view(self, member: MegaDeskMember) -> None:
         """Place and size a hosted node from its canonical world rect."""
@@ -959,11 +973,12 @@ class DisplayEngine:
             member.position[1] = world[1]
         if moved and not dragging:
             self.apply_member_view(member)
+            self.cables.apply_zoom_hooks(self.zoom)
 
     def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
-        apply_theme_zoom(self.zoom)
 
     def tick(self) -> None:
         now = time.perf_counter()
@@ -971,8 +986,6 @@ class DisplayEngine:
         self._last_tick = now
         self.cables.tick(dt)
         self._clamp_scroll()
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def _clamp_scroll(self) -> None:
         for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):

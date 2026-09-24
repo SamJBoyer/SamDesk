@@ -3,9 +3,8 @@
 AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
-learn that branch: the ``mergeable`` check merge-check posts, the PR
-list in ``megadesk_contracts.human_gate``, and the order that comes out the
-other side.
+learn that branch: GitHub's ``mergeable`` field, the PR list in
+``megadesk_contracts.human_gate``, and the order that comes out the other side.
 
 `FakeGh` stands in for GitHub. Everything else is real.
 
@@ -138,10 +137,10 @@ def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
     )
 
 
-def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
+def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     fake_gh, harness, workorders
 ) -> None:
-    """A dispatched PR must drop off so a later poll cannot send a second agent."""
+    """A dispatched PR stays visible but disarmed, so a later poll cannot send a second agent."""
     from auto_integrate_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
@@ -153,22 +152,74 @@ def test_h2d_a_clicked_ticket_is_stale_and_leaves_the_bar(
     press_row(harness, gate, 12)
 
     assert len(workorders()) == 1
-    harness.wait_until(
-        lambda: not gate.exists("issue_btn_12"),
-        message="the clicked ticket to leave the bar",
-    )
-    assert gate.exists("issue_btn_13")
+    assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
+    assert gate.enabled("issue_btn_13")
+    assert "fixing" in gate.get("status_text")
 
     inst = _LIVE[gate.tag_prefix]
     assert 12 in inst._stale
-    ok, rows, err = inst._fetch_rows("acme", "widgets")
+    ok, rows, err, _unscored = inst._fetch_rows("acme", "widgets")
     assert ok and err is None
     assert {row.id for row in rows} == {12, 13}
     inst._sync_rows(rows)
     harness.pump(2)
-    assert not gate.exists("issue_btn_12"), "a still-failing PR came back after dispatch"
-    assert gate.exists("issue_btn_13")
+    assert not gate.enabled("issue_btn_12"), "a still-failing PR re-armed after dispatch"
+    gate.click("issue_btn_12")
     assert len(workorders()) == 1
+
+    inst._sync_rows([row for row in rows if row.id != 12])
+    harness.pump(2)
+    assert not gate.exists("issue_btn_12"), "a PR GitHub can merge again must leave"
+    assert 12 not in inst._stale
+
+
+def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
+    fake_gh, harness, workorders
+) -> None:
+    """A null ``mergeable`` is GitHub recalculating, not a resolved conflict."""
+    from auto_integrate_app import _LIVE
+
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+
+    gate = connect_gate(harness, "auto_integrate", factory=True)
+    press_row(harness, gate, 12)
+    assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
+    assert len(workorders()) == 1
+
+    pr = next(item for item in fake_gh.pull_requests if item.number == 12)
+    pr.mergeable = None
+    inst = _LIVE[gate.tag_prefix]
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert rows == []
+    assert unscored == [12]
+    inst._sync_rows(rows, unscored)
+    harness.pump(2)
+    assert 12 in inst._stale
+    assert gate.exists("issue_btn_12"), "a rescoring PR must stay on the board"
+    assert not gate.enabled("issue_btn_12")
+
+    pr.mergeable = False
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None
+    assert [row.id for row in rows] == [12]
+    inst._sync_rows(rows, unscored)
+    harness.pump(2)
+    assert gate.exists("issue_btn_12")
+    assert not gate.enabled("issue_btn_12"), (
+        "a still-failing PR re-armed after GitHub finished calculating"
+    )
+    gate.click("issue_btn_12")
+    assert 12 in inst._stale
+    assert len(workorders()) == 1
+
+    pr.mergeable = True
+    ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
+    assert ok and err is None and unscored == []
+    inst._sync_rows(rows, unscored)
+    harness.pump(2)
+    assert 12 not in inst._stale
+    assert not gate.exists("issue_btn_12")
 
 
 # --- H3: a PR with no head branch is not dispatchable ----------------------
@@ -178,7 +229,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
     fake_gh, harness, workorders
 ) -> None:
     fake_gh.add_pull_request(
-        12, head="", url=PR_URL, title="stuck", merge_check="failure"
+        12, head="", url=PR_URL, title="stuck", mergeable=False
     )
 
     gate = connect_gate(harness, "auto_integrate")
