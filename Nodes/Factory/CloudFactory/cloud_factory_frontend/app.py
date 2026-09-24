@@ -358,7 +358,10 @@ class CloudFactoryFE:
         self._ticket_h = self._px(TICKET_H)
         self._abort_h = self._px(ABORT_H)
         self._inner_h = max(1, self._ticket_h - self._px(12))
-        gutter = (self._lamp + self._pad) if self._side_lamp else self._pad
+        # PAD matches the node theme's horizontal item spacing. A side lamp
+        # shares one row with both columns, so that row has two gaps.
+        gap = self._pad
+        gutter = self._lamp + gap * 2 if self._side_lamp else gap
         cols = max(self._width - gutter, 2)
         self._col_w = max(1, cols // 2)
         self._title_w = max(
