@@ -28,3 +28,5 @@ Nodes I use:
 Planned nodes: 
 - Ralph node: takes a local repo and sends agents to work on it until all issues are resolved. Works serially and no sandbox. Used when i'm lazy and just want to bang something out on a clean computer
 - Orchestrator: takes a huge design list and breaks them down into smaller pieces, creates issues, and dispatches agents. Natural balancer node. 
+
+Blah Blah Blah 
