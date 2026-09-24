@@ -17,7 +17,22 @@ Individual modules:
 
 Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSpec`, tree discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `MegaDesk-Contracts/` on `PYTHONPATH` (the image entrypoint and `apply_import_path()` do this).
 
+## Node UI layout kit
+
+`megadesk_contracts.layout` owns every node size and spacing decision (tokens from [`Docs/STYLE.md`](STYLE.md)):
+
+- Tokens: `W_XS=160`, `W_S=170`, `W_M=216`, `W_L=220`, `W_XL=320` (`ALLOWED_WIDTHS` frozenset), `ROW_H=22`, `LAMP=16`, `ITEM_SPACING=(8, 5)`, `NODE_PADDING=(10, 8)`, `FRAME_PADDING=(4, 3)`, `ROUND_CONTROL=4`, `ROUND_NODE=7`.
+- `node_body_theme()` — one cached Dear PyGui theme (spacing, padding, rounding, `chrome.py` colors). Bind it on the node's body attribute instead of a per-node theme.
+- Builders (take `parent`, `tag`; return the tag; record size with the active `LayoutScope`): `status_line`, `row` (context manager), `button`, `combo`, `text_input`, `lamp(parent, tag, dot, color)`, `list_well(parent, tag, rows, row_h=ROW_H, width=W_XL)`, `list_row(parent, tag, cells, total=W_XL)`, `tooltip(tag, text)`. Every builder takes `tooltip=`.
+- `list_row` cells are `(kind, width, tag, {options})`; kind is `button` / `input` / `combo` / `lamp`. At most one cell uses `FLEX`; its width is `fit_width(*others, total=...)`, the only width math allowed. `is_flex(tag)` reports it.
+- `LayoutScope()` — `with scope:` while building; then `zoomable_items()` for `bus.attach(zoomable=...)` and `apply_zoom` for `bus.attach(apply_zoom=...)` (scales recorded sizes, lamp dots, and the body theme).
+- Golden node: `Nodes/Git/git_app.py`.
+
+`scripts/node_preview.py <name> [--state empty one many long] [--zoom 1.0 2.0] [--out DIR]` renders one catalog node alone and writes `preview/nodes/<name>_<state>_<zoom>.png`, cropped to the node. Needs a display: `docker compose exec canvas python scripts/node_preview.py git` in the container, `xvfb-run -a python scripts/node_preview.py git` on a Linux host. States beyond `empty` come from an optional private `preview_fixtures(state) -> dict | None` next to the node's app (`parameters` to build with, `feed(tag_prefix)` to fill the UI queue; `None` = state not offered). Redis and GitHub calls are stubbed to fail fast. The hosting code is `tests/node_harness.py` (`NodeStage`: `host`, `set_zoom`, `node_items`, `node_rect`, `screenshot`).
+
 ## Tests
+
+`tests/test_layout_kit.py` checks the kit against `STYLE.md` without a display. `tests/test_node_layout.py` (`canvas`) renders every catalog node in each fixture state at zoom 1.0 and 2.0 and fails on clipped text, overflow past the node padding, bodies under 70% covered, off-token widths on interactive items or list wells, non-proportional zoom (±2px), and interactive items without a tooltip. Nodes not yet migrated sit in its `KNOWN_FAILING` xfail table; delete the entry when a node moves onto the kit. `git` may never be listed.
 
 `pytest` from the repo root. The suite boots the real canvas on Xvfb, drops nodes from the Catalog, fires the widgets' real callbacks, and asserts the Redis payloads and git state that result — so bugs at module seams get caught mechanically. Canvas tests need `DISPLAY` and a local Redis. See [`Docs/integration_testing.md`](Docs/integration_testing.md).
 
@@ -40,6 +55,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 - `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
 - `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `preview.py` — capture/score the Selkies framebuffer.
+- `node_preview.py` — render one node per state and zoom to `preview/nodes/*.png` (see Node UI layout kit).
 - `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.
 
 
