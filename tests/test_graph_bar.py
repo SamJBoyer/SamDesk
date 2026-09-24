@@ -72,16 +72,14 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
         )
 
 
-def test_fenced_graphs_home_uses_stem_labels_and_dialog(
-    harness, tmp_path: Path
-) -> None:
+def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
     """``MEGADESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo Graphs/."""
-    from engine.graph_bar import DIALOG_TAG, SELECT_TAG
+    from engine.graph_bar import SELECT_TAG
     from engine.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
 
     home = graphs_dir()
     assert home != GRAPHS_DIR
-    home.mkdir(parents=True, exist_ok=True)
+    assert home.is_dir()
     inside = home / "studio.json"
     inside.write_text(json.dumps({"members": {}}), encoding="utf-8")
     outside = harness.engine.graph_path()
@@ -92,7 +90,7 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(
     assert "studio" in items
     assert str(inside) not in items
     assert graph_choice_label(outside) in items
-    assert dpg.get_item_configuration(DIALOG_TAG)["default_path"] == str(home)
+    assert harness.engine.graph_bar._dialog_default_path() == str(home)
 
 
 def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:

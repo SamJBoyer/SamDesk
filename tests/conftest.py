@@ -174,7 +174,9 @@ def harness(
     from megadesk_contracts import frame_pump
     from megadesk_contracts.testing import CanvasHarness
 
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(tmp_path / "Graphs"))
+    graphs_root = tmp_path / "Graphs"
+    graphs_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",

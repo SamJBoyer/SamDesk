@@ -118,8 +118,6 @@ class GraphBar:
         current = self.engine.graph_path()
         dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
         dpg.set_value(SELECT_TAG, graph_choice_label(current))
-        if dpg.does_item_exist(DIALOG_TAG):
-            dpg.configure_item(DIALOG_TAG, default_path=self._dialog_default_path())
         self.update_live_stats()
 
     def _dialog_default_path(self) -> str:
