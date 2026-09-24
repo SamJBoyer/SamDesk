@@ -102,7 +102,7 @@ Front-end description for MegaDesk graph hosting:
 |-------|------|------|
 | `name` | `str` | Node nickname (palette / graph / Redis launch) |
 | `description` | `str` | Short blurb for Catalog |
-| `icon` | `str \| None` | Path to an icon image, or `None` (Catalog uses an ink-navy square if empty/invalid) |
+| `icon` | `str \| None` | Path to an icon image, or `None`. Empty or invalid paths get a generated Catalog mark for that node name |
 | `default_width` | `int` | Initial window width |
 | `default_height` | `int` | Initial window height |
 | `build` | callable | Builds the Dear PyGui UI into the host content parent |
@@ -214,7 +214,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 ## How the FE uses nodes (MegaDesk graph)
 
-1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab. Dear PyGui highlights the running list's first row on its own; that highlight is not a selection, so it does not replace the open log and Stop does not kill that process until the operator clicks the row. When the selected process leaves the running list, the Logs tab stays on that node's session log.
+1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`, with a generated mark when that path is empty or invalid. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab. Dear PyGui highlights the running list's first row on its own; that highlight is not a selection, so it does not replace the open log and Stop does not kill that process until the operator clicks the row. When the selected process leaves the running list, the Logs tab stays on that node's session log.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
 3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer only while the cursor is on empty canvas. Over a node or a side pane the wheel scrolls that content instead of the graph. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up). The supervisor also refuses a second process of the same BE type when a request does arrive.
@@ -273,7 +273,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 | `parameters` | String kvps for names declared in the node's `parameters.yaml` |
 | `data` | FE payload: `width`, `height`, `node_name`, … |
 
-`icon` and Catalog black-square fallback live on `FeSpec`, not on the member record.
+`icon` lives on `FeSpec`, not on the member record. A missing file is drawn as that node's generated mark.
 
 `connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`, `wildcard`, `poll`):
 
