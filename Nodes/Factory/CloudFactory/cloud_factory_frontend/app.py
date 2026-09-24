@@ -81,11 +81,14 @@ def _fit_title(title: str, max_chars: int) -> str:
     return text[: limit - 1] + "…"
 
 
-def _tooltip(parent: str, text: str) -> None:
+def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
     if not dpg.does_item_exist(parent):
         return
     with dpg.tooltip(parent):
-        dpg.add_text(text, wrap=240)
+        if text_tag:
+            dpg.add_text(text, wrap=240, tag=text_tag)
+        else:
+            dpg.add_text(text, wrap=240)
 
 
 def _lamp_tip(kind: str, status: str) -> str:
@@ -125,6 +128,7 @@ class CloudFactoryFE:
         self._frame_registered = False
         self._last_poll = 0.0
         self._has_error = False
+        self._link_down = False
         self._starting = False
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
@@ -285,6 +289,11 @@ class CloudFactoryFE:
     ) -> None:
         with dpg.group(tag=self._tag(f"{kind}_col")):
             dpg.add_text(heading, color=COLOR_DIM, tag=self._tag(f"{kind}_heading"))
+            _tooltip(
+                self._tag(f"{kind}_heading"),
+                heading,
+                text_tag=self._tag(f"{kind}_heading_tip"),
+            )
             dpg.add_child_window(
                 tag=self._tag(list_tag),
                 width=self._col_w,
@@ -301,7 +310,11 @@ class CloudFactoryFE:
                 callback=callback,
             )
             dpg.bind_item_theme(self._tag(button_tag), self._tag("board_theme"))
-            _tooltip(self._tag(list_tag), heading)
+            _tooltip(
+                self._tag(list_tag),
+                heading,
+                text_tag=self._tag(f"{kind}_list_tip"),
+            )
             _tooltip(self._tag(button_tag), button_tip)
 
     def _ensure_theme(self) -> None:
@@ -505,6 +518,8 @@ class CloudFactoryFE:
 
     def _cancel(self, order_id: str, agent_id: str = "") -> bool:
         if not self._connect_redis():
+            self._link_down = True
+            self._paint_lamps()
             return False
         client = self._redis
         assert client is not None
@@ -520,6 +535,7 @@ class CloudFactoryFE:
         except RedisError:
             self._redis = None
             self._has_error = True
+            self._link_down = True
             self._paint_lamps()
             return False
         self._poll(force=True)
@@ -661,6 +677,7 @@ class CloudFactoryFE:
             self._orders = []
             self._live = []
             self._has_error = True
+            self._link_down = True
             self._starting = False
             self._refresh_widgets()
             return
@@ -702,9 +719,11 @@ class CloudFactoryFE:
                 for run in runs.values()
             )
             self._starting = any(not row.status for row in self._orders)
+            self._link_down = False
         except RedisError:
             self._redis = None
             self._has_error = True
+            self._link_down = True
             self._starting = False
 
         self._refresh_widgets()
@@ -748,7 +767,21 @@ class CloudFactoryFE:
         dpg.configure_item(tag, fill=color, color=color)
         dpg.set_item_user_data(tag, state)
 
+    def _paint_link(self) -> None:
+        """Column labels carry a lost Redis link. Row lamps stay per order."""
+        color = COLOR_ERR if self._link_down else COLOR_DIM
+        for kind, label in (("queue", "queued"), ("live", "running")):
+            heading = self._tag(f"{kind}_heading")
+            if dpg.does_item_exist(heading):
+                dpg.configure_item(heading, color=color)
+            tip = "offline" if self._link_down else label
+            for suffix in (f"{kind}_heading_tip", f"{kind}_list_tip"):
+                tag = self._tag(suffix)
+                if dpg.does_item_exist(tag):
+                    dpg.set_value(tag, tip)
+
     def _paint_lamps(self) -> None:
+        self._paint_link()
         self._paint_lamp(self._tag("error_lamp"), self._node_lamp_color(), self._lamp_state())
         for row in self._orders:
             self._paint_lamp(

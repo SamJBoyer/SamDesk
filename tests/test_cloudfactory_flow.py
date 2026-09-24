@@ -118,6 +118,14 @@ def finished(read_stream) -> list[dict[str, str]]:
     return [fields for _entry_id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
 
 
+def _rgb(fill) -> tuple[int, int, int]:
+    values = tuple(fill or ())
+    if len(values) < 3:
+        return (0, 0, 0)
+    scale = 255 if max(values[:3]) <= 1 else 1
+    return tuple(int(round(channel * scale)) for channel in values[:3])
+
+
 def pending_orders(cloud_factory) -> int:
     return cloud_factory.pending_count
 
@@ -1044,7 +1052,7 @@ def test_a_run_leaves_the_board_after_handoff(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import STATUS_WARN
+    from megadesk_contracts.chrome import MUTED, STATUS_WARN
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1070,13 +1078,6 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
         f"queue_lamp_{dead_id}"
     )
 
-    def _rgb(fill) -> tuple[int, int, int]:
-        values = tuple(fill or ())
-        if len(values) < 3:
-            return (0, 0, 0)
-        scale = 255 if max(values[:3]) <= 1 else 1
-        return tuple(int(round(channel * scale)) for channel in values[:3])
-
     waiting_fill = _rgb(
         dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
     )
@@ -1085,6 +1086,8 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
     )
     assert dead_fill == STATUS_WARN[:3]
     assert waiting_fill != dead_fill
+    heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
+    assert heading == MUTED[:3]
 
     queue = fe.tag("queue_list")
     for order_id in (waiting_id, dead_id):
@@ -1117,6 +1120,47 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     )
     assert not fe.exists("error_lamp")
     assert ticket_labels(fe, "live") == []
+
+
+@pytest.mark.canvas
+def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> None:
+    """The side lamp is gone, so a dead link has to show on the column labels."""
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import _LIVE
+    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+
+    fe = harness.drop("cloud_factory")
+    board = _LIVE[fe.tag_prefix]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    assert dpg.get_value(fe.tag("queue_list_tip")) == "queued"
+
+    url = board.redis_url
+    board.redis_url = "redis://127.0.0.1:1/0"
+    board._redis = None
+    board._poll(force=True)
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
+    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    assert not fe.exists("error_lamp")
+
+    board.redis_url = url
+    board._redis = None
+    board._poll(force=True)
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    assert dpg.get_value(fe.tag("live_heading_tip")) == "running"
+
+    order_id = store_order(redis_client)
+    harness.wait_until(
+        lambda: shows_ticket(fe, "queue", TITLE),
+        message="the queued order to appear after redis returns",
+    )
+    board.redis_url = "redis://127.0.0.1:1/0"
+    board._redis = None
+    assert board.remove_queued_order(order_id) is False
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert shows_ticket(fe, "queue", TITLE)
 
 
 @pytest.mark.canvas
