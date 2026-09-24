@@ -19,15 +19,17 @@ cabled to a Git node; the gates do not have a URL field. WorkDispatcher also
 has a **target label** dropdown filled from the labels that actually exist on
 the connected repo, saved into the graph as `ISSUE_LABEL`, and a POLL sink that
 fetches that remote when a POLL or WILDCARD cable fires. It does not poll
-on a timer. AutoIntegrate has a connection lamp
-and a **depth** field that sizes the node to fit that many tickets, and no
-label: a pull GitHub cannot merge *is* its queue. Clicking a WorkDispatcher
+on a timer. AutoIntegrate (titled MERGEMANAGER on the canvas) has a connection
+lamp, a conflict/fixing count, one model picker, and a **depth** field that
+caps how many PRs show before the list scrolls, and no label: a pull GitHub
+cannot merge *is* its queue. Clicking a WorkDispatcher
 ticket dispatches it and moves the GitHub issue from `agent-ready` to
 `in-progress`. Each poll is a snapshot, so an issue that lost the target
 label leaves the board. Clicking an AutoIntegrate ticket dispatches a fix and
-stales that PR on the bar so the next poll cannot send a second agent at the
-same conflict. The stale mark stays while GitHub is still calculating
-`mergeable`, and drops once the pull is no longer a conflict.
+keeps that PR on the board as *fixing* (pulsing lamp, disarmed button) so the
+next poll cannot send a second agent at the same conflict. The mark stays
+while GitHub is still calculating `mergeable`. The row leaves when GitHub
+stops listing the PR, and comes back armed if it conflicts again.
 
 The GitHub reading half is shared code — `megadesk_contracts.human_gate` —
 because "which labels does this repo have", "which issues carry this one", and

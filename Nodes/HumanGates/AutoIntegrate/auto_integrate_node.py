@@ -24,13 +24,14 @@ def get_fe_spec(
 
     return FeSpec(
         name="auto_integrate",
-        description="Send a CloudFactory agent at a pull request that no longer merges.",
+        description="Merge board: conflicting PRs, and an agent per conflict on the PR branch.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
         build=build,
         parameters=PARAMETERS,
         read_parameters=read_parameters,
+        native_graph=True,
     )
 
 
