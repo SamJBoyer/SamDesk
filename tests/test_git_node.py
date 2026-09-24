@@ -65,23 +65,19 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
     _link_git(harness, git, manager)
     _link_git(harness, git, splice)
 
-    def _fed() -> bool:
-        return (
-            dispatcher.get("git_url") == GIT_URL
-            and manager.get("git_url") == GIT_URL
-            and splice.get("git_url") == GIT_URL
-        )
-
-    harness.wait_until(_fed, message="cabled sinks to take the GIT URL")
-    assert not dispatcher.enabled("git_url")
-    assert not manager.enabled("git_url")
-    assert not splice.enabled("git_url")
+    assert not dispatcher.exists("git_url")
+    assert not manager.exists("git_url")
+    assert not splice.exists("git_url")
     assert harness.engine.cables.values.get(pin_tag(git.tag_prefix, "git", "out")) == GIT_URL
 
-    harness.wait_until(
-        lambda: dispatcher.get("status_text").startswith("Connected"),
-        message="WorkDispatcher to poll the cabled repo",
-    )
+    def _fed() -> bool:
+        return (
+            dispatcher.get("status_text").startswith("Connected")
+            and manager.get("status_text").startswith("Connected")
+            and splice.get("status_text").startswith("Connected")
+        )
+
+    harness.wait_until(_fed, message="cabled sinks to poll the GIT URL")
 
 
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:

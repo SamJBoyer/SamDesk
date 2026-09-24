@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
+from conftest import attach_git
 from megadesk_contracts.human_gate import (
     LABEL_AGENT_READY,
     LABEL_IN_PROGRESS,
@@ -81,7 +82,7 @@ def test_dropping_tickets_into_the_sequence_moves_the_whole_row(
     fake_gh.add_issue(43, "third-ticket", "Do the third thing.")
 
     gate = harness.drop("work_dispatcher")
-    gate.type_into("git_url", REPO_URL)
+    attach_git(harness, gate, REPO_URL)
     harness.wait_for_widget(gate, "ticket_btn_41")
     harness.wait_for_widget(gate, "ticket_btn_42")
     harness.wait_for_widget(gate, "ticket_btn_43")
@@ -117,7 +118,7 @@ def test_a_mouse_drag_from_the_model_combo_moves_the_ticket(
 
     fake_gh.add_issue(42, "second-ticket", "Do the second thing.")
     gate = harness.drop("work_dispatcher")
-    gate.type_into("git_url", REPO_URL)
+    attach_git(harness, gate, REPO_URL)
     harness.wait_for_widget(gate, "ticket_model_42")
     inst = _LIVE[gate.tag_prefix]
     hovered = [gate.tag("ticket_model_42")]

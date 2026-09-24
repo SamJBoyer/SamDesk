@@ -248,12 +248,11 @@ Closing via the node **x** (or Delete) removes the member from the board and fro
 A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/HumanGates/WorkDispatcher/parameters.yaml`):
 
 ```yaml
-- GIT_URL # the http of the git repo this node will connect to
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
 - MAX_DEPTH # how many tickets the columns fit without scrolling
 ```
 
-Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business — WorkDispatcher and PRManager seed the repo URL field from `GIT_URL`. A Git node broadcasts that URL on a GIT source pin; any node with a GIT sink copies the cabled URL into its `GIT_URL` field.
+Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business. A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.
 
 **Capture** also writes the live typed cables into the graph's top-level `connections` list. Save / Save As / canvas shutdown snapshot the same list so a reopened graph reseats those cables after the members host.
 
