@@ -60,6 +60,14 @@ SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
 BOTTOM_BAR_TAG = "bottom_bar"
+GRAPH_SELECT_TAG = "graph_bar::select"
+# Dear ImGui's small combo popup shows at most four rows. The list is an ImGui
+# popup, so its height is CalcMaxPopupHeightFromItemCount on the global theme:
+# font_body 16, ItemSpacing.y 5, WindowPadding.y 8.
+_GRAPH_SELECT_ROWS = 4
+_GRAPH_SELECT_FONT = 16.0
+_GRAPH_SELECT_SPACING = 5.0
+_GRAPH_SELECT_PAD = 8.0
 
 CATALOG_WIDTH = 196
 SUPERVISOR_WIDTH = 300
@@ -860,15 +868,67 @@ class DisplayEngine:
                 return True
         return False
 
+    def _graph_select_popup_rect(self):
+        """Viewport rect of the open graph dropdown, or None when it is closed.
+
+        Dear PyGui draws the combo list as an ImGui popup, not as a child of
+        ``graph_bar``. While that popup is open the combo's rect collapses to
+        a zero-height line along the button's bottom edge; the list hangs
+        below it, over the canvas.
+        """
+        if not dpg.does_item_exist(GRAPH_SELECT_TAG):
+            return None
+        state = self._item_state(GRAPH_SELECT_TAG)
+        rect_min = state.get("rect_min")
+        rect_max = state.get("rect_max")
+        if (
+            not rect_min
+            or not rect_max
+            or len(rect_min) < 2
+            or len(rect_max) < 2
+        ):
+            return None
+        left, top = float(rect_min[0]), float(rect_min[1])
+        right, bottom = float(rect_max[0]), float(rect_max[1])
+        if right <= left or bottom - top > 0.5:
+            return None
+        rows = self._graph_select_rows()
+        if rows <= 0:
+            return None
+        height = (
+            (_GRAPH_SELECT_FONT + _GRAPH_SELECT_SPACING) * rows
+            - _GRAPH_SELECT_SPACING
+            + _GRAPH_SELECT_PAD * 2
+        )
+        return left, top, right, top + height
+
+    def _graph_select_rows(self) -> int:
+        """Visible rows in the open graph list, capped at ImGui's small height."""
+        try:
+            cfg = dpg.get_item_configuration(GRAPH_SELECT_TAG) or {}
+        except Exception:
+            return _GRAPH_SELECT_ROWS
+        items = cfg.get("items")
+        if not isinstance(items, (list, tuple)):
+            return _GRAPH_SELECT_ROWS
+        return max(0, min(len(items), _GRAPH_SELECT_ROWS))
+
     def _canvas_hovered(self) -> bool:
         """Wheel zoom only while the cursor is on empty canvas.
 
         Hover lands on the inner log or list, not on the pane or node that
         owns it, so a wheel notch there used to zoom the whole graph. Those
-        surfaces keep the wheel and scroll themselves.
+        surfaces keep the wheel and scroll themselves. The graph dropdown is
+        the same kind of surface, even though it is not parented under the bar.
         """
         for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
             if self._pointer_inside(tag) or self._subtree_hovered(tag):
+                return False
+        popup = self._graph_select_popup_rect()
+        if popup is not None:
+            left, top, right, bottom = popup
+            x, y = self._viewport_pointer()
+            if left <= x <= right and top <= y <= bottom:
                 return False
         for member in self.model.members.values():
             tag = member.hosted_tag()

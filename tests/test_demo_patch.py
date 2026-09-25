@@ -88,6 +88,58 @@ def test_work_pins_cable_a_gate_to_a_factory(harness) -> None:
     assert sinks == [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
 
 
+def test_work_sink_keeps_every_source(harness) -> None:
+    first = harness.drop("work_dispatcher")
+    second = harness.drop("work_dispatcher")
+    factory = harness.drop("cloud_factory")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
+    src_a = pin_tag(first.tag_prefix, "work", "out")
+    src_b = pin_tag(second.tag_prefix, "work", "out")
+
+    harness.engine.on_link("graph_editor", (src_a, dst))
+    harness.engine.on_link("graph_editor", (src_b, dst))
+
+    assert len(harness.engine.cables.links) == 2
+    assert harness.engine.cables.connected(dst)
+    expected = [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
+    assert harness.engine.cables.work_sinks(src_a) == expected
+    assert harness.engine.cables.work_sinks(src_b) == expected
+    assert {row["src"]["member_id"] for row in harness.engine.model.connections} == {
+        first.member_id,
+        second.member_id,
+    }
+
+    harness.engine.on_link("graph_editor", (src_a, dst))
+    assert len(harness.engine.cables.links) == 2
+
+    link_b = next(
+        link.item
+        for link in harness.engine.cables.links.values()
+        if link.src == src_b
+    )
+    harness.engine.on_delink("graph_editor", link_b)
+    assert harness.engine.cables.connected(dst)
+    assert len(harness.engine.cables.links) == 1
+    assert harness.engine.cables.work_sinks(src_a) == expected
+    assert harness.engine.cables.work_sinks(src_b) == []
+
+
+def test_a_signal_sink_keeps_a_single_cable(harness) -> None:
+    first = harness.drop("oscillator")
+    second = harness.drop("oscillator")
+    chroma = harness.drop("chroma")
+    dst = pin_tag(chroma.tag_prefix, "signal", "in")
+    src_a = pin_tag(first.tag_prefix, "signal", "out")
+    src_b = pin_tag(second.tag_prefix, "signal", "out")
+
+    harness.engine.on_link("graph_editor", (src_a, dst))
+    harness.engine.on_link("graph_editor", (src_b, dst))
+
+    assert len(harness.engine.cables.links) == 1
+    assert harness.engine.cables.connected(dst)
+    assert next(iter(harness.engine.cables.links.values())).src == src_b
+
+
 def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
     driver = harness.drop("work_dispatcher", position=(80.0, 80.0))
     tag = driver.tag_prefix

@@ -106,6 +106,50 @@ starts a VM. An empty list means the app is not connected at all; a list that
 omits this repo means this repo is not on the account. The same hint is
 appended if Cursor still returns the branch-verification error.
 
+## Session transcript
+
+While a run is `running` and has no `pr_url`, short lines are written to the
+process logger `cloud_factory.runtime`. Supervisor already stores that
+process's stdout in `Logs/{session}/cloud_factory.md`. CloudRemote uses the
+same follow task, so its lines land in `cloud_remote.md`. A line is a short
+agent-id suffix, a kind (`assistant`, `tool`, `status`, `usage`, `cost`),
+and text. Tool arguments and tool results are not logged. Token totals are
+log lines only — they are not written to the node or to `CLOUDRUN`.
+
+`launch` returns as soon as the `bc-` id exists. The Send stream is followed
+on the SDK loop and does not block the manager thread. `run.events()` is
+that stream plus the resume offset; `run.stream()` drops the offset and is
+used only when `events()` is absent.
+
+Checked against installed `cursor-sdk` 1.0.32:
+
+- `AsyncClient.launch_bridge` does **not** accept `stream_timeout`.
+  `client_timeout=None` would disable unary calls as well as streams, and
+  `with_options(stream_timeout=None)` drops ownership of the bridge
+  subprocess. The path that works is to set the owning client's
+  `_transport.stream_timeout = None` after launch. `None` is the SDK's
+  "no timeout" value, so Send and ObserveRun are not cut at 600 seconds.
+  Unary calls keep their default.
+- A stream that ends or errors while `CLOUDRUN` is still `running` with no
+  `pr_url` resumes with `run.observe(after_offset=...)` (`ObserveRun`) from
+  the last offset that task saw. The cursor stays in the task. `get_run`
+  still answers `Run <id> not found` for cloud runs and is not used.
+- If ObserveRun fails with that same not-found error, the task polls
+  `run.conversation()` and then `agent.list_messages()`. It appends new
+  turns, and new steps on the turn already in progress — one cloud run is
+  often a single turn that keeps growing. That path logs
+  `conversation a few seconds behind` and prefixes later lines with
+  `conversation`.
+- A backend restart has no Send stream. The manager starts the same follow
+  for each `CLOUDRUN` that is still `running`, has a `run_id`, and has no
+  `pr_url`. The first block is marked `replay` because starting ObserveRun
+  with no cursor can reprint earlier turns once.
+- On handoff or error, one `agent.get_usage()` call logs `raw_cost_cents`
+  and `charged_cents` when the RPC returns them. Cost is eventually
+  consistent: a miss is a `cost` line with no figures, not a failed run.
+  A stream error does not rewrite `CLOUDRUN` and does not emit
+  `CLOUDFINISHED`.
+
 ## Testing
 
 `FakeCloudFactory` returns `bc-` ids and a canned PR URL, so
