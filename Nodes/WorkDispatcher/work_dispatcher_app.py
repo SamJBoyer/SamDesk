@@ -61,10 +61,7 @@ PARAM_MAX_DEPTH = "MAX_DEPTH"
 ROW_H = layout.ROW_H
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-# Rows sit inside the well's window padding.
-ROW_W = layout.W_XL - 2 * layout.FRAME_PADDING[0]
 MODEL_W = layout.W_XS
-BTN_W = layout.fit_width(layout.LAMP, MODEL_W, total=ROW_W)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
@@ -183,9 +180,11 @@ class WorkDispatcher:
         self._root_tag = tag_prefix
         _ = width, height
 
-        # Git carries the connection line and work carries the label, above
-        # the list, the way Merge Manager seats its cables. The poll jack
-        # shares the title row so it does not open a blank band.
+        # The GIT sink sits on the row whose lamp reports that cable, and the
+        # WORK source on the row that picks the label. The poll jack shares
+        # the title row so it does not open a blank band. Same seating as
+        # Merge Manager: content lives on the pin attributes, not in a
+        # scrolling content window.
         poll_pin = add_poll_pin(
             tag_prefix,
             role="in",
@@ -201,13 +200,13 @@ class WorkDispatcher:
         )
         for pin in (poll_pin, git_pin, work_pin):
             _hide_pin_spacer(pin)
-        self._seat_top_pins(git_pin, poll_pin, work_pin)
+        self._seat_poll_pin(poll_pin)
         layout.tooltip(git_pin, "git sink")
         layout.tooltip(poll_pin, "poll the remote")
         layout.tooltip(work_pin, "work source")
 
         with self._layout:
-            head = dpg.add_group(parent=parent)
+            head = dpg.add_group(parent=git_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -225,7 +224,7 @@ class WorkDispatcher:
                     tooltip="labeled issues on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=head)
+            controls = dpg.add_group(parent=work_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -245,10 +244,10 @@ class WorkDispatcher:
                 ],
             )
 
-            body = dpg.add_group(parent=head)
+            body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
             dpg.bind_item_theme(body, layout.node_body_theme())
-            # Sized in _apply_layout: as many rows as tickets, up to the saved
-            # depth, and hidden while the queue is empty.
+            # Sized by hand in _apply_layout: as many rows as tickets, up to
+            # the saved depth, and hidden while the queue is empty.
             layout.list_well(
                 body,
                 self._tag("ticket_scroll"),
@@ -262,18 +261,16 @@ class WorkDispatcher:
         self._start_services()
         _LIVE[tag_prefix] = self
 
-    def _seat_top_pins(self, *pins: str) -> None:
-        """Park cable pins above the body so they sit under the title bar."""
+    def _seat_poll_pin(self, pin: str) -> None:
+        """Park the poll jack above the body so it sits under the title bar."""
         node = self._root_tag
         if not dpg.does_item_exist(node):
             return
         children = dpg.get_item_children(node, slot=1) or []
         if not children:
             return
-        anchor = children[0]
-        for pin in pins:
-            if dpg.does_item_exist(pin):
-                dpg.move_item(pin, parent=node, before=anchor)
+        if dpg.does_item_exist(pin):
+            dpg.move_item(pin, parent=node, before=children[0])
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return self._layout.zoomable_items()
@@ -507,24 +504,42 @@ class WorkDispatcher:
         dpg.configure_item(tag, items=items)
         dpg.set_value(tag, self._label)
 
-    def _list_height(self) -> int:
-        return layout.well_height(min(self._max_depth, max(1, len(self._tickets))))
+    def _visible_rows(self) -> int:
+        return min(self._max_depth, max(1, len(self._tickets)))
 
     def _apply_layout(self) -> None:
         scroll = self._tag("ticket_scroll")
         if dpg.does_item_exist(scroll):
+            # The well is not on ``self._layout`` (its visible row count
+            # changes). Fit the snapped row height or the list scrolls.
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
-                height=scaled_size(self._list_height(), self._zoom),
+                height=layout.fitted_well_height(self._visible_rows(), self._zoom),
                 show=bool(self._tickets),
             )
+
+    def _fit_row_widths(self) -> None:
+        """Match each ticket row to the well's inner width after pixel snapping.
+
+        Scaling the lamp, the label, and the model combo independently is a
+        pixel wider than the padded well at some wheel steps, which scrolls
+        the row sideways.
+        """
+        flex = layout.fitted_flex_width(
+            (layout.LAMP, MODEL_W), layout.W_XL, self._zoom
+        )
+        for ticket_id in self._tickets:
+            btn = self._tag(f"ticket_btn_{ticket_id}")
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         self._layout.apply_zoom(self._zoom)
         for scope in self._row_layouts.values():
             scope.apply_zoom(self._zoom)
+        self._fit_row_widths()
         self._apply_layout()
         for ticket in self._tickets.values():
             self._label_ticket(ticket)
@@ -615,7 +630,6 @@ class WorkDispatcher:
                     },
                 ),
             ],
-            total=ROW_W,
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
@@ -634,6 +648,7 @@ class WorkDispatcher:
         self._row_layouts[ticket.id] = scope
         if self._zoom != 1.0:
             scope.apply_zoom(self._zoom)
+            self._fit_row_widths()
 
     def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
         if ticket.failed:
@@ -710,8 +725,9 @@ class WorkDispatcher:
         btn = self._tag(f"ticket_btn_{ticket.id}")
         if not dpg.does_item_exist(btn):
             return
-        pad = 2 * layout.FRAME_PADDING[0] + 4
-        label = self._fit(ticket.name, btn, (BTN_W - pad) * self._zoom)
+        pad = (2 * layout.FRAME_PADDING[0] + 4) * float(self._zoom)
+        btn_w = float(dpg.get_item_configuration(btn).get("width") or 0)
+        label = self._fit(ticket.name, btn, max(1.0, btn_w - pad))
         dpg.configure_item(btn, label=label)
 
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
