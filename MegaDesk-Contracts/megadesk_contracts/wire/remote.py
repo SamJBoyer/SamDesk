@@ -15,6 +15,10 @@ The factory loop calls the cloud-shaped names (``cloudrun_key``,
 
 (HASH) CLOUDTARGET:<sink_id>
   - machine: the dropdown selection for that CloudRemote member
+
+(LIST) CLOUDQUEUE:<sink_id>
+  - order ids waiting to launch, oldest first. The manager rewrites this
+    from its in-memory line so a restart does not follow Redis SCAN order.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ from megadesk_contracts.wire.cloud import (
 REMOTERUN_PREFIX = "REMOTERUN:"
 CLOUDMACHINES_KEY = "CLOUDMACHINES"
 CLOUDTARGET_PREFIX = "CLOUDTARGET:"
+CLOUDQUEUE_PREFIX = "CLOUDQUEUE:"
 
 # Aliases the shared factory loop already calls.
 CLOUDRUN_PREFIX = REMOTERUN_PREFIX
@@ -49,6 +54,7 @@ __all__ = [
     "CLOUDMACHINES_KEY",
     "CLOUDFINISHED_STREAM",
     "CLOUDRUN_PREFIX",
+    "CLOUDQUEUE_PREFIX",
     "CLOUDTARGET_PREFIX",
     "REMOTERUN_PREFIX",
     "STATUS_CANCELLED",
@@ -62,11 +68,13 @@ __all__ = [
     "cloudfinished_fields",
     "cloudrun_fields",
     "cloudrun_key",
+    "cloudqueue_key",
     "cloudtarget_key",
     "machine_names_json",
     "parse_cloudfinished",
     "parse_cloudrun",
     "parse_machine_names",
+    "parse_queue_ids",
     "parse_remoterun",
     "remoterun_fields",
     "remoterun_key",
@@ -96,6 +104,27 @@ def cloudtarget_key(sink_id: str) -> str:
     return f"{CLOUDTARGET_PREFIX}{text}"
 
 
+def cloudqueue_key(sink_id: str) -> str:
+    text = stripped(sink_id)
+    if not text:
+        raise ValueError("CLOUDQUEUE requires a sink_id")
+    return f"{CLOUDQUEUE_PREFIX}{text}"
+
+
+def parse_queue_ids(raw: Any) -> list[str]:
+    """Order ids from a ``CLOUDQUEUE`` list, oldest first."""
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if isinstance(item, (bytes, bytearray)):
+            item = item.decode()
+        text = stripped(item)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
 def remoterun_fields(
     *,
     order_id: str,
@@ -105,6 +134,8 @@ def remoterun_fields(
     machine: str,
     pr_url: str = "",
     run_id: str = "",
+    issue: str = "",
+    repo: str = "",
 ) -> dict[str, str]:
     fields = _cloud_run_fields(
         order_id=order_id,
@@ -113,6 +144,8 @@ def remoterun_fields(
         status=status,
         pr_url=pr_url,
         run_id=run_id,
+        issue=issue,
+        repo=repo,
     )
     name = stripped(machine)
     if not name:

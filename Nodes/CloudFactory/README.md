@@ -10,8 +10,11 @@ cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
+
+The column labels turn amber when Redis cannot be reached. A read that fails
+after the ping does the same and leaves those rows on the board.
 
 ## How a cloud agent works
 
@@ -56,7 +59,7 @@ Empty `ref` is `dev` at launch — MegaDesk's working branch. Repos only need th
 |-------|-----|---------|
 | db 0 stream | `CLOUDORDER` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue` |
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
-| db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id` |
+| db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo` |
 
 All defined once in `megadesk_contracts.wire.cloud`, on the shared status
 vocabulary in `megadesk_contracts.wire.factory`, and imported by both halves.

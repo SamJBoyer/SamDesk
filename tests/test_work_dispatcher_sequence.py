@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from conftest import attach_git
+from conftest import attach_git, signal_poll
 from megadesk_contracts.cables import add_poll_pin, emit_poll, emit_wildcard, pin_tag
 from megadesk_contracts.human_gate import (
     LABEL_AGENT_READY,
@@ -42,6 +42,40 @@ def test_model_levels_map_onto_wire_ids() -> None:
     assert resolve_model("high") == "claude-opus-5-5-high"
     assert resolve_model("opus-5") == "claude-opus-5"
     assert resolve_model("grok-4.7-xhigh") == "grok-4.7-xhigh"
+
+
+@pytest.mark.canvas
+def test_agent_failed_row_shows_a_failure_dot(fake_gh, harness) -> None:
+    """A failed ticket stays on the board, marked, and can be clicked again."""
+    fake_gh.add_issue(41, "ready-one", "Do it.")
+    fake_gh.add_issue(9, "broke", "Did not.", labels=("agent-failed",))
+    fake_gh.comments[9] = ["agent-failed: could not start"]
+
+    gate = harness.drop("work_dispatcher")
+    attach_git(harness, gate, REPO_URL)
+    signal_poll(gate)
+
+    harness.wait_for_widget(gate, "ticket_btn_41")
+    harness.wait_for_widget(gate, "ticket_fail_9")
+    assert gate.exists("ticket_btn_9")
+    assert not gate.exists("ticket_fail_41")
+
+
+def test_agent_failed_tickets_join_the_list_with_the_reason() -> None:
+    import megadesk_contracts.human_gate as human_gate
+
+    gh = FakeGh()
+    gh.add_issue(41, "ready-one", "Do it.")
+    gh.add_issue(9, "broke", "Did not.", labels=("agent-failed",))
+    gh.comments[9] = ["agent-failed: could not start"]
+    node = WorkDispatcher()
+    with gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
+    assert ok and not err
+    by_id = {ticket.id: ticket for ticket in tickets}
+    assert by_id[41].failed is False
+    assert by_id[9].failed is True
+    assert "could not start" in by_id[9].reason
 
 
 def test_relabel_issue_swaps_agent_ready_for_in_progress() -> None:
