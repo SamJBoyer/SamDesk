@@ -4,24 +4,24 @@ How to make something feel like this canvas: a night studio instrument, not a da
 
 The graph is the product. Chrome is quiet. Color is typed. Motion is the signal itself.
 
-Source of truth for tokens lives in `nodes/base.py` and `_build_themes()` in `src/aether_canvas.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
+Source of truth for tokens: colors and node costumes in `MegaDesk-Contracts/megadesk_contracts/chrome.py`, node sizes and spacing in `MegaDesk-Contracts/megadesk_contracts/layout.py`, and the canvas theme in `MegaDesk-Canvas/engine/theme.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
 
 ---
 
 ## The feeling in one sentence
 
-A dark navy workbench with three living cable languages, nodes that read as instruments, and copy that sounds like a technician talking to the machine.
+A dark navy workbench with cable languages in cyan, magenta, amber, and purple, nodes that read as instruments, and copy that sounds like a technician talking to the machine.
 
-If you squint, you should see: **black field → colored title bars → cyan/magenta/amber threads → almost nothing else**.
+If you squint, you should see: **black field → colored title bars → cyan/magenta/amber/purple threads → almost nothing else**.
 
 ---
 
 ## Principles
 
 1. **The canvas is the stage.** Menu, HUD, and status exist only to stay out of the way. They are darker and smaller than the graph.
-2. **Three accents, used as grammar.** Cyan is signal, magenta is color, amber is gate. Do not invent a fourth accent for decoration. Identity hues on node title bars are allowed; they are *costume*, not a new language.
+2. **Cable accents, used as grammar.** Cyan is signal, magenta is color, amber is gate, purple is work. Git reuses cyan. Wildcard and poll reuse amber. Do not invent another accent for decoration. Identity hues on node title bars are allowed; they are *costume*, not a new language.
 3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy (`#0A0C12`). True black is the void around a mis-sized window — it reads as a bug.
-4. **Live, not ornamental.** Cables change brightness with the value they carry. Plots and drawlists move. Static neon is the wrong idea.
+4. **Live, not ornamental.** Signal, gate, git, and pulse cables change brightness with the value they carry. Color cables are the payload RGB. Plots and drawlists move. Static neon is the wrong idea. WORK is the exception: it addresses a sink and stays at full `WORK`.
 5. **Quiet type, loud nouns.** Body copy is lowercase and short. Brand, node titles, and pin *types* get the emphasis.
 6. **Round just enough.** 4px on controls, 7px on nodes. This is milled aluminum, not a phone UI and not CAD wireframe.
 7. **No glow on chrome.** Bloom, halos, and stacked translucent circles belong *inside* STAGE (and similar viewports). Windows, buttons, and menus stay flat.
@@ -70,15 +70,18 @@ Hover and press only *lift* the same navy. Do not jump to a different hue family
 
 `PAPER` is never `#FFFFFF`. White is reserved for *events*: selected cables, gate flashes, bloom rims.
 
-### The three cable languages
+### Cable languages
 
-These are the only saturated colors in the chrome. They appear on pins, pin labels, live cables, slider grabs, and check marks.
+These are the only saturated colors in the chrome. They appear on pins, pin labels, and live cables. Slider grabs and check marks stay `SIGNAL`.
 
 | Kind | Token | RGB | Hex | Shape |
 |---|---|---|---|---|
 | Continuous value | `SIGNAL` | `64, 220, 255` | `#40DCFF` | Filled circle |
 | RGB payload | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
 | Binary trigger | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
+| Addressing | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
+
+Git reuses `SIGNAL` (hollow square). Wildcard and poll reuse `GATE`.
 
 Hover a pin or cable by scaling RGB × 1.20–1.25, not by swapping hue.
 
@@ -96,7 +99,7 @@ Each node gets a title-bar and outline in one family. Hover/selected title is a 
 | CHROMA | `112, 36, 92` | `#70245C` | `168, 58, 132` | `#A83A84` | Alchemy / magenta, cousin of color |
 | STAGE | `36, 48, 118` | `#243076` | `72, 92, 190` | `#485CBE` | Cinema / indigo |
 
-A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` as a title bar — those colors are for pins and cables.
+A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` / `WORK` as a title bar — those colors are for pins and cables.
 
 ### Sliders
 
@@ -208,13 +211,15 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 
 | Kind | Shape | Label color |
 |---|---|---|
-| signal | circle | `SIGNAL` |
-| color | triangle | `COLOR` |
-| gate | square | `GATE` |
-| wildcard | hollow triangle | `GATE` (MegaDesk method trigger; not a fourth accent) |
-| poll | hollow circle | `GATE` (trigger that polls a remote; same accent as wildcard) |
+| signal | filled circle | `SIGNAL` |
+| color | filled triangle | `COLOR` |
+| gate | filled square | `GATE` |
+| work | hollow circle | `WORK` |
+| git | hollow square | `SIGNAL` |
+| wildcard | hollow triangle | `GATE` (method trigger; reuses gate) |
+| poll | hollow circle | `GATE` (polls a remote; same accent as wildcard) |
 
-Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
+Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work and poll are both hollow circles; purple is work, amber is poll. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
 
 ---
 
@@ -227,6 +232,9 @@ Cables are the most visible design element. Treat them as the brand.
   - **signal** — mix `SIGNAL × 0.35` → full `SIGNAL` by magnitude (`0.25 + 0.75 * |v|`)
   - **gate** — mix `GATE × 0.28` → full `GATE` when value > 0.5
   - **color** — the actual RGB on the wire, full alpha
+  - **work** — full `WORK`. Addressing has no magnitude
+  - **git** — mix `SIGNAL × 0.32` → full `SIGNAL` when the URL is non-empty
+  - **wildcard / poll** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
 - Hover: RGB × 1.25. Selected: white.
 - One input, many outputs. Crossing is fine; spaghetti is the look of a patch, not a problem to “fix” with orthogonal routing.
 
@@ -260,7 +268,7 @@ Write like a patch bay, not like a settings app.
 
 **Do**
 
-- Short fragments: `Nodes on this canvas. Three cable types. One living graph.`
+- Short fragments: `Nodes on this canvas. Typed cables. One living graph.`
 - Physical verbs: seated, unplugged, cut, twist, watch, blocked, rewire.
 - Middots for parallel facts: `middle-drag pan  ·  wheel zoom`
 - Em dash for consequence: `demo patch seated — twist PULSE and watch STAGE`
@@ -302,6 +310,31 @@ Unconnected color inputs fall back to a dead slate `(90, 100, 120)` — obviousl
 
 ---
 
+## Building a node UI
+
+Build every node front-end with `megadesk_contracts.layout`. The golden node is `Nodes/Git/git_app.py`; copy it, not an older node.
+
+- Widths come from the tokens (`W_XS` … `W_XL`). The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens.
+- Never use `width=-1`, and never compute a width from the panel or node width.
+- Bind `layout.node_body_theme()` on the body. Do not build a private padding or spacing theme.
+- Lists are `list_well(rows=N)` of `list_row`s: the height comes from the row count, not from leftover space.
+- Build inside `with LayoutScope():`. Return `scope.zoomable_items()` from `zoomable_items()` and attach `scope.apply_zoom`.
+- Every interactive item gets `tooltip=`. On-node text stays short.
+- After any front-end change, run `python scripts/node_preview.py <name>` for every state at 1x and 2x, read each PNG, and walk the checklist below (see `.cursor/skills/visual-qa`, node mode). `pytest -m canvas tests/test_node_layout.py` checks the measurable half.
+
+A node may keep a `layout.spec.md` next to `layout.png` that lists each element's width token and row height.
+
+### Pre-ship checklist (against the PNGs)
+
+- [ ] Nothing stretches past its content
+- [ ] No gap bigger than one row height (`ROW_H`)
+- [ ] No text is truncated; full text lives in a tooltip
+- [ ] Every width is from the token set
+- [ ] The header is padded
+- [ ] Everything scales cleanly at 2x
+
+---
+
 ## How to add a node without breaking the feel
 
 1. Subclass `Node`. Set `title` to `  NAME` (leading spaces, CAPS). Set `caption` to `0N   role`.
@@ -323,7 +356,7 @@ Replicate this stack in order. Skipping a layer is how ports go generic-dark.
 
 1. **Field** `#08090E` with 28px grid `#1A1E2A`.
 2. **Typography** 16/18 humanist sans, `PAPER` / `MUTED`.
-3. **Three type colors** on pins, labels, and cables — and nowhere else in the chrome.
+3. **Cable colors** (`SIGNAL`, `COLOR`, `GATE`, `WORK`) on pins, labels, and cables — and nowhere else in the chrome. Git reuses `SIGNAL`. Wildcard and poll reuse `GATE`.
 4. **Node bodies** `#10121A` with 7px corners and a title-colored outline.
 5. **Bézier cables** 2.6px, energy-driven brightness, white only when selected.
 6. **Flat chrome**, 4px controls, 0px app window, no shadow.
@@ -337,7 +370,7 @@ Anti-alias lines and fills. Jagged cables destroy the look.
 ## Anti-patterns (the look dies when…)
 
 - Accent colors used as backgrounds for whole panels
-- A fourth saturated UI color (red errors, green “success,” purple “AI”)
+- Another saturated color beyond the cable tokens (red errors, green “success,” purple used as decoration)
 - White body text, or gray body text on gray
 - Centered dashboards, card grids, hero numbers
 - Drop shadows, gradients, glass, inner glows on windows
@@ -363,7 +396,7 @@ Reuse these rhythms; don’t paraphrase into corporate.
 - `blocked — connect an output to an input`
 - `middle-drag pan  ·  wheel zoom  ·  ctrl-click a cable to cut  ·  del selected cables`
 - `Space  pause    wheel  zoom    Del  cut selected cables    F1  this panel`
-- `Nodes on this canvas. Three cable types. One living graph.`
+- `Nodes on this canvas. Typed cables. One living graph.`
 
 ---
 

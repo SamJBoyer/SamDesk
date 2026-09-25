@@ -25,7 +25,7 @@ nothing in the repo makes that achievable or checks for it.
 3. **Every node builds its layout from scratch with pixel arithmetic.**
    `megadesk_contracts/chrome.py` shares colors but has nothing for layout.
    Nodes hand-compute widths from the panel width, for example
-   `Nodes/HumanGates/WorkDispatcher/work_dispatcher_app.py`:
+   `Nodes/WorkDispatcher/work_dispatcher_app.py`:
    - `label_pad = max(8, self._panel_w - LABEL_W - 20)`
    - `max(64, self._panel_w - ISSUE_W - MODEL_W - 48)`
 
@@ -136,7 +136,7 @@ with a one-line reason each, and remove entries as nodes are migrated. Follow
 ### 4. Golden reference node
 
 Migrate one small node fully onto the kit (suggest `Nodes/Git`, then
-`Nodes/HumanGates/WorkDispatcher`, the worst offender). It must pass section 3
+`Nodes/WorkDispatcher`, the worst offender). It must pass section 3
 with no xfail, and its preview PNGs must look right at both zooms. Then
 migrate the remaining nodes one per PR, removing their xfail entries as they
 go. Don't change node behavior, tags or `API.md` while migrating: only layout

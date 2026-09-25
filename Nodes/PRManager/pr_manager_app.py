@@ -1,4 +1,8 @@
-"""PRManager — show and open PRs whose merge-check status succeeded."""
+"""PRManager — show and open PRs GitHub marks mergeable.
+
+A local dismiss stays while GitHub is still calculating ``mergeable``. It
+drops only once that pull leaves the mergeable queue.
+"""
 
 from __future__ import annotations
 
@@ -14,9 +18,9 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import coerce_parameters, frame_pump
-from megadesk_contracts.cables import add_git_pin, connected_git_url
-from megadesk_contracts.chrome import MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts import coerce_parameters, frame_pump, layout
+from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
+from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -25,24 +29,62 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
 )
 from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
+from megadesk_contracts.zoom import scaled_size
 
 POLL_INTERVAL_SEC = 3.0
 GIT_TIMEOUT_SEC = 300
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 ENV_SCOPE_ROOT = "PR_SCOPE_ROOT"
 
-HEADER_H = 48
-ROW_H = 26
-NAME_W = 160
+ROW_H = layout.ROW_H
 DEFAULT_DEPTH = 2
-DEFAULT_WIDTH = 560
-DEFAULT_HEIGHT = HEADER_H + DEFAULT_DEPTH * ROW_H + 10
 MAX_DEPTH_LIMIT = 20
+# Name row, then action pairs stacked under it. Depth counts these rows.
+_ACTION_PAIRS = (
+    (
+        ("open_pr", "open PR", "open this pull request in the browser"),
+        ("pull", "pull", "clone this pull request into Scope"),
+    ),
+    (
+        ("vscode", "vscode", "open the checkout in VS Code"),
+        ("cursor", "cursor", "open the checkout in Cursor"),
+    ),
+    (
+        ("reject", "reject", "close this pull request on GitHub"),
+        ("dismiss", "dismiss", "hide this pull request on the board"),
+    ),
+)
+TICKET_ROWS = 1 + len(_ACTION_PAIRS)
+ROW_W = layout.well_inner_width(layout.W_XL)
+LABEL_W = layout.fit_width(layout.LAMP, total=ROW_W)
+DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
+DEFAULT_HEIGHT = 2 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 3 * layout.ITEM_SPACING[1]
 
 COLOR_OK = STATUS_LIVE
 COLOR_ERR = STATUS_WARN
 COLOR_DIM = MUTED
 COLOR_INFO = SIGNAL
+
+ELLIPSIS = "…"
+
+_ROW_THEME = "pr_manager::row_theme"
+
+
+def _row_theme() -> str:
+    """Rows read as a list: labels start at the left, a disarmed button goes quiet."""
+    if dpg.does_item_exist(_ROW_THEME):
+        return _ROW_THEME
+    with dpg.theme(tag=_ROW_THEME):
+        with dpg.theme_component(dpg.mvButton):
+            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+        with dpg.theme_component(dpg.mvButton, enabled_state=False):
+            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+            dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
+            dpg.add_theme_color(dpg.mvThemeCol_Button, FRAME)
+            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
+            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
+    return _ROW_THEME
+
 
 # Keep live instances alive while their embed windows exist.
 _LIVE: dict[str, "PRManager"] = {}
@@ -215,9 +257,11 @@ class PRManager:
         self._jobs: queue.Queue[tuple[int, Optional[str]]] = queue.Queue()
         self._reject_jobs: queue.Queue[int] = queue.Queue()
         self._root_tag = "primary"
-        self._content_parent = ""
+        self._layout = layout.LayoutScope()
+        self._row_layouts: dict[int, layout.LayoutScope] = {}
+        self._zoom = 1.0
+        self._failed: set[int] = set()
         self._frame_registered = False
-        self._row_h = ROW_H
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -270,7 +314,7 @@ class PRManager:
                 url = self._current_repo_url
 
             if not url:
-                self._ui_queue.put(("conn", False))
+                self._ui_queue.put(("conn", None))
                 self._ui_queue.put(("status", "No Git connection", MUTED))
                 continue
 
@@ -287,7 +331,7 @@ class PRManager:
                 continue
 
             owner, repo = parsed
-            ok, issues, err = self._fetch_merge_success(owner, repo)
+            ok, issues, err, unscored = self._fetch_merge_success(owner, repo)
             if not ok:
                 self._ui_queue.put(("conn", False))
                 self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR))
@@ -300,18 +344,21 @@ class PRManager:
                         COLOR_OK,
                     )
                 )
-                self._ui_queue.put(("sync", issues))
+                self._ui_queue.put(("sync", issues, unscored))
 
     def _fetch_merge_success(
         self, owner: str, repo: str
-    ) -> tuple[bool, list[MergeIssue], Optional[str]]:
+    ) -> tuple[bool, list[MergeIssue], Optional[str], list[int]]:
         ok, err = check_repo(owner, repo)
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
-        ok, listed, err = list_merge_prs(owner, repo, MERGE_CHECK_SUCCESS)
+        unscored: list[int] = []
+        ok, listed, err = list_merge_prs(
+            owner, repo, MERGE_CHECK_SUCCESS, unscored=unscored
+        )
         if not ok:
-            return False, [], err
+            return False, [], err, []
 
         issues = [
             MergeIssue(
@@ -321,7 +368,7 @@ class PRManager:
             )
             for pr in listed
         ]
-        return True, issues, None
+        return True, issues, None, unscored
 
     def _drain_ui_queue(self) -> None:
         while True:
@@ -331,21 +378,32 @@ class PRManager:
                 break
             kind = msg[0]
             if kind == "conn":
-                self._set_conn_light(COLOR_OK if msg[1] else COLOR_ERR)
+                if msg[1] is None:
+                    self._set_conn_light(COLOR_DIM)
+                else:
+                    self._set_conn_light(COLOR_OK if msg[1] else COLOR_ERR)
             elif kind == "status":
                 self._set_status(msg[1], msg[2])
             elif kind == "sync":
-                self._sync_rows(msg[1])
+                pending = msg[2] if len(msg) > 2 else None
+                self._sync_rows(msg[1], pending)
             elif kind == "pulled":
                 self._on_pulled(msg[1], msg[2], msg[3])
             elif kind == "rejected":
                 self._hide_row(msg[1], f"Rejected {msg[2]}", COLOR_OK)
             elif kind == "reject_failed":
                 self._rejected.discard(msg[1])
+                self._mark_row(msg[1], False)
                 self._set_status(msg[2], COLOR_ERR)
+            elif kind == "row":
+                self._mark_row(msg[1], bool(msg[2]))
 
-    def _sync_rows(self, issues: list[MergeIssue]) -> None:
+    def _sync_rows(
+        self, issues: list[MergeIssue], unscored: Optional[list[int]] = None
+    ) -> None:
         live_ids = {issue.id for issue in issues}
+        if unscored:
+            live_ids.update(unscored)
         self._dismissed &= live_ids
         hidden = self._dismissed | self._rejected
         visible = [issue for issue in issues if issue.id not in hidden]
@@ -353,26 +411,64 @@ class PRManager:
         for rid in list(self._items):
             if rid not in seen:
                 dropped = self._items.pop(rid)
-                if dropped.row_tag and dpg.does_item_exist(dropped.row_tag):
-                    dpg.delete_item(dropped.row_tag)
+                self._forget_row(rid, dropped.row_tag)
         for issue in visible:
             self._add_row(issue)
+        self._apply_layout()
 
     def _row_label(self, item: MergeIssue) -> str:
         name = (item.name or "").strip()
         return name or f"PR #{item.id}"
 
+    def _shown_tickets(self) -> int:
+        """Depth is how many pull requests fit before the well scrolls."""
+        return min(self._max_depth, len(self._items))
+
     def _list_height(self) -> int:
-        return self._max_depth * self._row_h
+        shown = self._shown_tickets()
+        rows = max(1, shown) * TICKET_ROWS
+        return layout.well_height(rows)
 
     def _apply_layout(self) -> None:
-        list_h = self._list_height()
         scroll = self._tag("issue_scroll")
         if dpg.does_item_exist(scroll):
-            dpg.configure_item(scroll, height=list_h)
-        content = self._content_parent or f"{self._root_tag}::content"
-        if content and dpg.does_item_exist(content):
-            dpg.configure_item(content, height=HEADER_H + list_h + 10)
+            dpg.configure_item(
+                scroll,
+                width=scaled_size(layout.W_XL, self._zoom),
+                height=scaled_size(self._list_height(), self._zoom),
+                show=bool(self._items),
+            )
+
+    def _apply_zoom(self, zoom: float) -> None:
+        self._zoom = float(zoom)
+        self._layout.apply_zoom(self._zoom)
+        for scope in self._row_layouts.values():
+            scope.apply_zoom(self._zoom)
+        self._apply_layout()
+        for issue in self._items.values():
+            self._label_row(issue)
+
+    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
+        return self._layout.zoomable_items()
+
+    def _attach(self):
+        bus = current_graph()
+        key = self._root_tag
+        if bus is not None:
+            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
+            bus.attach(
+                key,
+                apply_zoom=self._apply_zoom,
+                zoomable=self.zoomable_items(),
+            )
+
+        def close() -> None:
+            self.shutdown()
+            live = current_graph()
+            if live is not None:
+                live.detach(key)
+
+        return close
 
     def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
         depth = _clamp_depth(
@@ -405,6 +501,104 @@ class PRManager:
             if dpg.does_item_exist(tag):
                 dpg.configure_item(tag, enabled=has_pr)
 
+    def _action_callbacks(self) -> dict:
+        return {
+            "open_pr": self._on_open_pr,
+            "pull": self._on_pull,
+            "vscode": self._on_vscode,
+            "cursor": self._on_cursor,
+            "reject": self._on_reject,
+            "dismiss": self._on_dismiss_row,
+        }
+
+    def _forget_row(self, issue_id: int, row_tag: str) -> None:
+        if row_tag and dpg.does_item_exist(row_tag):
+            dpg.delete_item(row_tag)
+        self._row_layouts.pop(issue_id, None)
+        self._failed.discard(issue_id)
+
+    def _mark_row(self, issue_id: int, ok: bool) -> None:
+        if ok:
+            self._failed.discard(issue_id)
+        else:
+            self._failed.add(issue_id)
+        issue = self._items.get(issue_id)
+        if issue is not None:
+            self._set_row_light(issue)
+
+    def _add_tip(self, tag: str, text: str) -> None:
+        with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
+            dpg.add_text(text, wrap=layout.W_XL, tag=f"{tag}::tip_text")
+
+    def _set_tip(self, tag: str, text: str) -> None:
+        tip_text = f"{tag}::tip_text"
+        if dpg.does_item_exist(tip_text):
+            dpg.set_value(tip_text, text)
+
+    def _row_tip(self, issue: MergeIssue) -> str:
+        name = self._row_label(issue)
+        url = (issue.pr_url or "").strip()
+        if url:
+            return f"{name}\n{url}"
+        return f"{name}\nno pull request url"
+
+    def _fit(self, text: str, item: str, width: float) -> str:
+        """``text`` shortened with an ellipsis so it fits ``width`` px in ``item``'s font."""
+        font = 0
+        cur = item
+        while cur and dpg.does_item_exist(cur):
+            try:
+                bound = dpg.get_item_font(cur)
+            except Exception:
+                bound = 0
+            if bound:
+                font = bound
+                break
+            cur = dpg.get_item_parent(cur)
+
+        def measure(value: str) -> float:
+            size = dpg.get_text_size(value, font=font) if font else dpg.get_text_size(value)
+            if not size or size[0] <= 0:
+                return len(value) * 9.0 * self._zoom
+            return float(size[0])
+
+        if measure(text) <= width:
+            return text
+        cut = text
+        while cut and measure(cut + ELLIPSIS) > width:
+            cut = cut[:-1]
+        return cut + ELLIPSIS
+
+    def _label_row(self, issue: MergeIssue) -> None:
+        btn = self._tag(f"name::{issue.id}")
+        if not dpg.does_item_exist(btn):
+            return
+        pad = 2 * layout.FRAME_PADDING[0] + 4
+        label = self._fit(self._row_label(issue), btn, (LABEL_W - pad) * self._zoom)
+        dpg.configure_item(btn, label=label)
+
+    def _set_row_light(self, issue: MergeIssue) -> None:
+        tag = self._tag(f"ticket_light::{issue.id}")
+        if not dpg.does_item_exist(tag):
+            return
+        if issue.id in self._failed:
+            color = COLOR_ERR
+        elif self._has_pr(issue):
+            color = COLOR_OK
+        else:
+            color = COLOR_DIM
+        dpg.configure_item(tag, fill=color, color=color)
+
+    def _paint_row(self, issue: MergeIssue) -> None:
+        self._label_row(issue)
+        self._set_tip(self._tag(f"name::{issue.id}"), self._row_tip(issue))
+        self._set_row_enabled(issue)
+        self._set_row_light(issue)
+
+    def _quiet(self, tag: str) -> None:
+        if dpg.does_item_exist(tag):
+            dpg.bind_item_theme(tag, _row_theme())
+
     def _add_row(self, issue: MergeIssue) -> None:
         if issue.clone_path is None:
             issue.clone_path = self._existing_checkout(issue)
@@ -414,10 +608,7 @@ class PRManager:
             if issue.clone_path is None:
                 issue.clone_path = previous.clone_path
             self._items[issue.id] = issue
-            name_tag = self._tag(f"name::{issue.id}")
-            if dpg.does_item_exist(name_tag):
-                dpg.configure_item(name_tag, label=self._row_label(issue))
-            self._set_row_enabled(issue)
+            self._paint_row(issue)
             return
 
         scroll = self._tag("issue_scroll")
@@ -426,61 +617,63 @@ class PRManager:
 
         row_tag = self._tag(f"row::{issue.id}")
         issue.row_tag = row_tag
+        scope = layout.LayoutScope()
+        callbacks = self._action_callbacks()
+        name = self._tag(f"name::{issue.id}")
+        with dpg.group(parent=scroll, tag=row_tag):
+            layout.list_row(
+                row_tag,
+                self._tag(f"name_row::{issue.id}"),
+                [
+                    (
+                        "lamp",
+                        layout.LAMP,
+                        self._tag(f"ticket_light_dl::{issue.id}"),
+                        {
+                            "dot": self._tag(f"ticket_light::{issue.id}"),
+                            "color": COLOR_DIM,
+                            "tooltip": "cyan: ready · amber: last action failed · grey: no pull request",
+                        },
+                    ),
+                    ("button", layout.FLEX, name, {"label": ""}),
+                ],
+                total=ROW_W,
+                scope=scope,
+            )
+            for pair in _ACTION_PAIRS:
+                cells = []
+                for index, (suffix, label, tip) in enumerate(pair):
+                    width = layout.W_XS if index == 0 else layout.FLEX
+                    cells.append(
+                        (
+                            "button",
+                            width,
+                            self._tag(f"{suffix}::{issue.id}"),
+                            {
+                                "label": label,
+                                "callback": callbacks[suffix],
+                                "user_data": issue.id,
+                                "tooltip": tip,
+                            },
+                        )
+                    )
+                layout.list_row(
+                    row_tag,
+                    self._tag(f"{pair[0][0]}_row::{issue.id}"),
+                    cells,
+                    total=ROW_W,
+                    scope=scope,
+                )
+        self._add_tip(name, "")
+        self._quiet(name)
+        for pair in _ACTION_PAIRS:
+            for suffix, _label, _tip in pair:
+                self._quiet(self._tag(f"{suffix}::{issue.id}"))
         self._items[issue.id] = issue
-        has_pr = self._has_pr(issue)
-        with dpg.group(parent=scroll, horizontal=True, tag=row_tag):
-            dpg.add_button(
-                label=self._row_label(issue),
-                width=NAME_W,
-                tag=self._tag(f"name::{issue.id}"),
-            )
-            dpg.add_button(
-                label="open PR",
-                width=70,
-                tag=self._tag(f"open_pr::{issue.id}"),
-                callback=self._on_open_pr,
-                user_data=issue.id,
-                enabled=has_pr,
-            )
-            dpg.add_button(
-                label="pull",
-                width=40,
-                tag=self._tag(f"pull::{issue.id}"),
-                callback=self._on_pull,
-                user_data=issue.id,
-                enabled=has_pr,
-            )
-            dpg.add_button(
-                label="vscode",
-                width=55,
-                tag=self._tag(f"vscode::{issue.id}"),
-                callback=self._on_vscode,
-                user_data=issue.id,
-                enabled=has_pr,
-            )
-            dpg.add_button(
-                label="cursor",
-                width=55,
-                tag=self._tag(f"cursor::{issue.id}"),
-                callback=self._on_cursor,
-                user_data=issue.id,
-                enabled=has_pr,
-            )
-            dpg.add_button(
-                label="reject",
-                width=50,
-                tag=self._tag(f"reject::{issue.id}"),
-                callback=self._on_reject,
-                user_data=issue.id,
-                enabled=has_pr,
-            )
-            dpg.add_button(
-                label="dismiss",
-                width=60,
-                tag=self._tag(f"dismiss::{issue.id}"),
-                callback=self._on_dismiss_row,
-                user_data=issue.id,
-            )
+        self._row_layouts[issue.id] = scope
+        if self._zoom != 1.0:
+            scope.apply_zoom(self._zoom)
+        self._paint_row(issue)
 
     def _on_open_pr(self, _sender: str, _app_data: object, issue_id: int) -> None:
         item = self._items.get(issue_id)
@@ -488,6 +681,7 @@ class PRManager:
             return
         ok, msg = open_pr_url(item.pr_url)
         self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
+        self._mark_row(issue_id, ok)
 
     def _on_pull(self, _sender: str, _app_data: object, issue_id: int) -> None:
         if self._items.get(issue_id) is None:
@@ -516,6 +710,7 @@ class PRManager:
         if item.clone_path is not None and is_clone(item.clone_path):
             ok, msg = open_in_editor(editor, item.clone_path)
             self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
+            self._mark_row(issue_id, ok)
             return
         self._set_status(f"Pulling PR for {editor}…", COLOR_INFO)
         self._jobs.put((issue_id, editor))
@@ -526,12 +721,14 @@ class PRManager:
             return
         pr_number = pr_number_from_url(item.pr_url)
         if pr_number is None:
+            self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(("status", "No PR URL", COLOR_ERR))
             return
         with self._url_lock:
             url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
+            self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(
                 ("status", "Unsupported URL (GitHub https or SSH required)", COLOR_ERR)
             )
@@ -542,6 +739,7 @@ class PRManager:
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
+            self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR))
             return
         self._ui_queue.put(("pulled", issue_id, path, then_open))
@@ -574,18 +772,22 @@ class PRManager:
         item = self._items.get(issue_id)
         if item is not None:
             item.clone_path = path
+        self._mark_row(issue_id, True)
         self._set_status(f"Pulled {path.name}", COLOR_OK)
         if then_open:
             ok, msg = open_in_editor(then_open, path)
             self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
+            if not ok:
+                self._mark_row(issue_id, False)
 
     def _hide_row(
         self, issue_id: int, status: str, color: tuple[int, int, int, int]
     ) -> None:
         item = self._items.pop(issue_id, None)
-        if item is not None and item.row_tag and dpg.does_item_exist(item.row_tag):
-            dpg.delete_item(item.row_tag)
+        if item is not None:
+            self._forget_row(issue_id, item.row_tag)
         self._set_status(status, color)
+        self._apply_layout()
 
     def _on_dismiss_row(self, _sender: str, _app_data: object, issue_id: int) -> None:
         item = self._items.get(issue_id)
@@ -601,45 +803,62 @@ class PRManager:
         width: int = DEFAULT_WIDTH,
         height: int = DEFAULT_HEIGHT,
     ) -> None:
-        """Fill the host content parent with PRManager widgets."""
+        """Fill the hosted node with the mergeable-PR board."""
         self._root_tag = tag_prefix
-        self._content_parent = parent
         _ = width, height
 
-        with dpg.group(parent=parent):
-            with dpg.group(horizontal=True):
-                with dpg.drawlist(width=16, height=16, tag=self._tag("conn_light_dl")):
-                    dpg.draw_circle(
-                        (8, 8),
-                        6,
-                        fill=COLOR_DIM,
-                        color=COLOR_DIM,
-                        tag=self._tag("conn_light"),
-                    )
-                dpg.add_input_int(
-                    tag=self._tag("max_depth"),
-                    default_value=self._max_depth,
-                    width=48,
-                    min_value=1,
-                    max_value=MAX_DEPTH_LIMIT,
-                    min_clamped=True,
-                    max_clamped=True,
-                    callback=self._on_depth_changed,
+        git_pin = add_git_pin(tag_prefix, role="in", node="pr_manager", caption="")
+        for spacer in dpg.get_item_children(git_pin, 1) or ():
+            dpg.configure_item(spacer, show=False)
+
+        with self._layout:
+            head = dpg.add_group(parent=git_pin)
+            dpg.bind_item_theme(head, layout.node_body_theme())
+            with layout.row(head, self._tag("status_row")):
+                layout.lamp(
+                    self._tag("status_row"),
+                    self._tag("conn_light_dl"),
+                    self._tag("conn_light"),
+                    COLOR_DIM,
+                    tooltip="cyan: repo read · amber: GitHub error · grey: no GIT cable",
                 )
-
-            dpg.add_text(
-                "Idle", tag=self._tag("status_text"), color=MUTED
+                layout.status_line(
+                    self._tag("status_row"),
+                    self._tag("status_text"),
+                    "Idle",
+                    tooltip="mergeable pull requests",
+                )
+            body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
+            dpg.bind_item_theme(body, layout.node_body_theme())
+            layout.list_row(
+                body,
+                self._tag("depth_row"),
+                [
+                    (
+                        "int",
+                        layout.FLEX,
+                        self._tag("max_depth"),
+                        {
+                            "default_value": self._max_depth,
+                            "min_value": 1,
+                            "max_value": MAX_DEPTH_LIMIT,
+                            "min_clamped": True,
+                            "max_clamped": True,
+                            "callback": self._on_depth_changed,
+                            "tooltip": "rows the board shows before it scrolls",
+                        },
+                    ),
+                ],
             )
-            dpg.add_child_window(
-                tag=self._tag("issue_scroll"),
-                width=-1,
-                height=self._list_height(),
-                border=True,
+            # Sized in _apply_layout: as many rows as the board holds, up to the
+            # depth field, and hidden while nothing is listed.
+            layout.list_well(
+                body, self._tag("issue_scroll"), self._max_depth, scope=layout.LayoutScope()
             )
+            dpg.configure_item(self._tag("issue_scroll"), show=False, no_scrollbar=True)
 
-        add_git_pin(tag_prefix, role="in", node="pr_manager")
         self._apply_layout()
-        dpg.set_item_user_data(parent, self.shutdown)
+        dpg.set_item_user_data(parent, self._attach())
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -698,6 +917,46 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     if not dpg.does_item_exist(depth_tag):
         return {}
     return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
+
+
+_PREVIEW_ROWS = {
+    "one": [MergeIssue(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")],
+    "many": [
+        MergeIssue(4, "t4-ticket", "https://github.com/acme/widgets/pull/4"),
+        MergeIssue(12, "Stream logs", "https://github.com/acme/widgets/pull/12"),
+        MergeIssue(17, "Orphaned fork", ""),
+    ],
+    "long": [
+        MergeIssue(
+            131,
+            "Rework the supervisor so every node restarts after a canvas reload",
+            "https://github.com/acme/widgets/pull/131",
+        )
+    ],
+}
+
+
+def preview_fixtures(state: str) -> Optional[dict]:
+    """Fake data for ``scripts/node_preview.py``. ``None``: state does not apply."""
+    if state == "empty":
+        return {}
+    if state not in _PREVIEW_ROWS:
+        return None
+    rows = _PREVIEW_ROWS[state]
+
+    def feed(tag_prefix: str) -> None:
+        node = _LIVE.get(tag_prefix)
+        if node is None:
+            return
+        node._stop.set()
+        node._ui_queue.put(("conn", True))
+        node._ui_queue.put(
+            ("status", f"Connected — {len(rows)} mergeable PR(s)", COLOR_OK)
+        )
+        node._ui_queue.put(("sync", list(rows), []))
+
+    depth = max(DEFAULT_DEPTH, len(rows) * TICKET_ROWS)
+    return {"parameters": {PARAM_MAX_DEPTH: str(depth)}, "feed": feed}
 
 
 def main() -> None:

@@ -4,13 +4,16 @@ A **human gate** is a node where a person decides that a step may proceed:
 WorkDispatcher hands an agent-ready ticket to a factory, AutoIntegrate sends an
 agent at a pull request that stopped merging. What pressing the button means is
 different enough that the two are separate nodes with separate wiring — see
-``Nodes/HumanGates/README.md``. WorkDispatcher still reads issue labels.
-AutoIntegrate and PRManager read the ``mergeable`` check
-``.github/workflows/merge-check.yml`` posts on each PR head: failure is
-AutoIntegrate's queue, success is PRManager's. When that check has not
-spoken yet (a repo without the workflow, or a PR GitHub has not scored),
-``list_merge_prs`` falls back to the pull's native ``mergeable`` field so a
-new cloud PR is not invisible until Actions is installed.
+``Nodes/WorkDispatcher`` and ``Nodes/AutoIntegrate``. WorkDispatcher still reads issue labels.
+AutoIntegrate and PRManager read GitHub's own ``mergeable`` field on each
+open pull request: ``false`` is AutoIntegrate's queue, ``true`` is
+PRManager's. GitHub calculates that field whenever the head or the base
+moves, so this repo does not post a merge check of its own. The list
+endpoint leaves ``mergeable`` null; ``list_merge_prs`` reads it from
+``GET /pulls/{number}``. A pull GitHub has not scored yet stays off both
+queues until the field is ``true`` or ``false``. Callers that pass
+``unscored`` learn those numbers: null is not the same as leaving the
+queue. A failed read is an error, not an empty queue.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
@@ -44,10 +47,8 @@ LABEL_CREATE_COLOR = "D93F0B"
 LABEL_AGENT_READY = "agent-ready"
 LABEL_IN_PROGRESS = "in-progress"
 
-# Check name merge-check posts, and the only name AutoIntegrate / PRManager
-# look for on ``statusCheckRollup``. Spelled again in
-# ``.github/workflows/merge-check.yml``.
-MERGE_CHECK_CONTEXT = "mergeable"
+# Verdicts ``list_merge_prs`` filters on. They mirror GitHub's ``mergeable``
+# boolean: ``true`` is success, ``false`` is failure.
 MERGE_CHECK_SUCCESS = "success"
 MERGE_CHECK_FAILURE = "failure"
 
@@ -68,9 +69,6 @@ _PRIVATE_IMAGE_HOST = "private-user-images.githubusercontent.com"
 ISSUE_HTML_ACCEPT = "application/vnd.github.html+json"
 MAX_PROMPT_IMAGE_BYTES = 8 * 1024 * 1024
 
-_SUCCESS_STATES = frozenset({"SUCCESS"})
-_FAILURE_STATES = frozenset({"FAILURE", "ERROR", "TIMED_OUT"})
-
 GitHubRequest = Callable[..., tuple[bool, Any, str]]
 
 __all__ = [
@@ -83,7 +81,6 @@ __all__ = [
     "ISSUE_LIST_LIMIT",
     "LABEL_AGENT_READY",
     "LABEL_IN_PROGRESS",
-    "MERGE_CHECK_CONTEXT",
     "MERGE_CHECK_FAILURE",
     "MERGE_CHECK_SUCCESS",
     "check_repo",
@@ -94,7 +91,6 @@ __all__ = [
     "list_labeled_issues",
     "list_merge_prs",
     "list_repo_labels",
-    "merge_check_verdict",
     "normalize_repo_url",
     "parse_github_repo",
     "relabel_issue",
@@ -126,7 +122,7 @@ class GateIssue:
 
 @dataclass
 class GatePullRequest:
-    """One open PR merge-check has posted a ``mergeable`` status on."""
+    """One open PR whose GitHub ``mergeable`` field has been scored."""
 
     number: int
     title: str
@@ -536,44 +532,6 @@ def relabel_issue(
     return True, ""
 
 
-def merge_check_verdict(rollup: Any) -> Optional[str]:
-    """Latest ``mergeable`` signal on a PR: ``success``, ``failure``, or None.
-
-    GitHub's Actions job on a PR does not re-run when ``dev`` moves, so
-    merge-check posts a check named ``mergeable`` onto the PR head. A later
-    check on the same SHA is a new run; the newest timestamp wins. The
-    rollup can still contain a stale job named ``report``; only
-    ``MERGE_CHECK_CONTEXT`` counts.
-
-    Accepts GraphQL ``statusCheckRollup`` rows (camelCase) and REST
-    check-runs (snake_case).
-    """
-    chosen: Optional[tuple[str, str]] = None
-    for item in rollup or []:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("name") or item.get("context") or "")
-        if name != MERGE_CHECK_CONTEXT:
-            continue
-        raw = str(item.get("conclusion") or item.get("state") or "").upper()
-        if raw in _SUCCESS_STATES:
-            verdict = MERGE_CHECK_SUCCESS
-        elif raw in _FAILURE_STATES:
-            verdict = MERGE_CHECK_FAILURE
-        else:
-            continue
-        when = str(
-            item.get("completedAt")
-            or item.get("completed_at")
-            or item.get("startedAt")
-            or item.get("started_at")
-            or ""
-        )
-        if chosen is None or when >= chosen[0]:
-            chosen = (when, verdict)
-    return chosen[1] if chosen else None
-
-
 def list_merge_prs(
     owner: str,
     repo: str,
@@ -582,16 +540,21 @@ def list_merge_prs(
     api: Optional[GitHubRequest] = None,
     base: str = DEFAULT_STARTING_REF,
     limit: int = ISSUE_LIST_LIMIT,
+    unscored: Optional[list[int]] = None,
 ) -> tuple[bool, list[GatePullRequest], str]:
-    """Open PRs into ``base`` whose latest mergeability is ``verdict``.
+    """Open PRs into ``base`` whose GitHub ``mergeable`` field is ``verdict``.
 
-    The merge-check ``mergeable`` check-run wins when it exists. GitHub's
-    pull list omits ``mergeable``, so an unchecked PR is scored with
-    ``GET /pulls/{number}``.
+    ``MERGE_CHECK_SUCCESS`` is ``mergeable: true``; ``MERGE_CHECK_FAILURE``
+    is ``mergeable: false``. The pull list leaves the field null, so each
+    open pull is read with ``GET /pulls/{number}``. A null result (GitHub
+    still calculating) is omitted from the returned list. When ``unscored``
+    is provided, those pull numbers are appended there so a caller can tell
+    "not scored yet" from "left this queue". A failed read aborts the list;
+    a 404 means that pull is gone and is neither queued nor unscored.
     """
     wanted = (verdict or "").strip().lower()
     if wanted not in (MERGE_CHECK_SUCCESS, MERGE_CHECK_FAILURE):
-        return False, [], f"Unknown merge-check verdict {verdict!r}"
+        return False, [], f"Unknown merge verdict {verdict!r}"
 
     client = _client(api)
     ok, payload, err = _get_pages(
@@ -609,6 +572,7 @@ def list_merge_prs(
         return False, [], err or "Failed to list pull requests"
 
     prs: list[GatePullRequest] = []
+    pending_unscored: list[int] = []
     for item in payload:
         if not isinstance(item, dict):
             continue
@@ -617,18 +581,21 @@ def list_merge_prs(
             continue
         head = item.get("head") if isinstance(item.get("head"), dict) else {}
         base_info = item.get("base") if isinstance(item.get("base"), dict) else {}
-        sha = str(head.get("sha") or "")
-        rollup = _check_runs_for_sha(client, owner, repo, sha)
-        if rollup is None:
-            return False, [], f"Failed to read mergeable check for PR #{int(number)}"
-        scored = merge_check_verdict(rollup)
+        n = int(number)
+        scored = _native_merge_verdict(item)
         if scored is None:
-            scored = _native_merge_verdict(item)
+            scored, read_err, missing = _pull_native_merge_verdict(
+                client, owner, repo, n
+            )
+            if read_err:
+                return False, [], read_err
+            if missing:
+                continue
         if scored is None:
-            scored = _pull_native_merge_verdict(client, owner, repo, int(number))
+            pending_unscored.append(n)
+            continue
         if scored != wanted:
             continue
-        n = int(number)
         prs.append(
             GatePullRequest(
                 number=n,
@@ -639,6 +606,8 @@ def list_merge_prs(
                 base=str(base_info.get("ref") or item.get("baseRefName") or base),
             )
         )
+    if unscored is not None:
+        unscored.extend(pending_unscored)
     return True, prs, ""
 
 
@@ -693,35 +662,29 @@ def _native_merge_verdict(payload: Any) -> Optional[str]:
 
 def _pull_native_merge_verdict(
     api: GitHubRequest, owner: str, repo: str, number: int
-) -> Optional[str]:
-    """``GET /pulls/{n}`` — the list endpoint leaves ``mergeable`` null."""
-    ok, payload, _err = api(
+) -> tuple[Optional[str], str, bool]:
+    """``GET /pulls/{n}`` — the list endpoint leaves ``mergeable`` null.
+
+    Returns ``(verdict, error, missing)``. ``verdict`` is success, failure,
+    or None while GitHub is still calculating. ``error`` is set when the GET
+    fails for a reason other than 404. ``missing`` is True when the pull is
+    gone, so the caller does not treat a deleted pull as still unscored.
+    """
+    ok, payload, err = api(
         "GET",
         _api_path("repos", owner, repo, "pulls", str(int(number))),
     )
     if not ok:
-        return None
-    return _native_merge_verdict(payload)
-
-
-def _check_runs_for_sha(
-    api: GitHubRequest, owner: str, repo: str, sha: str
-) -> Optional[list[Any]]:
-    if not sha:
-        return []
-    ok, payload, _err = api(
-        "GET",
-        _api_path("repos", owner, repo, "commits", sha, "check-runs"),
-        query={"check_name": MERGE_CHECK_CONTEXT, "per_page": GITHUB_PER_PAGE},
-    )
-    if not ok:
-        return None
-    if isinstance(payload, dict):
-        runs = payload.get("check_runs")
-        return runs if isinstance(runs, list) else []
-    if isinstance(payload, list):
-        return payload
-    return []
+        if _is_http_not_found(err or ""):
+            return None, "", True
+        return (
+            None,
+            err or f"Failed to read mergeable for PR #{int(number)}",
+            False,
+        )
+    if not isinstance(payload, dict):
+        return None, "Invalid GitHub JSON", False
+    return _native_merge_verdict(payload), "", False
 
 
 def _github_http_error(exc: urllib.error.HTTPError) -> str:

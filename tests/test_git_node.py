@@ -66,6 +66,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
     _link_git(harness, git, manager)
     _link_git(harness, git, splice)
     signal_poll(dispatcher)
+    signal_poll(splice)
 
     assert not dispatcher.exists("git_url")
     assert not manager.exists("git_url")
@@ -80,6 +81,22 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
         )
 
     harness.wait_until(_fed, message="cabled sinks to poll the GIT URL")
+
+
+def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
+    """A node built after the wheel zoom still uses layout scale, not 1x."""
+    import dearpygui.dearpygui as dpg
+    from megadesk_contracts.layout import LAMP, LAMP_RADIUS, fit_width
+    from megadesk_contracts.zoom import scaled_size
+
+    harness.engine.zoom_by(1, origin=(800.0, 600.0))
+    zoom = harness.engine.zoom
+    git = harness.drop("git")
+
+    width = dpg.get_item_configuration(f"{git.tag_prefix}::git_url")["width"]
+    radius = dpg.get_item_configuration(f"{git.tag_prefix}::conn_light")["radius"]
+    assert width == scaled_size(fit_width(LAMP), zoom)
+    assert radius == pytest.approx(LAMP_RADIUS * zoom)
 
 
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:

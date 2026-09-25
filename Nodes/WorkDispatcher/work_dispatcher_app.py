@@ -1,0 +1,797 @@
+"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory."""
+
+from __future__ import annotations
+
+import queue
+import threading
+from dataclasses import dataclass
+from typing import Mapping, Optional
+
+import dearpygui.dearpygui as dpg
+import redis
+from megadesk_contracts import (
+    coerce_parameters,
+    layout,
+    redis_connect,
+    resolve_redis_url,
+)
+from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.human_gate import (
+    LABEL_AGENT_READY,
+    LABEL_IN_PROGRESS,
+    check_repo,
+    extract_issue_pictures,
+    list_labeled_issues,
+    list_repo_labels,
+    normalize_repo_url,
+    parse_github_repo,
+    relabel_issue,
+)
+from megadesk_contracts.cables import (
+    add_git_pin,
+    add_poll_pin,
+    add_work_pin,
+    connected_git_url,
+    current_graph,
+)
+from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from megadesk_contracts.zoom import scaled_size
+
+DEFAULT_LABEL = LABEL_AGENT_READY
+
+MODEL_LEVELS = ("low", "medium", "high")
+MODEL_LEVEL_IDS = {
+    "low": "composer-2.5",
+    "medium": "grok-4.7",
+    "high": "claude-opus-5-5",
+}
+DEFAULT_MODEL_LEVEL = "medium"
+
+# Graph parameters this node recognizes; declared in parameters.yaml.
+PARAM_ISSUE_LABEL = "ISSUE_LABEL"
+PARAM_MAX_DEPTH = "MAX_DEPTH"
+
+ROW_H = layout.ROW_H
+DEFAULT_DEPTH = 2
+MAX_DEPTH_LIMIT = 20
+# Rows sit inside the well's window padding.
+ROW_W = layout.W_XL - 2 * layout.FRAME_PADDING[0]
+MODEL_W = layout.W_XS
+BTN_W = layout.fit_width(layout.LAMP, MODEL_W, total=ROW_W)
+DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
+DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
+
+ELLIPSIS = "…"
+
+# Keep live instances alive while their embed windows exist.
+_LIVE: dict[str, "WorkDispatcher"] = {}
+
+_ROW_THEME = "work_dispatcher::row_theme"
+
+
+def _row_theme() -> str:
+    """Rows read as a list: labels start at the left, a disarmed row goes quiet."""
+    if dpg.does_item_exist(_ROW_THEME):
+        return _ROW_THEME
+    with dpg.theme(tag=_ROW_THEME):
+        with dpg.theme_component(dpg.mvButton):
+            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+        with dpg.theme_component(dpg.mvButton, enabled_state=False):
+            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+            dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
+            dpg.add_theme_color(dpg.mvThemeCol_Button, FRAME)
+            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
+            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
+    return _ROW_THEME
+
+
+def resolve_model(value: str) -> str:
+    """Map a level (low/medium/high) or a known model id onto a wire model id."""
+    raw = (value or "").strip()
+    lowered = raw.lower()
+    if lowered in MODEL_LEVEL_IDS:
+        return MODEL_LEVEL_IDS[lowered]
+    ids = {item.lower(): item for item in MODEL_LEVEL_IDS.values()}
+    if lowered in ids:
+        return ids[lowered]
+    aliases = {
+        "opus-5": "claude-opus-5",
+        "opus5": "claude-opus-5",
+        "composer2.5": "composer-2.5",
+        "composer-2.5": "composer-2.5",
+    }
+    if lowered in aliases:
+        return aliases[lowered]
+    return MODEL_LEVEL_IDS[DEFAULT_MODEL_LEVEL]
+
+
+def _clamp_depth(value: object) -> int:
+    try:
+        depth = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_DEPTH
+    return max(1, min(MAX_DEPTH_LIMIT, depth))
+
+
+def _hide_pin_spacer(pin: str) -> None:
+    for spacer in dpg.get_item_children(pin, 1) or ():
+        dpg.configure_item(spacer, show=False)
+
+
+@dataclass
+class IssueTicket:
+    id: int
+    name: str
+    body: str
+    url: str
+
+
+class WorkDispatcher:
+    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
+        self._ui_queue: queue.Queue = queue.Queue()
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._poll_thread: Optional[threading.Thread] = None
+        self._state_lock = threading.Lock()
+        values = coerce_parameters(parameters)
+        # Repo URL comes only from the GIT sink, copied in on each frame.
+        self._current_repo_url = ""
+        self._label = values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
+        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
+        self._labels_for = ""
+        self._tickets: dict[int, IssueTicket] = {}
+        self._dispatched: set[int] = set()
+        self._redis: Optional[redis.Redis] = None
+        self.redis_url = resolve_redis_url()
+        self._root_tag = "primary"
+        self._layout = layout.LayoutScope()
+        self._row_layouts: dict[int, layout.LayoutScope] = {}
+        self._zoom = 1.0
+        self._connect_redis()
+
+    def _tag(self, suffix: str) -> str:
+        return f"{self._root_tag}::{suffix}"
+
+    def _connect_redis(self) -> None:
+        try:
+            self._redis = redis_connect(
+                self.redis_url,
+                socket_connect_timeout=2,
+            )
+            self._redis.ping()
+        except (redis.RedisError, OSError, ValueError):
+            self._redis = None
+
+    def build_ui(
+        self,
+        parent: str,
+        *,
+        tag_prefix: str,
+        width: int = DEFAULT_WIDTH,
+        height: int = DEFAULT_HEIGHT,
+    ) -> None:
+        """Fill the hosted node with the ticket board."""
+        self._root_tag = tag_prefix
+        _ = width, height
+
+        # Git carries the connection line and work carries the label, above
+        # the list, the way Merge Manager seats its cables. The poll jack
+        # shares the title row so it does not open a blank band.
+        poll_pin = add_poll_pin(
+            tag_prefix,
+            role="in",
+            node="work_dispatcher",
+            on_pulse=self.poll_remote,
+            caption="",
+        )
+        git_pin = add_git_pin(
+            tag_prefix, role="in", node="work_dispatcher", caption=""
+        )
+        work_pin = add_work_pin(
+            tag_prefix, role="out", node="work_dispatcher", caption=""
+        )
+        for pin in (poll_pin, git_pin, work_pin):
+            _hide_pin_spacer(pin)
+        self._seat_top_pins(git_pin, poll_pin, work_pin)
+        layout.tooltip(git_pin, "git sink")
+        layout.tooltip(poll_pin, "poll the remote")
+        layout.tooltip(work_pin, "work source")
+
+        with self._layout:
+            head = dpg.add_group(parent=parent)
+            dpg.bind_item_theme(head, layout.node_body_theme())
+            with layout.row(head, self._tag("status_row")):
+                layout.lamp(
+                    self._tag("status_row"),
+                    self._tag("conn_light_dl"),
+                    self._tag("conn_light"),
+                    MUTED,
+                    tooltip="cyan: connected · amber: error · grey: idle",
+                )
+                layout.status_line(
+                    self._tag("status_row"),
+                    self._tag("status_text"),
+                    "Idle",
+                    color=MUTED,
+                    tooltip="labeled issues on the cabled repo",
+                )
+
+            controls = dpg.add_group(parent=head)
+            dpg.bind_item_theme(controls, layout.node_body_theme())
+            layout.list_row(
+                controls,
+                self._tag("label_row"),
+                [
+                    (
+                        "combo",
+                        layout.W_XL,
+                        self._tag("label_combo"),
+                        {
+                            "items": [self._label],
+                            "default_value": self._label,
+                            "callback": self._on_label_changed,
+                            "tooltip": "target label",
+                        },
+                    ),
+                ],
+            )
+
+            body = dpg.add_group(parent=head)
+            dpg.bind_item_theme(body, layout.node_body_theme())
+            # Sized in _apply_layout: as many rows as tickets, up to the saved
+            # depth, and hidden while the queue is empty.
+            layout.list_well(
+                body,
+                self._tag("ticket_scroll"),
+                self._max_depth,
+                scope=layout.LayoutScope(),
+            )
+            dpg.configure_item(self._tag("ticket_scroll"), show=False, no_scrollbar=True)
+
+        dpg.set_item_user_data(parent, self._attach())
+        self._apply_layout()
+        self._start_services()
+        _LIVE[tag_prefix] = self
+
+    def _seat_top_pins(self, *pins: str) -> None:
+        """Park cable pins above the body so they sit under the title bar."""
+        node = self._root_tag
+        if not dpg.does_item_exist(node):
+            return
+        children = dpg.get_item_children(node, slot=1) or []
+        if not children:
+            return
+        anchor = children[0]
+        for pin in pins:
+            if dpg.does_item_exist(pin):
+                dpg.move_item(pin, parent=node, before=anchor)
+
+    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
+        return self._layout.zoomable_items()
+
+    def _attach(self):
+        bus = current_graph()
+        key = self._root_tag
+        if bus is not None:
+            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
+            bus.attach(
+                key,
+                evaluate=self._evaluate,
+                apply_zoom=self._apply_zoom,
+                zoomable=self.zoomable_items(),
+            )
+
+        def close() -> None:
+            self.shutdown()
+            live = current_graph()
+            if live is not None:
+                live.detach(key)
+
+        return close
+
+    def _start_services(self) -> None:
+        if self._poll_thread and self._poll_thread.is_alive():
+            return
+        self._stop.clear()
+        self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True)
+        self._poll_thread.start()
+
+    def _evaluate(self, dt: float) -> None:
+        _ = dt
+        self._on_frame()
+
+    def _on_frame(self) -> None:
+        if not dpg.does_item_exist(self._root_tag):
+            return
+        self._sync_url_from_connection()
+        self._drain_ui_queue()
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._poll_thread:
+            self._poll_thread.join(timeout=2.0)
+            self._poll_thread = None
+        _LIVE.pop(self._root_tag, None)
+
+    def _sync_url_from_connection(self) -> None:
+        url = connected_git_url(self._root_tag) or ""
+        with self._state_lock:
+            self._current_repo_url = url
+
+    def _on_label_changed(self, sender, app_data, user_data=None) -> None:
+        """Remember the label. The next poll input fetches that queue."""
+        _ = sender, user_data
+        chosen = (app_data or "").strip() or DEFAULT_LABEL
+        with self._state_lock:
+            self._label = chosen
+        self._clear_rows()
+        self._ui_queue.put(("status", "Idle", MUTED))
+
+    def poll_remote(self) -> None:
+        """Fetch labeled issues from the cabled git remote.
+
+        A POLL or WILDCARD cable calls this. The git URL is copied here, on
+        the UI thread, and the fetch runs once. Nothing polls on a timer.
+        """
+        self._sync_url_from_connection()
+        self._wake.set()
+
+    def _clear_rows(self) -> None:
+        for ticket_id in list(self._tickets):
+            self._remove_ticket(ticket_id)
+        self._apply_layout()
+
+    def _remove_ticket(self, ticket_id: int) -> None:
+        row = self._tag(f"ticket_row_{ticket_id}")
+        if dpg.does_item_exist(row):
+            dpg.delete_item(row)
+        self._tickets.pop(ticket_id, None)
+        self._row_layouts.pop(ticket_id, None)
+
+    def _poll_loop(self) -> None:
+        while not self._stop.is_set():
+            self._wake.wait()
+            if self._stop.is_set():
+                return
+            self._wake.clear()
+            self._fetch_once()
+
+    def _fetch_once(self) -> None:
+        with self._state_lock:
+            url = self._current_repo_url
+            label = self._label
+
+        if not url:
+            self._ui_queue.put(("status", "No Git connection", MUTED))
+            return
+
+        parsed = parse_github_repo(url)
+        if not parsed:
+            self._ui_queue.put(
+                (
+                    "status",
+                    "Unsupported URL (GitHub https or SSH required)",
+                    STATUS_WARN,
+                )
+            )
+            return
+
+        owner, repo = parsed
+        repo_url = normalize_repo_url(url, owner, repo)
+        ok, issues, err = self._fetch_labeled(owner, repo, label)
+
+        if not ok:
+            self._ui_queue.put(("status", err or "Connection failed", STATUS_WARN))
+            return
+
+        self._ui_queue.put(
+            (
+                "status",
+                f"Connected — {len(issues)} {label} issue(s)",
+                STATUS_LIVE,
+            )
+        )
+        for issue in issues:
+            issue.url = repo_url
+        self._ui_queue.put(("sync", issues))
+
+    def _refresh_labels(self, owner: str, repo: str) -> None:
+        """Offer the repo's own labels once per repo, so the target is real."""
+        slug = f"{owner}/{repo}"
+        if self._labels_for == slug:
+            return
+        ok, labels, _err = list_repo_labels(owner, repo)
+        if not ok:
+            return
+        self._labels_for = slug
+        self._ui_queue.put(("labels", labels))
+
+    def _fetch_labeled(
+        self, owner: str, repo: str, label: str
+    ) -> tuple[bool, list[IssueTicket], Optional[str]]:
+        ok, err = check_repo(owner, repo)
+        if not ok:
+            return False, [], err
+
+        self._refresh_labels(owner, repo)
+
+        ok, issues, err = list_labeled_issues(owner, repo, label)
+        if not ok:
+            return False, [], err
+
+        return (
+            True,
+            [
+                IssueTicket(id=issue.number, name=issue.title, body=issue.body, url="")
+                for issue in issues
+            ],
+            None,
+        )
+
+    def _drain_ui_queue(self) -> None:
+        while True:
+            try:
+                msg = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+
+            kind = msg[0]
+            if kind == "status":
+                _, text, color = msg
+                self._set_status(text, color)
+            elif kind == "labels":
+                self._set_label_items(msg[1])
+            elif kind == "sync":
+                self._sync_tickets(msg[1])
+
+    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+        tag = self._tag("conn_light")
+        if dpg.does_item_exist(tag):
+            dpg.configure_item(tag, fill=color, color=color)
+
+    def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
+        status = self._tag("status_text")
+        if dpg.does_item_exist(status):
+            dpg.set_value(status, text)
+            dpg.configure_item(status, color=color)
+        self._set_conn_light(color)
+
+    def _set_label_items(self, labels: list[str]) -> None:
+        tag = self._tag("label_combo")
+        if not dpg.does_item_exist(tag):
+            return
+        items = list(labels)
+        if self._label not in items:
+            items.insert(0, self._label)
+        dpg.configure_item(tag, items=items)
+        dpg.set_value(tag, self._label)
+
+    def _list_height(self) -> int:
+        return layout.well_height(min(self._max_depth, max(1, len(self._tickets))))
+
+    def _apply_layout(self) -> None:
+        scroll = self._tag("ticket_scroll")
+        if dpg.does_item_exist(scroll):
+            dpg.configure_item(
+                scroll,
+                width=scaled_size(layout.W_XL, self._zoom),
+                height=scaled_size(self._list_height(), self._zoom),
+                show=bool(self._tickets),
+            )
+
+    def _apply_zoom(self, zoom: float) -> None:
+        self._zoom = float(zoom)
+        self._layout.apply_zoom(self._zoom)
+        for scope in self._row_layouts.values():
+            scope.apply_zoom(self._zoom)
+        self._apply_layout()
+        for ticket in self._tickets.values():
+            self._label_ticket(ticket)
+
+    def _sync_tickets(self, issues: list[IssueTicket]) -> None:
+        """Replace the board with the latest labeled set; drop anything else."""
+        live_ids = {issue.id for issue in issues}
+        for ticket_id in list(self._tickets):
+            if ticket_id not in live_ids:
+                self._remove_ticket(ticket_id)
+        for issue in issues:
+            self._ensure_ticket_row(issue)
+        self._apply_layout()
+
+    def _ensure_ticket_row(self, ticket: IssueTicket) -> None:
+        row_tag = self._tag(f"ticket_row_{ticket.id}")
+        self._tickets[ticket.id] = ticket
+        if not dpg.does_item_exist(row_tag):
+            self._add_ticket_row(ticket)
+        self._paint_ticket(ticket)
+
+    def _add_ticket_row(self, ticket: IssueTicket) -> None:
+        parent = self._tag("ticket_scroll")
+        if not dpg.does_item_exist(parent):
+            return
+        scope = layout.LayoutScope()
+        layout.list_row(
+            parent,
+            self._tag(f"ticket_row_{ticket.id}"),
+            [
+                (
+                    "lamp",
+                    layout.LAMP,
+                    self._tag(f"ticket_lamp_{ticket.id}"),
+                    {
+                        "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
+                        "color": self._lamp_color(ticket.id),
+                        "tooltip": "amber: waiting · cyan: dispatched · grey: idle",
+                    },
+                ),
+                (
+                    "button",
+                    layout.FLEX,
+                    self._tag(f"ticket_btn_{ticket.id}"),
+                    {
+                        "label": "",
+                        "callback": self._on_ticket_pressed,
+                        "user_data": ticket.id,
+                    },
+                ),
+                (
+                    "combo",
+                    MODEL_W,
+                    self._tag(f"ticket_model_{ticket.id}"),
+                    {
+                        "items": list(MODEL_LEVELS),
+                        "default_value": DEFAULT_MODEL_LEVEL,
+                        "tooltip": "model",
+                    },
+                ),
+            ],
+            total=ROW_W,
+            scope=scope,
+        )
+        btn = self._tag(f"ticket_btn_{ticket.id}")
+        dpg.bind_item_theme(btn, _row_theme())
+        self._add_tip(btn, ticket.name)
+        self._row_layouts[ticket.id] = scope
+        if self._zoom != 1.0:
+            scope.apply_zoom(self._zoom)
+
+    def _lamp_color(self, ticket_id: int) -> tuple[int, int, int, int]:
+        if ticket_id in self._dispatched:
+            return SIGNAL
+        if ticket_id in self._tickets:
+            return STATUS_WARN
+        return MUTED
+
+    def _paint_ticket(self, ticket: IssueTicket) -> None:
+        self._label_ticket(ticket)
+        dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
+        if dpg.does_item_exist(dot):
+            color = self._lamp_color(ticket.id)
+            dpg.configure_item(dot, fill=color, color=color)
+        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
+
+    def _add_tip(self, tag: str, text: str) -> None:
+        if dpg.does_item_exist(f"{tag}::tip"):
+            return
+        with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
+            dpg.add_text(text, wrap=layout.W_XL, tag=f"{tag}::tip_text")
+
+    def _set_tip(self, tag: str, text: str) -> None:
+        tip_text = f"{tag}::tip_text"
+        if dpg.does_item_exist(tip_text):
+            dpg.set_value(tip_text, text)
+            return
+        if dpg.does_item_exist(tag):
+            self._add_tip(tag, text)
+
+    def _fit(self, text: str, item: str, width: float) -> str:
+        """``text`` shortened with an ellipsis so it fits ``width`` px in ``item``'s font."""
+        font = 0
+        cur = item
+        while cur and dpg.does_item_exist(cur):
+            try:
+                bound = dpg.get_item_font(cur)
+            except Exception:
+                bound = 0
+            if bound:
+                font = bound
+                break
+            cur = dpg.get_item_parent(cur)
+
+        def measure(value: str) -> float:
+            size = dpg.get_text_size(value, font=font) if font else dpg.get_text_size(value)
+            if not size or size[0] <= 0:
+                return len(value) * 9.0 * self._zoom
+            return float(size[0])
+
+        if measure(text) <= width:
+            return text
+        cut = text
+        while cut and measure(cut + ELLIPSIS) > width:
+            cut = cut[:-1]
+        return cut + ELLIPSIS
+
+    def _label_ticket(self, ticket: IssueTicket) -> None:
+        btn = self._tag(f"ticket_btn_{ticket.id}")
+        if not dpg.does_item_exist(btn):
+            return
+        pad = 2 * layout.FRAME_PADDING[0] + 4
+        label = self._fit(ticket.name, btn, (BTN_W - pad) * self._zoom)
+        dpg.configure_item(btn, label=label)
+
+    def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
+        _ = sender, app_data
+        issue_id = user_data
+        ticket = self._tickets.get(issue_id)
+        if ticket is None:
+            return
+
+        with self._state_lock:
+            fallback_url = self._current_repo_url
+            tracked_label = self._label
+        repo_url = ticket.url or fallback_url
+        parsed = parse_github_repo(repo_url)
+        owner = repo = ""
+        if parsed:
+            owner, repo = parsed
+            repo_url = normalize_repo_url(repo_url, owner, repo)
+
+        model = resolve_model(DEFAULT_MODEL_LEVEL)
+        model_tag = self._tag(f"ticket_model_{issue_id}")
+        if dpg.does_item_exist(model_tag):
+            model = resolve_model(dpg.get_value(model_tag) or "")
+
+        status = self._tag("status_text")
+        instructions = ticket.body or ticket.name
+        pictures = extract_issue_pictures(ticket.body)
+        issue = str(issue_id)
+        contract = {
+            "repo_url": repo_url,
+            "title": ticket.name,
+            "instructions": instructions,
+            "model": model,
+            "auto_pr": True,
+            "pictures": pictures,
+            "issue": issue,
+        }
+
+        if self._redis is None:
+            self._connect_redis()
+
+        if self._redis is None:
+            if dpg.does_item_exist(status):
+                self._set_status("Redis unavailable — could not dispatch", STATUS_WARN)
+            return
+
+        try:
+            order_ids = dispatch_to_connected_sinks(
+                self._redis, self._root_tag, contract
+            )
+            self._dispatched.add(issue_id)
+        except WorkUnrouted:
+            if dpg.does_item_exist(status):
+                self._set_status("no WORK sink", STATUS_WARN)
+            return
+        except ValueError as exc:
+            if dpg.does_item_exist(status):
+                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_WARN)
+            return
+        except redis.RedisError as exc:
+            if dpg.does_item_exist(status):
+                self._set_status(f"Redis publish failed: {exc}", STATUS_WARN)
+            self._redis = None
+            return
+
+        note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
+        if owner and repo:
+            ok, err = relabel_issue(
+                owner,
+                repo,
+                issue_id,
+                add=LABEL_IN_PROGRESS,
+                remove=tracked_label,
+            )
+            if not ok:
+                note = f"{note}; label update failed: {err}"
+        self._paint_ticket(ticket)
+        self._remove_ticket(issue_id)
+        self._apply_layout()
+        if dpg.does_item_exist(status):
+            self._set_status(note, SIGNAL)
+
+
+def build_ui(
+    parent: str,
+    *,
+    tag_prefix: str,
+    width: int = DEFAULT_WIDTH,
+    height: int = DEFAULT_HEIGHT,
+    parameters: Optional[Mapping[str, str]] = None,
+) -> None:
+    """Module-level builder for FeSpec / MegaDesk graph hosting."""
+    WorkDispatcher(parameters).build_ui(
+        parent,
+        tag_prefix=tag_prefix,
+        width=width,
+        height=height,
+    )
+
+
+def poll_remote(tag_prefix: str) -> None:
+    """POLL_REMOTE. Fetch labeled issues on the hosted node ``tag_prefix``."""
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return
+    node.poll_remote()
+
+
+def read_parameters(tag_prefix: str) -> dict[str, str]:
+    """Current parameter values of the instance hosted under ``tag_prefix``.
+
+    Reads the widgets rather than the instance's own fields, so what the graph
+    captures is what the operator can see. The repo URL is not a parameter;
+    it arrives on the GIT sink. List depth has no control on this node; the
+    saved ``MAX_DEPTH`` is what sized the list.
+    """
+    label_tag = f"{tag_prefix}::label_combo"
+    if not dpg.does_item_exist(label_tag):
+        return {}
+    label = (dpg.get_value(label_tag) or "").strip()
+    node = _LIVE.get(tag_prefix)
+    depth = node._max_depth if node is not None else DEFAULT_DEPTH
+    return {
+        PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
+        PARAM_MAX_DEPTH: str(depth),
+    }
+
+
+_PREVIEW_ROWS = {
+    "one": [IssueTicket(41, "queued-ticket", "Do the thing.", "")],
+    "many": [
+        IssueTicket(41, "queued-ticket", "Do the thing.", ""),
+        IssueTicket(50, "Write the docs", "Document the gate.", ""),
+        IssueTicket(88, "Stream the logs", "Tail the session file.", ""),
+    ],
+    "long": [
+        IssueTicket(
+            131,
+            "Rework the supervisor so every node restarts after a canvas reload",
+            "Keep the branch's own changes intact.",
+            "",
+        )
+    ],
+}
+
+
+def preview_fixtures(state: str) -> Optional[dict]:
+    """Fake data for ``scripts/node_preview.py``. ``None``: state does not apply."""
+    if state == "empty":
+        return {}
+    if state not in _PREVIEW_ROWS:
+        return None
+    rows = _PREVIEW_ROWS[state]
+
+    def feed(tag_prefix: str) -> None:
+        node = _LIVE.get(tag_prefix)
+        if node is None:
+            return
+        node._stop.set()
+        label = node._label
+        node._ui_queue.put(
+            ("status", f"Connected — {len(rows)} {label} issue(s)", STATUS_LIVE)
+        )
+        node._ui_queue.put(("sync", list(rows)))
+
+    depth = max(DEFAULT_DEPTH, len(rows))
+    return {"parameters": {PARAM_MAX_DEPTH: str(depth)}, "feed": feed}
+
+
+def main() -> None:
+    raise SystemExit(
+        "Work Dispatcher FE is graph-hosted. Drop it from the MegaDesk Catalog."
+    )
+
+
+if __name__ == "__main__":
+    main()

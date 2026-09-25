@@ -5,7 +5,8 @@ nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
 WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
-sink tells the source to publish on that sink's member id.
+sink tells the source to publish on that sink's member id. A WORK sink accepts
+every cabled source. Each cable is a source that can publish a contract there.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
 and uses that string as its repository. Sinks do not keep a URL field.
@@ -71,14 +72,17 @@ def pin_shape(kind: str):
 
 
 def pin_label_color(kind: str):
-    """Label color for a pin kind. WILDCARD reuses GATE; it is a trigger, not a new accent."""
-    from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD
+    """Label color for a pin kind.
+
+    WORK is its own accent. Git reuses SIGNAL. WILDCARD and POLL reuse GATE.
+    """
+    from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
     return {
         "signal": SIGNAL,
         "color": COLOR,
         "gate": GATE,
-        "work": SIGNAL,
+        "work": WORK,
         "git": SIGNAL,
         "wildcard": WILDCARD,
         "poll": WILDCARD,
@@ -259,7 +263,8 @@ def add_poll_pin(
     """Attach a POLL source (out) or sink (in).
 
     A sink may bind ``on_pulse``. The canvas calls that callable when a cabled
-    POLL source emits. WorkDispatcher binds this to poll the git remote.
+    POLL source emits. WorkDispatcher and AutoIntegrate bind this to poll the
+    git remote.
     """
     tag = _add_kind_pin(
         node_tag,
