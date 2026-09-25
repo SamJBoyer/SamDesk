@@ -27,9 +27,9 @@ GRID_PRIMARY = (42, 50, 70, 255)
 SIGNAL = (64, 220, 255, 255)
 COLOR = (232, 92, 196, 255)
 GATE = (255, 186, 72, 255)
-# WORK cables are purple so they read apart from cyan SIGNAL links.
+# WORK is the addressing accent: purple, so a WORK cable is not a cyan SIGNAL link.
+# Git reuses SIGNAL. WILDCARD and POLL reuse GATE; they are triggers, not new accents.
 WORK = (176, 96, 255, 255)
-# WILDCARD is a trigger cable. It reuses GATE so the chrome stays three accents.
 WILDCARD = GATE
 
 NODE_HOVER = (20, 22, 32, 255)
@@ -94,7 +94,7 @@ class NodeCostume:
     hover_color: tuple[int, int, int, int]
 
 
-# Dark / bright pairs in one hue. Full SIGNAL/COLOR/GATE stay off title bars.
+# Dark / bright pairs in one hue. Full SIGNAL/COLOR/GATE/WORK stay off title bars.
 _COSTUMES: dict[str, NodeCostume] = {
     "work_dispatcher": NodeCostume(
         "  WORKDISPATCHER",
