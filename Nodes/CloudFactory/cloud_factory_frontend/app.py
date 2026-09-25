@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    coerce_parameters,
     frame_pump,
+    layout,
     redis_connect,
     resolve_redis_url,
 )
@@ -46,25 +48,35 @@ FINISHED_RECENT = 12
 HASH_SCAN_COUNT = 100
 LAMP_BLINK_SEC = 0.45
 LAMP_PULSE_SEC = 1.1
-TICKET_H = 32
-HEADER_H = 20
-ABORT_H = 22
-LAMP = 16
+# Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
-LIST_PAD_X = 6
-ROW_PAD_X = 4
-ROW_PAD_Y = 2
-LAMP_GAP = 4
-LAMP_SLACK = 6
 DEFAULT_SLOTS = 2
-DEFAULT_WIDTH = 440
-DEFAULT_HEIGHT = HEADER_H + DEFAULT_SLOTS * TICKET_H + ABORT_H + PAD * 3
+# Graph parameter; declared in parameters.yaml. The queue grows up to this
+# many rows, then scrolls. Default matches the two-slot board.
+PARAM_MAX_DEPTH = "MAX_DEPTH"
+DEFAULT_DEPTH = DEFAULT_SLOTS
+MAX_DEPTH_LIMIT = 20
+# Two equal wells, the gap between them, and the node's own padding.
+COL_W = layout.W_M
+BOARD_W = COL_W * 2 + layout.ITEM_SPACING[0]
+DEFAULT_WIDTH = BOARD_W + 2 * layout.NODE_PADDING[0]
+# Column stack only. CloudRemote adds its machine row on top of this.
+BOARD_HEIGHT = (
+    layout.ROW_H
+    + layout.well_height(DEFAULT_SLOTS)
+    + layout.ROW_H
+    + 2 * layout.ITEM_SPACING[1]
+    + 2 * layout.NODE_PADDING[1]
+)
+# Depth row sits above the columns.
+DEFAULT_HEIGHT = BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
 COLOR_OK = STATUS_LIVE
 COLOR_ERR = STATUS_WARN
 COLOR_DIM = MUTED
 COLOR_BLUE = SIGNAL
 COLOR_BLUE_DIM = STATUS_OFF
+ELLIPSIS = "…"
 
 LAMP_ERROR = True
 LAMP_STARTING = "starting"
@@ -73,22 +85,32 @@ LAMP_OK = False
 _LIVE: dict[str, "CloudFactoryFE"] = {}
 
 
-def _fit_title(title: str, max_chars: int) -> str:
-    text = (title or "").strip() or "untitled"
-    limit = max(8, int(max_chars))
-    if len(text) <= limit:
-        return text
-    return text[: limit - 1] + "…"
+def _clamp_depth(value: object) -> int:
+    try:
+        depth = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_DEPTH
+    return max(1, min(MAX_DEPTH_LIMIT, depth))
 
 
 def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
+    """Hover text. ``text_tag`` stays stable so a later poll can replace it."""
+    if text_tag and dpg.does_item_exist(text_tag):
+        dpg.set_value(text_tag, text)
+        return
+    tip = f"{parent}::tip"
+    if dpg.does_item_exist(tip):
+        kids = dpg.get_item_children(tip, 1) or []
+        if kids:
+            dpg.set_value(kids[0], text)
+        return
     if not dpg.does_item_exist(parent):
         return
-    with dpg.tooltip(parent):
+    with dpg.tooltip(parent=parent, tag=tip):
         if text_tag:
-            dpg.add_text(text, wrap=240, tag=text_tag)
+            dpg.add_text(text, wrap=layout.W_XL, tag=text_tag)
         else:
-            dpg.add_text(text, wrap=240)
+            dpg.add_text(text, wrap=layout.W_XL)
 
 
 def _lamp_tip(kind: str, status: str) -> str:
@@ -121,7 +143,7 @@ class LiveRow:
 class CloudFactoryFE:
     """Two-column factory board: queued work, running agents, abort."""
 
-    def __init__(self) -> None:
+    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
         self._content_parent = ""
@@ -133,20 +155,28 @@ class CloudFactoryFE:
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
         self._live: list[LiveRow] = []
+        # CloudRemote builds this board with no parameters and keeps the
+        # fixed two-slot wells. A mapping, even an empty one, opts into depth.
+        self._depth_enabled = parameters is not None
+        values = coerce_parameters(parameters)
+        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH) or DEFAULT_DEPTH)
         self._selected_queue = ""
         self._selected_live = ""
-        self._col_w = 176
-        self._title_w = 140
-        self._list_h = DEFAULT_SLOTS * TICKET_H
+        self._col_w = COL_W
+        self._title_w = layout.fit_width(
+            layout.LAMP, total=layout.well_inner_width(COL_W)
+        )
+        self._list_h = layout.well_height(DEFAULT_SLOTS)
         self._width = DEFAULT_WIDTH
         self._height = DEFAULT_HEIGHT
         self._zoom = 1.0
+        self._layout = layout.LayoutScope()
         self._style_zoom: list[tuple[object, float, float | None]] = []
-        self._lamp = LAMP
+        self._lamp = layout.LAMP
         self._pad = PAD
-        self._ticket_h = TICKET_H
-        self._abort_h = ABORT_H
-        self._inner_h = max(1, TICKET_H - 12)
+        self._ticket_h = layout.ROW_H
+        self._abort_h = layout.ROW_H
+        self._inner_h = layout.ROW_H
         self.wire = wire
         self._side_lamp = False
 
@@ -156,11 +186,6 @@ class CloudFactoryFE:
     def _px(self, base: float) -> int:
         """Design pixels at the current graph zoom. Never floors above 1."""
         return scaled_size(base, self._zoom)
-
-    def _dot_radius(self, box: int) -> float:
-        radius = float(self._px(6))
-        limit = max(1.0, (float(box) / 2.0) - 1.0)
-        return max(1.0, min(radius, limit))
 
     def _zoom_style(self, target, x, y=None):
         if y is None:
@@ -215,36 +240,56 @@ class CloudFactoryFE:
     ) -> None:
         self._root_tag = tag_prefix
         self._content_parent = parent
+        bus = current_graph()
+        if bus is not None:
+            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
         self._measure(width, height)
         self._ensure_theme()
 
-        with dpg.group(parent=parent, tag=self._tag("board")):
-            self._build_top()
-            with dpg.group(horizontal=True):
-                if self._side_lamp:
-                    self._build_node_lamp()
-                self._build_column(
-                    kind="queue",
-                    heading="queued",
-                    list_tag="queue_list",
-                    button_tag="reject_btn",
-                    button_tip="remove queued order",
-                    callback=self._on_remove_queued,
-                )
-                self._build_column(
-                    kind="live",
-                    heading="running",
-                    list_tag="live_list",
-                    button_tag="abort_btn",
-                    button_tip="abort cloud agent",
-                    callback=self._on_abort_live,
-                )
+        host = parent
+        try:
+            native = dpg.get_item_type(parent) == "mvAppItemType::mvNode"
+        except Exception:
+            native = False
+        if native:
+            host = dpg.add_node_attribute(
+                parent=parent,
+                attribute_type=dpg.mvNode_Attr_Static,
+                tag=self._tag("body"),
+            )
+        with self._layout:
+            with dpg.group(parent=host, tag=self._tag("board")) as board:
+                dpg.bind_item_theme(board, layout.node_body_theme())
+                self._build_top()
+                with layout.row(board, self._tag("columns")):
+                    if self._side_lamp:
+                        self._build_node_lamp()
+                    self._build_column(
+                        kind="queue",
+                        heading="queued",
+                        list_tag="queue_list",
+                        button_tag="reject_btn",
+                        button_tip="remove queued order",
+                        callback=self._on_remove_queued,
+                    )
+                    self._build_column(
+                        kind="live",
+                        heading="running",
+                        list_tag="live_list",
+                        button_tag="abort_btn",
+                        button_tip="abort cloud agent",
+                        callback=self._on_abort_live,
+                    )
 
         pin = add_work_pin(tag_prefix, role="in", node=self._pin_node())
-        siblings = dpg.get_item_children(tag_prefix, slot=1) or []
-        if siblings and siblings[0] != pin:
-            dpg.move_item(pin, parent=tag_prefix, before=siblings[0])
+        if native and dpg.does_item_exist(self._tag("body")):
+            dpg.move_item(pin, parent=tag_prefix, before=self._tag("body"))
+        else:
+            siblings = dpg.get_item_children(tag_prefix, slot=1) or []
+            if siblings and siblings[0] != pin:
+                dpg.move_item(pin, parent=tag_prefix, before=siblings[0])
         dpg.set_item_user_data(parent, self._attach())
+        self._apply_depth()
         self._poll(force=True)
         if not self._frame_registered:
             frame_pump.register(self._on_frame)
@@ -261,21 +306,45 @@ class CloudFactoryFE:
         return 0
 
     def _build_top(self) -> None:
-        return
+        if not self._depth_enabled:
+            return
+        parent = self._tag("board")
+        if not dpg.does_item_exist(parent):
+            parent = self._content_parent
+        layout.list_row(
+            parent,
+            self._tag("depth_row"),
+            [
+                (
+                    "int",
+                    layout.FLEX,
+                    self._tag("max_depth"),
+                    {
+                        "default_value": self._max_depth,
+                        "min_value": 1,
+                        "max_value": MAX_DEPTH_LIMIT,
+                        "min_clamped": True,
+                        "max_clamped": True,
+                        "callback": self._on_depth_changed,
+                        "tooltip": "rows the queue shows before it scrolls",
+                    },
+                ),
+            ],
+            total=BOARD_W,
+            scope=self._layout,
+        )
+        if dpg.does_item_exist(self._tag("depth_row")):
+            dpg.bind_item_theme(self._tag("depth_row"), layout.node_body_theme())
 
     def _build_node_lamp(self) -> None:
-        with dpg.group(tag=self._tag("error_lamp_hit")):
-            with dpg.drawlist(
-                width=self._lamp, height=self._lamp, tag=self._tag("error_lamp_dl")
-            ):
-                dpg.draw_circle(
-                    (self._lamp / 2, self._lamp / 2),
-                    self._dot_radius(self._lamp),
-                    fill=COLOR_DIM,
-                    color=COLOR_DIM,
-                    tag=self._tag("error_lamp"),
-                )
-        _tooltip(self._tag("error_lamp_hit"), self._lamp_caption())
+        layout.lamp(
+            dpg.last_container(),
+            self._tag("error_lamp_dl"),
+            self._tag("error_lamp"),
+            COLOR_DIM,
+            tooltip=self._lamp_caption(),
+            scope=self._layout,
+        )
 
     def _build_column(
         self,
@@ -287,175 +356,136 @@ class CloudFactoryFE:
         button_tip: str,
         callback,
     ) -> None:
-        with dpg.group(tag=self._tag(f"{kind}_col")):
+        col = self._tag(f"{kind}_col")
+        with dpg.group(tag=col):
             dpg.add_text(heading, color=COLOR_DIM, tag=self._tag(f"{kind}_heading"))
             _tooltip(
                 self._tag(f"{kind}_heading"),
                 heading,
                 text_tag=self._tag(f"{kind}_heading_tip"),
             )
-            dpg.add_child_window(
-                tag=self._tag(list_tag),
-                width=self._col_w,
-                height=self._list_h,
-                border=True,
-                no_scrollbar=False,
+            well = layout.list_well(
+                col,
+                self._tag(list_tag),
+                DEFAULT_SLOTS,
+                width=COL_W,
+                scope=self._layout,
             )
-            dpg.bind_item_theme(self._tag(list_tag), self._tag("board_theme"))
-            dpg.add_button(
-                label="abort",
-                width=self._col_w,
-                height=self._abort_h,
-                tag=self._tag(button_tag),
-                callback=callback,
-            )
-            dpg.bind_item_theme(self._tag(button_tag), self._tag("board_theme"))
+            dpg.bind_item_theme(well, layout.node_body_theme())
             _tooltip(
                 self._tag(list_tag),
                 heading,
                 text_tag=self._tag(f"{kind}_list_tip"),
             )
-            _tooltip(self._tag(button_tag), button_tip)
+            layout.button(
+                col,
+                self._tag(button_tag),
+                "abort",
+                COL_W,
+                tooltip=button_tip,
+                callback=callback,
+                scope=self._layout,
+            )
 
     def _ensure_theme(self) -> None:
+        """Color-only themes. Spacing comes from ``node_body_theme``."""
         theme = self._tag("board_theme")
-        if dpg.does_item_exist(theme):
-            return
-        with dpg.theme(tag=theme):
-            with dpg.theme_component(dpg.mvButton):
-                dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
-                dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
-                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
-                self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
-            with dpg.theme_component(dpg.mvChildWindow):
-                dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
-                dpg.add_theme_color(dpg.mvThemeCol_Border, FRAME)
-                self._zoom_style(dpg.mvStyleVar_WindowPadding, LIST_PAD_X, 4)
-                self._zoom_style(dpg.mvStyleVar_ItemSpacing, 4, 4)
-                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
-                self._zoom_style(dpg.mvStyleVar_ChildRounding, 4)
+        if not dpg.does_item_exist(theme):
+            with dpg.theme(tag=theme):
+                with dpg.theme_component(dpg.mvButton):
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, BUTTON)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+                with dpg.theme_component(dpg.mvChildWindow):
+                    dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
+                    dpg.add_theme_color(dpg.mvThemeCol_Border, FRAME)
         row_theme = self._tag("row_theme")
         if not dpg.does_item_exist(row_theme):
             with dpg.theme(tag=row_theme):
-                with dpg.theme_component(dpg.mvChildWindow):
-                    dpg.add_theme_color(dpg.mvThemeCol_ChildBg, NODE_BG)
-                    self._zoom_style(dpg.mvStyleVar_WindowPadding, ROW_PAD_X, ROW_PAD_Y)
-                    self._zoom_style(dpg.mvStyleVar_ItemSpacing, LAMP_GAP, 2)
-                    self._zoom_style(dpg.mvStyleVar_ChildRounding, 4)
-                    dpg.add_theme_style(dpg.mvStyleVar_ChildBorderSize, 0)
-                    dpg.add_theme_style(dpg.mvStyleVar_ScrollbarSize, 0)
+                with dpg.theme_component(dpg.mvButton):
+                    dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+                with dpg.theme_component(dpg.mvButton, enabled_state=False):
+                    dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+                    dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
+                    dpg.add_theme_color(dpg.mvThemeCol_Button, FRAME)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
+                    dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
         selected = self._tag("ticket_selected")
         if dpg.does_item_exist(selected):
             return
         with dpg.theme(tag=selected):
             with dpg.theme_component(dpg.mvButton):
+                dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
                 dpg.add_theme_color(dpg.mvThemeCol_Button, (28, 48, 72, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (36, 70, 96, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
                 dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
-                self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
-                self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
 
     def _measure(self, width: int, height: int) -> None:
-        """Fit columns, tickets, and buttons inside the scaled content box.
-
-        Width, row height, lamps, and padding follow the graph zoom so the
-        two columns and the abort buttons stay inside the node.
-        """
+        """Remember the host box for subclasses. Columns stay on width tokens."""
         self._width = max(int(width), 1)
         self._height = max(int(height), 1)
-        self._lamp = self._px(LAMP)
+        self._lamp = self._px(layout.LAMP)
         self._pad = self._px(PAD)
-        self._ticket_h = self._px(TICKET_H)
-        self._abort_h = self._px(ABORT_H)
-        self._inner_h = max(1, self._ticket_h - self._px(12))
-        # PAD matches the node theme's horizontal item spacing. A side lamp
-        # shares one row with both columns, so that row has two gaps.
-        gap = self._pad
-        gutter = self._lamp + gap * 2 if self._side_lamp else gap
-        cols = max(self._width - gutter, 2)
-        self._col_w = max(1, cols // 2)
-        self._title_w = max(
-            1,
-            self._col_w
-            - self._lamp
-            - self._px(LIST_PAD_X) * 2
-            - self._px(ROW_PAD_X) * 2
-            - self._px(LAMP_GAP)
-            - self._px(LAMP_SLACK),
-        )
-        self._list_h = max(
-            1,
-            self._height
-            - self._px(HEADER_H)
-            - self._abort_h
-            - self._pad * 2
-            - self._top_reserve(),
-        )
+        self._ticket_h = layout.fitted_row_height(self._zoom)
+        self._abort_h = self._ticket_h
+        self._inner_h = self._ticket_h
+        self._col_w = scaled_size(COL_W, self._zoom)
+        self._title_w = layout.fitted_flex_width((layout.LAMP,), COL_W, self._zoom)
+        self._list_h = layout.fitted_well_height(DEFAULT_SLOTS, self._zoom)
 
     def _apply_sizes(self) -> None:
-        for suffix in ("queue_list", "live_list"):
-            tag = self._tag(suffix)
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, width=self._col_w, height=self._list_h)
-        for suffix in ("reject_btn", "abort_btn"):
-            tag = self._tag(suffix)
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, width=self._col_w, height=self._abort_h)
         self._size_node_lamp()
-        for row in self._orders:
-            self._size_ticket("queue", row.order_id)
-        for row in self._live:
-            self._size_ticket("live", row.agent_id)
 
     def _size_node_lamp(self) -> None:
         drawlist = self._tag("error_lamp_dl")
         lamp = self._tag("error_lamp")
+        box_w = scaled_size(layout.LAMP, self._zoom)
+        box_h = layout.fitted_row_height(self._zoom)
         if dpg.does_item_exist(drawlist):
-            dpg.configure_item(drawlist, width=self._lamp, height=self._lamp)
+            dpg.configure_item(drawlist, width=box_w, height=box_h)
         if dpg.does_item_exist(lamp):
             dpg.configure_item(
                 lamp,
-                center=(self._lamp / 2, self._lamp / 2),
-                radius=self._dot_radius(self._lamp),
+                center=(box_w / 2.0, box_h / 2.0),
+                radius=max(1.0, layout.LAMP_RADIUS * self._zoom),
             )
 
-    def _size_ticket(self, kind: str, key: str) -> None:
-        row = self._tag(f"{kind}_row_{key}")
-        title = self._tag(f"{kind}_title_{key}")
-        lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
-        lamp = self._tag(f"{kind}_lamp_{key}")
-        if dpg.does_item_exist(row):
-            dpg.configure_item(row, width=-1, height=self._ticket_h)
-        if dpg.does_item_exist(title):
-            dpg.configure_item(title, width=self._title_w, height=self._inner_h)
-        if dpg.does_item_exist(lamp_dl):
-            dpg.configure_item(lamp_dl, width=self._lamp, height=self._inner_h)
-        if dpg.does_item_exist(lamp):
-            dpg.configure_item(
-                lamp,
-                center=(self._lamp / 2, self._inner_h / 2),
-                radius=self._dot_radius(min(self._lamp, self._inner_h)),
-            )
+    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
+        return self._layout.zoomable_items()
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         content = self._content_parent
-        if not content or not dpg.does_item_exist(content):
-            return
-        cfg = dpg.get_item_configuration(content)
-        self._measure(int(cfg.get("width") or self._width), int(cfg.get("height") or self._height))
+        if content and dpg.does_item_exist(content):
+            try:
+                native = dpg.get_item_type(content) == "mvAppItemType::mvNode"
+            except Exception:
+                native = False
+            if not native:
+                cfg = dpg.get_item_configuration(content)
+                self._measure(
+                    int(cfg.get("width") or self._width),
+                    int(cfg.get("height") or self._height),
+                )
+        self._layout.apply_zoom(self._zoom)
         self._apply_style_zoom()
         self._apply_sizes()
+        self._apply_depth()
+        self._sync_empty("queue", bool(self._orders))
+        self._sync_empty("live", bool(self._live))
         self._paint_tickets()
 
     def _attach(self):
         bus = current_graph()
         key = self._root_tag
         if bus is not None:
-            bus.attach(key, apply_zoom=self._apply_zoom)
+            bus.attach(
+                key,
+                apply_zoom=self._apply_zoom,
+                zoomable=self.zoomable_items(),
+            )
 
         def close() -> None:
             self.shutdown()
@@ -541,6 +571,51 @@ class CloudFactoryFE:
         self._poll(force=True)
         return True
 
+    def _shown_slots(self) -> int:
+        """Rows both wells show. The queue grows up to MAX_DEPTH, then scrolls.
+
+        The running column uses the same height so the abort buttons stay
+        aligned. Fewer rows than the two-slot board do not shrink it, unless
+        MAX_DEPTH itself is set lower.
+        """
+        if not self._depth_enabled:
+            return DEFAULT_SLOTS
+        occupied = max(len(self._orders), len(self._live))
+        floor = 1 if self._max_depth < DEFAULT_SLOTS else DEFAULT_SLOTS
+        return min(self._max_depth, max(floor, occupied))
+
+    def _apply_depth(self) -> None:
+        if not self._depth_enabled:
+            return
+        slots = self._shown_slots()
+        # list_well recorded two rows. A later apply_zoom fits that count
+        # unless the scope is told how many rows are showing now.
+        self._remember_well_rows(slots)
+        height = layout.fitted_well_height(slots, self._zoom)
+        for suffix in ("queue_list", "live_list"):
+            tag = self._tag(suffix)
+            if dpg.does_item_exist(tag):
+                dpg.configure_item(tag, height=height)
+
+    def _remember_well_rows(self, slots: int) -> None:
+        targets = {self._tag("queue_list"), self._tag("live_list")}
+        self._layout._wells = [
+            (tag, outer, slots if tag in targets else rows, row_h)
+            for tag, outer, rows, row_h in self._layout._wells
+        ]
+
+    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
+        _ = user_data
+        depth = _clamp_depth(
+            app_data if app_data is not None else dpg.get_value(sender)
+        )
+        self._max_depth = depth
+        if dpg.does_item_exist(sender):
+            dpg.set_value(sender, depth)
+        self._apply_depth()
+        self._sync_empty("queue", bool(self._orders))
+        self._sync_empty("live", bool(self._live))
+
     def _on_remove_queued(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
         self.remove_queued_order(self._selected_queue)
@@ -562,25 +637,19 @@ class CloudFactoryFE:
 
     def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         runs: dict[str, dict[str, str]] = {}
-        try:
-            for key in client.scan_iter(
-                match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
-            ):
-                try:
-                    agent_id = self.wire.agent_id_from_key(key)
-                    parsed = self.wire.parse_cloudrun(client.hgetall(key))
-                except ValueError:
-                    continue
-                runs[agent_id] = parsed
-        except RedisError:
-            return {}
+        for key in client.scan_iter(
+            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
+        ):
+            try:
+                agent_id = self.wire.agent_id_from_key(key)
+                parsed = self.wire.parse_cloudrun(client.hgetall(key))
+            except ValueError:
+                continue
+            runs[agent_id] = parsed
         return runs
 
     def _finished_by_order(self, client: redis.Redis) -> dict[str, dict[str, str]]:
-        try:
-            entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
-        except RedisError:
-            return {}
+        entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
         by_order: dict[str, dict[str, str]] = {}
         for _entry_id, fields in entries:
             try:
@@ -598,10 +667,7 @@ class CloudFactoryFE:
         handed_off: set[str],
     ) -> list[OrderRow]:
         sink_id = member_id_from_node(self._root_tag)
-        try:
-            hashes = work_wire.list_work(client, sink_id=sink_id)
-        except RedisError:
-            return []
+        hashes = work_wire.list_work(client, sink_id=sink_id)
         if sink_id:
             extras = [
                 fields
@@ -724,7 +790,7 @@ class CloudFactoryFE:
             self._redis = None
             self._has_error = True
             self._link_down = True
-            self._starting = False
+            self._starting = any(not row.status for row in self._orders)
 
         self._refresh_widgets()
 
@@ -797,6 +863,7 @@ class CloudFactoryFE:
             )
 
     def _refresh_widgets(self) -> None:
+        self._apply_depth()
         self._sync_column(
             "queue",
             [row.order_id for row in self._orders],
@@ -823,96 +890,173 @@ class CloudFactoryFE:
             return
         wanted = set(keys)
         children = list(dpg.get_item_children(parent, slot=1) or [])
+        prefix = f"{self._root_tag}::{kind}_row_"
         for child in children:
             alias = str(dpg.get_item_alias(child) or "")
-            prefix = f"{self._root_tag}::{kind}_row_"
-            key = alias[len(prefix) :] if alias.startswith(prefix) else ""
+            if not alias.startswith(prefix):
+                continue
+            key = alias[len(prefix) :]
             if key not in wanted:
                 dpg.delete_item(child)
         for key, title, status in rows:
             self._ensure_ticket(kind, key, title, status)
+        self._sync_empty(kind, bool(keys))
+
+    def _well_inner(self) -> tuple[int, int]:
+        pad_x = int(snap_style(layout.FRAME_PADDING[0] * self._zoom, layout.FRAME_PADDING[0]))
+        pad_y = int(snap_style(layout.FRAME_PADDING[1] * self._zoom, layout.FRAME_PADDING[1]))
+        return (
+            max(1, scaled_size(COL_W, self._zoom) - 2 * pad_x),
+            max(1, layout.fitted_well_height(self._shown_slots(), self._zoom) - 2 * pad_y),
+        )
+
+    def _sync_empty(self, kind: str, occupied: bool) -> None:
+        """Fill an empty well. Child windows publish no screen rect, so the
+        gap between the heading and the abort button would read as unused space.
+        """
+        tag = self._tag(f"{kind}_empty")
+        if occupied:
+            if dpg.does_item_exist(tag):
+                dpg.delete_item(tag)
+            return
+        well = self._tag("queue_list" if kind == "queue" else "live_list")
+        if not dpg.does_item_exist(well):
+            return
+        width, height = self._well_inner()
+        if dpg.does_item_exist(tag):
+            dpg.configure_item(tag, width=width, height=height)
+            return
+        dpg.add_drawlist(parent=well, tag=tag, width=width, height=height)
+
+    def _title_tip(self, kind: str, title: str, status: str) -> str:
+        name = (title or "").strip() or "untitled"
+        return f"{name}\n{_lamp_tip(kind, status)}"
+
+    def _fit(self, text: str, item: str, width: float) -> str:
+        """``text`` shortened with an ellipsis so it fits ``width`` px."""
+        font = 0
+        cur = item
+        while cur and dpg.does_item_exist(cur):
+            try:
+                bound = dpg.get_item_font(cur)
+            except Exception:
+                bound = 0
+            if bound:
+                font = bound
+                break
+            cur = dpg.get_item_parent(cur)
+
+        def measure(value: str) -> float:
+            size = dpg.get_text_size(value, font=font) if font else dpg.get_text_size(value)
+            if not size or size[0] <= 0:
+                return len(value) * 9.0 * self._zoom
+            return float(size[0])
+
+        if measure(text) <= width:
+            return text
+        cut = text
+        while cut and measure(cut + ELLIPSIS) > width:
+            cut = cut[:-1]
+        return (cut + ELLIPSIS) if cut else ELLIPSIS
+
+    def _label_ticket(self, kind: str, key: str, title: str) -> None:
+        btn = self._tag(f"{kind}_title_{key}")
+        if not dpg.does_item_exist(btn):
+            return
+        name = (title or "").strip() or "untitled"
+        cfg = dpg.get_item_configuration(btn)
+        # Configured width tracks zoom immediately. The screen rect lags a frame
+        # and would clip a title that still fits.
+        width = float(cfg.get("width") or self._title_w)
+        pad = 2 * layout.FRAME_PADDING[0] * self._zoom + 4
+        dpg.configure_item(btn, label=self._fit(name, btn, max(8.0, width - pad)))
+        dpg.set_item_user_data(btn, (kind, key))
 
     def _ensure_ticket(self, kind: str, key: str, title: str, status: str) -> None:
         parent = self._tag("queue_list" if kind == "queue" else "live_list")
         row_tag = self._tag(f"{kind}_row_{key}")
         title_tag = self._tag(f"{kind}_title_{key}")
-        lamp_tag = self._tag(f"{kind}_lamp_{key}")
         lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
-        label = _fit_title(title, max(8, self._title_w // 7))
         tip = _lamp_tip(kind, status)
         tip_tag = self._tag(f"{kind}_lamp_tip_{key}")
+        title_tip = self._tag(f"{kind}_title_tip_{key}")
         if dpg.does_item_exist(row_tag):
-            if dpg.does_item_exist(title_tag):
-                dpg.configure_item(title_tag, label=label)
-                dpg.set_item_user_data(title_tag, (kind, key))
-            if dpg.does_item_exist(tip_tag):
-                dpg.set_value(tip_tag, tip)
+            self._label_ticket(kind, key, title)
+            _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+            _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
+            self._sync_empty(kind, True)
             return
-        with dpg.child_window(
-            parent=parent,
-            tag=row_tag,
-            width=-1,
-            height=self._ticket_h,
-            border=False,
-            no_scrollbar=True,
-            no_scroll_with_mouse=True,
-        ):
-            dpg.bind_item_theme(row_tag, self._tag("row_theme"))
-            with dpg.group(horizontal=True):
-                lamp_hit = self._tag(f"{kind}_lamp_hit_{key}")
-                with dpg.group(tag=lamp_hit):
-                    with dpg.drawlist(width=self._lamp, height=self._inner_h, tag=lamp_dl):
-                        dpg.draw_circle(
-                            (self._lamp / 2, self._inner_h / 2),
-                            self._dot_radius(min(self._lamp, self._inner_h)),
-                            fill=COLOR_DIM,
-                            color=COLOR_DIM,
-                            tag=lamp_tag,
-                        )
-                dpg.add_button(
-                    label=label,
-                    width=self._title_w,
-                    height=self._inner_h,
-                    tag=title_tag,
-                    user_data=(kind, key),
-                    callback=self._on_ticket_pressed,
-                )
-                dpg.bind_item_theme(title_tag, self._tag("board_theme"))
-            _tooltip(title_tag, title.strip() or "untitled")
-            if dpg.does_item_exist(lamp_hit):
-                with dpg.tooltip(lamp_hit):
-                    dpg.add_text(tip, wrap=240, tag=tip_tag)
+        if not dpg.does_item_exist(parent):
+            return
+        layout.list_row(
+            parent,
+            row_tag,
+            [
+                (
+                    "lamp",
+                    layout.LAMP,
+                    lamp_dl,
+                    {
+                        "dot": self._tag(f"{kind}_lamp_{key}"),
+                        "color": COLOR_DIM,
+                        "tooltip": "cyan: live · amber: failed · grey: idle",
+                    },
+                ),
+                (
+                    "button",
+                    layout.FLEX,
+                    title_tag,
+                    {
+                        "label": "",
+                        "callback": self._on_ticket_pressed,
+                        "user_data": (kind, key),
+                        "tooltip": self._title_tip(kind, title, status),
+                    },
+                ),
+            ],
+            scope=self._layout,
+        )
+        dpg.bind_item_theme(title_tag, self._tag("row_theme"))
+        if self._zoom != 1.0:
+            # Scales the new row. That same pass fits every recorded well,
+            # so the depth height has to be put back afterwards.
+            self._layout.apply_zoom(self._zoom)
+            self._apply_depth()
+        self._label_ticket(kind, key, title)
+        _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+        _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
+        self._sync_empty(kind, True)
 
     def _paint_tickets(self) -> None:
         for row in self._orders:
-            title = self._tag(f"queue_title_{row.order_id}")
-            if dpg.does_item_exist(title):
-                dpg.configure_item(
-                    title, label=_fit_title(row.title, max(8, self._title_w // 7))
-                )
-            self._size_ticket("queue", row.order_id)
+            self._label_ticket("queue", row.order_id, row.title)
+            _tooltip(
+                self._tag(f"queue_title_{row.order_id}"),
+                self._title_tip("queue", row.title, row.status),
+                text_tag=self._tag(f"queue_title_tip_{row.order_id}"),
+            )
         for row in self._live:
-            title = self._tag(f"live_title_{row.agent_id}")
-            if dpg.does_item_exist(title):
-                dpg.configure_item(
-                    title, label=_fit_title(row.title, max(8, self._title_w // 7))
-                )
-            self._size_ticket("live", row.agent_id)
+            self._label_ticket("live", row.agent_id, row.title)
+            _tooltip(
+                self._tag(f"live_title_{row.agent_id}"),
+                self._title_tip("live", row.title, row.status),
+                text_tag=self._tag(f"live_title_tip_{row.agent_id}"),
+            )
 
     def _paint_selection(self) -> None:
         selected = self._tag("ticket_selected")
-        board = self._tag("board_theme")
+        idle = self._tag("row_theme")
         for row in self._orders:
             tag = self._tag(f"queue_title_{row.order_id}")
             if dpg.does_item_exist(tag):
                 dpg.bind_item_theme(
-                    tag, selected if row.order_id == self._selected_queue else board
+                    tag, selected if row.order_id == self._selected_queue else idle
                 )
         for row in self._live:
             tag = self._tag(f"live_title_{row.agent_id}")
             if dpg.does_item_exist(tag):
                 dpg.bind_item_theme(
-                    tag, selected if row.agent_id == self._selected_live else board
+                    tag, selected if row.agent_id == self._selected_live else idle
                 )
 
 
@@ -950,11 +1094,74 @@ def build_ui(
     tag_prefix: str,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
+    parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Module-level builder for FeSpec / MegaDesk canvas hosting."""
-    CloudFactoryFE().build_ui(
+    CloudFactoryFE({} if parameters is None else parameters).build_ui(
         parent, tag_prefix=tag_prefix, width=width, height=height
     )
+
+
+def bind_build(parameters: Optional[Mapping[str, str]] = None):
+    """FeSpec ``build`` closed over the parameters a graph saved for this member.
+
+    Defined here so the wrapper's module is this app, which is where
+    ``preview_fixtures`` lives.
+    """
+    values = {} if parameters is None else parameters
+
+    def build(parent: str, **kwargs: object) -> None:
+        build_ui(parent, parameters=values, **kwargs)
+
+    return build
+
+
+def read_parameters(tag_prefix: str) -> dict[str, str]:
+    """Current MAX_DEPTH of the instance hosted under ``tag_prefix``."""
+    depth_tag = f"{tag_prefix}::max_depth"
+    if not dpg.does_item_exist(depth_tag):
+        return {}
+    return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
+
+
+def preview_fixtures(state: str):
+    """Fake rows for ``scripts/node_preview.py``. ``None``: state does not apply."""
+    queued = {
+        "one": [OrderRow("ord-1", "Document the pump", "")],
+        "many": [
+            OrderRow("ord-1", "Document the pump", ""),
+            OrderRow("ord-2", "Fix the intake", STATUS_STARTUP_ERROR),
+        ],
+        "long": [
+            OrderRow(
+                "ord-long",
+                "Rework the supervisor so every node restarts after a canvas reload",
+                "",
+            )
+        ],
+    }
+    running = {
+        "one": [],
+        "many": [LiveRow("bc-1", "ord-9", "Stream the logs", wire.STATUS_RUNNING)],
+        "long": [],
+    }
+    if state not in queued:
+        return None
+
+    def feed(tag_prefix: str) -> None:
+        node = _LIVE.get(tag_prefix)
+        if node is None:
+            return
+        node._orders = list(queued[state])
+        node._live = list(running[state])
+        node._link_down = False
+        node._has_error = False
+        node._poll = lambda force=False: None
+        node._selected_queue = node._orders[0].order_id if node._orders else ""
+        node._selected_live = node._live[0].agent_id if node._live else ""
+        node._refresh_widgets()
+
+    return {"feed": feed}
 
 
 def main() -> None:

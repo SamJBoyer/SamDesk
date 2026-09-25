@@ -19,8 +19,8 @@ def get_fe_spec() -> FeSpec | None:
         name="oscillator",
         description="Oscillator. Signal and gate out.",
         icon=None,
-        default_width=240,
-        default_height=220,
+        default_width=236,
+        default_height=246,
         build=build_ui,
         native_graph=True,
     )

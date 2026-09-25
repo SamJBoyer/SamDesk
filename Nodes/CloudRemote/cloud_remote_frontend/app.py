@@ -6,26 +6,18 @@ from typing import Optional
 
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
+    BOARD_HEIGHT as _BOARD_HEIGHT,
     DEFAULT_WIDTH,
-    PAD,
     CloudFactoryFE,
-    _tooltip,
 )
+from megadesk_contracts import layout
 from megadesk_contracts.cables import member_id_from_node
-from megadesk_contracts.chrome import FRAME, NODE_BG, PAPER
 from megadesk_contracts.wire import remote as remote_wire
 from megadesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
-COMBO_H = 24
-# Matches the canvas node font, the combo's frame padding, and the node
-# theme's vertical item gap. The font floors at 8, so a straight scale of
-# COMBO_H under-reserves the machine row when the graph is zoomed out.
-COMBO_FONT = 16
-COMBO_PAD_Y = 4
-ROW_GAP = 5
-FONT_FLOOR = 8
-DEFAULT_HEIGHT = 140 + COMBO_H + PAD
+# Factory columns, plus the machine row and the gap above them.
+DEFAULT_HEIGHT = _BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
 _LIVE: dict[str, "CloudRemoteFE"] = {}
 
@@ -39,8 +31,9 @@ class CloudRemoteFE(CloudFactoryFE):
         self._side_lamp = False
         self._machine = str(machine or "").strip()
         self._machines: list[str] = []
-        self._combo_w = 280
         self._updating_combo = False
+        if not hasattr(self, "_layout"):
+            self._layout = layout.LayoutScope()
 
     def _pin_node(self) -> str:
         return "cloud_remote"
@@ -49,49 +42,45 @@ class CloudRemoteFE(CloudFactoryFE):
         return "machine"
 
     def _top_reserve(self) -> int:
-        font = max(FONT_FLOOR, self._px(COMBO_FONT))
-        return font + self._px(COMBO_PAD_Y) * 2 + self._px(ROW_GAP)
-
-    def _measure(self, width: int, height: int) -> None:
-        super()._measure(width, height)
-        self._combo_w = max(1, self._width - self._lamp - self._pad)
-
-    def _ensure_theme(self) -> None:
-        super()._ensure_theme()
-        theme = self._tag("board_theme")
-        if getattr(self, "_combo_themed", False) or not dpg.does_item_exist(theme):
-            return
-        with dpg.theme_component(dpg.mvCombo, parent=theme):
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBg, FRAME)
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBgHovered, (32, 40, 56, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, (40, 52, 72, 255))
-            dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
-            dpg.add_theme_color(dpg.mvThemeCol_PopupBg, NODE_BG)
-            self._zoom_style(dpg.mvStyleVar_FrameRounding, 4)
-            self._zoom_style(dpg.mvStyleVar_FramePadding, 6, 4)
-        self._combo_themed = True
+        return layout.fitted_row_height(self._zoom) + self._px(layout.ITEM_SPACING[1])
 
     def _build_top(self) -> None:
-        with dpg.group(horizontal=True, tag=self._tag("remote_row")):
-            dpg.add_combo(
-                items=self._combo_items(),
-                default_value=self._machine,
-                width=self._combo_w,
-                height_mode=dpg.mvComboHeight_Small,
-                tag=self._tag("remote_combo"),
-                callback=self._on_machine_changed,
-            )
-            dpg.bind_item_theme(self._tag("remote_combo"), self._tag("board_theme"))
-            self._build_node_lamp()
-        _tooltip(self._tag("remote_combo"), "local machine")
+        parent = self._tag("board")
+        if not dpg.does_item_exist(parent):
+            parent = self._content_parent
+        layout.list_row(
+            parent,
+            self._tag("remote_row"),
+            [
+                (
+                    "combo",
+                    layout.W_XL,
+                    self._tag("remote_combo"),
+                    {
+                        "items": self._combo_items(),
+                        "default_value": self._machine,
+                        "callback": self._on_machine_changed,
+                        "tooltip": "local machine",
+                    },
+                ),
+                (
+                    "lamp",
+                    layout.LAMP,
+                    self._tag("error_lamp_dl"),
+                    {
+                        "dot": self._tag("error_lamp"),
+                        "tooltip": self._lamp_caption(),
+                    },
+                ),
+            ],
+            scope=self._layout,
+        )
+        dpg.bind_item_theme(self._tag("remote_row"), layout.node_body_theme())
+        combo = self._tag("remote_combo")
+        if dpg.does_item_exist(combo):
+            dpg.configure_item(combo, height_mode=dpg.mvComboHeight_Small)
         if self._machine:
             self._write_target(self._machine)
-
-    def _apply_sizes(self) -> None:
-        super()._apply_sizes()
-        tag = self._tag("remote_combo")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, width=self._combo_w)
 
     def build_ui(
         self,
@@ -112,6 +101,36 @@ class CloudRemoteFE(CloudFactoryFE):
     def shutdown(self) -> None:
         super().shutdown()
         _LIVE.pop(self._root_tag, None)
+
+    def _queued_from_work(
+        self, client, live_by_order, finished_by_order, handed_off
+    ):
+        rows = super()._queued_from_work(
+            client, live_by_order, finished_by_order, handed_off
+        )
+        sink = member_id_from_node(self._root_tag)
+        if not sink or not rows:
+            return rows
+        try:
+            raw = client.lrange(remote_wire.cloudqueue_key(sink), 0, -1)
+        except RedisError:
+            return rows
+        order = remote_wire.parse_queue_ids(raw)
+        if not order:
+            return rows
+        index = {order_id: pos for pos, order_id in enumerate(order)}
+        rows.sort(key=lambda row: (index.get(row.order_id, len(index)), row.order_id))
+        return rows
+
+    def _refresh_widgets(self) -> None:
+        super()._refresh_widgets()
+        parent = self._tag("queue_list")
+        if not dpg.does_item_exist(parent):
+            return
+        for row in self._orders:
+            tag = self._tag(f"queue_row_{row.order_id}")
+            if dpg.does_item_exist(tag):
+                dpg.move_item(tag, parent=parent)
 
     def _poll(self, force: bool = False) -> None:
         before = self._last_poll
@@ -146,10 +165,15 @@ class CloudRemoteFE(CloudFactoryFE):
             return
         self._machine = name
         self._write_target(name)
+        if self._link_down:
+            self._paint_lamps()
 
     def _write_target(self, name: str) -> None:
         sink = member_id_from_node(self._root_tag)
-        if not sink or not self._connect_redis():
+        if not sink:
+            return
+        if not self._connect_redis():
+            self._link_down = True
             return
         client = self._redis
         assert client is not None
@@ -157,6 +181,7 @@ class CloudRemoteFE(CloudFactoryFE):
             client.hset(remote_wire.cloudtarget_key(sink), mapping={"machine": name})
         except RedisError:
             self._redis = None
+            self._link_down = True
 
     def _sync_machines(self) -> None:
         if self._redis is None:
@@ -165,6 +190,7 @@ class CloudRemoteFE(CloudFactoryFE):
             raw = self._redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
         except RedisError:
             self._redis = None
+            self._link_down = True
             return
         names = remote_wire.parse_machine_names(raw)
         if names == self._machines:

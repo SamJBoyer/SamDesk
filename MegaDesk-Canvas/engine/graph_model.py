@@ -51,6 +51,22 @@ def graphs_dir() -> Path:
     return GRAPHS_DIR
 
 
+def graph_choice_label(path: Path) -> str:
+    """Stem for a file in the graphs home; full path for one opened from elsewhere.
+
+    Compare against ``graphs_dir()``, not the ``GRAPHS_DIR`` constant, so a
+    ``MEGADESK_GRAPHS_ROOT`` fence still gets short combo labels. Resolve both
+    sides: ``Graphs/CURRENT`` stores a resolved path.
+    """
+    candidate = Path(path)
+    home = graphs_dir()
+    try:
+        inside = candidate.resolve().parent == home.resolve()
+    except OSError:
+        inside = candidate.parent == home
+    return candidate.stem if inside else str(candidate)
+
+
 def default_graph_path() -> Path:
     """``default.json`` under the active graphs home."""
     env = (os.environ.get(ENV_GRAPHS_ROOT) or "").strip()

@@ -32,6 +32,7 @@ sys.path[:0] = [
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )
 ]
@@ -46,6 +47,20 @@ _OPERATOR_REDIS_URL = (
 )
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    """Run each canvas test in a forked child on POSIX.
+
+    Recreating a Dear PyGui viewport context in one process corrupts the heap
+    on Linux, and a later boot segfaults
+    (Docs/Bugs/canvas_context_recreate_segfault.md).
+    """
+    if not hasattr(os, "fork"):
+        return
+    for item in items:
+        if item.get_closest_marker("canvas") is not None:
+            item.add_marker(pytest.mark.forked)
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +92,16 @@ CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
     {"agent_id", "order_id", "status", "pr_url"}
 )
 CLOUDRUN_CANONICAL_FIELDS = frozenset(
-    {"order_id", "repo_url", "title", "status", "pr_url", "run_id"}
+    {
+        "order_id",
+        "repo_url",
+        "title",
+        "status",
+        "pr_url",
+        "run_id",
+        "issue",
+        "repo",
+    }
 )
 
 TEST_SINK_ID = "test-factory"
@@ -149,13 +173,11 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import auto_integrate_app
     import git_app
     import pr_manager_app
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
-        auto_integrate_app,
         pr_manager_app,
         cloud_factory_app,
         git_app,
@@ -174,7 +196,9 @@ def harness(
     from megadesk_contracts import frame_pump
     from megadesk_contracts.testing import CanvasHarness
 
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(tmp_path / "Graphs"))
+    graphs_root = tmp_path / "Graphs"
+    graphs_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",
@@ -285,8 +309,11 @@ def attach_factory(harness, source, manager=None):
 
 
 def signal_poll(driver) -> None:
-    """Fire WorkDispatcher's poll the way a POLL or WILDCARD cable would."""
-    from work_dispatcher_app import poll_remote
+    """Fire a gate's poll the way a POLL or WILDCARD cable would."""
+    if getattr(driver, "node_name", "") == "auto_integrate":
+        from auto_integrate_app import poll_remote
+    else:
+        from work_dispatcher_app import poll_remote
 
     poll_remote(driver.tag_prefix)
 

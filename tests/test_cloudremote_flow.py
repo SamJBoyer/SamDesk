@@ -10,7 +10,14 @@ import pytest
 from conftest import TEST_SINK_ID
 from megadesk_contracts.wire import cloud as cloud_wire
 from megadesk_contracts.wire import remote as remote_wire
-from test_cloudfactory_flow import REPO_URL, TITLE, place_order, shows_ticket, store_order
+from test_cloudfactory_flow import (
+    REPO_URL,
+    TITLE,
+    _rgb,
+    place_order,
+    shows_ticket,
+    store_order,
+)
 
 SINK = "remote-sink"
 
@@ -172,6 +179,288 @@ def test_cloud_factory_does_not_follow_a_machine_agent(redis_client, fake_cloud_
 
 
 @pytest.mark.redis
+def test_one_machine_launches_one_order_and_holds_the_next(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    _target(redis_client, SINK, "devbox")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["first ticket"]
+    assert fake_cloud_factory.launches[0]["machine"] == "devbox"
+    assert cloud_remote.pending_count == 1
+    assert cloud_remote.run_for_order(first) is not None
+
+    runs = list(redis_client.scan_iter(match="REMOTERUN:*"))
+    assert len(runs) == 1
+    assert redis_client.hget(runs[0], "order_id") == first
+    assert redis_client.hget(runs[0], "status") == remote_wire.STATUS_RUNNING
+
+
+@pytest.mark.redis
+def test_a_queued_run_on_the_machine_holds_the_order(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    redis_client.hset(
+        remote_wire.remoterun_key("bc-queued01"),
+        mapping=remote_wire.remoterun_fields(
+            order_id=cloud_wire.new_order_id(),
+            repo_url=REPO_URL,
+            title="already queued",
+            status=remote_wire.STATUS_QUEUED,
+            machine="devbox",
+        ),
+    )
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="waiting ticket")
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 1
+
+
+@pytest.mark.redis
+def test_finishing_the_agent_launches_the_next_order(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    fake_cloud_factory.polls_before_finish = 0
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    assert cloud_remote.poll_runs() == 1
+    first_id = fake_cloud_factory.launches[0]["agent_id"]
+    handed_off = redis_client.hgetall(remote_wire.remoterun_key(first_id))
+    assert handed_off["status"] == remote_wire.STATUS_RUNNING
+    assert "/pull/" in handed_off["pr_url"]
+
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == [
+        "first ticket",
+        "second ticket",
+    ]
+    assert all(row["machine"] == "devbox" for row in fake_cloud_factory.launches)
+    assert cloud_remote.pending_count == 0
+
+
+@pytest.mark.redis
+def test_an_agent_error_launches_the_next_order(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    fake_cloud_factory.run_error = "the device did not answer"
+    fake_cloud_factory.polls_before_finish = 0
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    assert cloud_remote.poll_runs() == 1
+    first_id = fake_cloud_factory.launches[0]["agent_id"]
+    assert (
+        redis_client.hget(remote_wire.remoterun_key(first_id), "status")
+        == remote_wire.STATUS_ERROR
+    )
+
+    assert cloud_remote.poll_orders() == 1
+    assert fake_cloud_factory.launches[1]["title"] == "second ticket"
+    assert fake_cloud_factory.launches[1]["machine"] == "devbox"
+    assert cloud_remote.pending_count == 0
+
+
+@pytest.mark.redis
+def test_aborting_the_agent_launches_the_next_order(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+    assert cloud_remote.cancel(agent_id) is True
+    assert (
+        redis_client.hget(remote_wire.remoterun_key(agent_id), "status")
+        == remote_wire.STATUS_CANCELLED
+    )
+
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == [
+        "first ticket",
+        "second ticket",
+    ]
+    assert cloud_remote.pending_count == 0
+
+
+@pytest.mark.redis
+def test_an_idle_machine_takes_the_next_order(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    first_id = fake_cloud_factory.launches[0]["agent_id"]
+
+    _target(redis_client, SINK, "laptop")
+    assert cloud_remote.poll_orders() == 1
+    assert fake_cloud_factory.launches[1]["title"] == "second ticket"
+    assert fake_cloud_factory.launches[1]["machine"] == "laptop"
+    assert cloud_remote.pending_count == 0
+    still_running = redis_client.hgetall(remote_wire.remoterun_key(first_id))
+    assert still_running["machine"] == "devbox"
+    assert still_running["status"] == remote_wire.STATUS_RUNNING
+
+
+class _FailOnce:
+    """First launch never starts; every later launch uses the fake runtime."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.calls = 0
+
+    def launch(self, order):
+        self.calls += 1
+        if self.calls == 1:
+            from megadesk_contracts import AgentStartupError
+
+            raise AgentStartupError("worker busy", retryable=True, retry_after=30)
+        return self._inner.launch(order)
+
+    def poll(self, run_key):
+        return self._inner.poll(run_key)
+
+    def cancel(self, run_key):
+        return self._inner.cancel(run_key)
+
+
+@pytest.mark.redis
+def test_a_retrying_order_keeps_its_place(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    cloud_remote._runtime = _FailOnce(fake_cloud_factory)
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 2
+
+    cloud_remote._blocked_until = {order_id: 0.0 for order_id in cloud_remote._blocked_until}
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["first ticket"]
+    assert cloud_remote.pending_count == 1
+
+
+@pytest.mark.redis
+def test_a_startup_failure_lets_the_next_order_launch(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    fake_cloud_factory.startup_error = "the worker refused"
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 1
+
+    fake_cloud_factory.startup_error = ""
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["second ticket"]
+    assert cloud_remote.pending_count == 0
+
+
+@pytest.mark.redis
+def test_the_launch_keeps_the_machine_that_was_free(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    redis_client.hset(
+        remote_wire.remoterun_key("bc-laptop01"),
+        mapping=remote_wire.remoterun_fields(
+            order_id=cloud_wire.new_order_id(),
+            repo_url=REPO_URL,
+            title="already on the laptop",
+            status=remote_wire.STATUS_RUNNING,
+            machine="laptop",
+        ),
+    )
+    calls = {"n": 0}
+
+    def flip() -> str:
+        calls["n"] += 1
+        return "devbox" if calls["n"] == 1 else "laptop"
+
+    cloud_remote.selected_machine = flip  # type: ignore[method-assign]
+    place_order(redis_client, sink_id=SINK, title="first ticket")
+
+    assert cloud_remote.poll_orders() == 1
+    assert fake_cloud_factory.launches[0]["machine"] == "devbox"
+    assert cloud_remote.pending_count == 0
+    laptop = redis_client.hgetall(remote_wire.remoterun_key("bc-laptop01"))
+    assert laptop["status"] == remote_wire.STATUS_RUNNING
+
+
+@pytest.mark.redis
+def test_a_restart_keeps_arrival_order(
+    redis_client, fake_cloud_factory, monkeypatch
+) -> None:
+    from CloudRemoteManager.manager import CloudRemoteManager
+    from megadesk_contracts.wire import work as work_wire
+
+    ids = [
+        place_order(redis_client, sink_id=SINK, title=title)
+        for title in ("first ticket", "second ticket", "third ticket")
+    ]
+    real_list = work_wire.list_work
+
+    def in_arrival_order(redis, *, sink_id: str = ""):
+        rows = real_list(redis, sink_id=sink_id)
+        by_id = {str(row.get("order_id") or ""): row for row in rows}
+        return [by_id[order_id] for order_id in ids if order_id in by_id]
+
+    monkeypatch.setattr(
+        "CloudRemoteManager.manager.work_wire.list_work", in_arrival_order
+    )
+    waiting = CloudRemoteManager(
+        redis=redis_client,
+        runtime=fake_cloud_factory,
+        sink_id=SINK,
+        machines=lambda: ["devbox"],
+        machine_poll_interval=10_000,
+        run_poll_interval=0.0,
+        retry_delay=0.0,
+    )
+    waiting.ensure_group()
+    assert waiting.poll_orders() == 0
+    assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == ids
+    assert fake_cloud_factory.launches == []
+
+    def reversed_order(redis, *, sink_id: str = ""):
+        return list(reversed(in_arrival_order(redis, sink_id=sink_id)))
+
+    monkeypatch.setattr(
+        "CloudRemoteManager.manager.work_wire.list_work", reversed_order
+    )
+    _target(redis_client, SINK, "devbox")
+    restarted = CloudRemoteManager(
+        redis=redis_client,
+        runtime=fake_cloud_factory,
+        sink_id=SINK,
+        machines=lambda: ["devbox"],
+        machine_poll_interval=10_000,
+        run_poll_interval=0.0,
+        retry_delay=0.0,
+    )
+    assert restarted.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["first ticket"]
+    assert restarted.pending_count == 2
+
+
+@pytest.mark.redis
 def test_a_cloud_vm_does_not_show_up_as_a_remote_run(redis_client, fake_cloud_factory) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
 
@@ -252,3 +541,69 @@ def test_the_dropdown_picks_a_machine_and_ignores_cursor_vms(
     assert not shows_ticket(fe, "live", "cloud ticket")
     assert not shows_ticket(fe, "queue", "remote ticket")
     harness.screenshot("cloud-remote-board")
+
+
+@pytest.mark.canvas
+@pytest.mark.redis
+def test_the_queue_lists_cloudqueue_order(harness, redis_client) -> None:
+    first = store_order(redis_client, title="first ticket")
+    second = store_order(redis_client, title="second ticket")
+    fe = harness.drop("cloud_remote")
+    # Insertion order is first, then second. The held line is the reverse.
+    redis_client.rpush(remote_wire.cloudqueue_key(fe.member_id), second, first)
+
+    def queue_ids() -> list[str]:
+        import dearpygui.dearpygui as dpg
+
+        parent = fe.tag("queue_list")
+        prefix = f"{fe.tag_prefix}::queue_row_"
+        found: list[str] = []
+        for child in dpg.get_item_children(parent, slot=1) or []:
+            alias = str(dpg.get_item_alias(child) or "")
+            if alias.startswith(prefix):
+                found.append(alias[len(prefix) :])
+        return found
+
+    harness.wait_until(
+        lambda: queue_ids() == [second, first],
+        message="the queue to list the older ticket first",
+    )
+
+
+@pytest.mark.canvas
+@pytest.mark.redis
+def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) -> None:
+    """The board repaints after the machine list is read. A failed read must stay offline."""
+    import dearpygui.dearpygui as dpg
+    from cloud_remote_frontend.app import _LIVE
+    from megadesk_contracts.chrome import STATUS_WARN
+    from redis.exceptions import RedisError
+
+    class _MachineReadFails:
+        def __init__(self, client) -> None:
+            self._client = client
+
+        def hget(self, key, field):
+            _ = key, field
+            raise RedisError("lost")
+
+        def __getattr__(self, name):
+            return getattr(self._client, name)
+
+    redis_client.hset(
+        remote_wire.CLOUDMACHINES_KEY,
+        mapping={"names": remote_wire.machine_names_json(["devbox"])},
+    )
+    fe = harness.drop("cloud_remote")
+    harness.wait_until(
+        lambda: fe.items("remote_combo")[:1] == ["devbox"],
+        message="the machine dropdown to list the connected worker",
+    )
+    board = _LIVE[fe.tag_prefix]
+    board._redis = _MachineReadFails(board._redis)
+    board._poll(force=True)
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
+    assert fe.items("remote_combo")[:1] == ["devbox"]
+    assert fe.exists("error_lamp")

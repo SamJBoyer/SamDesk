@@ -10,6 +10,7 @@ import random
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
+from megadesk_contracts import layout
 from megadesk_contracts.cables import (
     add_wildcard_pin,
     current_graph,
@@ -127,11 +128,17 @@ class SquadNode:
         self._sprite: ClusterSprite | None = None
         self._handlers: int | str | None = None
         self._root_tag = "primary"
+        self._layout = layout.LayoutScope()
         self._clock = 0.0
         self._tokens_text = ""
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
+
+    def _spacer(self, suffix: str, width: float, height: float) -> None:
+        tag = self._tag(suffix)
+        dpg.add_spacer(width=width, height=height, tag=tag)
+        self._layout.record(tag, width, height)
 
     # --- build ---
 
@@ -153,18 +160,22 @@ class SquadNode:
             on_pulse=self.wake,
             caption="",
         )
-        with dpg.node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static):
+        with self._layout, dpg.node_attribute(
+            parent=parent, attribute_type=dpg.mvNode_Attr_Static
+        ) as body:
+            dpg.bind_item_theme(body, layout.node_body_theme())
             with dpg.group(horizontal=True):
-                dpg.add_spacer(width=EDGE_PAD)
+                self._spacer("edge_pad", EDGE_PAD, EDGE_PAD)
                 with dpg.group(tag=self._tag("faces_hit")):
                     dpg.add_drawlist(
                         width=CLUSTER_W,
                         height=CLUSTER_H,
                         tag=self._tag("faces"),
                     )
-                dpg.add_spacer(width=FACE_GAP)
+                self._layout.record(self._tag("faces"), CLUSTER_W, CLUSTER_H)
+                self._spacer("face_gap", FACE_GAP, FACE_GAP)
                 with dpg.group():
-                    dpg.add_spacer(height=COLUMN_LIFT)
+                    self._spacer("column_lift", COLUMN_LIFT, COLUMN_LIFT)
                     dpg.add_text(self._name, tag=self._tag("name"), color=PAPER)
                     dpg.add_text(self._label, tag=self._tag("label"), color=MUTED)
                     dpg.add_text(
@@ -172,7 +183,7 @@ class SquadNode:
                         tag=self._tag("count"),
                         color=MUTED,
                     )
-                    dpg.add_spacer(height=2)
+                    self._spacer("stack_gap", 2, 2)
                     with dpg.group(horizontal=True):
                         with dpg.group(tag=self._tag("lamp_hit")):
                             with dpg.drawlist(
@@ -187,7 +198,8 @@ class SquadNode:
                                     color=lamp_rgba(self._run.state, 0.0),
                                     tag=self._tag("lamp_dot"),
                                 )
-                        dpg.add_spacer(width=LAMP_GAP)
+                        self._layout.record(self._tag("lamp"), LAMP_PX, LAMP_PX)
+                        self._spacer("lamp_gap", LAMP_GAP, LAMP_GAP)
                         dpg.add_text(
                             fmt_tokens(0),
                             tag=self._tag("tokens"),
@@ -239,10 +251,7 @@ class SquadNode:
                 dpg.add_text(text, color=MUTED, tag=tip_tag)
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return [
-            (self._tag("faces"), CLUSTER_W, CLUSTER_H),
-            (self._tag("lamp"), LAMP_PX, LAMP_PX),
-        ]
+        return self._layout.zoomable_items()
 
     def attach(self):
         bus = current_graph()
@@ -251,6 +260,7 @@ class SquadNode:
             bus.attach(
                 key,
                 evaluate=self.evaluate,
+                apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
             bind = getattr(bus, "bind_wildcard", None)

@@ -15,3 +15,6 @@ Previously: harness shutdown emptied tracked graph files via `delete_node` →
 - Autouse fixture fences `REDIS_URL` to `redis://127.0.0.1:6390/0`.
   `redis_client` opts back into the pre-fence operator URL and may flush
   that DB only; modules keep reading via `resolve_redis_url()` at call time.
+- The graph bar labels and the browse dialog follow `graphs_dir()` too.
+  Comparing against the `GRAPHS_DIR` constant turned every fenced file into
+  a full path and opened the repo `Graphs/` folder from the `…` button.
