@@ -9,6 +9,7 @@ import pytest
 from engine.graph_model import (
     GraphError,
     boot_graph_path,
+    graph_choice_label,
     read_graph_document,
     read_last_graph_path,
     remember_last_graph,
@@ -79,6 +80,27 @@ def test_remember_last_graph_round_trips(tmp_path: Path, monkeypatch: pytest.Mon
     remember_last_graph(graph)
     assert read_last_graph_path() == graph.resolve()
     assert boot_graph_path() == graph.resolve()
+
+
+def test_graph_choice_label_follows_the_fenced_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Combo labels use the graphs home, not the ``GRAPHS_DIR`` constant."""
+    import engine.graph_model as gm
+
+    home = tmp_path / "fence"
+    home.mkdir()
+    inside = home / "studio.json"
+    inside.write_text("{}", encoding="utf-8")
+    outside = tmp_path / "elsewhere.json"
+    outside.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(home))
+
+    assert gm.graphs_dir() != gm.GRAPHS_DIR
+    assert graph_choice_label(inside) == "studio"
+    assert graph_choice_label(inside.resolve()) == "studio"
+    assert graph_choice_label(outside) == str(outside)
+    assert graph_choice_label(home / "later.json") == "later"
 
 
 def test_megadesk_graphs_root_overrides_module_constant(

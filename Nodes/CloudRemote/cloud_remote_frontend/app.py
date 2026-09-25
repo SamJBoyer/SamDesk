@@ -6,7 +6,7 @@ from typing import Optional
 
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
-    DEFAULT_HEIGHT as _BOARD_HEIGHT,
+    BOARD_HEIGHT as _BOARD_HEIGHT,
     DEFAULT_WIDTH,
     CloudFactoryFE,
 )
@@ -165,10 +165,15 @@ class CloudRemoteFE(CloudFactoryFE):
             return
         self._machine = name
         self._write_target(name)
+        if self._link_down:
+            self._paint_lamps()
 
     def _write_target(self, name: str) -> None:
         sink = member_id_from_node(self._root_tag)
-        if not sink or not self._connect_redis():
+        if not sink:
+            return
+        if not self._connect_redis():
+            self._link_down = True
             return
         client = self._redis
         assert client is not None
@@ -176,6 +181,7 @@ class CloudRemoteFE(CloudFactoryFE):
             client.hset(remote_wire.cloudtarget_key(sink), mapping={"machine": name})
         except RedisError:
             self._redis = None
+            self._link_down = True
 
     def _sync_machines(self) -> None:
         if self._redis is None:
@@ -184,6 +190,7 @@ class CloudRemoteFE(CloudFactoryFE):
             raw = self._redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
         except RedisError:
             self._redis = None
+            self._link_down = True
             return
         names = remote_wire.parse_machine_names(raw)
         if names == self._machines:

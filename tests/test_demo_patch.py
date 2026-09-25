@@ -111,6 +111,7 @@ def test_work_sink_keeps_every_source(harness) -> None:
 
     harness.engine.on_link("graph_editor", (src_a, dst))
     assert len(harness.engine.cables.links) == 2
+    assert harness.engine.cables.last_note.startswith("already linked")
 
     link_b = next(
         link.item
@@ -122,6 +123,37 @@ def test_work_sink_keeps_every_source(harness) -> None:
     assert len(harness.engine.cables.links) == 1
     assert harness.engine.cables.work_sinks(src_a) == expected
     assert harness.engine.cables.work_sinks(src_b) == []
+
+
+def test_a_vanished_work_cable_can_be_drawn_again(harness) -> None:
+    """A dead link widget must stop routing, and a later drag must seat it."""
+    first = harness.drop("work_dispatcher")
+    second = harness.drop("work_dispatcher")
+    factory = harness.drop("cloud_factory")
+    dst = pin_tag(factory.tag_prefix, "work", "in")
+    src_a = pin_tag(first.tag_prefix, "work", "out")
+    src_b = pin_tag(second.tag_prefix, "work", "out")
+    harness.engine.on_link("graph_editor", (src_a, dst))
+    harness.engine.on_link("graph_editor", (src_b, dst))
+    link_b = next(
+        link
+        for link in harness.engine.cables.links.values()
+        if link.src == src_b
+    )
+    dpg.delete_item(link_b.item)
+
+    expected = [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
+    assert harness.engine.cables.work_sinks(src_b) == []
+    assert harness.engine.cables.work_sinks(src_a) == expected
+    assert len(harness.engine.cables.links) == 1
+    assert not dpg.does_item_exist(link_b.theme)
+
+    harness.engine.on_link("graph_editor", (src_b, dst))
+    assert len(harness.engine.cables.links) == 2
+    assert harness.engine.cables.last_note.startswith("linked")
+    assert harness.engine.cables.work_sinks(src_b) == expected
+    assert harness.engine.cables.work_sinks(src_a) == expected
+    assert all(dpg.does_item_exist(link.item) for link in harness.engine.cables.links.values())
 
 
 def test_a_signal_sink_keeps_a_single_cable(harness) -> None:

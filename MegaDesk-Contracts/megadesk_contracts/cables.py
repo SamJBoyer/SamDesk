@@ -7,6 +7,7 @@ The host must not import a node package by name to rewire a patch.
 WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
 sink tells the source to publish on that sink's member id. A WORK sink accepts
 every cabled source. Each cable is a source that can publish a contract there.
+Dragging that same pair again does not add a second cable.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
 and uses that string as its repository. Sinks do not keep a URL field.
