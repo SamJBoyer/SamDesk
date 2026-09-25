@@ -62,19 +62,18 @@ Examples in-repo:
 
 | Node | Entry point | Modes |
 |------|-------------|-------|
-| CloudFactory (`Nodes/Factory/CloudFactory`) | `cloud_factory` | FE + BE |
-| CloudRemote (`Nodes/Factory/CloudRemote`) | `cloud_remote` | FE + BE |
+| CloudFactory (`Nodes/CloudFactory`) | `cloud_factory` | FE + BE |
+| CloudRemote (`Nodes/CloudRemote`) | `cloud_remote` | FE + BE |
 | PRManager | `pr_manager` | FE only |
-| WorkDispatcher (`Nodes/HumanGates/WorkDispatcher`) | `work_dispatcher` | FE only |
-| AutoIntegrate (`Nodes/HumanGates/AutoIntegrate`) | `auto_integrate` | FE only |
+| WorkDispatcher (`Nodes/WorkDispatcher`) | `work_dispatcher` | FE only |
+| AutoIntegrate (`Nodes/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
+| GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
-Nodes may be nested. Related ones are grouped by folder — `Nodes/Factory/` holds
-CloudFactory and CloudRemote, `Nodes/HumanGates/` the two gates. Nesting groups nodes; it does not merge them: each keeps its own
-`pyproject.toml`, its own entry point and its own identity on the canvas.
+Each node is a direct child of `Nodes/`. It keeps its own `pyproject.toml`, its own entry point, and its own identity on the canvas.
 
 ---
 
@@ -188,7 +187,7 @@ def get_fe_spec():
     return None
 ```
 
-FE+BE example: `get_fe_spec()` returns an `FeSpec` with `backends=(name,)`; `get_be_spec()` returns the `BeSpec` (see `Nodes/Factory/CloudFactory/cloud_factory_node.py`).
+FE+BE example: `get_fe_spec()` returns an `FeSpec` with `backends=(name,)`; `get_be_spec()` returns the `BeSpec` (see `Nodes/CloudFactory/cloud_factory_node.py`).
 
 ## Discovery API (`megadesk_contracts`)
 
@@ -216,7 +215,7 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`, with a generated mark when that path is empty or invalid. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab. Dear PyGui highlights the running list's first row on its own; that highlight is not a selection, so it does not replace the open log and Stop does not kill that process until the operator clicks the row. When the selected process leaves the running list, the Logs tab stays on that node's session log.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
-3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer only while the cursor is on empty canvas. Over a node or a side pane the wheel scrolls that content instead of the graph. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
+3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer only while the cursor is on empty canvas. Over a node, a side pane, or the open graph list the wheel scrolls that content instead of the graph. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up). The supervisor also refuses a second process of the same BE type when a request does arrive.
 
 Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
@@ -246,7 +245,7 @@ Closing via the node **x** (or Delete) removes the member from the board and fro
 
 ### Graph parameters
 
-A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/HumanGates/WorkDispatcher/parameters.yaml`):
+A node that takes parameters ships `parameters.yaml` next to its entry-point module: a flat list of recognized names (`#` starts a comment). Example (`Nodes/WorkDispatcher/parameters.yaml`):
 
 ```yaml
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
@@ -285,7 +284,9 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 }
 ```
 
-WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher binds its POLL sink to `poll_remote`, which fetches labeled issues from the cabled git remote. It does not poll on a timer; the cable is the only clock. Downstream methods are whoever those sinks bound — the source does not name them.
+A WORK sink accepts every cable into it. Each cable is a source that can publish a contract on that sink.
+
+WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher and AutoIntegrate each bind their POLL sink to `poll_remote`. WorkDispatcher fetches labeled issues; AutoIntegrate fetches conflicting pulls. Neither polls on a timer; the cable is the only clock. A WorkDispatcher label change waits for the next pulse. Downstream methods are whoever those sinks bound — the source does not name them.
 
 Missing pins (uninstalled node, renamed pin) are skipped on restore rather than refusing the graph.
 

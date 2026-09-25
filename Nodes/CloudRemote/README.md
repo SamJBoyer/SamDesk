@@ -9,6 +9,9 @@ The dropdown lists personal machines from `GET /v0/private-workers?scope=persona
 (`name`, which is `--name` or the hostname). Worker ids are not shown. The
 choice is written to `CLOUDTARGET:<member id>` so it takes effect without
 restarting the backend. Orders stay queued until a machine is selected.
+One agent uses that machine at a time. Later orders stay in the queue, in
+the order they arrived, and launch when the running agent finishes, errors,
+or is aborted. Choosing a different idle machine launches the next order there.
 
 ## Halves
 

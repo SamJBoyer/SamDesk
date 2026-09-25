@@ -30,14 +30,15 @@ ROOT = Path(__file__).resolve().parent.parent
 NODE_SOURCE_DIRS = (
     "MegaDesk-Contracts",
     "MegaDesk-Canvas",
-    "Nodes/HumanGates/WorkDispatcher",
-    "Nodes/HumanGates/AutoIntegrate",
+    "Nodes/WorkDispatcher",
+    "Nodes/AutoIntegrate",
     "Nodes/PRManager",
-    "Nodes/Factory/CloudFactory",
-    "Nodes/Factory/CloudRemote",
+    "Nodes/CloudFactory",
+    "Nodes/CloudRemote",
     "Nodes/Pulse",
     "Nodes/Demo",
     "Nodes/Git",
+    "Nodes/GitIssueBuilder",
     "Nodes/Agent",
 )
 for _part in reversed(NODE_SOURCE_DIRS):
