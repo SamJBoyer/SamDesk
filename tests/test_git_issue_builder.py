@@ -36,7 +36,9 @@ def test_wrap_text_breaks_at_the_limit() -> None:
     assert app._wrap_text("short", fits) == "short"
     assert app._wrap_text("hello ", fits) == "hello "
     assert app._wrap_text("hello world", fits) == "hello\nworld"
-    assert app._wrap_text("abcdefghijk", fits) == "abcde\nfghij\nk"
+    assert app._wrap_text("abcdefghijk", fits) == "abcdefghij\nk"
+    tight = lambda line: len(line) <= 5
+    assert app._wrap_text("abcdefghijk", tight) == "abcde\nfghij\nk"
     assert app._wrap_text("one\ntwo", fits) == "one\ntwo"
 
 
