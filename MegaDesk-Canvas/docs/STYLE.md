@@ -13,15 +13,17 @@ nodes that read as instruments, and copy that sounds like a technician talking
 to the machine.
 
 If you squint: **black field → colored title bars → cyan / magenta / amber
-accents → almost nothing else**.
+accents, and purple work cables → almost nothing else**.
 
 ## Principles
 
 1. **The canvas is the stage.** Menu, HUD, catalog, and supervisor exist only
    to stay out of the way. They are darker and smaller than the graph.
-2. **Three accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
-   Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Do not invent a
-   fourth accent for decoration. Identity hues on node title bars are costume.
+2. **Accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
+   Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Purple (`WORK`)
+   is a WORK cable, not a title and not decoration. Git cables stay `SIGNAL`.
+   Wildcard and poll stay `GATE`. Do not invent another accent. Identity hues
+   on node title bars are costume.
 3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy
    (`#0A0C12`). True black is the void around a mis-sized window — it reads as
    a bug.
@@ -38,9 +40,10 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
-| live / factory | `SIGNAL` | `#40DCFF` | factory, ok lamps |
+| live / factory | `SIGNAL` | `#40DCFF` | factory, ok lamps, git cables |
 | review | `COLOR` | `#E85CC4` | PRManager costume |
-| gate | `GATE` | `#FFBA48` | human gates, warnings |
+| gate | `GATE` | `#FFBA48` | human gates, warnings, wildcard and poll |
+| work | `WORK` | `#B060FF` | WORK pins and cables |
 
 Never red-for-error or green-for-success in chrome. Failures go to the status
 line in `GATE`. Off / down is `MUTED`.

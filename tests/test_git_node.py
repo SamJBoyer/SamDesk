@@ -66,6 +66,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
     _link_git(harness, git, manager)
     _link_git(harness, git, splice)
     signal_poll(dispatcher)
+    signal_poll(splice)
 
     assert not dispatcher.exists("git_url")
     assert not manager.exists("git_url")

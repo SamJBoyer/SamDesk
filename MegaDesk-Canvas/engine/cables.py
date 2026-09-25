@@ -22,6 +22,7 @@ from megadesk_contracts.chrome import (
     GATE,
     SIGNAL,
     WILDCARD,
+    WORK,
     as_rgb,
     mix_rgba,
     scale_rgb,
@@ -38,7 +39,7 @@ _KIND_COLOR = {
     "signal": SIGNAL,
     "color": COLOR,
     "gate": GATE,
-    "work": SIGNAL,
+    "work": WORK,
     "git": SIGNAL,
     "wildcard": WILDCARD,
     "poll": WILDCARD,
@@ -89,7 +90,7 @@ class CableGraph:
         self.pin_themes["signal"] = self._pin_theme(SIGNAL)
         self.pin_themes["color"] = self._pin_theme(COLOR)
         self.pin_themes["gate"] = self._pin_theme(GATE)
-        self.pin_themes["work"] = self._pin_theme(SIGNAL)
+        self.pin_themes["work"] = self._pin_theme(WORK)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
         self.pin_themes["poll"] = self._pin_theme(WILDCARD)
@@ -119,7 +120,7 @@ class CableGraph:
         self.values[pin] = value
 
     def connected(self, dst: str) -> bool:
-        return dst in self.incoming
+        return bool(self.incoming.get(dst))
 
     def read(self, dst: str, default: Any) -> Any:
         src = self._source_of(dst)
@@ -151,11 +152,18 @@ class CableGraph:
         return out
 
     def _source_of(self, dst: str):
-        item = self.incoming.get(dst)
-        if item is None:
+        items = self.incoming.get(dst) or ()
+        if not items:
             return None
-        link = self.links.get(item)
+        link = self.links.get(items[0])
         return None if link is None else link.src
+
+    def _has_pair(self, src: str, dst: str) -> bool:
+        for item in self.incoming.get(dst) or ():
+            link = self.links.get(item)
+            if link is not None and link.src == src:
+                return True
+        return False
 
     def attach(
         self,
@@ -240,9 +248,13 @@ class CableGraph:
             )
             self.last_note = note
             return note
-        if dst in self.incoming:
-            self._drop_link_to(dst)
-        self._make_link(src, dst, str(src_meta["kind"]))
+        # A work sink keeps every source. Each cable means that source can
+        # publish a contract here, so another cable stays beside the rest.
+        kind = str(src_meta["kind"])
+        if not (kind == "work" and self._has_pair(src, dst)):
+            if kind != "work" and self.incoming.get(dst):
+                self._drop_link_to(dst)
+            self._make_link(src, dst, kind)
         note = (
             f"linked  {src_meta.get('node')}.{src_meta.get('name')}  →  "
             f"{dst_meta.get('node')}.{dst_meta.get('name')}"
@@ -271,7 +283,7 @@ class CableGraph:
             hover_item=hover_item,
         )
         self.links[item] = link
-        self.incoming[dst] = item
+        self.incoming.setdefault(dst, []).append(item)
         self.outgoing.setdefault(src, []).append(item)
 
     def _live_link_theme(self, kind: str):
@@ -294,18 +306,21 @@ class CableGraph:
         return theme, color_item, hover_item
 
     def _drop_link_to(self, dst) -> None:
-        item = self.incoming.get(dst)
-        if item is None:
-            return
-        self._forget_link(item)
-        if dpg.does_item_exist(item):
-            dpg.delete_item(item)
+        for item in list(self.incoming.get(dst) or ()):
+            self._forget_link(item)
+            if dpg.does_item_exist(item):
+                dpg.delete_item(item)
 
     def _forget_link(self, item) -> None:
         link = self.links.pop(item, None)
         if not link:
             return
-        self.incoming.pop(link.dst, None)
+        items = self.incoming.get(link.dst)
+        if items:
+            if item in items:
+                items.remove(item)
+            if not items:
+                self.incoming.pop(link.dst, None)
         outs = self.outgoing.get(link.src, [])
         if item in outs:
             outs.remove(item)
@@ -479,7 +494,7 @@ class CableGraph:
                 on = 1.0 if (value or 0) > 0.5 else 0.0
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
             elif link.kind == "work":
-                color = SIGNAL
+                color = WORK
             elif link.kind == "git":
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)

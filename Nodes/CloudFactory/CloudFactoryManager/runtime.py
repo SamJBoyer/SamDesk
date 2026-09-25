@@ -16,7 +16,10 @@ Two consequences shape everything below:
 We drive the SDK through ``AsyncClient.launch_bridge`` on a dedicated event-loop
 thread. The sync ``Agent.create`` path launches the bridge by ``select()``-ing
 its stderr pipe, which raises ``WinError 10038`` on Windows (pipes are not
-sockets).
+sockets). Send and ObserveRun default to a 600s stream cap; cloud jobs outlive
+it, so the bridge transport's stream timeout is disabled after launch. The
+Send stream is followed on that loop — ``launch`` does not wait for it — and
+its lines go to the process log.
 
 ``cursor_sdk`` is imported lazily so the FE, the wire tests, and the manager's own
 logic can all import this module without the SDK installed.
@@ -25,10 +28,12 @@ logic can all import this module without the SDK installed.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
 import re
 import threading
+from collections.abc import Callable
 from typing import Any, Mapping, Optional
 
 from megadesk_contracts import (
@@ -44,6 +49,8 @@ from megadesk_contracts.human_gate import resolve_issue_pictures
 from megadesk_contracts.wire._fields import parse_pictures
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire.factory import normalize_status
+
+from CloudFactoryManager.transcript import Transcript
 
 log = logging.getLogger("cloud_factory.runtime")
 
@@ -249,6 +256,11 @@ class CursorCloudFactory:
         self._client: Any = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._loop_thread: Optional[threading.Thread] = None
+        self._follows: dict[str, asyncio.Task[Any]] = {}
+        self._run_open: Optional[Callable[[str], bool]] = None
+        # Observe retries and the conversation fallback. Tests shrink these.
+        self.transcript_retry_sec = 2.0
+        self.transcript_poll_sec = 3.0
 
     # --- launching ---
 
@@ -349,6 +361,12 @@ class CursorCloudFactory:
 
         run_id = _first_attr(run, "id", "run_id", "runId")
         log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
+        # The Send stream stays open for the life of the VM. Waiting on it
+        # here would hold the manager thread until the agent finished.
+        self._schedule_follow(
+            agent_id,
+            Transcript(self, agent_id, run_id).follow_send(agent, run),
+        )
         return RunHandle(run_key=agent_id, run_id=run_id)
 
     async def _ensure_repo_connected(self, client: Any, repo_url: str) -> None:
@@ -527,7 +545,19 @@ class CursorCloudFactory:
             raise AgentStartupError(
                 "cursor-sdk is not installed in this environment"
             ) from exc
-        self._client = await AsyncClient.launch_bridge(workspace=os.getcwd())
+        # ``launch_bridge`` has no ``stream_timeout`` (cursor-sdk 1.0.32).
+        # ``client_timeout=None`` would disable unary calls too, and poll
+        # needs those to time out. Disable only the stream cap, in place,
+        # so this client still owns the bridge subprocess.
+        kwargs: dict[str, Any] = {"workspace": os.getcwd()}
+        parameters = inspect.signature(AsyncClient.launch_bridge).parameters
+        if "stream_timeout" in parameters:
+            kwargs["stream_timeout"] = None
+        client = await AsyncClient.launch_bridge(**kwargs)
+        transport = getattr(client, "_transport", None)
+        if transport is not None and hasattr(transport, "stream_timeout"):
+            transport.stream_timeout = None
+        self._client = client
         return self._client
 
     def _ensure_loop(self) -> None:
@@ -557,11 +587,76 @@ class CursorCloudFactory:
         assert self._loop is not None
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
 
-    def close(self) -> None:
-        client = self._client
-        self._client = None
+    def bind_run_open(self, predicate: Callable[[str], bool]) -> None:
+        """How a dead stream tells a live run from one already handed off.
 
+        The manager passes a read of ``CLOUDRUN``. A stream that ends after
+        the first PR URL is the VM closing, not a launch failure.
+        """
+        self._run_open = predicate
+
+    def transcript_open(self, agent_id: str) -> bool:
+        predicate = self._run_open
+        if predicate is None:
+            return True
+        try:
+            return bool(predicate(agent_id))
+        except Exception:  # noqa: BLE001 — a bad read must not drop the transcript
+            log.debug("Could not tell if %s is still open", agent_id, exc_info=True)
+            return True
+
+    def follow(self, agent_id: str, run_id: str) -> None:
+        """Resume a transcript for a ``CLOUDRUN`` that outlived this process.
+
+        One task per agent. A task already following this id is left alone.
+        The resume cursor stays in the task; a restart has none, so the first
+        block is marked as a replay.
+        """
+        agent_id = str(agent_id or "").strip()
+        run_id = str(run_id or "").strip()
+        if not agent_id or not run_id:
+            return
+        self._ensure_loop()
+        assert self._loop is not None
+
+        def _start() -> None:
+            current = self._follows.get(agent_id)
+            if current is not None and not current.done():
+                return
+            self._schedule_follow(
+                agent_id,
+                Transcript(self, agent_id, run_id).follow_saved(),
+            )
+
+        self._loop.call_soon_threadsafe(_start)
+
+    def _schedule_follow(self, agent_id: str, coro: Any) -> None:
+        current = self._follows.get(agent_id)
+        if current is not None and not current.done():
+            coro.close()
+            return
+        task = asyncio.create_task(coro, name=f"cloud-transcript-{agent_id}")
+        self._follows[agent_id] = task
+
+        def _done(finished: asyncio.Task[Any]) -> None:
+            if finished.cancelled():
+                return
+            exc = finished.exception()
+            if exc is not None:
+                log.warning("Transcript follow for %s stopped: %s", agent_id, exc)
+
+        task.add_done_callback(_done)
+
+    def close(self) -> None:
         async def _shutdown() -> None:
+            tasks = [task for task in self._follows.values() if not task.done()]
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.wait(tasks, timeout=2)
+            self._follows.clear()
+            client = self._client
+            self._client = None
             if client is None:
                 return
             closer = getattr(client, "aclose", None) or getattr(client, "close", None)
@@ -571,10 +666,11 @@ class CursorCloudFactory:
                     await result
 
         try:
-            if self._loop is not None and client is not None:
+            if self._loop is not None and (self._client is not None or self._follows):
                 self._run(_shutdown())
         except Exception:  # noqa: BLE001
             log.debug("SDK client close failed", exc_info=True)
+            self._client = None
         loop = self._loop
         thread = self._loop_thread
         self._loop = None
