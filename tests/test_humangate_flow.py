@@ -29,7 +29,7 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
-    if node == "work_dispatcher":
+    if node in ("work_dispatcher", "auto_integrate"):
         signal_poll(driver)
     return driver
 
@@ -72,6 +72,7 @@ def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
     harness.wait_for_widget(gate, "ticket_btn_41")
 
     gate.select("label_combo", "docs")
+    signal_poll(gate)
 
     harness.wait_for_widget(gate, "ticket_btn_50")
     assert not gate.exists("ticket_btn_41"), (
@@ -102,6 +103,22 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
 
 
 # --- H2: PR → branch → order ref -------------------------------------------
+
+
+def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None:
+    """Cabling git does not fetch. A poll input does."""
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+
+    gate = harness.drop("auto_integrate")
+    attach_git(harness, gate, REPO_URL)
+    harness.pump(4)
+
+    assert gate.get("status_text") == "Idle"
+    assert not gate.exists("issue_btn_12")
+    assert gate.exists("poll.in")
+
+    signal_poll(gate)
+    harness.wait_for_widget(gate, "issue_btn_12")
 
 
 def test_h2_auto_integrate_orders_a_fix_on_the_pull_requests_branch(
