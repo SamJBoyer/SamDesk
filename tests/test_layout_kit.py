@@ -253,6 +253,32 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     assert dpg.get_item_configuration("sep_btn")["height"] == layout.fitted_row_height(zoom)
 
 
+def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
+    """The ticket board's visible row count is applied by hand, after zoom snapping."""
+    dpg = dpg_context
+    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from work_dispatcher_app import IssueTicket, WorkDispatcher
+
+    node = WorkDispatcher.__new__(WorkDispatcher)
+    node._root_tag = "board"
+    node._zoom = zoom_after_wheel(1.0, -1)
+    node._max_depth = 5
+    node._tickets = {
+        1: IssueTicket(1, "a", "", ""),
+        2: IssueTicket(2, "b", "", ""),
+        3: IssueTicket(3, "c", "", ""),
+    }
+    dpg.add_child_window(parent="kit_window", tag="board::ticket_scroll", width=10, height=10)
+    node._apply_layout()
+    cfg = dpg.get_item_configuration("board::ticket_scroll")
+    assert cfg["height"] == layout.fitted_well_height(3, node._zoom)
+    assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
+    assert cfg["show"] is True
+    node._tickets = {}
+    node._apply_layout()
+    assert dpg.get_item_configuration("board::ticket_scroll")["show"] is False
+
+
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
