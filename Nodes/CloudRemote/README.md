@@ -1,0 +1,36 @@
+# CloudRemote
+
+A CloudFactory that runs the agent on a machine you already have connected,
+instead of a Cursor-hosted VM. Cursor still owns the agent loop and still
+opens the pull request. File edits and terminal commands run on the worker
+named in the dropdown.
+
+The dropdown lists personal machines from `GET /v0/private-workers?scope=personal`
+(`name`, which is `--name` or the hostname). Worker ids are not shown. The
+choice is written to `CLOUDTARGET:<member id>` so it takes effect without
+restarting the backend. Orders stay queued until a machine is selected.
+One agent uses that machine at a time. Later orders stay in the queue, in
+the order they arrived, and launch when the running agent finishes, errors,
+or is aborted. A launch that is still retrying keeps the front of that line.
+Choosing a different idle machine launches the next order there. The line
+is remembered across a backend restart.
+
+## Halves
+
+| Half | What it does |
+|------|----------------|
+| FE (`cloud_remote_frontend/app.py`) | Machine combo, queued orders, running agents, abort |
+| BE (`CloudRemoteManager/`) | Publish the machine list, launch onto the selected name, follow the run |
+
+Launch options are CloudFactory's, plus `env.type = machine` and `env.name`
+set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry.
+`CLOUDFINISHED` is still failure and cancel only, shared with CloudFactory.
+The two boards do not list each other's running agents.
+
+## Requirements
+
+- `CURSOR_API_KEY`
+- A connected My Machines worker (`agent worker start --name <name>`)
+- The repo connected to Cursor's GitHub app, same as CloudFactory
+
+`python -m CloudRemoteManager machines` prints the names the dropdown can show.

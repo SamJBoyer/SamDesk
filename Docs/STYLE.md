@@ -10,18 +10,18 @@ Source of truth for tokens: colors and node costumes in `MegaDesk-Contracts/mega
 
 ## The feeling in one sentence
 
-A dark navy workbench with three living cable languages, nodes that read as instruments, and copy that sounds like a technician talking to the machine.
+A dark navy workbench with cable languages in cyan, magenta, amber, and purple, nodes that read as instruments, and copy that sounds like a technician talking to the machine.
 
-If you squint, you should see: **black field → colored title bars → cyan/magenta/amber threads → almost nothing else**.
+If you squint, you should see: **black field → colored title bars → cyan/magenta/amber/purple threads → almost nothing else**.
 
 ---
 
 ## Principles
 
 1. **The canvas is the stage.** Menu, HUD, and status exist only to stay out of the way. They are darker and smaller than the graph.
-2. **Three accents, used as grammar.** Cyan is signal, magenta is color, amber is gate. Do not invent a fourth accent for decoration. Identity hues on node title bars are allowed; they are *costume*, not a new language.
+2. **Cable accents, used as grammar.** Cyan is signal, magenta is color, amber is gate, purple is work. Git reuses cyan. Wildcard and poll reuse amber. Do not invent another accent for decoration. Identity hues on node title bars are allowed; they are *costume*, not a new language.
 3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy (`#0A0C12`). True black is the void around a mis-sized window — it reads as a bug.
-4. **Live, not ornamental.** Cables change brightness with the value they carry. Plots and drawlists move. Static neon is the wrong idea.
+4. **Live, not ornamental.** Signal, gate, git, and pulse cables change brightness with the value they carry. Color cables are the payload RGB. Plots and drawlists move. Static neon is the wrong idea. WORK is the exception: it addresses a sink and stays at full `WORK`.
 5. **Quiet type, loud nouns.** Body copy is lowercase and short. Brand, node titles, and pin *types* get the emphasis.
 6. **Round just enough.** 4px on controls, 7px on nodes. This is milled aluminum, not a phone UI and not CAD wireframe.
 7. **No glow on chrome.** Bloom, halos, and stacked translucent circles belong *inside* STAGE (and similar viewports). Windows, buttons, and menus stay flat.
@@ -70,15 +70,18 @@ Hover and press only *lift* the same navy. Do not jump to a different hue family
 
 `PAPER` is never `#FFFFFF`. White is reserved for *events*: selected cables, gate flashes, bloom rims.
 
-### The three cable languages
+### Cable languages
 
-These are the only saturated colors in the chrome. They appear on pins, pin labels, HUD legend, live cables, slider grabs, and check marks.
+These are the only saturated colors in the chrome. They appear on pins, pin labels, and live cables. Slider grabs and check marks stay `SIGNAL`.
 
 | Kind | Token | RGB | Hex | Shape |
 |---|---|---|---|---|
 | Continuous value | `SIGNAL` | `64, 220, 255` | `#40DCFF` | Filled circle |
 | RGB payload | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
 | Binary trigger | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
+| Addressing | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
+
+Git reuses `SIGNAL` (hollow square). Wildcard and poll reuse `GATE`.
 
 Hover a pin or cable by scaling RGB × 1.20–1.25, not by swapping hue.
 
@@ -96,21 +99,14 @@ Each node gets a title-bar and outline in one family. Hover/selected title is a 
 | CHROMA | `112, 36, 92` | `#70245C` | `168, 58, 132` | `#A83A84` | Alchemy / magenta, cousin of color |
 | STAGE | `36, 48, 118` | `#243076` | `72, 92, 190` | `#485CBE` | Cinema / indigo |
 
-A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` as a title bar — those colors are for pins and cables.
+A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` / `WORK` as a title bar — those colors are for pins and cables.
 
-### LIVE / PAUSED
-
-The status pill is the only chrome that may feel “on.”
+### Sliders
 
 | State | Face | Hex |
 |---|---|---|
-| LIVE | `16, 88, 96` | `#105860` |
-| LIVE hover | `24, 120, 130` | `#187882` |
-| LIVE active | `20, 150, 160` | `#1496A0` |
-| Slider grab (same family) | `SIGNAL` | `#40DCFF` |
+| Slider grab | `SIGNAL` | `#40DCFF` |
 | Slider grab active | `180, 245, 255` | `#B4F5FF` |
-
-PAUSED keeps the same control, different label. Do not turn the pill red. Pause is a mode, not an alarm.
 
 ### Selection and minimap
 
@@ -156,7 +152,6 @@ Zoom rebuilds node fonts in 1px steps from 8–40 (`round(16 * zoom)`). Chrome (
 - Node titles: `  PULSE` — leading spaces, **ALL CAPS**, one word.
 - Captions under the title: `01   source` — index, wide gap, lowercase role. Same for `02   alchemy`, `03   cinema`.
 - Pin labels: lowercase, colored as their kind, padded with spaces so columns line up (`signal    `, `gate      `).
-- HUD legend: `signal · color · gate` with middots in `MUTED`, each word in its type color.
 - Stats: `5 cables    23 fps    t 71.6s    100%` — extra spaces as gutters, no punctuation clutter, `t` as a unit prefix.
 - Telemetry: fixed-feeling columns, node name ALL CAPS, then values. `GATE` when on, `off` / `····` when off.
 
@@ -168,7 +163,7 @@ Do not title-case UI chrome (`Infinite Canvas`). The subtitle is `infinite canva
 
 ```
 ┌ menu bar (Graph, View) ─────────────────────────────────────┐
-│ AETHER  infinite canvas   LIVE   signal · color · gate   stats │
+│ AETHER  infinite canvas                              stats │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │                        node graph                           │
@@ -216,13 +211,15 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 
 | Kind | Shape | Label color |
 |---|---|---|
-| signal | circle | `SIGNAL` |
-| color | triangle | `COLOR` |
-| gate | square | `GATE` |
-| wildcard | hollow triangle | `GATE` (MegaDesk method trigger; not a fourth accent) |
-| poll | hollow circle | `GATE` (trigger that polls a remote; same accent as wildcard) |
+| signal | filled circle | `SIGNAL` |
+| color | filled triangle | `COLOR` |
+| gate | filled square | `GATE` |
+| work | hollow circle | `WORK` |
+| git | hollow square | `SIGNAL` |
+| wildcard | hollow triangle | `GATE` (method trigger; reuses gate) |
+| poll | hollow circle | `GATE` (polls a remote; same accent as wildcard) |
 
-Pin radius ~6.5, hover ~12, offset 4. The shape *is* the type key — do not also badge with icons. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
+Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work and poll are both hollow circles; purple is work, amber is poll. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
 
 ---
 
@@ -235,6 +232,9 @@ Cables are the most visible design element. Treat them as the brand.
   - **signal** — mix `SIGNAL × 0.35` → full `SIGNAL` by magnitude (`0.25 + 0.75 * |v|`)
   - **gate** — mix `GATE × 0.28` → full `GATE` when value > 0.5
   - **color** — the actual RGB on the wire, full alpha
+  - **work** — full `WORK`. Addressing has no magnitude
+  - **git** — mix `SIGNAL × 0.32` → full `SIGNAL` when the URL is non-empty
+  - **wildcard / poll** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
 - Hover: RGB × 1.25. Selected: white.
 - One input, many outputs. Crossing is fine; spaghetti is the look of a patch, not a problem to “fix” with orthogonal routing.
 
@@ -268,7 +268,7 @@ Write like a patch bay, not like a settings app.
 
 **Do**
 
-- Short fragments: `Nodes on this canvas. Three cable types. One living graph.`
+- Short fragments: `Nodes on this canvas. Typed cables. One living graph.`
 - Physical verbs: seated, unplugged, cut, twist, watch, blocked, rewire.
 - Middots for parallel facts: `middle-drag pan  ·  wheel zoom`
 - Em dash for consequence: `demo patch seated — twist PULSE and watch STAGE`
@@ -291,13 +291,11 @@ Help blurbs: two short lines, what it *is*, then what you *patch*. `Oscillator. 
 
 ## HUD and menus
 
-Top row, left to right: brand, muted subtitle, LIVE pill, type legend, stats. Spacers ~16–18px. Nothing is centered. Nothing is right-aligned except the floating telemetry window.
+Top row, left to right: brand, muted subtitle, stats. Spacers ~16–18px. Nothing is centered. Nothing is right-aligned except the floating telemetry window.
 
 Menus stay ordinary: `Graph`, `View`. Items may include a shortcut in the label with two spaces: `Pause / resume  (Space)`.
 
 Bottom left: last note in `MUTED`. Bottom right-ish: keymap in hint gray. Separators above and below the editor are the same hairline as the rest of the chrome.
-
-LIVE padding in the label (`  LIVE  `) is deliberate — the pill needs horizontal air.
 
 ---
 
@@ -358,11 +356,11 @@ Replicate this stack in order. Skipping a layer is how ports go generic-dark.
 
 1. **Field** `#08090E` with 28px grid `#1A1E2A`.
 2. **Typography** 16/18 humanist sans, `PAPER` / `MUTED`.
-3. **Three type colors** on pins, labels, and cables — and nowhere else in the chrome.
+3. **Cable colors** (`SIGNAL`, `COLOR`, `GATE`, `WORK`) on pins, labels, and cables — and nowhere else in the chrome. Git reuses `SIGNAL`. Wildcard and poll reuse `GATE`.
 4. **Node bodies** `#10121A` with 7px corners and a title-colored outline.
 5. **Bézier cables** 2.6px, energy-driven brightness, white only when selected.
 6. **Flat chrome**, 4px controls, 0px app window, no shadow.
-7. **A LIVE pill** in deep teal and a status line that talks like a patch bay.
+7. **A status line** that talks like a patch bay.
 8. **One thing that moves** because the graph is running (cable brightness is enough).
 
 Anti-alias lines and fills. Jagged cables destroy the look.
@@ -372,7 +370,7 @@ Anti-alias lines and fills. Jagged cables destroy the look.
 ## Anti-patterns (the look dies when…)
 
 - Accent colors used as backgrounds for whole panels
-- A fourth saturated UI color (red errors, green “success,” purple “AI”)
+- Another saturated color beyond the cable tokens (red errors, green “success,” purple used as decoration)
 - White body text, or gray body text on gray
 - Centered dashboards, card grids, hero numbers
 - Drop shadows, gradients, glass, inner glows on windows
@@ -398,7 +396,7 @@ Reuse these rhythms; don’t paraphrase into corporate.
 - `blocked — connect an output to an input`
 - `middle-drag pan  ·  wheel zoom  ·  ctrl-click a cable to cut  ·  del selected cables`
 - `Space  pause    wheel  zoom    Del  cut selected cables    F1  this panel`
-- `Nodes on this canvas. Three cable types. One living graph.`
+- `Nodes on this canvas. Typed cables. One living graph.`
 
 ---
 

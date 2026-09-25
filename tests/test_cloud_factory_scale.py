@@ -5,14 +5,14 @@ from __future__ import annotations
 import dearpygui.dearpygui as dpg
 import pytest
 from cloud_factory_frontend.app import (
-    ABORT_H,
-    PAD,
-    TICKET_H,
+    DEFAULT_SLOTS,
+    COL_W,
     OrderRow,
     _LIVE,
 )
 from engine.theme import apply_theme_zoom
-from megadesk_contracts.zoom import scaled_size, snap_style
+from megadesk_contracts import layout
+from megadesk_contracts.zoom import scaled_size
 
 pytestmark = pytest.mark.canvas
 
@@ -32,49 +32,71 @@ def _cfg(tag: str) -> dict:
     return dpg.get_item_configuration(tag)
 
 
+def _box(tag: str) -> tuple[float, float, float, float]:
+    state = dpg.get_item_state(tag) or {}
+    rmin = state.get("rect_min")
+    rsize = state.get("rect_size")
+    if not rmin or not rsize:
+        raise AssertionError(f"{tag} has no screen rect ({sorted(state)})")
+    return (
+        float(rmin[0]),
+        float(rmin[1]),
+        float(rmin[0]) + float(rsize[0]),
+        float(rmin[1]) + float(rsize[1]),
+    )
+
+
+def _board(driver):
+    fe = _LIVE.get(driver.tag_prefix)
+    if fe is not None:
+        return fe
+    from cloud_remote_frontend.app import _LIVE as remote_live
+
+    return remote_live[driver.tag_prefix]
+
+
 def _seed_ticket(driver) -> None:
-    fe = _LIVE[driver.tag_prefix]
+    import time
+
+    fe = _board(driver)
     fe._orders = [OrderRow("ord-1", "Document the pump", "")]
+    # A rendered frame polls Redis and would drop this row. Hold the poll off
+    # so the seeded ticket survives the frame that gives it a screen rect.
+    fe._last_poll = time.monotonic()
     fe._ensure_ticket("queue", "ord-1", "Document the pump", "")
 
 
-def _assert_factory(factory, zoom: float) -> None:
-    content = _cfg(factory.content_tag)
-    queue = _cfg(factory.tag("queue_list"))
-    live = _cfg(factory.tag("live_list"))
-    abort = _cfg(factory.tag("abort_btn"))
-    reject = _cfg(factory.tag("reject_btn"))
-    row = _cfg(factory.tag("queue_row_ord-1"))
-    title = _cfg(factory.tag("queue_title_ord-1"))
+def _assert_columns(driver, zoom: float) -> None:
+    """Both wells match, sit on the same row, scale, and stay inside the node."""
+    queue = _cfg(driver.tag("queue_list"))
+    live = _cfg(driver.tag("live_list"))
+    abort = _cfg(driver.tag("abort_btn"))
+    reject = _cfg(driver.tag("reject_btn"))
+    title = _cfg(driver.tag("queue_title_ord-1"))
 
-    assert not dpg.does_item_exist(factory.tag("error_lamp"))
-    assert queue["width"] == live["width"] == abort["width"] == reject["width"]
-    assert queue["height"] == live["height"]
-    assert abort["height"] == reject["height"] == scaled_size(ABORT_H, zoom)
-    assert row["height"] == scaled_size(TICKET_H, zoom)
-    assert title["height"] < row["height"]
+    assert queue["width"] == live["width"] == scaled_size(COL_W, zoom)
+    assert abort["width"] == reject["width"] == scaled_size(COL_W, zoom)
+    assert queue["height"] == live["height"] == layout.fitted_well_height(DEFAULT_SLOTS, zoom)
+    assert abort["height"] == reject["height"] == layout.fitted_row_height(zoom)
     assert title["width"] < queue["width"]
-    assert queue["width"] + live["width"] <= content["width"]
-    live_x = dpg.get_item_pos(factory.tag("live_col"))[0]
-    assert live_x + live["width"] <= content["width"]
-    abort_y = dpg.get_item_pos(factory.tag("abort_btn"))[1]
-    assert abort_y + abort["height"] <= content["height"]
-    assert queue["height"] + abort["height"] < content["height"]
-    assert queue["height"] >= row["height"]
+    assert title["height"] == layout.fitted_row_height(zoom)
 
-    queue_y = dpg.get_item_pos(factory.tag("queue_list"))[1]
-    live_y = dpg.get_item_pos(factory.tag("live_list"))[1]
-    assert abs(queue_y - live_y) <= 1
+    assert abs(dpg.get_item_pos(driver.tag("queue_list"))[1] - dpg.get_item_pos(driver.tag("live_list"))[1]) <= 1
+    assert abs(dpg.get_item_pos(driver.tag("queue_col"))[1] - dpg.get_item_pos(driver.tag("live_col"))[1]) <= 1
 
-    fe = _LIVE[factory.tag_prefix]
-    paddings = [
-        dpg.get_value(item)
-        for item, x, y in fe._style_zoom
-        if y is not None and x == 6.0 and y == 4.0
-    ]
-    assert paddings
-    assert paddings[0][0] == snap_style(6 * zoom, 6)
-    assert paddings[0][1] == snap_style(4 * zoom, 4)
+    # DPG reports the node rect inside its padding. Columns and buttons stay
+    # inside that box, inset by the same padding the layout check uses.
+    _node_x, _node_y, node_r, node_b = _box(driver.tag_prefix)
+    pad_x = layout.NODE_PADDING[0] * zoom
+    pad_y = layout.NODE_PADDING[1] * zoom
+    # rect_min is already inside the left padding; the right and bottom
+    # edges still include it, so the drawable box stops one pad early.
+    limit_r = node_r - pad_x
+    limit_b = node_b - pad_y
+    for suffix in ("queue_col", "live_col", "abort_btn", "reject_btn", "queue_title_ord-1"):
+        _x, _y, right, bottom = _box(driver.tag(suffix))
+        assert right <= limit_r + 1, suffix
+        assert bottom <= limit_b + 1, suffix
 
 
 def test_factory_board_scales_without_collapsing(harness) -> None:
@@ -87,25 +109,15 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
         # A rendered frame polls Redis and drops the seeded ticket. Put it back
         # after the frame so the row exists for the fit check.
         _seed_ticket(factory)
-        _assert_factory(factory, zoom)
+        harness.pump(2)
+        assert not dpg.does_item_exist(factory.tag("error_lamp"))
+        _assert_columns(factory, zoom)
 
-        content = _cfg(remote.content_tag)
-        queue = _cfg(remote.tag("queue_list"))
-        live = _cfg(remote.tag("live_list"))
-        combo = _cfg(remote.tag("remote_combo"))
-        lamp = _cfg(remote.tag("error_lamp_dl"))
-        abort = _cfg(remote.tag("abort_btn"))
-        assert queue["width"] == live["width"]
-        assert queue["width"] * 2 <= content["width"]
-        assert queue["height"] >= scaled_size(TICKET_H, zoom)
-        assert combo["width"] == max(1, content["width"] - lamp["width"] - scaled_size(PAD, zoom))
-        live_x = dpg.get_item_pos(remote.tag("live_col"))[0]
-        assert live_x + live["width"] <= content["width"]
-        assert dpg.get_item_pos(remote.tag("abort_btn"))[1] + abort["height"] <= content["height"]
-        assert abs(
-            dpg.get_item_pos(remote.tag("queue_list"))[1]
-            - dpg.get_item_pos(remote.tag("live_list"))[1]
-        ) <= 1
+        _seed_ticket(remote)
+        harness.pump(2)
+        _assert_columns(remote, zoom)
+        assert dpg.does_item_exist(remote.tag("error_lamp"))
+        assert dpg.does_item_exist(remote.tag("remote_combo"))
 
     zoom = 0.4
     harness.engine.zoom = zoom
@@ -113,5 +125,6 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
     apply_theme_zoom(zoom)
     fresh = harness.drop("cloud_factory", position=None)
     _seed_ticket(fresh)
-    _assert_factory(fresh, zoom)
+    harness.pump(2)
+    _assert_columns(fresh, zoom)
     assert _LIVE[fresh.tag_prefix]._zoom == zoom

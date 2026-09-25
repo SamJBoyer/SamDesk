@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
+from megadesk_contracts import layout
 from megadesk_contracts.cables import (
     add_wildcard_pin,
     current_graph,
@@ -16,10 +17,11 @@ from megadesk_contracts.parameters import coerce_parameters
 PARAM_TIMER_SEC = "TIMER_SEC"
 PARAM_TIMER_ON = "TIMER_ON"
 
-DEFAULT_WIDTH = 268
-DEFAULT_HEIGHT = 64
-TIMER_W = 72
-PAD = 26
+ROW_H = layout.ROW_H
+TIMER_W = layout.W_XS
+PULSE_W = layout.W_XS
+DEFAULT_WIDTH = layout.W_L + 2 * layout.NODE_PADDING[0]
+DEFAULT_HEIGHT = ROW_H + 2 * layout.NODE_PADDING[1]
 MIN_INTERVAL = 0.05
 MAX_INTERVAL = 60.0
 DEFAULT_INTERVAL = 1.0
@@ -49,6 +51,7 @@ class PulseNode:
         self._interval = _clamp_interval(values.get(PARAM_TIMER_SEC, DEFAULT_INTERVAL))
         self._timer_on = _truthy(values.get(PARAM_TIMER_ON, "0"))
         self._root_tag = "primary"
+        self._layout = layout.LayoutScope()
         self._busy = False
         self._flash = 0.0
         self._timer_acc = 0.0
@@ -78,13 +81,17 @@ class PulseNode:
             on_pulse=self.pulse,
             caption="",
         )
-        with dpg.node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static):
-            with dpg.group(horizontal=True):
+        with self._layout, dpg.node_attribute(
+            parent=parent, attribute_type=dpg.mvNode_Attr_Static
+        ) as body:
+            dpg.bind_item_theme(body, layout.node_body_theme())
+            with layout.row(body, self._tag("timer_row")):
                 dpg.add_checkbox(
                     tag=self._tag("timer_on"),
                     default_value=self._timer_on,
                     label="",
                 )
+                self._tooltip(self._tag("timer_on"), "arm the timer")
                 dpg.add_input_float(
                     tag=self._tag("timer"),
                     default_value=self._interval,
@@ -95,18 +102,19 @@ class PulseNode:
                     format="%.2f",
                     label="",
                 )
+                self._layout.record(self._tag("timer"), TIMER_W)
+                self._tooltip(self._tag("timer"), "seconds between pulses")
                 dpg.add_button(
                     tag=self._tag("pulse"),
                     label="",
-                    width=PAD,
-                    height=PAD,
+                    width=PULSE_W,
+                    height=ROW_H,
                     callback=self._on_pad,
                 )
+                self._layout.record(self._tag("pulse"), PULSE_W, ROW_H)
+                self._tooltip(self._tag("pulse"), "fire a pulse")
         add_wildcard_pin(tag_prefix, role="out", node="pulse", caption="")
         dpg.bind_item_theme(self._tag("pulse"), self._idle_theme)
-        self._tooltip(self._tag("timer_on"), "arm the timer")
-        self._tooltip(self._tag("timer"), "seconds between pulses")
-        self._tooltip(self._tag("pulse"), "fire a pulse")
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
 
@@ -114,12 +122,8 @@ class PulseNode:
         with dpg.theme() as theme:
             with dpg.theme_component(dpg.mvButton):
                 dpg.add_theme_color(dpg.mvThemeCol_Button, face)
-                dpg.add_theme_color(
-                    dpg.mvThemeCol_ButtonHovered, GATE
-                )
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, GATE)
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, GATE)
-                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 13)
-                dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 0, 0)
         return theme
 
     def _tooltip(self, tag: str, text: str) -> None:
@@ -127,10 +131,7 @@ class PulseNode:
             dpg.add_text(text, color=MUTED)
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return [
-            (self._tag("timer"), TIMER_W, None),
-            (self._tag("pulse"), PAD, PAD),
-        ]
+        return self._layout.zoomable_items()
 
     def attach(self):
         bus = current_graph()
@@ -139,6 +140,7 @@ class PulseNode:
             bus.attach(
                 key,
                 evaluate=self.evaluate,
+                apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
             bind = getattr(bus, "bind_wildcard", None)

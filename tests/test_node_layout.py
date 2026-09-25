@@ -3,9 +3,8 @@
 For each node, each fixture state it offers, at zoom 1.0 and 2.0: no clipped
 text, no overflow past the node padding, no large empty regions, token widths
 on interactive items, proportional zoom, and a tooltip on every interactive
-item. Nodes not yet on ``megadesk_contracts.layout`` are xfailed below; remove
-an entry when that node is migrated. The golden node (``git``) must never be
-listed.
+item. ``KNOWN_FAILING`` holds any node that still misses that bar; the
+golden node (``git``) must never be listed.
 """
 
 from __future__ import annotations
@@ -19,18 +18,7 @@ from megadesk_contracts import layout
 
 pytestmark = pytest.mark.canvas
 
-KNOWN_FAILING: dict[str, str] = {
-    "agent": "face row drifts at 2x: spacing not registered for zoom",
-    "chroma": "off-token widths (259px combo, 40px knobs); knobs do not zoom; no tooltips",
-    "cloud_factory": "columns overflow the content window; 208px buttons do not zoom",
-    "cloud_remote": "408px combo; columns overflow at 2x; buttons and lamp do not zoom",
-    "oscillator": "off-token combo and slider widths; no tooltips",
-    "pr_manager": "fixed 560x110 content window mostly empty; 53px depth input, no tooltip",
-    "pulse": "timer 72px and pulse 26px are off the width tokens",
-    "squad": "faces row drifts at 2x: spacing not registered for zoom",
-    "stage": "off-token combo and slider widths; no tooltips",
-    "work_dispatcher": "widths from panel width; label combo does not zoom; body mostly empty",
-}
+KNOWN_FAILING: dict[str, str] = {}
 
 ZOOM_TOLERANCE_PX = 2.0
 MIN_COVERAGE = 0.70
@@ -307,6 +295,18 @@ def _tooltips(frame: Frame) -> list[str]:
 
 def test_golden_node_is_never_xfailed() -> None:
     assert "git" not in KNOWN_FAILING
+
+
+def test_merge_list_fits_at_wheel_zoom(stage: nh.NodeStage) -> None:
+    """Wheel zoom is 1.1^n. Scaling the well as one blob clips the last row."""
+    import dearpygui.dearpygui as dpg
+
+    stage.host("auto_integrate", "many")
+    scroll = f"{stage.member.hosted_tag()}::issue_scroll"
+    for zoom in (1.21, 0.909, 1.9487):
+        stage.set_zoom(zoom)
+        assert dpg.get_x_scroll_max(scroll) == 0, zoom
+        assert dpg.get_y_scroll_max(scroll) == 0, zoom
 
 
 @pytest.mark.parametrize(("name", "state"), _cases())

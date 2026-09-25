@@ -36,6 +36,7 @@ class GitNode:
         self._lock = threading.Lock()
         self._root_tag = "primary"
         self._layout = layout.LayoutScope()
+        self._lamp_locked = False
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -170,7 +171,7 @@ class GitNode:
                 kind, color = self._ui_queue.get_nowait()
             except queue.Empty:
                 break
-            if kind == "conn":
+            if kind == "conn" and not self._lamp_locked:
                 self._set_conn_light(color)
 
     def shutdown(self) -> None:
@@ -225,8 +226,10 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
-        # The poll thread may already have queued its own color. Stop it and
-        # drop that result so the fixture color is the one that sticks.
+        # The poll thread may already have queued its own color, and a call
+        # still inside the GitHub timeout can queue another after we return.
+        # Lock the lamp first so a late result cannot replace the fixture.
+        node._lamp_locked = True
         node._stop.set()
         thread = node._poll_thread
         if thread is not None and thread is not threading.current_thread():

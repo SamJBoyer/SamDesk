@@ -143,6 +143,138 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
     assert layout.well_inner_width(100) == 100 - 2 * layout.FRAME_PADDING[0]
 
 
+def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
+    """Independent rounding used to make the row wider and taller than the well."""
+    from megadesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
+
+    fixed = (layout.W_XS, layout.LAMP)
+    base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
+    saw_wide = False
+    saw_tall = False
+    zoom = 1.0
+    steps = [zoom]
+    for _ in range(10):
+        zoom = zoom_after_wheel(zoom, 1)
+        steps.append(zoom)
+    zoom = 1.0
+    for _ in range(10):
+        zoom = zoom_after_wheel(zoom, -1)
+        steps.append(zoom)
+
+    for zoom in steps:
+        pad_x = int(snap_style(layout.FRAME_PADDING[0] * zoom, layout.FRAME_PADDING[0]))
+        gap_x = int(snap_style(layout.ITEM_SPACING[0] * zoom, layout.ITEM_SPACING[0]))
+        available = scaled_size(layout.W_XL, zoom) - 2 * pad_x
+        flex = layout.fitted_flex_width(fixed, layout.W_XL, zoom)
+        needed = flex + sum(scaled_size(w, zoom) for w in fixed) + gap_x * len(fixed)
+        assert needed == available
+
+        old = (
+            scaled_size(base_flex, zoom)
+            + sum(scaled_size(w, zoom) for w in fixed)
+            + gap_x * len(fixed)
+        )
+        saw_wide = saw_wide or old > available
+
+        pad_y = int(snap_style(layout.FRAME_PADDING[1] * zoom, layout.FRAME_PADDING[1]))
+        gap_y = int(snap_style(layout.ITEM_SPACING[1] * zoom, layout.ITEM_SPACING[1]))
+        row = layout.fitted_row_height(zoom)
+        content_h = 3 * row + 2 * gap_y
+        assert layout.fitted_well_height(3, zoom) == content_h + 2 * pad_y
+        old_h = scaled_size(layout.well_height(3), zoom)
+        old_content = 3 * scaled_size(layout.ROW_H, zoom) + 2 * gap_y
+        saw_tall = saw_tall or old_content + 2 * pad_y > old_h
+
+    assert saw_wide and saw_tall
+    assert layout.fitted_well_height(3, 1.0) == layout.well_height(3)
+    assert layout.fitted_row_height(1.0) == layout.ROW_H
+
+
+def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> None:
+    dpg = dpg_context
+    scope = layout.LayoutScope()
+    with scope:
+        layout.list_well("kit_window", "z_well", rows=3)
+        layout.list_row(
+            "z_well",
+            "z_row",
+            [
+                ("input", layout.FLEX, "z_flex"),
+                ("button", layout.W_XS, "z_btn", {"label": "send"}),
+                ("lamp", layout.LAMP, "z_lamp", {"dot": "z_dot"}),
+            ],
+        )
+        layout.list_row(
+            "z_well",
+            "z_full",
+            [("input", layout.FLEX, "z_full_flex")],
+            total=layout.W_XL,
+        )
+    zoom = 1.21
+    scope.apply_zoom(zoom)
+    from megadesk_contracts.zoom import scaled_size
+
+    assert dpg.get_item_configuration("z_flex")["width"] == layout.fitted_flex_width(
+        (layout.W_XS, layout.LAMP), layout.W_XL, zoom
+    )
+    assert dpg.get_item_configuration("z_well")["height"] == layout.fitted_well_height(3, zoom)
+    assert dpg.get_item_configuration("z_btn")["height"] == layout.fitted_row_height(zoom)
+    assert dpg.get_item_configuration("z_lamp")["height"] == layout.fitted_row_height(zoom)
+    dot = dpg.get_item_configuration("z_dot")
+    assert list(dot["center"]) == pytest.approx(
+        [scaled_size(layout.LAMP, zoom) / 2.0, layout.fitted_row_height(zoom) / 2.0]
+    )
+    # An explicit total stays on the plain scale; it does not shrink to the well.
+    assert dpg.get_item_configuration("z_full_flex")["width"] == scaled_size(layout.W_XL, zoom)
+
+
+def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
+    """Merge Manager builds each conflict row on a scope the well is not on."""
+    dpg = dpg_context
+    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+
+    layout.list_well("kit_window", "sep_well", rows=3, scope=layout.LayoutScope())
+    scope = layout.LayoutScope()
+    layout.list_row(
+        "sep_well",
+        "sep_row",
+        [
+            ("lamp", layout.LAMP, "sep_lamp", {"dot": "sep_dot"}),
+            ("button", layout.FLEX, "sep_btn", {"label": "branch"}),
+        ],
+        scope=scope,
+    )
+    zoom = zoom_after_wheel(1.0, -1)
+    scope.apply_zoom(zoom)
+    fitted = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, zoom)
+    base = layout.fit_width(layout.LAMP, total=layout.well_inner_width())
+    assert dpg.get_item_configuration("sep_btn")["width"] == fitted
+    assert fitted != scaled_size(base, zoom)
+    assert dpg.get_item_configuration("sep_btn")["height"] == layout.fitted_row_height(zoom)
+
+
+def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
+    """The board's visible row count is applied by hand, after zoom snapping."""
+    dpg = dpg_context
+    from auto_integrate_app import AutoIntegrate
+    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+
+    node = AutoIntegrate.__new__(AutoIntegrate)
+    node._root_tag = "board"
+    node._zoom = zoom_after_wheel(1.0, -1)
+    node._max_depth = 5
+    node._rows = {1: None, 2: None, 3: None}
+    dpg.add_child_window(parent="kit_window", tag="board::issue_scroll", width=10, height=10)
+    node._apply_layout()
+    cfg = dpg.get_item_configuration("board::issue_scroll")
+    assert cfg["height"] == layout.fitted_well_height(3, node._zoom)
+    assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
+    assert cfg["show"] is True
+    node._rows = {}
+    node._apply_layout()
+    assert dpg.get_item_configuration("board::issue_scroll")["show"] is False
+
+
 def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     dpg = dpg_context
     with layout.LayoutScope():
