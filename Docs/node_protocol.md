@@ -73,7 +73,7 @@ Examples in-repo:
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
-Each node is a direct child of `Nodes/`. It keeps its own `pyproject.toml`, its own entry point, and its own identity on the canvas.
+Each package is a direct child of `Nodes/`, with its own `pyproject.toml`. One package may publish more than one entry point — `Nodes/Demo` publishes `oscillator`, `chroma`, and `stage`; `Nodes/Agent` publishes `agent` and `squad`. Each entry point is its own identity on the canvas.
 
 ---
 
