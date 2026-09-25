@@ -637,25 +637,19 @@ class CloudFactoryFE:
 
     def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         runs: dict[str, dict[str, str]] = {}
-        try:
-            for key in client.scan_iter(
-                match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
-            ):
-                try:
-                    agent_id = self.wire.agent_id_from_key(key)
-                    parsed = self.wire.parse_cloudrun(client.hgetall(key))
-                except ValueError:
-                    continue
-                runs[agent_id] = parsed
-        except RedisError:
-            return {}
+        for key in client.scan_iter(
+            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
+        ):
+            try:
+                agent_id = self.wire.agent_id_from_key(key)
+                parsed = self.wire.parse_cloudrun(client.hgetall(key))
+            except ValueError:
+                continue
+            runs[agent_id] = parsed
         return runs
 
     def _finished_by_order(self, client: redis.Redis) -> dict[str, dict[str, str]]:
-        try:
-            entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
-        except RedisError:
-            return {}
+        entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
         by_order: dict[str, dict[str, str]] = {}
         for _entry_id, fields in entries:
             try:
@@ -673,10 +667,7 @@ class CloudFactoryFE:
         handed_off: set[str],
     ) -> list[OrderRow]:
         sink_id = member_id_from_node(self._root_tag)
-        try:
-            hashes = work_wire.list_work(client, sink_id=sink_id)
-        except RedisError:
-            return []
+        hashes = work_wire.list_work(client, sink_id=sink_id)
         if sink_id:
             extras = [
                 fields
@@ -799,7 +790,7 @@ class CloudFactoryFE:
             self._redis = None
             self._has_error = True
             self._link_down = True
-            self._starting = False
+            self._starting = any(not row.status for row in self._orders)
 
         self._refresh_widgets()
 
