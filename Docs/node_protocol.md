@@ -68,6 +68,7 @@ Examples in-repo:
 | WorkDispatcher (`Nodes/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
+| GitApiTracker (`Nodes/GitApiTracker`) | `git_api_tracker` | FE only, POLL sink, hourly GitHub requests left |
 | GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |

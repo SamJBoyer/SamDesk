@@ -38,6 +38,7 @@ NODE_SOURCE_DIRS = (
     "Nodes/Pulse",
     "Nodes/Demo",
     "Nodes/Git",
+    "Nodes/GitApiTracker",
     "Nodes/GitIssueBuilder",
     "Nodes/Agent",
 )

@@ -138,6 +138,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (42, 64, 78, 255),
         (68, 104, 126, 255),
     ),
+    "git_api_tracker": NodeCostume(
+        "  GIT API",
+        "11   rate",
+        (22, 70, 78, 255),
+        (36, 112, 124, 255),
+    ),
     "pulse": NodeCostume(
         "  PULSE",
         "06   timer",

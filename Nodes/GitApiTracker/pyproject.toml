@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-api-tracker"
+version = "0.1.0"
+description = "MegaDesk meter: remaining hourly GitHub REST requests"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+git_api_tracker = "git_api_tracker_node"
+
+[tool.setuptools]
+py-modules = ["git_api_tracker_app", "git_api_tracker_node"]
