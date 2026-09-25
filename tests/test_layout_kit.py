@@ -228,6 +228,53 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
     assert dpg.get_item_configuration("z_full_flex")["width"] == scaled_size(layout.W_XL, zoom)
 
 
+def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
+    """Merge Manager builds each conflict row on a scope the well is not on."""
+    dpg = dpg_context
+    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+
+    layout.list_well("kit_window", "sep_well", rows=3, scope=layout.LayoutScope())
+    scope = layout.LayoutScope()
+    layout.list_row(
+        "sep_well",
+        "sep_row",
+        [
+            ("lamp", layout.LAMP, "sep_lamp", {"dot": "sep_dot"}),
+            ("button", layout.FLEX, "sep_btn", {"label": "branch"}),
+        ],
+        scope=scope,
+    )
+    zoom = zoom_after_wheel(1.0, -1)
+    scope.apply_zoom(zoom)
+    fitted = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, zoom)
+    base = layout.fit_width(layout.LAMP, total=layout.well_inner_width())
+    assert dpg.get_item_configuration("sep_btn")["width"] == fitted
+    assert fitted != scaled_size(base, zoom)
+    assert dpg.get_item_configuration("sep_btn")["height"] == layout.fitted_row_height(zoom)
+
+
+def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
+    """The board's visible row count is applied by hand, after zoom snapping."""
+    dpg = dpg_context
+    from auto_integrate_app import AutoIntegrate
+    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+
+    node = AutoIntegrate.__new__(AutoIntegrate)
+    node._root_tag = "board"
+    node._zoom = zoom_after_wheel(1.0, -1)
+    node._max_depth = 5
+    node._rows = {1: None, 2: None, 3: None}
+    dpg.add_child_window(parent="kit_window", tag="board::issue_scroll", width=10, height=10)
+    node._apply_layout()
+    cfg = dpg.get_item_configuration("board::issue_scroll")
+    assert cfg["height"] == layout.fitted_well_height(3, node._zoom)
+    assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
+    assert cfg["show"] is True
+    node._rows = {}
+    node._apply_layout()
+    assert dpg.get_item_configuration("board::issue_scroll")["show"] is False
+
+
 def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     dpg = dpg_context
     with layout.LayoutScope():
