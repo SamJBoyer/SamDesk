@@ -329,14 +329,13 @@ class WorkDispatcher:
             self._current_repo_url = url
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
-        """Retarget the gate: a different label is a different queue of work."""
+        """Remember the label. The next poll input fetches that queue."""
         _ = sender, user_data
         chosen = (app_data or "").strip() or DEFAULT_LABEL
         with self._state_lock:
             self._label = chosen
         self._clear_rows()
-        self._ui_queue.put(("status", f"Tracking {chosen}…", STATUS_WARN))
-        self.poll_remote()
+        self._ui_queue.put(("status", "Idle", MUTED))
 
     def poll_remote(self) -> None:
         """Fetch labeled issues from the cabled git remote.

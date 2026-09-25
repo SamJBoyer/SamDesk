@@ -1,10 +1,13 @@
 """WORK in, a cloud agent on the selected local machine, a PR out.
 
-Same loop as CloudFactory. Two differences: live hashes are REMOTERUN, and
-an order stays queued until the dropdown has named a machine. The selection
-lives on ``CLOUDTARGET:<sink_id>`` so it can change without relaunching
-this process. The machine list is refreshed onto ``CLOUDMACHINES`` for the
-front end.
+Same loop as CloudFactory. Live hashes are REMOTERUN. An order stays queued
+until the dropdown has named a machine, and until that machine has no agent
+still queued or running. One machine, one agent: the rest wait in arrival
+order and launch when that agent finishes, errors, or is aborted. Pointing
+the dropdown at a different idle machine launches the next order there.
+The selection lives on ``CLOUDTARGET:<sink_id>`` so it can change without
+relaunching this process. The machine list is refreshed onto ``CLOUDMACHINES``
+for the front end.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ MACHINE_POLL_INTERVAL_SEC = 15.0
 
 
 class CloudRemoteManager(CloudFactoryManager):
-    """Turn orders into cloud agents on one chosen machine."""
+    """Turn orders into cloud agents on one chosen machine, one at a time."""
 
     def __init__(
         self,
@@ -97,8 +100,24 @@ class CloudRemoteManager(CloudFactoryManager):
         )
 
     def _launch_ready(self, fields: dict[str, Any]) -> bool:
+        """Start this order only when the selected machine is free.
+
+        A REMOTERUN that is still queued or running occupies that machine.
+        A handed-off run keeps status ``running`` but stores ``pr_url``;
+        ``live_runs`` leaves it out, so the next order may launch.
+        """
         _ = fields
-        return bool(self.selected_machine())
+        machine = self.selected_machine()
+        if not machine:
+            return False
+        return not self._machine_occupied(machine)
+
+    def _machine_occupied(self, machine: str) -> bool:
+        """True while this machine has an agent that is still queued or running."""
+        for _agent_id, run in self.live_runs():
+            if run.get("machine") == machine:
+                return True
+        return False
 
     def _order_for_launch(self, order: dict[str, Any]) -> dict[str, Any]:
         return {**order, "machine": self.selected_machine()}
@@ -117,9 +136,9 @@ class CloudRemoteManager(CloudFactoryManager):
     def _requeue_open_orders(self) -> None:
         """Pick up WORK still addressed here after a restart.
 
-        A held order lives in memory until a machine is chosen. The hash
-        is the copy that survives this process. Only this sink's orders
-        qualify — an unscoped hash is not a launch.
+        A held order lives in memory until it launches. The hash is the
+        copy that survives this process. Only this sink's orders qualify
+        — an unscoped hash is not a launch.
         """
         if not self.sink_id:
             return

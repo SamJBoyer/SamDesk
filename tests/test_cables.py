@@ -96,3 +96,15 @@ def test_wildcard_pins_only_patch_wildcard() -> None:
     assert kinds_compatible(src, git) is False
     assert kinds_compatible(src, signal) is False
 
+
+def test_work_labels_are_purple_and_git_stays_cyan() -> None:
+    from megadesk_contracts.chrome import SIGNAL, WORK
+    from megadesk_contracts.cables import pin_label_color
+
+    assert WORK == (176, 96, 255, 255)
+    assert pin_label_color("work") == WORK
+    assert pin_label_color("git") == SIGNAL
+    assert pin_label_color("signal") == SIGNAL
+    assert pin_label_color("wildcard") == pin_label_color("poll")
+    assert WORK != SIGNAL
+

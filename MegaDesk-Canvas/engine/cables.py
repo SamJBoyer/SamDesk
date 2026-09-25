@@ -22,6 +22,7 @@ from megadesk_contracts.chrome import (
     GATE,
     SIGNAL,
     WILDCARD,
+    WORK,
     as_rgb,
     mix_rgba,
     scale_rgb,
@@ -38,7 +39,7 @@ _KIND_COLOR = {
     "signal": SIGNAL,
     "color": COLOR,
     "gate": GATE,
-    "work": SIGNAL,
+    "work": WORK,
     "git": SIGNAL,
     "wildcard": WILDCARD,
     "poll": WILDCARD,
@@ -89,7 +90,7 @@ class CableGraph:
         self.pin_themes["signal"] = self._pin_theme(SIGNAL)
         self.pin_themes["color"] = self._pin_theme(COLOR)
         self.pin_themes["gate"] = self._pin_theme(GATE)
-        self.pin_themes["work"] = self._pin_theme(SIGNAL)
+        self.pin_themes["work"] = self._pin_theme(WORK)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
         self.pin_themes["poll"] = self._pin_theme(WILDCARD)
@@ -493,7 +494,7 @@ class CableGraph:
                 on = 1.0 if (value or 0) > 0.5 else 0.0
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
             elif link.kind == "work":
-                color = SIGNAL
+                color = WORK
             elif link.kind == "git":
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
