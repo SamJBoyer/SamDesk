@@ -10,7 +10,7 @@ cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 ## How a cloud agent works

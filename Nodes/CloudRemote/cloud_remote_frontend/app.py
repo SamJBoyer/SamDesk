@@ -6,7 +6,7 @@ from typing import Optional
 
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
-    DEFAULT_HEIGHT as _BOARD_HEIGHT,
+    BOARD_HEIGHT as _BOARD_HEIGHT,
     DEFAULT_WIDTH,
     CloudFactoryFE,
 )

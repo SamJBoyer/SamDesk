@@ -12,11 +12,44 @@ from typing import Mapping, NamedTuple, Optional
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import layout
 from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
-from megadesk_contracts.human_gate import github_request, parse_github_repo
+from megadesk_contracts.human_gate import (
+    github_request,
+    parse_github_repo,
+    resolve_github_token,
+)
 from megadesk_contracts.parameters import coerce_parameters
 
+# Dear PyGui segfaults if asked about items before create_context. Preview
+# fixtures run at import time, so the wrap path has to know the context
+# exists without calling into Dear PyGui to find out.
+_DPG_LIVE = False
+_raw_create_context = dpg.create_context
+_raw_destroy_context = dpg.destroy_context
+
+
+def _create_context(*args, **kwargs):
+    global _DPG_LIVE
+    result = _raw_create_context(*args, **kwargs)
+    _DPG_LIVE = True
+    return result
+
+
+def _destroy_context(*args, **kwargs):
+    global _DPG_LIVE
+    try:
+        return _raw_destroy_context(*args, **kwargs)
+    finally:
+        _DPG_LIVE = False
+
+
+dpg.create_context = _create_context
+dpg.destroy_context = _destroy_context
+
 PARAM_DRAFT = "DRAFT"
+PARAM_PENDING = "PENDING"
+PARAM_SETTLED = "SETTLED"
 DEFAULT_MODEL = "composer-2.5"
+_TOKEN_MISSING = "GH_TOKEN or GITHUB_TOKEN is not set"
 
 TEXT_W = layout.W_XL
 TEXT_H = 300
@@ -36,10 +69,27 @@ Request:
 {request}
 """
 
+def _label(name: str) -> str:
+    """A title or body label, including bold and heading marks models add.
+
+    ``**TITLE:**`` puts the colon inside the bold. ``**TITLE**:`` puts it
+    outside. Both are one label.
+    """
+    return (
+        rf"(?:[#>\-]{{0,3}}\s*)?(?:\*\*|__)?"
+        rf"{name}"
+        rf"(?:\*\*|__)?\s*:\s*(?:\*\*|__)?"
+    )
+
+
+# Models often bold the labels or put a sentence in front of them.
 _TITLE_BODY = re.compile(
-    r"(?is)\Atitle\s*:\s*(.+?)\n+body\s*:\s*(.*)\Z",
-    re.DOTALL,
+    rf"(?is)(?:^|\n)\s*{_label('title')}\s*(.+?)\n+\s*{_label('body')}\s*(.*)\Z",
 )
+
+
+class _Closed(Exception):
+    """The node went away before the issue was opened."""
 
 
 class Filed(NamedTuple):
@@ -55,16 +105,25 @@ def _model_cwd() -> str:
     return str(path)
 
 
-def _strip_fence(text: str) -> str:
-    raw = (text or "").strip()
-    if not raw.startswith("```"):
-        return raw
+def _unwrap_fence(raw: str) -> str:
     lines = raw.splitlines()
     if lines and lines[0].startswith("```"):
         lines = lines[1:]
     if lines and lines[-1].strip().startswith("```"):
         lines = lines[:-1]
     return "\n".join(lines).strip()
+
+
+def _strip_fence(text: str) -> str:
+    raw = (text or "").strip()
+    if raw.startswith("```"):
+        return _unwrap_fence(raw)
+    # A preamble, then one fenced issue. A code sample in the body stays put
+    # unless that sample itself has a title and a body.
+    fenced = re.search(r"```[^\n]*\n(.*?)```", raw, re.DOTALL)
+    if fenced and _TITLE_BODY.search(fenced.group(1)):
+        return fenced.group(1).strip()
+    return raw
 
 
 def _one_line(text: str) -> str:
@@ -74,19 +133,41 @@ def _one_line(text: str) -> str:
     return line
 
 
+def _label_value(line: str, name: str) -> str | None:
+    match = re.match(
+        rf"(?is)\s*{_label(name)}\s*(.*?)\s*$",
+        line,
+    )
+    if match is None:
+        return None
+    return match.group(1).strip()
+
+
 def _parse_issue(text: str, fallback: str) -> tuple[str, str]:
     raw = _strip_fence(text)
     title = ""
     body = ""
-    match = _TITLE_BODY.match(raw)
+    match = _TITLE_BODY.search(raw)
     if match:
         title = match.group(1).strip()
         body = match.group(2).strip()
     else:
-        lines = [line.strip() for line in raw.splitlines() if line.strip()]
-        if lines:
-            title = lines[0]
-            body = "\n".join(lines[1:]).strip()
+        lines = raw.splitlines()
+        for index, line in enumerate(lines):
+            found = _label_value(line, "title")
+            if found is None:
+                continue
+            title = found
+            rest = lines[index + 1 :]
+            if rest and _label_value(rest[0], "body") is not None:
+                rest = rest[1:]
+            body = "\n".join(rest).strip()
+            break
+        else:
+            kept = [line.strip() for line in lines if line.strip()]
+            if kept:
+                title = kept[0]
+                body = "\n".join(kept[1:]).strip()
     title = _one_line(title) or _one_line(fallback)
     if not title:
         raise RuntimeError("empty")
@@ -130,8 +211,12 @@ def _short(err: str) -> str:
     return text or "failed"
 
 
-def _file_request(request: str, repo_url: str) -> Filed:
-    """Define ``request`` and open it on ``repo_url``."""
+def _file_request(request: str, repo_url: str, *, closed=None) -> Filed:
+    """Define ``request`` and open it on ``repo_url``.
+
+    ``closed`` is checked before the model runs and again before the issue
+    is opened, so a node that shut down during the wait does not open it.
+    """
     request = (request or "").strip()
     if not request:
         raise RuntimeError("empty")
@@ -141,7 +226,13 @@ def _file_request(request: str, repo_url: str) -> Filed:
     parsed = parse_github_repo(url)
     if parsed is None:
         raise RuntimeError("unread")
+    if not resolve_github_token():
+        raise RuntimeError(_TOKEN_MISSING)
+    if closed is not None and closed():
+        raise _Closed()
     title, body = _define_issue(request)
+    if closed is not None and closed():
+        raise _Closed()
     owner, repo = parsed
     ok, payload, err = github_request(
         "POST",
@@ -157,11 +248,15 @@ def _file_request(request: str, repo_url: str) -> Filed:
     return Filed(title=title, body=body, number=number, request=request)
 
 
+def _norm(text: str) -> str:
+    return (text or "").replace("\r\n", "\n").strip()
+
+
 def _next_request(text: str, shown: str, pending: str) -> str:
     """The request to send. An unchanged failure retries ``pending``."""
-    text = (text or "").strip()
-    shown = (shown or "").strip()
-    pending = (pending or "").strip()
+    text = _norm(text)
+    shown = _norm(shown)
+    pending = _norm(pending)
     if not text:
         return ""
     if shown and text == shown:
@@ -171,25 +266,108 @@ def _next_request(text: str, shown: str, pending: str) -> str:
     return text
 
 
-def _wrap_line(line: str, limit: int = 32) -> str:
+def _wrap_zoom() -> float:
+    bus = current_graph()
+    if bus is None:
+        return 1.0
+    try:
+        zoom = float(bus.zoom)
+    except (TypeError, ValueError):
+        return 1.0
+    return zoom if zoom > 0 else 1.0
+
+
+def _wrap_font() -> str | None:
+    if not _DPG_LIVE:
+        return None
+    size = max(8, int(round(16 * _wrap_zoom())))
+    tag = f"font_node_{size}"
+    try:
+        if dpg.does_item_exist(tag):
+            return tag
+        if dpg.does_item_exist("font_body"):
+            return "font_body"
+    except Exception:
+        return None
+    return None
+
+
+def _line_budget() -> float:
+    """Text width inside the chat field, in the same pixels as the live font."""
+    inner = TEXT_W - 2 * layout.FRAME_PADDING[0] - 6
+    return max(48.0, inner * _wrap_zoom())
+
+
+def _text_px(text: str, font: str | None) -> float | None:
+    if not text:
+        return 0.0
+    if not _DPG_LIVE:
+        return None
+    try:
+        kwargs = {"font": font} if font else {}
+        size = dpg.get_text_size(text, **kwargs)
+    except Exception:
+        return None
+    if not size:
+        return None
+    return float(size[0])
+
+
+def _too_wide(text: str, budget: float, font: str | None) -> bool:
+    width = _text_px(text, font)
+    if width is None:
+        return len(text) * 8.0 > budget
+    return width > budget
+
+
+def _chunks(word: str, budget: float, font: str | None) -> list[str]:
+    if not _too_wide(word, budget, font):
+        return [word]
+    parts: list[str] = []
+    rest = word
+    while rest and _too_wide(rest, budget, font) and len(parts) < 40:
+        lo, hi = 1, len(rest) - 1
+        best = 1
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if _too_wide(rest[:mid], budget, font):
+                hi = mid - 1
+            else:
+                best = mid
+                lo = mid + 1
+        parts.append(rest[:best])
+        rest = rest[best:]
+    if rest:
+        parts.append(rest)
+    return parts
+
+
+def _wrap_line(line: str, budget: float, font: str | None) -> str:
     words = line.split()
     if not words:
         return ""
     rows: list[str] = []
-    current = words[0]
-    for word in words[1:]:
-        if len(current) + 1 + len(word) <= limit:
-            current = f"{current} {word}"
-        else:
-            rows.append(current)
-            current = word
-    rows.append(current)
+    current = ""
+    for word in words:
+        for part in _chunks(word, budget, font):
+            trial = part if not current else f"{current} {part}"
+            if current and _too_wide(trial, budget, font):
+                rows.append(current)
+                current = part
+            else:
+                current = trial
+    if current:
+        rows.append(current)
     return "\n".join(rows)
 
 
 def _wrap(text: str) -> str:
     """Break long lines so the chat field does not clip them."""
-    return "\n".join(_wrap_line(line) for line in (text or "").splitlines())
+    budget = _line_budget()
+    font = _wrap_font()
+    return "\n".join(
+        _wrap_line(line, budget, font) for line in (text or "").splitlines()
+    )
 
 
 def _pending_text(request: str) -> str:
@@ -217,8 +395,10 @@ class IssueBuilder:
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self._busy = False
-        self._shown = ""
-        self._pending = ""
+        # A captured result keeps the chat as what we wrote, so Enter retries
+        # the request instead of filing the result text.
+        self._pending = values.get(PARAM_PENDING, "")
+        self._shown = self._draft if values.get(PARAM_SETTLED, "") == "1" else ""
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -254,7 +434,6 @@ class IssueBuilder:
                 hint="request",
                 on_enter=True,
                 ctrl_enter_for_new_line=True,
-                no_horizontal_scroll=True,
                 callback=self._on_submit,
             )
             self._layout.record(self._tag("chat"), TEXT_W, TEXT_H)
@@ -311,6 +490,9 @@ class IssueBuilder:
         if not url:
             self._show(_error_text(request, "unplugged"))
             return
+        if not resolve_github_token():
+            self._show(_error_text(request, _TOKEN_MISSING))
+            return
         self._busy = True
         self._show(_pending_text(request))
         self._worker = threading.Thread(
@@ -327,12 +509,18 @@ class IssueBuilder:
 
     def _work(self, request: str, repo_url: str) -> None:
         try:
-            filed = _file_request(request, repo_url)
+            filed = _file_request(request, repo_url, closed=self._stop.is_set)
+        except _Closed:
+            return
         except RuntimeError as exc:
+            if self._stop.is_set():
+                return
             note = str(exc) or "failed"
             self._ui_queue.put(("error", request, note))
             return
         except Exception:
+            if self._stop.is_set():
+                return
             self._ui_queue.put(("error", request, "model"))
             return
         if self._stop.is_set():
@@ -401,7 +589,16 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     tag = f"{tag_prefix}::chat"
     if not dpg.does_item_exist(tag):
         return {}
-    return {PARAM_DRAFT: dpg.get_value(tag) or ""}
+    text = dpg.get_value(tag) or ""
+    saved = {PARAM_DRAFT: text}
+    node = _LIVE.get(tag_prefix)
+    # An edit since we wrote the chat is a new draft. The retry belongs to
+    # the text we showed, not to whatever the user typed over it.
+    if node is None or not node._shown or _norm(text) != _norm(node._shown):
+        return saved
+    saved[PARAM_PENDING] = node._pending
+    saved[PARAM_SETTLED] = "1"
+    return saved
 
 
 def file_issue(tag_prefix: str) -> None:
