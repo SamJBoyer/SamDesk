@@ -17,17 +17,24 @@ from megadesk_contracts import (
     redis_connect,
     resolve_redis_url,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import (
+    COLOR,
+    FRAME,
+    MUTED,
+    SIGNAL,
+    STATUS_LIVE,
+    STATUS_WARN,
+)
 from megadesk_contracts.human_gate import (
+    LABEL_AGENT_FAILED,
     LABEL_AGENT_READY,
-    LABEL_IN_PROGRESS,
     check_repo,
     extract_issue_pictures,
+    latest_issue_comment,
     list_labeled_issues,
     list_repo_labels,
     normalize_repo_url,
     parse_github_repo,
-    relabel_issue,
 )
 from megadesk_contracts.cables import (
     add_git_pin,
@@ -126,6 +133,8 @@ class IssueTicket:
     name: str
     body: str
     url: str
+    failed: bool = False
+    reason: str = ""
 
 
 class WorkDispatcher:
@@ -387,13 +396,12 @@ class WorkDispatcher:
             self._ui_queue.put(("status", err or "Connection failed", STATUS_WARN))
             return
 
-        self._ui_queue.put(
-            (
-                "status",
-                f"Connected — {len(issues)} {label} issue(s)",
-                STATUS_LIVE,
-            )
-        )
+        failed = sum(1 for issue in issues if issue.failed)
+        ready = len(issues) - failed
+        note = f"Connected — {ready} {label} issue(s)"
+        if failed:
+            note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
+        self._ui_queue.put(("status", note, STATUS_LIVE))
         for issue in issues:
             issue.url = repo_url
         self._ui_queue.put(("sync", issues))
@@ -422,14 +430,46 @@ class WorkDispatcher:
         if not ok:
             return False, [], err
 
-        return (
-            True,
-            [
-                IssueTicket(id=issue.number, name=issue.title, body=issue.body, url="")
-                for issue in issues
-            ],
-            None,
-        )
+        tickets = [
+            IssueTicket(
+                id=issue.number,
+                name=issue.title,
+                body=issue.body,
+                url="",
+                failed=label == LABEL_AGENT_FAILED,
+                reason=self._failure_reason(owner, repo, issue.number)
+                if label == LABEL_AGENT_FAILED
+                else "",
+            )
+            for issue in issues
+        ]
+        if label != LABEL_AGENT_FAILED:
+            ok, failed, _err = list_labeled_issues(owner, repo, LABEL_AGENT_FAILED)
+            if ok:
+                seen = {ticket.id for ticket in tickets}
+                for issue in failed:
+                    if issue.number in seen:
+                        continue
+                    tickets.append(
+                        IssueTicket(
+                            id=issue.number,
+                            name=issue.title,
+                            body=issue.body,
+                            url="",
+                            failed=True,
+                            reason=self._failure_reason(owner, repo, issue.number),
+                        )
+                    )
+        return True, tickets, None
+
+    def _failure_reason(self, owner: str, repo: str, number: int) -> str:
+        ok, text, _err = latest_issue_comment(owner, repo, number)
+        if not ok or not text:
+            return "agent failed"
+        line = " ".join(text.split())
+        if len(line) > 160:
+            line = line[:157].rstrip() + "..."
+        return line
 
     def _drain_ui_queue(self) -> None:
         while True:
@@ -496,20 +536,44 @@ class WorkDispatcher:
             self._label_ticket(ticket)
 
     def _sync_tickets(self, issues: list[IssueTicket]) -> None:
-        """Replace the board with the latest labeled set; drop anything else."""
-        live_ids = {issue.id for issue in issues}
+        """Replace the board with the latest labeled set; drop anything else.
+
+        A click hides the row immediately. The factory is what changes the
+        GitHub label, so until that lands the next poll would offer the same
+        ticket again. Failed tickets come back: that is the retry.
+        """
+        visible: list[IssueTicket] = []
+        for issue in issues:
+            if issue.failed:
+                self._dispatched.discard(issue.id)
+                visible.append(issue)
+                continue
+            if issue.id in self._dispatched:
+                continue
+            visible.append(issue)
+        live_ids = {issue.id for issue in visible}
         for ticket_id in list(self._tickets):
             if ticket_id not in live_ids:
                 self._remove_ticket(ticket_id)
-        for issue in issues:
+        for issue in visible:
             self._ensure_ticket_row(issue)
         self._apply_layout()
 
     def _ensure_ticket_row(self, ticket: IssueTicket) -> None:
         row_tag = self._tag(f"ticket_row_{ticket.id}")
+        previous = self._tickets.get(ticket.id)
         self._tickets[ticket.id] = ticket
-        if not dpg.does_item_exist(row_tag):
-            self._add_ticket_row(ticket)
+        if dpg.does_item_exist(row_tag):
+            if (
+                previous is not None
+                and previous.failed == ticket.failed
+                and previous.reason == ticket.reason
+            ):
+                self._paint_ticket(ticket)
+                return
+            dpg.delete_item(row_tag)
+            self._row_layouts.pop(ticket.id, None)
+        self._add_ticket_row(ticket)
         self._paint_ticket(ticket)
 
     def _add_ticket_row(self, ticket: IssueTicket) -> None:
@@ -517,6 +581,11 @@ class WorkDispatcher:
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
+        lamp_tip = (
+            (ticket.reason or "agent failed")
+            if ticket.failed
+            else "amber: waiting · cyan: dispatched · magenta: failed · grey: idle"
+        )
         layout.list_row(
             parent,
             self._tag(f"ticket_row_{ticket.id}"),
@@ -527,8 +596,8 @@ class WorkDispatcher:
                     self._tag(f"ticket_lamp_{ticket.id}"),
                     {
                         "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
-                        "color": self._lamp_color(ticket.id),
-                        "tooltip": "amber: waiting · cyan: dispatched · grey: idle",
+                        "color": self._lamp_color(ticket),
+                        "tooltip": lamp_tip,
                     },
                 ),
                 (
@@ -558,14 +627,26 @@ class WorkDispatcher:
         btn = self._tag(f"ticket_btn_{ticket.id}")
         dpg.bind_item_theme(btn, _row_theme())
         self._add_tip(btn, ticket.name)
+        # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
+        if ticket.failed:
+            fail_tag = self._tag(f"ticket_fail_{ticket.id}")
+            if not dpg.does_item_exist(fail_tag):
+                dpg.add_text(
+                    "",
+                    parent=self._tag(f"ticket_row_{ticket.id}"),
+                    tag=fail_tag,
+                    show=False,
+                )
         self._row_layouts[ticket.id] = scope
         if self._zoom != 1.0:
             scope.apply_zoom(self._zoom)
 
-    def _lamp_color(self, ticket_id: int) -> tuple[int, int, int, int]:
-        if ticket_id in self._dispatched:
+    def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
+        if ticket.failed:
+            return COLOR
+        if ticket.id in self._dispatched:
             return SIGNAL
-        if ticket_id in self._tickets:
+        if ticket.id in self._tickets:
             return STATUS_WARN
         return MUTED
 
@@ -573,9 +654,22 @@ class WorkDispatcher:
         self._label_ticket(ticket)
         dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
         if dpg.does_item_exist(dot):
-            color = self._lamp_color(ticket.id)
+            color = self._lamp_color(ticket)
             dpg.configure_item(dot, fill=color, color=color)
         self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
+        fail_tag = self._tag(f"ticket_fail_{ticket.id}")
+        if ticket.failed:
+            if not dpg.does_item_exist(fail_tag) and dpg.does_item_exist(
+                self._tag(f"ticket_row_{ticket.id}")
+            ):
+                dpg.add_text(
+                    "",
+                    parent=self._tag(f"ticket_row_{ticket.id}"),
+                    tag=fail_tag,
+                    show=False,
+                )
+        elif dpg.does_item_exist(fail_tag):
+            dpg.delete_item(fail_tag)
 
     def _add_tip(self, tag: str, text: str) -> None:
         if dpg.does_item_exist(f"{tag}::tip"):
@@ -635,10 +729,8 @@ class WorkDispatcher:
 
         with self._state_lock:
             fallback_url = self._current_repo_url
-            tracked_label = self._label
         repo_url = ticket.url or fallback_url
         parsed = parse_github_repo(repo_url)
-        owner = repo = ""
         if parsed:
             owner, repo = parsed
             repo_url = normalize_repo_url(repo_url, owner, repo)
@@ -696,18 +788,6 @@ class WorkDispatcher:
             return
 
         note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
-        if owner and repo:
-            ok, err = relabel_issue(
-                owner,
-                repo,
-                issue_id,
-                add=LABEL_IN_PROGRESS,
-                remove=tracked_label,
-            )
-            if not ok:
-                note = f"{note}; label update failed: {err}"
-                log_fe_error("work_dispatcher", err or "label update failed")
-        self._paint_ticket(ticket)
         self._remove_ticket(issue_id)
         self._apply_layout()
         if dpg.does_item_exist(status):
