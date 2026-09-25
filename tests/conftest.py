@@ -164,13 +164,11 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import auto_integrate_app
     import git_app
     import pr_manager_app
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
-        auto_integrate_app,
         pr_manager_app,
         cloud_factory_app,
         git_app,
@@ -300,10 +298,12 @@ def attach_factory(harness, source, manager=None):
 
 
 def signal_poll(driver) -> None:
-    """Fire WorkDispatcher's poll the way a POLL or WILDCARD cable would."""
-    from work_dispatcher_app import poll_remote
+    """Fire a gate's poll the way a POLL or WILDCARD cable would."""
+    from auto_integrate_app import poll_remote as poll_merge
+    from work_dispatcher_app import poll_remote as poll_work
 
-    poll_remote(driver.tag_prefix)
+    poll_work(driver.tag_prefix)
+    poll_merge(driver.tag_prefix)
 
 
 def attach_git(harness, sink, url: str):

@@ -29,7 +29,7 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
-    if node == "work_dispatcher":
+    if node in ("work_dispatcher", "auto_integrate"):
         signal_poll(driver)
     return driver
 
@@ -99,6 +99,32 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
         message="an unlabeled ticket to leave the board",
     )
     assert gate.exists("ticket_btn_41")
+
+
+def test_auto_integrate_fetches_when_a_poll_cable_fires(fake_gh, harness) -> None:
+    """Conflicting PRs stay off the board until a POLL cable fires."""
+    import time
+
+    from megadesk_contracts.cables import add_poll_pin, emit_poll, pin_tag
+
+    fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
+    gate = harness.drop("auto_integrate")
+    attach_git(harness, gate, REPO_URL)
+    assert gate.exists("poll.in")
+
+    deadline = time.monotonic() + 0.35
+    while time.monotonic() < deadline:
+        harness.pump(1)
+        assert gate.get("status_text") == "Idle"
+    assert not gate.exists("issue_btn_12")
+
+    source = harness.drop("pulse")
+    add_poll_pin(source.tag_prefix, role="out", node="pulse", caption="")
+    src = pin_tag(source.tag_prefix, "poll", "out")
+    dst = pin_tag(gate.tag_prefix, "poll", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    emit_poll(source.tag_prefix)
+    harness.wait_for_widget(gate, "issue_btn_12")
 
 
 # --- H2: PR → branch → order ref -------------------------------------------

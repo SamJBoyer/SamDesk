@@ -1,6 +1,7 @@
 """Merge Manager (AutoIntegrate) — the board of pull requests that stopped merging.
 
-Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
+Every open PR GitHub marks ``mergeable: false`` gets a row. A POLL or
+WILDCARD cable fetches that list; nothing polls on a timer. Pressing a
 conflicting row orders a factory to fix that PR *on its own branch*, which is
 the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The
@@ -29,6 +30,7 @@ from megadesk_contracts import (
 )
 from megadesk_contracts.cables import (
     add_git_pin,
+    add_poll_pin,
     add_work_pin,
     connected_git_url,
     current_graph,
@@ -45,7 +47,6 @@ from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sin
 from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
 from megadesk_contracts.zoom import scaled_size
 
-POLL_INTERVAL_SEC = 3.0
 MODEL_OPTIONS = ("auto", "grok-4.6", "claude-opus-5")
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
@@ -127,6 +128,7 @@ class AutoIntegrate:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         values = coerce_parameters(parameters)
@@ -172,12 +174,22 @@ class AutoIntegrate:
         _ = width, height
 
         # The GIT sink sits on the row whose lamp reports that cable, and the
-        # WORK source on the row that picks what gets dispatched.
+        # WORK source on the row that picks what gets dispatched. The poll
+        # jack sits under the title so it does not open a blank band.
+        poll_pin = add_poll_pin(
+            tag_prefix,
+            role="in",
+            node="auto_integrate",
+            on_pulse=self.poll_remote,
+            caption="",
+        )
         git_pin = add_git_pin(tag_prefix, role="in", node="auto_integrate", caption="")
         work_pin = add_work_pin(tag_prefix, role="out", node="auto_integrate", caption="")
-        for pin in (git_pin, work_pin):
+        for pin in (poll_pin, git_pin, work_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
+        self._seat_top_pins(poll_pin)
+        layout.tooltip(poll_pin, "poll the remote")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)
@@ -237,6 +249,19 @@ class AutoIntegrate:
         self._start_services()
         _LIVE[tag_prefix] = self
 
+    def _seat_top_pins(self, *pins: str) -> None:
+        """Park cable pins above the body so they sit under the title bar."""
+        node = self._root_tag
+        if not dpg.does_item_exist(node):
+            return
+        children = dpg.get_item_children(node, slot=1) or []
+        if not children:
+            return
+        anchor = children[0]
+        for pin in pins:
+            if dpg.does_item_exist(pin):
+                dpg.move_item(pin, parent=node, before=anchor)
+
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return self._layout.zoomable_items()
 
@@ -279,6 +304,7 @@ class AutoIntegrate:
 
     def shutdown(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
@@ -323,43 +349,55 @@ class AutoIntegrate:
 
     # --- polling ---
 
+    def poll_remote(self) -> None:
+        """Fetch conflicting pull requests from the cabled git remote.
+
+        A POLL or WILDCARD cable calls this. The git URL is copied here, on
+        the UI thread, and the fetch runs once. Nothing polls on a timer.
+        """
+        self._sync_url_from_connection()
+        self._wake.set()
+
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
-            with self._state_lock:
-                url = self._current_repo_url
+            self._wake.wait()
+            if self._stop.is_set():
+                return
+            self._wake.clear()
+            self._fetch_once()
 
-            if not url:
-                self._ui_queue.put(("conn", None))
-                self._ui_queue.put(("status", "No Git connection", COLOR_DIM, ""))
-                self._stop.wait(POLL_INTERVAL_SEC)
-                continue
+    def _fetch_once(self) -> None:
+        with self._state_lock:
+            url = self._current_repo_url
 
-            parsed = parse_github_repo(url)
-            if not parsed:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    (
-                        "status",
-                        "Unsupported repo URL",
-                        COLOR_CONFLICT,
-                        "GitHub https or SSH URL required",
-                    )
+        if not url:
+            self._ui_queue.put(("conn", None))
+            self._ui_queue.put(("status", "No Git connection", COLOR_DIM, ""))
+            return
+
+        parsed = parse_github_repo(url)
+        if not parsed:
+            self._ui_queue.put(("conn", False))
+            self._ui_queue.put(
+                (
+                    "status",
+                    "Unsupported repo URL",
+                    COLOR_CONFLICT,
+                    "GitHub https or SSH URL required",
                 )
-                self._stop.wait(POLL_INTERVAL_SEC)
-                continue
+            )
+            return
 
-            owner, repo = parsed
-            ok, rows, err, unscored = self._fetch_rows(owner, repo)
-            if not ok:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    ("status", "GitHub unreachable", COLOR_CONFLICT, err or "Connection failed")
-                )
-            else:
-                self._ui_queue.put(("conn", True))
-                self._ui_queue.put(("sync", rows, unscored))
-
-            self._stop.wait(POLL_INTERVAL_SEC)
+        owner, repo = parsed
+        ok, rows, err, unscored = self._fetch_rows(owner, repo)
+        if not ok:
+            self._ui_queue.put(("conn", False))
+            self._ui_queue.put(
+                ("status", "GitHub unreachable", COLOR_CONFLICT, err or "Connection failed")
+            )
+        else:
+            self._ui_queue.put(("conn", True))
+            self._ui_queue.put(("sync", rows, unscored))
 
     def _fetch_rows(
         self, owner: str, repo: str
@@ -682,6 +720,14 @@ class AutoIntegrate:
             self._tag("status_text"),
             f"#{issue_id} sent to {_plural(len(order_ids), 'WORK sink')} on {branch}",
         )
+
+
+def poll_remote(tag_prefix: str) -> None:
+    """POLL_REMOTE. Fetch conflicting pull requests on the hosted node ``tag_prefix``."""
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return
+    node.poll_remote()
 
 
 def build_ui(
