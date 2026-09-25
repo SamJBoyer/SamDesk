@@ -25,7 +25,7 @@ from megadesk_contracts.exec_spec import (
     BeSpec,
     FeSpec,
 )
-from megadesk_contracts import frame_pump, wire
+from megadesk_contracts import frame_pump, pubsub, wire
 from megadesk_contracts.node_logging import configure_node_logging
 from megadesk_contracts.node_runtime import (
     HEARTBEAT_INTERVAL_SEC,
@@ -149,6 +149,7 @@ __all__ = [
     "parameters_to_json",
     "parse_github_clone_url",
     "pid_is_alive",
+    "pubsub",
     "refresh_clone",
     "repo_name_from_url",
     "request_shutdown",

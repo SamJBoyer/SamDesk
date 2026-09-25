@@ -23,6 +23,7 @@ sys.path[:0] = [
     str(ROOT / part)
     for part in (
         "MegaDesk-Contracts",
+        "MegaDesk-Engine",
         "MegaDesk-Canvas",
         "Nodes/WorkDispatcher",
         "Nodes/AutoIntegrate",
@@ -293,7 +294,7 @@ def wire_work(harness, source, sink, manager=None):
 
     src = pin_tag(source.tag_prefix, "work", "out")
     dst = pin_tag(sink.tag_prefix, "work", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
+    harness.board.on_link("graph_editor", (src, dst))
     if manager is not None:
         manager.set_sink_id(sink.member_id)
         manager.ensure_listen()
@@ -327,7 +328,7 @@ def attach_git(harness, sink, url: str):
     git.type_into("git_url", url)
     src = pin_tag(git.tag_prefix, "git", "out")
     dst = pin_tag(sink.tag_prefix, "git", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
+    harness.board.on_link("graph_editor", (src, dst))
     return git
 
 

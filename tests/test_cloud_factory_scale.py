@@ -19,12 +19,12 @@ pytestmark = pytest.mark.canvas
 
 def _set_zoom(harness, zoom: float) -> None:
     """Match ``zoom_by``: theme metrics, content box, then each board's hook."""
-    harness.engine.zoom = zoom
-    harness.engine.cables.zoom = zoom
+    harness.board.zoom = zoom
+    harness.board.cables.zoom = zoom
     apply_theme_zoom(zoom)
     for member in harness.model.members.values():
-        harness.engine.apply_member_view(member)
-    harness.engine.cables.apply_zoom_hooks(zoom)
+        harness.board.apply_member_view(member)
+    harness.board.cables.apply_zoom_hooks(zoom)
     harness.pump(1)
 
 
@@ -120,8 +120,8 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
         assert dpg.does_item_exist(remote.tag("remote_combo"))
 
     zoom = 0.4
-    harness.engine.zoom = zoom
-    harness.engine.cables.zoom = zoom
+    harness.board.zoom = zoom
+    harness.board.cables.zoom = zoom
     apply_theme_zoom(zoom)
     fresh = harness.drop("cloud_factory", position=None)
     _seed_ticket(fresh)
