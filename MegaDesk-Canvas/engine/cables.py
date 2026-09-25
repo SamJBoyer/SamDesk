@@ -133,9 +133,13 @@ class CableGraph:
         from megadesk_contracts.cables import member_id_from_pin
 
         out: list[dict[str, str]] = []
-        for item in self.outgoing.get(src_pin, []):
+        for item in list(self.outgoing.get(src_pin, [])):
             link = self.links.get(item)
             if link is None or link.kind != "work":
+                continue
+            # A vanished widget must not keep publishing. The record is stale.
+            if not dpg.does_item_exist(item):
+                self._forget_link(item)
                 continue
             meta = {}
             if dpg.does_item_exist(link.dst):
@@ -159,10 +163,14 @@ class CableGraph:
         return None if link is None else link.src
 
     def _has_pair(self, src: str, dst: str) -> bool:
-        for item in self.incoming.get(dst) or ():
+        for item in list(self.incoming.get(dst) or ()):
             link = self.links.get(item)
-            if link is not None and link.src == src:
-                return True
+            if link is None or link.src != src:
+                continue
+            if not dpg.does_item_exist(item):
+                self._forget_link(item)
+                continue
+            return True
         return False
 
     def attach(
@@ -250,15 +258,20 @@ class CableGraph:
             return note
         # A work sink keeps every source. Each cable means that source can
         # publish a contract here, so another cable stays beside the rest.
+        # The same pair does not stack: a second drag leaves the live cable.
         kind = str(src_meta["kind"])
-        if not (kind == "work" and self._has_pair(src, dst)):
-            if kind != "work" and self.incoming.get(dst):
-                self._drop_link_to(dst)
-            self._make_link(src, dst, kind)
-        note = (
-            f"linked  {src_meta.get('node')}.{src_meta.get('name')}  →  "
+        ends = (
+            f"{src_meta.get('node')}.{src_meta.get('name')}  →  "
             f"{dst_meta.get('node')}.{dst_meta.get('name')}"
         )
+        if kind == "work" and self._has_pair(src, dst):
+            note = f"already linked  {ends}"
+            self.last_note = note
+            return note
+        if kind != "work" and self.incoming.get(dst):
+            self._drop_link_to(dst)
+        self._make_link(src, dst, kind)
+        note = f"linked  {ends}"
         self.last_note = note
         return note
 
