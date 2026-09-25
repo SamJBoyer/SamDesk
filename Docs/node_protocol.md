@@ -18,9 +18,11 @@ Nodes come in two kinds:
 | **FE** | Always Dear PyGui. Integrated into the MegaDesk canvas shell. | MegaDesk canvas (`MegaDesk-Canvas/`) via `get_fe_spec()` → `FeSpec` |
 | **BE** | Long-lived process (argv + optional cwd). Managed as a subprocess. | Canvas-owned Supervisor BE via `get_be_spec()` → `BeSpec` |
 
-Shared contract lives in the installable `megadesk-contracts` package (`MegaDesk-Contracts/`): `FeSpec`, `BeSpec`, entry-point discovery, `SupervisorClient`, `frame_pump`, and logging helpers.
+Shared contract lives in the installable `megadesk-contracts` package (`MegaDesk-Contracts/`): `FeSpec`, `BeSpec`, entry-point discovery, `SupervisorClient`, `frame_pump`, the engine panel protocol (`panel`), local pub/sub (`pubsub`), and logging helpers.
 
-**Supervisor** is Canvas infrastructure (`MegaDesk-Canvas/supervisor/`), not a Catalog / `MegaDesk.nodes` entry. The BE starts on canvas launch via `megadesk_contracts.ensure_supervisor_running()` (`python -m supervisor`). The operator UI is a right-hand collapsible pane with Nodes and Logs tabs (`supervisor.panel.build_supervisor_panel`), matching the left Catalog — not a droppable FE.
+The program's base is the **MegaDesk Engine** (`MegaDesk-Engine/megadesk_engine/`): it owns the Dear PyGui context, the frame loop, Supervisor start-up, and a five-slot dock of panels (file explorer top, catalog left, canvas center, Supervisor right, status bottom). FEs are hosted on the canvas panel's board. Everything in the engine's process can talk over `megadesk_contracts.pubsub` (Redis-shaped, in-memory, delivered on the UI thread each frame); FE ↔ BE traffic stays on Redis. See `Docs/ROBOTS.md` (MegaDesk Engine).
+
+**Supervisor** is Canvas infrastructure (`MegaDesk-Canvas/supervisor/`), not a Catalog / `MegaDesk.nodes` entry. The BE starts on canvas launch via `megadesk_contracts.ensure_supervisor_running()` (`python -m supervisor`), called from `Engine.start_services()`. The operator UI is the engine's right panel (`supervisor.panel.SupervisorPanel`), collapsible with Nodes and Logs tabs, matching the left Catalog — not a droppable FE.
 
 ---
 
@@ -73,7 +75,7 @@ Examples in-repo:
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
-Each node is a direct child of `Nodes/`. It keeps its own `pyproject.toml`, its own entry point, and its own identity on the canvas.
+Each package is a direct child of `Nodes/`, with its own `pyproject.toml`. One package may publish more than one entry point — `Nodes/Demo` publishes `oscillator`, `chroma`, and `stage`; `Nodes/Agent` publishes `agent` and `squad`. Each entry point is its own identity on the canvas.
 
 ---
 
@@ -121,7 +123,7 @@ def build_ui(parent: str, *, tag_prefix: str, width: int, height: int) -> None:
 
 **Contract:** fill the host content parent only — no `dpg.window`, no standalone viewport. MegaDesk owns the host `dpg.node` (label, close, position). Store a cleanup callable on the content parent with `dpg.set_item_user_data(parent, close_fn)` so the host can shut the FE down when deleting the member (the host may wrap that callable).
 
-FEs that need a per-frame drain should use `megadesk_contracts.frame_pump.register` / `unregister`. The pump is a single module-global shared by every node on the board, so its state outlives any one FE — and outlives the DPG context. Whoever owns the context calls `frame_pump.reset()` on teardown; the canvas does this in `main()`. Integration tests drive the same pump: see [`Docs/integration_testing.md`](integration_testing.md).
+FEs that need a per-frame drain should use `megadesk_contracts.frame_pump.register` / `unregister`. The pump is a single module-global shared by every node on the board, so its state outlives any one FE — and outlives the DPG context. The MegaDesk Engine claims it at boot and ticks it once per frame (`Engine.step()`), and resets it in `Engine.shutdown()`. Without an engine (node previews) the pump arms itself on DPG frame callbacks, and whoever owns that context calls `frame_pump.reset()` on teardown. Integration tests drive the same pump: see [`Docs/integration_testing.md`](integration_testing.md).
 
 FE-only example pattern:
 
@@ -213,12 +215,12 @@ Related public helpers (same package): `SupervisorClient`, `ensure_supervisor_ru
 
 ## How the FE uses nodes (MegaDesk graph)
 
-1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`, with a generated mark when that path is empty or invalid. A **graph bar** sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph. The Supervisor operator UI is a right-hand collapsible pane (Nodes / Logs tabs) via `build_supervisor_panel` — it is not a Catalog entry. Selecting a hosted node on the board shows that node's session log in the Logs tab. Dear PyGui highlights the running list's first row on its own; that highlight is not a selection, so it does not replace the open log and Stop does not kill that process until the operator clicks the row. When the selected process leaves the running list, the Logs tab stays on that node's session log.
+1. On startup, MegaDesk-Canvas calls `ensure_supervisor_running()` so the Supervisor BE (`python -m supervisor`) is up before UI drop can request BE launches. Then it calls `discover_frontends()` (via `engine.megadesk_registry.discover_megadesk_frontends`) and fills the Catalog palette (`megadesk:<name>`). Icons come from `FeSpec.icon`, with a generated mark when that path is empty or invalid. A **graph bar** (the engine's top panel, `panels/file_explorer.py`) sits above the Catalog so the operator can pick, save, save-as, Capture, or delete a graph; its messages appear on the bottom status strip (`ENGINE:STATUS`). The Supervisor operator UI is the engine's right panel (Nodes / Logs tabs, `SupervisorPanel`) — it is not a Catalog entry. Selecting a hosted node on the board publishes `CANVAS:SELECTED`, and the Supervisor panel shows that node's session log in the Logs tab. Dear PyGui highlights the running list's first row on its own; that highlight is not a selection, so it does not replace the open log and Stop does not kill that process until the operator clicks the row. When the selected process leaves the running list, the Logs tab stays on that node's session log.
 2. Dropping a node places a graph member (`type: "megadesk"`, `node_name` in the open `.json`) and hosts the FE as a native `dpg.node` inside the graph `node_editor` via `FeSpec.build`. Graph parameters for that member are passed into `get_fe_spec(parameters=…)`.
 3. Nodes on the board are always the live FE (no placard / closed state). Middle-mouse pans the editor; the wheel zooms the graph (theme, node fonts, widget sizes) around the pointer only while the cursor is on empty canvas. Over a node, a side pane, or the open graph list the wheel scrolls that content instead of the graph. Member `position` is a zoom-independent world point; the canvas maps it through zoom + pan and pixel-snaps edges so repeated scale cannot drift bounds into each other. The editor grid coarsens as you zoom out. Demo FEs expose typed pins (signal / color / gate); WorkDispatcher and AutoIntegrate expose WORK; Git exposes a GIT source that carries a repo URL; Pulse exposes WILDCARD pins that fire a bound API method on emit; Agent and Squad expose WILDCARD pins — an incoming pulse calls WAKE, and the node emits when its (faked) run finishes. Mismatched cables are refused. Delete removes selected cables, then selected node(s).
 4. After drop **and** when a saved graph is opened, the host reads `FeSpec.backends` and `XADD`s one `SUPERVISOR:LAUNCHREQUEST` per endpoint with `parameters` set to `FeSpec.backend_parameters` (skipped if that BE is already alive, Redis is down, or Supervisor is not up). The supervisor also refuses a second process of the same BE type when a request does arrive.
 
-Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar shows the message and leaves the open graph untouched.
+Any `.json` file can be opened as a graph. Files that are not a graph (`members` missing, invalid JSON, unknown member `type`, malformed `connections`) raise `GraphError`; the graph bar puts the message on the status strip and leaves the open graph untouched.
 
 Canvas-side install (also summarized in `MegaDesk-Canvas/readme.md`):
 
@@ -286,13 +288,13 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 
 A WORK sink accepts every cable into it. Each cable is a source that can publish a contract on that sink. Dragging that same pair again does not add a second cable.
 
-WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher and AutoIntegrate each bind their POLL sink to `poll_remote`. WorkDispatcher fetches labeled issues; AutoIntegrate fetches conflicting pulls. Neither polls on a timer; the cable is the only clock. A WorkDispatcher label change waits for the next pulse. Downstream methods are whoever those sinks bound — the source does not name them.
+WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher, AutoIntegrate, and PRManager each bind their POLL sink to `poll_remote`. WorkDispatcher fetches labeled issues; AutoIntegrate fetches conflicting pulls; PRManager fetches mergeable pulls. None of them polls on a timer; the cable is the only clock. Callers own when that pulse runs. A WorkDispatcher label change waits for the next pulse. Downstream methods are whoever those sinks bound — the source does not name them.
 
 Missing pins (uninstalled node, renamed pin) are skipped on restore rather than refusing the graph.
 
 ### Engine interaction (brief)
 
-`DisplayEngine` hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. The idle snap writes the display pose back only after the editor drag has stopped — a live drag is not fought. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
+`DisplayEngine` (the canvas panel's board, `engine.panel("canvas").board`) hosts members as `dpg.node` items, handles Catalog drop (world coords via a hidden reference node, then zoom + pan), typed cables (`callback` / `delink_callback` on the editor), wheel zoom, BE launch on drop, Delete-key removal, and periodic position sync into the model. The idle snap writes the display pose back only after the editor drag has stopped — a live drag is not fought. Node authors should implement behavior inside `FeSpec.build`, not by subclassing host lifecycle hooks. Native-graph FEs read and write pins through `megadesk_contracts.cables.current_graph()`.
 
 ---
 

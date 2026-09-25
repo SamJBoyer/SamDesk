@@ -1,4 +1,8 @@
-"""Graph bar seams: Capture, a cabled Git URL, refuse a random JSON."""
+"""Graph bar (file explorer panel) seams: Capture, a cabled Git URL, refuse a random JSON.
+
+The explorer reports on the bottom status strip over local pub/sub, so a status
+assertion pumps one frame first.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +17,13 @@ from megadesk_contracts.testing import CanvasHarness, invoke_callback
 pytestmark = pytest.mark.canvas
 
 GIT_URL = "https://github.com/acme/widgets"
+
+
+def _status(harness) -> str:
+    from panels.status import STATUS_TAG
+
+    harness.pump(1)
+    return str(dpg.get_value(STATUS_TAG) or "")
 
 
 def _ticket_graph(member_id: str = "td-1") -> dict:
@@ -74,27 +85,28 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
     """``MEGADESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo Graphs/."""
-    from engine.graph_bar import SELECT_TAG
     from engine.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
+    from panels.file_explorer import SELECT_TAG
 
     home = graphs_dir()
     assert home != GRAPHS_DIR
     assert home.is_dir()
     inside = home / "studio.json"
     inside.write_text(json.dumps({"members": {}}), encoding="utf-8")
-    outside = harness.engine.graph_path()
+    outside = harness.board.graph_path()
+    explorer = harness.engine.panel("files")
 
-    harness.engine.graph_bar.refresh()
+    explorer.refresh()
 
     items = list(dpg.get_item_configuration(SELECT_TAG)["items"])
     assert "studio" in items
     assert str(inside) not in items
     assert graph_choice_label(outside) in items
-    assert harness.engine.graph_bar._dialog_default_path() == str(home)
+    assert explorer._dialog_default_path() == str(home)
 
 
 def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
-    from engine.graph_bar import CAPTURE_TAG, STATUS_TAG
+    from panels.file_explorer import CAPTURE_TAG
 
     driver = harness.drop("work_dispatcher")
     driver.select("label_combo", "needs-a-human")
@@ -107,18 +119,18 @@ def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> 
     parameters = saved["members"][driver.member_id]["parameters"]
     assert "GIT_URL" not in parameters
     assert parameters["ISSUE_LABEL"] == "needs-a-human"
-    assert "captured" in dpg.get_value(STATUS_TAG)
+    assert "captured" in _status(harness)
 
 
 def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
-    from engine.graph_bar import CAPTURE_TAG, STATUS_TAG
     from megadesk_contracts.cables import pin_tag
+    from panels.file_explorer import CAPTURE_TAG
 
     dispatcher = harness.drop("work_dispatcher")
     factory = harness.drop("cloud_factory")
     src = pin_tag(dispatcher.tag_prefix, "work", "out")
     dst = pin_tag(factory.tag_prefix, "work", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
+    harness.board.on_link("graph_editor", (src, dst))
 
     callback = dpg.get_item_callback(CAPTURE_TAG)
     assert callback is not None
@@ -132,7 +144,7 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
             "kind": "work",
         }
     ]
-    assert "cable" in dpg.get_value(STATUS_TAG)
+    assert "cable" in _status(harness)
 
 
 def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) -> None:
@@ -192,8 +204,8 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
 
     factory = harness.driver_for("cloud_factory")
     dst = pin_tag(factory.tag_prefix, "work", "in")
-    assert harness.engine.cables.connected(dst)
-    assert len(harness.engine.cables.links) == 1
+    assert harness.board.cables.connected(dst)
+    assert len(harness.board.cables.links) == 1
 
 
 def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
@@ -206,10 +218,10 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     factory = harness.drop("cloud_factory")
     src = pin_tag(dispatcher.tag_prefix, "work", "out")
     dst = pin_tag(factory.tag_prefix, "work", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert len(harness.engine.cables.links) == 1
+    harness.board.on_link("graph_editor", (src, dst))
+    assert len(harness.board.cables.links) == 1
 
-    old_link = next(iter(harness.engine.cables.links.values()))
+    old_link = next(iter(harness.board.cables.links.values()))
     old_item = old_link.item
     old_theme = old_link.theme
     assert dpg.does_item_exist(old_item)
@@ -221,11 +233,10 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 
     assert not dpg.does_item_exist(old_item)
     assert not dpg.does_item_exist(old_theme)
-    assert harness.engine.cables.links == {}
+    assert harness.board.cables.links == {}
 
 
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
-    from engine.graph_bar import STATUS_TAG
     from megadesk_contracts.cables import pin_tag
 
     dispatcher = harness.drop("work_dispatcher")
@@ -233,18 +244,18 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
     member_id = dispatcher.member_id
     src = pin_tag(dispatcher.tag_prefix, "work", "out")
     dst = pin_tag(factory.tag_prefix, "work", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert len(harness.engine.cables.links) == 1
+    harness.board.on_link("graph_editor", (src, dst))
+    assert len(harness.board.cables.links) == 1
 
     junk = tmp_path / "package.json"
     junk.write_text('{"name": "not-a-graph"}', encoding="utf-8")
 
-    harness.engine.graph_bar._load(junk)
+    harness.engine.panel("files")._load(junk)
 
     assert member_id in harness.model.members
     assert dispatcher.is_hosted()
-    assert len(harness.engine.cables.links) == 1
-    assert "not a graph" in dpg.get_value(STATUS_TAG).lower()
+    assert len(harness.board.cables.links) == 1
+    assert "not a graph" in _status(harness).lower()
 
 
 def test_loading_another_graph_replaces_the_board(

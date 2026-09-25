@@ -1,23 +1,27 @@
-"""Wheel zoom runs only when the pointer is on empty canvas."""
+"""Wheel zoom runs only when the pointer is on empty canvas.
+
+The board rules out its own nodes; the engine rules out every other panel
+(``Engine.pointer_elsewhere``), including what a panel hangs over the board
+(the file explorer's open graph list, via ``blocks_pointer``). These tests
+wire the real panels into an unbooted engine and fake Dear PyGui item state.
+"""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from engine.display_engine import (
-    BOTTOM_BAR_TAG,
-    EDITOR_HOST_TAG,
-    GRAPH_SELECT_TAG,
-    NODE_EDITOR,
-    SIDEBAR_TAG,
-    SUPERVISOR_PANEL_TAG,
-    DisplayEngine,
-)
+from engine.display_engine import EDITOR_HOST_TAG, NODE_EDITOR
+from megadesk_engine import Engine
+from panels.canvas import CanvasPanel
+from panels.catalog import CATALOG_TAG, CatalogPanel
+from panels.file_explorer import GRAPH_BAR_TAG, SELECT_TAG, FileExplorerPanel
+from panels.status import STATUS_BAR_TAG, StatusPanel
+from supervisor.panel import SUPERVISOR_PANEL_TAG, SupervisorPanel
 
 
-def _engine(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), items=None):
-    import engine.display_engine as de
+def _rig(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), items=None):
+    import dearpygui.dearpygui as dpg
 
     hovered = set(hovered)
     children = children or {}
@@ -42,46 +46,54 @@ def _engine(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=()
             payload["rect_max"] = [x1, y1]
         return payload
 
-    monkeypatch.setattr(de.dpg, "does_item_exist", exists)
-    monkeypatch.setattr(de.dpg, "is_item_shown", lambda tag: True)
-    monkeypatch.setattr(de.dpg, "get_mouse_pos", lambda local=False: list(mouse))
-    monkeypatch.setattr(de.dpg, "get_item_state", state)
+    monkeypatch.setattr(dpg, "does_item_exist", exists)
+    monkeypatch.setattr(dpg, "is_item_shown", lambda tag: True)
+    monkeypatch.setattr(dpg, "get_mouse_pos", lambda local=False: list(mouse))
+    monkeypatch.setattr(dpg, "get_item_state", state)
     monkeypatch.setattr(
-        de.dpg,
+        dpg,
         "get_item_children",
         lambda tag, slot=None: children.get(tag, []),
     )
     monkeypatch.setattr(
-        de.dpg,
+        dpg,
         "get_item_configuration",
-        lambda tag: {"items": list(items)} if tag == GRAPH_SELECT_TAG else {},
+        lambda tag: {"items": list(items)} if tag == SELECT_TAG else {},
     )
 
-    engine = DisplayEngine(SimpleNamespace(members={}))
-    engine._pointer = [float(mouse[0]), float(mouse[1])]
-    engine.zoom_by = MagicMock()
-    engine._clamp_scroll = MagicMock()
-    return engine
+    canvas = CanvasPanel(SimpleNamespace(members={}))
+    explorer = FileExplorerPanel(canvas.board)
+    engine = Engine(
+        [explorer, CatalogPanel(), canvas, SupervisorPanel(), StatusPanel()]
+    )
+    for panel in engine.panels():
+        panel.attach(engine)
+    board = canvas.board
+    board.pointer_elsewhere = canvas._pointer_elsewhere
+    board._pointer = [float(mouse[0]), float(mouse[1])]
+    board.zoom_by = MagicMock()
+    board._clamp_scroll = MagicMock()
+    return SimpleNamespace(board=board, explorer=explorer, engine=engine)
 
 
 def _place_editor(rects):
     rects[NODE_EDITOR] = ([200, 40], [900, 700])
     rects[EDITOR_HOST_TAG] = ([200, 40], [900, 700])
-    rects[SIDEBAR_TAG] = ([0, 40], [196, 700])
+    rects[CATALOG_TAG] = ([0, 40], [196, 700])
     rects[SUPERVISOR_PANEL_TAG] = ([908, 40], [1200, 700])
-    rects["graph_bar"] = ([0, 0], [1200, 36])
-    rects[BOTTOM_BAR_TAG] = ([0, 708], [1200, 740])
+    rects[GRAPH_BAR_TAG] = ([0, 0], [1200, 36])
+    rects[STATUS_BAR_TAG] = ([0, 708], [1200, 740])
 
 
 def test_zero_editor_rect_uses_hover_not_grid_pos(monkeypatch):
     """The node editor's pos is not screen space, and its rect is 0×0."""
-    import engine.display_engine as de
+    import dearpygui.dearpygui as dpg
 
     rects = {
         NODE_EDITOR: ([0, 0], [1, 1]),
         EDITOR_HOST_TAG: ([200, 40], [900, 540]),
     }
-    engine = _engine(monkeypatch, rects=rects, mouse=(40, 200))
+    board = _rig(monkeypatch, rects=rects, mouse=(40, 200)).board
 
     def state(tag, editor_hovered=False):
         if tag == NODE_EDITOR:
@@ -96,36 +108,38 @@ def test_zero_editor_rect_uses_hover_not_grid_pos(monkeypatch):
             return {"hovered": False, "pos": [200, 40], "rect_size": [700, 500]}
         return {"hovered": False}
 
-    monkeypatch.setattr(de.dpg, "get_item_state", lambda tag: state(tag))
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    monkeypatch.setattr(dpg, "get_item_state", lambda tag: state(tag))
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_not_called()
 
     monkeypatch.setattr(
-        de.dpg, "get_item_state", lambda tag: state(tag, editor_hovered=True)
+        dpg, "get_item_state", lambda tag: state(tag, editor_hovered=True)
     )
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_called_once_with(1.0)
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_called_once_with(1.0)
 
 
 def test_wheel_does_not_zoom_off_the_canvas(monkeypatch):
     rects = {}
     _place_editor(rects)
-    engine = _engine(monkeypatch, rects=rects, mouse=(-10, -10))
+    board = _rig(monkeypatch, rects=rects, mouse=(-10, -10)).board
 
-    engine.on_wheel(None, 1)
+    board.on_wheel(None, 1)
 
-    engine.zoom_by.assert_not_called()
+    board.zoom_by.assert_not_called()
 
 
 def test_wheel_zooms_on_empty_canvas(monkeypatch):
+    """The canvas's own slot is not "elsewhere"."""
     rects = {}
     _place_editor(rects)
-    engine = _engine(monkeypatch, rects=rects, mouse=(400, 300))
+    rig = _rig(monkeypatch, rects=rects, mouse=(400, 300))
 
-    engine.on_wheel(None, 1)
+    assert rig.engine.pointer_elsewhere("canvas", (400.0, 300.0)) is False
+    rig.board.on_wheel(None, 1)
 
-    engine.zoom_by.assert_called_once_with(1.0)
-    engine._clamp_scroll.assert_called_once()
+    rig.board.zoom_by.assert_called_once_with(1.0)
+    rig.board._clamp_scroll.assert_called_once()
 
 
 def test_wheel_does_not_zoom_over_a_node(monkeypatch):
@@ -133,17 +147,17 @@ def test_wheel_does_not_zoom_over_a_node(monkeypatch):
     rects = {}
     _place_editor(rects)
     rects["node-a"] = ([350, 250], [550, 450])
-    engine = _engine(
+    board = _rig(
         monkeypatch,
         rects=rects,
         mouse=(400, 300),
         hovered={NODE_EDITOR, "node-a"},
-    )
-    engine.model.members = {"a": SimpleNamespace(hosted_tag=lambda: "node-a")}
+    ).board
+    board.model.members = {"a": SimpleNamespace(hosted_tag=lambda: "node-a")}
 
-    engine.on_wheel(None, -1)
+    board.on_wheel(None, -1)
 
-    engine.zoom_by.assert_not_called()
+    board.zoom_by.assert_not_called()
 
 
 def test_wheel_does_not_zoom_over_a_node_child(monkeypatch):
@@ -151,39 +165,39 @@ def test_wheel_does_not_zoom_over_a_node_child(monkeypatch):
     rects = {}
     _place_editor(rects)
     rects["node-a"] = ([350, 250], [550, 450])
-    engine = _engine(
+    board = _rig(
         monkeypatch,
         rects=rects,
         mouse=(400, 300),
         hovered={"node-a::log"},
         children={"node-a": {"1": ["node-a::log"]}},
-    )
-    engine.model.members = {"a": SimpleNamespace(hosted_tag=lambda: "node-a")}
+    ).board
+    board.model.members = {"a": SimpleNamespace(hosted_tag=lambda: "node-a")}
     # Cursor is on the log. Even if the node rect were missing, the child hover
     # must keep the wheel off the canvas. Drop the node rect to force that path.
     del rects["node-a"]
 
-    assert engine._canvas_hovered() is False
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    assert board._canvas_hovered() is False
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_not_called()
 
 
 def test_wheel_does_not_zoom_over_side_panes(monkeypatch):
     rects = {}
     _place_editor(rects)
-    engine = _engine(
+    board = _rig(
         monkeypatch,
         rects=rects,
         mouse=(40, 200),
-        pos_size=(SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG),
-    )
+        pos_size=(CATALOG_TAG, SUPERVISOR_PANEL_TAG, GRAPH_BAR_TAG, STATUS_BAR_TAG),
+    ).board
 
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_not_called()
 
-    engine._pointer = [1000.0, 200.0]
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    board._pointer = [1000.0, 200.0]
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_not_called()
 
 
 def test_wheel_does_not_zoom_over_a_side_pane_child(monkeypatch):
@@ -193,7 +207,7 @@ def test_wheel_does_not_zoom_over_a_side_pane_child(monkeypatch):
     # Pointer sits where the editor rect is, and the pane rect is missing, so
     # only the hovered log descendant can keep the wheel off the canvas.
     del rects[SUPERVISOR_PANEL_TAG]
-    engine = _engine(
+    board = _rig(
         monkeypatch,
         rects=rects,
         mouse=(400, 300),
@@ -206,84 +220,97 @@ def test_wheel_does_not_zoom_over_a_side_pane_child(monkeypatch):
                 "1": [f"{SUPERVISOR_PANEL_TAG}::process_log"],
             },
         },
-    )
+    ).board
 
-    assert engine._canvas_hovered() is False
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    assert board._canvas_hovered() is False
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_not_called()
 
 
 def test_wheel_does_not_zoom_over_the_open_graph_list(monkeypatch):
     """The graph dropdown hangs over the canvas and is not a child of the bar."""
     rects = {}
     _place_editor(rects)
-    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
-    engine = _engine(monkeypatch, rects=rects, mouse=(260, 80))
+    rects[SELECT_TAG] = ([220, 36], [352, 36])
+    rig = _rig(monkeypatch, rects=rects, mouse=(260, 80))
 
-    popup = engine._graph_select_popup_rect()
+    popup = rig.explorer._graph_select_popup_rect()
     assert popup is not None
     left, top, right, bottom = popup
     assert left <= 260 <= right and top <= 80 <= bottom
+    assert rig.explorer.blocks_pointer((260.0, 80.0)) is True
 
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_not_called()
 
 
 def test_wheel_zooms_beside_an_open_graph_list(monkeypatch):
     rects = {}
     _place_editor(rects)
-    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
-    engine = _engine(monkeypatch, rects=rects, mouse=(500, 80))
+    rects[SELECT_TAG] = ([220, 36], [352, 36])
+    board = _rig(monkeypatch, rects=rects, mouse=(500, 80)).board
 
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_called_once_with(1.0)
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_called_once_with(1.0)
 
 
 def test_short_graph_list_leaves_the_canvas_below_it(monkeypatch):
     """Fewer than four graphs means a shorter popup."""
     rects = {}
     _place_editor(rects)
-    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
-    engine = _engine(monkeypatch, rects=rects, mouse=(260, 50), items=["only"])
+    rects[SELECT_TAG] = ([220, 36], [352, 36])
+    rig = _rig(monkeypatch, rects=rects, mouse=(260, 50), items=["only"])
 
-    popup = engine._graph_select_popup_rect()
+    popup = rig.explorer._graph_select_popup_rect()
     assert popup is not None
     assert popup[3] - popup[1] == 32
 
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_not_called()
 
-    engine._pointer = [260.0, 80.0]
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_called_once_with(1.0)
+    rig.board._pointer = [260.0, 80.0]
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_called_once_with(1.0)
 
 
 def test_graph_list_height_stays_put_when_the_canvas_zooms(monkeypatch):
     """The graph bar keeps the global theme, so zoom does not stretch the list."""
     rects = {}
     _place_editor(rects)
-    rects[GRAPH_SELECT_TAG] = ([220, 36], [352, 36])
-    engine = _engine(monkeypatch, rects=rects, mouse=(260, 120))
-    engine.zoom = 2.5
+    rects[SELECT_TAG] = ([220, 36], [352, 36])
+    rig = _rig(monkeypatch, rects=rects, mouse=(260, 120))
+    rig.board.zoom = 2.5
 
-    popup = engine._graph_select_popup_rect()
+    popup = rig.explorer._graph_select_popup_rect()
     assert popup is not None
     assert popup[3] == 36 + 95
 
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_not_called()
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_not_called()
 
-    engine._pointer = [260.0, 140.0]
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_called_once_with(1.0)
+    rig.board._pointer = [260.0, 140.0]
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_called_once_with(1.0)
 
 
 def test_closed_graph_list_does_not_steal_the_canvas_wheel(monkeypatch):
     rects = {}
     _place_editor(rects)
-    rects[GRAPH_SELECT_TAG] = ([220, 8], [352, 27])
-    engine = _engine(monkeypatch, rects=rects, mouse=(260, 80))
+    rects[SELECT_TAG] = ([220, 8], [352, 27])
+    rig = _rig(monkeypatch, rects=rects, mouse=(260, 80))
 
-    assert engine._graph_select_popup_rect() is None
-    engine.on_wheel(None, 1)
-    engine.zoom_by.assert_called_once_with(1.0)
+    assert rig.explorer._graph_select_popup_rect() is None
+    rig.board.on_wheel(None, 1)
+    rig.board.zoom_by.assert_called_once_with(1.0)
+
+
+def test_a_standalone_board_only_checks_its_own_surface(monkeypatch):
+    """Without an engine the board has no ``pointer_elsewhere`` and zooms on the editor."""
+    rects = {}
+    _place_editor(rects)
+    board = _rig(monkeypatch, rects=rects, mouse=(40, 200)).board
+    board.pointer_elsewhere = None
+    rects[EDITOR_HOST_TAG] = ([0, 40], [900, 700])
+
+    board.on_wheel(None, 1)
+    board.zoom_by.assert_called_once_with(1.0)

@@ -37,39 +37,39 @@ def test_typed_cables_accept_a_match_and_refuse_a_mismatch(harness) -> None:
     dst = pin_tag(chroma.tag_prefix, "signal", "in")
     flash = pin_tag(chroma.tag_prefix, "flash", "in")
 
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    assert len(harness.engine.cables.links) == 1
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    assert len(harness.board.cables.links) == 1
+    assert "linked" in harness.board.cables.last_note
 
-    before = len(harness.engine.cables.links)
-    harness.engine.on_link("graph_editor", (src, flash))
-    assert len(harness.engine.cables.links) == before
-    assert not harness.engine.cables.connected(flash)
-    assert "blocked" in harness.engine.cables.last_note
+    before = len(harness.board.cables.links)
+    harness.board.on_link("graph_editor", (src, flash))
+    assert len(harness.board.cables.links) == before
+    assert not harness.board.cables.connected(flash)
+    assert "blocked" in harness.board.cables.last_note
 
 
 def test_rewire_demo_patch_moves_signal_into_chroma(harness) -> None:
     pulse = harness.drop("oscillator")
     chroma = harness.drop("chroma")
     stage = harness.drop("stage")
-    harness.engine.rewire_demo()
+    harness.board.rewire_demo()
     harness.pump(12)
 
     chroma_in = pin_tag(chroma.tag_prefix, "signal", "in")
     stage_sig = pin_tag(stage.tag_prefix, "signal", "in")
-    assert harness.engine.cables.connected(chroma_in)
-    assert harness.engine.cables.connected(stage_sig)
-    assert len(harness.engine.cables.links) == 5
+    assert harness.board.cables.connected(chroma_in)
+    assert harness.board.cables.connected(stage_sig)
+    assert len(harness.board.cables.links) == 5
 
     pulse_out = pin_tag(pulse.tag_prefix, "signal", "out")
-    signal = harness.engine.cables.values.get(pulse_out)
+    signal = harness.board.cables.values.get(pulse_out)
     assert isinstance(signal, float)
-    envelope = harness.engine.cables.values.get(
+    envelope = harness.board.cables.values.get(
         pin_tag(chroma.tag_prefix, "envelope", "out")
     )
     assert isinstance(envelope, float)
-    color = harness.engine.cables.values.get(pin_tag(chroma.tag_prefix, "color", "out"))
+    color = harness.board.cables.values.get(pin_tag(chroma.tag_prefix, "color", "out"))
     assert isinstance(color, tuple) and len(color) >= 3
     assert stage.exists("readout")
     assert dpg.get_value(stage.tag("readout")).startswith("in")
@@ -82,9 +82,9 @@ def test_work_pins_cable_a_gate_to_a_factory(harness) -> None:
     dst = pin_tag(factory.tag_prefix, "work", "in")
     assert dispatcher.exists("work.out")
     assert factory.exists("work.in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    sinks = harness.engine.cables.work_sinks(src)
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    sinks = harness.board.cables.work_sinks(src)
     assert sinks == [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
 
 
@@ -96,33 +96,33 @@ def test_work_sink_keeps_every_source(harness) -> None:
     src_a = pin_tag(first.tag_prefix, "work", "out")
     src_b = pin_tag(second.tag_prefix, "work", "out")
 
-    harness.engine.on_link("graph_editor", (src_a, dst))
-    harness.engine.on_link("graph_editor", (src_b, dst))
+    harness.board.on_link("graph_editor", (src_a, dst))
+    harness.board.on_link("graph_editor", (src_b, dst))
 
-    assert len(harness.engine.cables.links) == 2
-    assert harness.engine.cables.connected(dst)
+    assert len(harness.board.cables.links) == 2
+    assert harness.board.cables.connected(dst)
     expected = [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
-    assert harness.engine.cables.work_sinks(src_a) == expected
-    assert harness.engine.cables.work_sinks(src_b) == expected
-    assert {row["src"]["member_id"] for row in harness.engine.model.connections} == {
+    assert harness.board.cables.work_sinks(src_a) == expected
+    assert harness.board.cables.work_sinks(src_b) == expected
+    assert {row["src"]["member_id"] for row in harness.board.model.connections} == {
         first.member_id,
         second.member_id,
     }
 
-    harness.engine.on_link("graph_editor", (src_a, dst))
-    assert len(harness.engine.cables.links) == 2
-    assert harness.engine.cables.last_note.startswith("already linked")
+    harness.board.on_link("graph_editor", (src_a, dst))
+    assert len(harness.board.cables.links) == 2
+    assert harness.board.cables.last_note.startswith("already linked")
 
     link_b = next(
         link.item
-        for link in harness.engine.cables.links.values()
+        for link in harness.board.cables.links.values()
         if link.src == src_b
     )
-    harness.engine.on_delink("graph_editor", link_b)
-    assert harness.engine.cables.connected(dst)
-    assert len(harness.engine.cables.links) == 1
-    assert harness.engine.cables.work_sinks(src_a) == expected
-    assert harness.engine.cables.work_sinks(src_b) == []
+    harness.board.on_delink("graph_editor", link_b)
+    assert harness.board.cables.connected(dst)
+    assert len(harness.board.cables.links) == 1
+    assert harness.board.cables.work_sinks(src_a) == expected
+    assert harness.board.cables.work_sinks(src_b) == []
 
 
 def test_a_vanished_work_cable_can_be_drawn_again(harness) -> None:
@@ -133,27 +133,27 @@ def test_a_vanished_work_cable_can_be_drawn_again(harness) -> None:
     dst = pin_tag(factory.tag_prefix, "work", "in")
     src_a = pin_tag(first.tag_prefix, "work", "out")
     src_b = pin_tag(second.tag_prefix, "work", "out")
-    harness.engine.on_link("graph_editor", (src_a, dst))
-    harness.engine.on_link("graph_editor", (src_b, dst))
+    harness.board.on_link("graph_editor", (src_a, dst))
+    harness.board.on_link("graph_editor", (src_b, dst))
     link_b = next(
         link
-        for link in harness.engine.cables.links.values()
+        for link in harness.board.cables.links.values()
         if link.src == src_b
     )
     dpg.delete_item(link_b.item)
 
     expected = [{"sink_id": factory.member_id, "graphtype": "cloud_factory"}]
-    assert harness.engine.cables.work_sinks(src_b) == []
-    assert harness.engine.cables.work_sinks(src_a) == expected
-    assert len(harness.engine.cables.links) == 1
+    assert harness.board.cables.work_sinks(src_b) == []
+    assert harness.board.cables.work_sinks(src_a) == expected
+    assert len(harness.board.cables.links) == 1
     assert not dpg.does_item_exist(link_b.theme)
 
-    harness.engine.on_link("graph_editor", (src_b, dst))
-    assert len(harness.engine.cables.links) == 2
-    assert harness.engine.cables.last_note.startswith("linked")
-    assert harness.engine.cables.work_sinks(src_b) == expected
-    assert harness.engine.cables.work_sinks(src_a) == expected
-    assert all(dpg.does_item_exist(link.item) for link in harness.engine.cables.links.values())
+    harness.board.on_link("graph_editor", (src_b, dst))
+    assert len(harness.board.cables.links) == 2
+    assert harness.board.cables.last_note.startswith("linked")
+    assert harness.board.cables.work_sinks(src_b) == expected
+    assert harness.board.cables.work_sinks(src_a) == expected
+    assert all(dpg.does_item_exist(link.item) for link in harness.board.cables.links.values())
 
 
 def test_a_signal_sink_keeps_a_single_cable(harness) -> None:
@@ -164,30 +164,30 @@ def test_a_signal_sink_keeps_a_single_cable(harness) -> None:
     src_a = pin_tag(first.tag_prefix, "signal", "out")
     src_b = pin_tag(second.tag_prefix, "signal", "out")
 
-    harness.engine.on_link("graph_editor", (src_a, dst))
-    harness.engine.on_link("graph_editor", (src_b, dst))
+    harness.board.on_link("graph_editor", (src_a, dst))
+    harness.board.on_link("graph_editor", (src_b, dst))
 
-    assert len(harness.engine.cables.links) == 1
-    assert harness.engine.cables.connected(dst)
-    assert next(iter(harness.engine.cables.links.values())).src == src_b
+    assert len(harness.board.cables.links) == 1
+    assert harness.board.cables.connected(dst)
+    assert next(iter(harness.board.cables.links.values())).src == src_b
 
 
 def test_wheel_zoom_scales_a_hosted_node(harness) -> None:
     driver = harness.drop("work_dispatcher", position=(80.0, 80.0))
     tag = driver.tag_prefix
     before = list(dpg.get_item_pos(tag))
-    content = driver.content_tag
-    width_before = dpg.get_item_configuration(content)["width"]
+    combo = driver.require("label_combo")
+    width_before = dpg.get_item_configuration(combo)["width"]
 
-    harness.engine.zoom_by(1, origin=(800.0, 600.0))
+    harness.board.zoom_by(1, origin=(800.0, 600.0))
     harness.pump(2)
 
-    assert harness.engine.zoom > 1.0
+    assert harness.board.zoom > 1.0
     after = list(dpg.get_item_pos(tag))
     assert after != before
-    width_after = dpg.get_item_configuration(content)["width"]
+    width_after = dpg.get_item_configuration(combo)["width"]
     assert width_after > width_before
-    assert "zoom" in harness.engine.cables.last_note
+    assert "zoom" in harness.board.cables.last_note
 
 
 def test_wheel_zoom_stays_under_the_cursor(harness) -> None:
@@ -195,7 +195,7 @@ def test_wheel_zoom_stays_under_the_cursor(harness) -> None:
     tag = driver.tag_prefix
     before = list(dpg.get_item_pos(tag))
 
-    harness.engine.zoom_by(1, origin=before)
+    harness.board.zoom_by(1, origin=before)
     harness.pump(2)
 
     after = list(dpg.get_item_pos(tag))

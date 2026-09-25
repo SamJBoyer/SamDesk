@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from megadesk_contracts.hit_test import item_children
+
 _REGULAR_FALLBACKS = (
     Path(r"C:\Windows\Fonts\segoeui.ttf"),
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
@@ -75,26 +77,6 @@ def skips_font_bind(itype: str) -> bool:
     if "Theme" in itype or "Handler" in itype:
         return True
     return False
-
-
-def item_children(item) -> list:
-    import dearpygui.dearpygui as dpg
-
-    try:
-        if not dpg.does_item_exist(item):
-            return []
-        children = dpg.get_item_children(item)
-    except Exception:
-        return []
-    if not children:
-        return []
-    if isinstance(children, dict):
-        kids = []
-        for slot_kids in children.values():
-            if slot_kids:
-                kids.extend(list(slot_kids))
-        return kids
-    return list(children)
 
 
 def node_font_tag(zoom: float) -> str | None:

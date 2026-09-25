@@ -1,4 +1,13 @@
-"""Shared Dear PyGui frame pump so multiple embedded FE tools can drain UI."""
+"""Shared per-frame pump so every embedded FE can drain its UI queue.
+
+It ticks one of two ways:
+
+* Engine-driven. The MegaDesk Engine calls ``claim()`` when it boots and
+  ``tick()`` once per frame, so every rendered frame runs each callback exactly
+  once, at a known point before the frame renders.
+* Self-armed. With no engine (a bare DPG context: node previews, pump tests)
+  ``register`` arms a Dear PyGui frame callback that re-arms itself each frame.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +17,7 @@ from megadesk_contracts.node_logging import clear_fe_error, log_fe_error
 
 _callbacks: list[Callable[[], None]] = []
 _armed = False
+_claimed = False
 
 
 def _callback_name(callback: Callable[[], None]) -> str:
@@ -35,26 +45,19 @@ def _callback_name(callback: Callable[[], None]) -> str:
 
 def register(callback: Callable[[], None]) -> None:
     """Register a per-frame callback (idempotent arm of the shared pump)."""
-    import dearpygui.dearpygui as dpg
-
     global _armed
     if callback not in _callbacks:
         _callbacks.append(callback)
-    if _armed:
+    if _armed or _claimed:
         return
+    import dearpygui.dearpygui as dpg
+
     _armed = True
 
     def _pump() -> None:
-        for cb in list(_callbacks):
-            name = _callback_name(cb)
-            try:
-                cb()
-            except Exception as exc:
-                # The node may already have painted a failure. The canvas log
-                # still needs the traceback; a repeat on later frames is one line.
-                log_fe_error(name, f"frame callback failed: {exc}", exc)
-            else:
-                clear_fe_error(name)
+        if _claimed:
+            return
+        _run()
         if dpg.is_dearpygui_running():
             dpg.set_frame_callback(dpg.get_frame_count() + 1, _pump)
 
@@ -70,13 +73,42 @@ def unregister(callback: Callable[[], None]) -> None:
         pass
 
 
+def claim() -> None:
+    """Hand ticking to the engine. A self-armed chain stops at its next frame."""
+    global _claimed
+    _claimed = True
+
+
+def claimed() -> bool:
+    return _claimed
+
+
+def tick() -> None:
+    """Run every registered callback once. The engine calls this each frame."""
+    _run()
+
+
+def _run() -> None:
+    for cb in list(_callbacks):
+        name = _callback_name(cb)
+        try:
+            cb()
+        except Exception as exc:
+            # The node may already have painted a failure. The canvas log
+            # still needs the traceback; a repeat on later frames is one line.
+            log_fe_error(name, f"frame callback failed: {exc}", exc)
+        else:
+            clear_fe_error(name)
+
+
 def reset() -> None:
-    """Drop all callbacks and disarm — call on DPG context teardown.
+    """Drop all callbacks, disarm, and release the engine claim.
 
     Module state outlives ``destroy_context()``, so without this a second
     context in the same process stays armed with callbacks bound to widgets
     that no longer exist and never gets a pump tick.
     """
-    global _armed
+    global _armed, _claimed
     _callbacks.clear()
     _armed = False
+    _claimed = False

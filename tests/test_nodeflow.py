@@ -33,9 +33,10 @@ def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
 
 
 def connect_manager(harness, url: str = REPO_URL):
-    """Drop PRManager and cable a Git node at a repo, as an operator would."""
+    """Drop PRManager, cable Git, and send one poll, as an operator would."""
     manager = harness.drop("pr_manager")
     attach_git(harness, manager, url)
+    signal_poll(manager)
     return manager
 
 
@@ -154,6 +155,21 @@ def test_t2b_github_failure_surfaces_in_the_status_widget(fake_gh, harness) -> N
         message="the GitHub error to reach the status widget",
     )
     assert not dispatcher.exists("ticket_btn_1")
+
+
+def test_pr_manager_stays_idle_until_poll_input(fake_gh, harness) -> None:
+    """Cabling git does not fetch. A poll input does."""
+    fake_gh.add_merge_success(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")
+    manager = harness.drop("pr_manager")
+    attach_git(harness, manager, REPO_URL)
+    harness.pump(4)
+
+    assert manager.get("status_text") == "Idle"
+    assert manager.suffixes(r"^name::") == []
+    assert manager.exists("poll.in")
+
+    signal_poll(manager)
+    harness.wait_for_widget(manager, "name::4")
 
 
 def test_t4_mergeable_pr_populates_a_pr_row(fake_gh, harness) -> None:

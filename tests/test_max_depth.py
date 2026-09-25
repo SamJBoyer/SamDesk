@@ -108,12 +108,12 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     inst._refresh_widgets()
 
     zoom = 1.6
-    harness.engine.zoom = zoom
-    harness.engine.cables.zoom = zoom
+    harness.board.zoom = zoom
+    harness.board.cables.zoom = zoom
     apply_theme_zoom(zoom)
     for member in harness.model.members.values():
-        harness.engine.apply_member_view(member)
-    harness.engine.cables.apply_zoom_hooks(zoom)
+        harness.board.apply_member_view(member)
+    harness.board.cables.apply_zoom_hooks(zoom)
     harness.pump(1)
 
     def height(suffix: str = "queue_list") -> int:

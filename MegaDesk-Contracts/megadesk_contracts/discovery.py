@@ -142,7 +142,7 @@ def _prepend_sys_path(path: Path) -> None:
 
 
 def import_path_entries(root: Path | None = None) -> list[Path]:
-    """Node roots, then Contracts, then the canvas, with duplicates removed."""
+    """Node roots, then Contracts, the engine, and the canvas, with duplicates removed."""
     ordered: list[Path] = []
     seen: set[str] = set()
 
@@ -164,6 +164,7 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
         add(directory)
     worktree = resolve_worktree_root()
     add(worktree / "MegaDesk-Contracts")
+    add(worktree / "MegaDesk-Engine")
     add(resolve_canvas_root())
     return ordered
 

@@ -1,4 +1,7 @@
-"""Supervisor operator panel — collapsible canvas chrome (not a Catalog node)."""
+"""Supervisor operator panel — the engine's right slot (not a Catalog node).
+
+Selecting a node on the board (``CANVAS:SELECTED``) opens its log in the Logs tab.
+"""
 
 from __future__ import annotations
 
@@ -7,21 +10,34 @@ from pathlib import Path
 from typing import Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import SupervisorClient, discover_backends, ensure_supervisor_running, frame_pump
+from megadesk_contracts import SupervisorClient, discover_backends, ensure_supervisor_running
 from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_OFF
 from megadesk_contracts.log_session import session_log_path
+from megadesk_contracts.panel import RIGHT, Panel
+from megadesk_contracts.pubsub import CANVAS_SELECTED, Fields
 
 COLOR_DIM = MUTED
 
 SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
-SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
+SUPERVISOR_BODY_TAG = f"{SUPERVISOR_PANEL_TAG}::body"
+SUPERVISOR_TOGGLE_TAG = f"{SUPERVISOR_PANEL_TAG}::toggle"
+SUPERVISOR_TITLE = "supervisor"
+SUPERVISOR_WIDTH = 300
 _STATUS_POLL_S = 1.0
 _PROCESS_LOG_TAIL = 200
 _LIVE: dict[str, "SupervisorPanel"] = {}
 
 
-class SupervisorPanel:
+class SupervisorPanel(Panel):
+    panel_id = "supervisor"
+    slot = RIGHT
+    tag = SUPERVISOR_PANEL_TAG
+    title = SUPERVISOR_TITLE
+    size = SUPERVISOR_WIDTH
+    collapsible = True
+
     def __init__(self) -> None:
+        super().__init__()
         self._client: Optional[SupervisorClient] = None
         self._root_tag = "supervisor_panel"
         self._redis_ok = False
@@ -35,8 +51,10 @@ class SupervisorPanel:
         self._running_labels: list[str] = []
         self._selected_running_uid: Optional[str] = None
         self._log_endpoint: Optional[str] = None
-        self._frame_registered = False
-        self._pending_logs_tab = False
+        # Frames left to re-assert the Logs tab. ImGui applies a tab selection
+        # one render late and the tab bar reports the old tab meanwhile, so the
+        # request must survive into the frame after it was made.
+        self._pending_logs_tab = 0
 
     @property
     def client(self) -> SupervisorClient:
@@ -310,12 +328,17 @@ class SupervisorPanel:
                         height=-1,
                     )
 
-        dpg.set_item_user_data(parent, self.shutdown)
         self._poll_status(force=True)
-        if not self._frame_registered:
-            frame_pump.register(self._on_frame)
-            self._frame_registered = True
         _LIVE[tag_prefix] = self
+
+    # --- Panel hooks ---
+
+    def build(self, parent: str) -> None:
+        self.build_ui(parent, tag_prefix=self.tag)
+        self.subscribe(CANVAS_SELECTED, self._on_canvas_selected)
+
+    def on_frame(self, dt: float) -> None:
+        self._on_frame()
 
     def _on_frame(self) -> None:
         if not dpg.does_item_exist(SUPERVISOR_PANEL_TAG) and not dpg.does_item_exist(
@@ -323,15 +346,18 @@ class SupervisorPanel:
         ):
             return
         self._poll_status()
-        if self._pending_logs_tab:
+        if self._pending_logs_tab > 0:
             self._apply_logs_tab()
-            self._pending_logs_tab = False
+            self._pending_logs_tab -= 1
 
     def shutdown(self) -> None:
-        if self._frame_registered:
-            frame_pump.unregister(self._on_frame)
-            self._frame_registered = False
         _LIVE.pop(self._root_tag, None)
+
+    def _on_canvas_selected(self, fields: Fields) -> None:
+        backends = tuple(
+            ep for ep in str(fields.get("backends") or "").split(",") if ep
+        )
+        self.show_logs_for_node(str(fields.get("name") or ""), backends, focus=True)
 
     def _apply_logs_tab(self) -> None:
         tabs = self._tag("tabs")
@@ -340,7 +366,7 @@ class SupervisorPanel:
             dpg.set_value(tabs, logs)
 
     def _focus_logs_tab(self) -> None:
-        self._pending_logs_tab = True
+        self._pending_logs_tab = 2
         self._apply_logs_tab()
 
     def show_logs_for_node(
@@ -467,38 +493,3 @@ def live_panel() -> Optional[SupervisorPanel]:
     if _LIVE:
         return next(iter(_LIVE.values()))
     return None
-
-
-def show_logs_for_canvas_node(name: str, backends: tuple[str, ...] = ()) -> None:
-    """Canvas selection hook: show this node's log in the Supervisor Logs tab."""
-    panel = live_panel()
-    if panel is None:
-        return
-    panel.show_logs_for_node(name, backends, focus=True)
-
-
-def build_supervisor_panel(
-    parent: str | None = None,
-    *,
-    width: int = 360,
-    height: int = 560,
-) -> SupervisorPanel:
-    """Fill the docked Supervisor pane (created by the canvas chrome)."""
-    target = parent or SUPERVISOR_BODY_TAG
-    if not dpg.does_item_exist(target):
-        raise RuntimeError(
-            f"Supervisor pane {target!r} missing; canvas chrome must create it first"
-        )
-    if dpg.does_item_exist(target):
-        dpg.delete_item(target, children_only=True)
-    for panel in list(_LIVE.values()):
-        panel.shutdown()
-
-    panel = SupervisorPanel()
-    panel.build_ui(
-        target,
-        tag_prefix=SUPERVISOR_PANEL_TAG,
-        width=width,
-        height=height,
-    )
-    return panel
