@@ -27,7 +27,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="git_issue_builder",
-        description="Issue builder. A chat that defines a request and files it.",
+        description="Issue builder. Enter files the request. The lamp lights when it is filed.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from megadesk_contracts.cables import pin_tag
+from megadesk_contracts.chrome import STATUS_LIVE
 
 import git_issue_builder_app as app
 
@@ -28,13 +29,15 @@ def test_parse_issue_strips_a_fence_and_falls_back() -> None:
     assert body == "the button jumps"
 
 
-def test_next_request_retries_an_unchanged_failure() -> None:
-    shown = app._error_text("fix the flicker", "unplugged")
-    assert app._next_request(shown, shown, "fix the flicker") == "fix the flicker"
-    assert app._next_request(shown + "\nalso the button", shown, "fix the flicker") == (
-        "also the button"
-    )
-    assert app._next_request(shown, shown, "") == ""
+def test_wrap_text_breaks_at_the_limit() -> None:
+    def fits(line: str) -> bool:
+        return len(line) <= 10
+
+    assert app._wrap_text("short", fits) == "short"
+    assert app._wrap_text("hello ", fits) == "hello "
+    assert app._wrap_text("hello world", fits) == "hello\nworld"
+    assert app._wrap_text("abcdefghijk", fits) == "abcde\nfghij\nk"
+    assert app._wrap_text("one\ntwo", fits) == "one\ntwo"
 
 
 def test_file_request_opens_the_defined_issue(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,18 +118,36 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
     node.set("chat", "fix the flicker")
     node.fire("chat")
     harness.wait_until(
-        lambda: "#12" in str(node.get("chat")),
-        message="filed issue to show in the chat",
+        lambda: tuple(node.user_data("filed_light") or ())[:3] == STATUS_LIVE[:3],
+        message="filed lamp to light",
     )
     text = str(node.get("chat"))
-    assert "Login flicker" in text
-    assert "The first frame paints early." in text
+    assert text == "fix the flicker"
+    assert "Login flicker" not in text
+    assert "#12" not in text
 
 
 @pytest.mark.canvas
-def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
+def test_enter_without_a_cable_leaves_the_lamp_off(harness) -> None:
     node = harness.drop("git_issue_builder")
     node.set("chat", "fix the flicker")
     node.fire("chat")
-    assert "unplugged" in str(node.get("chat"))
-    assert "fix the flicker" in str(node.get("chat"))
+    assert tuple(node.user_data("filed_light") or ())[:3] != STATUS_LIVE[:3]
+    assert node.get("chat") == "fix the flicker"
+
+
+@pytest.mark.canvas
+def test_long_text_wraps_inside_the_box(harness) -> None:
+    import dearpygui.dearpygui as dpg
+
+    node = harness.drop("git_issue_builder")
+    node.set("chat", "n" * 80)
+    node.fire("chat")
+    text = str(node.get("chat"))
+    assert "\n" in text
+    width = float(dpg.get_item_configuration(node.tag("chat"))["width"])
+    limit = app._text_limit(width)
+    font = dpg.get_item_font(node.tag("chat")) or app._font_for(width)
+    for line in text.split("\n"):
+        size = dpg.get_text_size(line, font=font) if line else (0, 0)
+        assert size[0] <= limit + 0.5

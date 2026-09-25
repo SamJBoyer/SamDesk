@@ -68,7 +68,7 @@ Examples in-repo:
 | WorkDispatcher (`Nodes/WorkDispatcher`) | `work_dispatcher` | FE only |
 | AutoIntegrate (`Nodes/AutoIntegrate`) | `auto_integrate` | FE only |
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
-| GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue |
+| GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue; lamp shows success |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |

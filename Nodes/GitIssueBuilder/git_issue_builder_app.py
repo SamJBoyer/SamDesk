@@ -12,16 +12,26 @@ from typing import Mapping, NamedTuple, Optional
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import layout
 from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
+from megadesk_contracts.chrome import MUTED, STATUS_LIVE
 from megadesk_contracts.human_gate import github_request, parse_github_repo
 from megadesk_contracts.parameters import coerce_parameters
+from megadesk_contracts.zoom import snap_style
 
 PARAM_DRAFT = "DRAFT"
 DEFAULT_MODEL = "composer-2.5"
 
 TEXT_W = layout.W_XL
 TEXT_H = 300
-DEFAULT_WIDTH = TEXT_W + 2 * layout.NODE_PADDING[0]
+DEFAULT_WIDTH = (
+    TEXT_W + layout.ITEM_SPACING[0] + layout.LAMP + 2 * layout.NODE_PADDING[0]
+)
 DEFAULT_HEIGHT = TEXT_H + 2 * layout.NODE_PADDING[1]
+
+COLOR_OK = STATUS_LIVE
+COLOR_DIM = MUTED
+# Multiline input reserves a vertical scrollbar. The canvas theme leaves
+# Dear ImGui's 14px bar alone, so it does not grow with zoom.
+_SCROLL_W = 14
 
 _LIVE: dict[str, "IssueBuilder"] = {}
 
@@ -157,54 +167,69 @@ def _file_request(request: str, repo_url: str) -> Filed:
     return Filed(title=title, body=body, number=number, request=request)
 
 
-def _next_request(text: str, shown: str, pending: str) -> str:
-    """The request to send. An unchanged failure retries ``pending``."""
-    text = (text or "").strip()
-    shown = (shown or "").strip()
-    pending = (pending or "").strip()
-    if not text:
-        return ""
-    if shown and text == shown:
-        return pending
-    if shown and text.startswith(shown):
-        return text[len(shown) :].strip()
-    return text
+def _text_limit(box_width: float) -> float:
+    """Pixels of text that fit inside a chat box ``box_width`` wide."""
+    scale = float(box_width) / float(TEXT_W) if TEXT_W else 1.0
+    pad = snap_style(layout.FRAME_PADDING[0] * scale, layout.FRAME_PADDING[0])
+    return max(8.0, float(box_width) - 2.0 * pad - _SCROLL_W)
 
 
-def _wrap_line(line: str, limit: int = 32) -> str:
-    words = line.split()
-    if not words:
-        return ""
-    rows: list[str] = []
-    current = words[0]
-    for word in words[1:]:
-        if len(current) + 1 + len(word) <= limit:
-            current = f"{current} {word}"
+def _font_for(box_width: float):
+    scale = float(box_width) / float(TEXT_W) if TEXT_W else 1.0
+    size = max(8, int(round(16 * scale)))
+    tag = f"font_node_{size}"
+    if dpg.does_item_exist(tag):
+        return tag
+    if dpg.does_item_exist("font_body"):
+        return "font_body"
+    return None
+
+
+def _break_index(line: str, fits) -> int:
+    lo, hi = 1, len(line)
+    best = 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if fits(line[:mid]):
+            best = mid
+            lo = mid + 1
         else:
-            rows.append(current)
-            current = word
-    rows.append(current)
+            hi = mid - 1
+    space = line.rfind(" ", 0, best)
+    if space > 0:
+        return space + 1
+    return max(1, best)
+
+
+def _wrap_text(text: str, fits) -> str:
+    """Break any line that fails ``fits``, on a space when it can."""
+    rows: list[str] = []
+    for line in (text or "").split("\n"):
+        if fits(line):
+            rows.append(line)
+            continue
+        rest = line
+        while rest and not fits(rest):
+            cut = _break_index(rest, fits)
+            rows.append(rest[:cut].rstrip(" "))
+            rest = rest[cut:].lstrip(" ")
+        rows.append(rest)
     return "\n".join(rows)
 
 
-def _wrap(text: str) -> str:
-    """Break long lines so the chat field does not clip them."""
-    return "\n".join(_wrap_line(line) for line in (text or "").splitlines())
+def _fits_box(line: str, limit: float, font) -> bool:
+    if line == "":
+        return True
+    size = dpg.get_text_size(line, font=font) if font else dpg.get_text_size(line)
+    if not size:
+        return True
+    return float(size[0]) <= limit
 
 
-def _pending_text(request: str) -> str:
-    return _wrap(f"{request}\n\n…")
-
-
-def _error_text(request: str, note: str) -> str:
-    line = f"blocked — {note}"
-    return _wrap(f"{request}\n\n{line}" if request else line)
-
-
-def _filed_text(filed: Filed) -> str:
-    return _wrap(
-        f"{filed.request}\n\n{filed.title}\n\n{filed.body}\n\n#{filed.number}"
-    )
+def _wrap_box(text: str, box_width: float, font=None) -> str:
+    face = font or _font_for(box_width)
+    limit = _text_limit(box_width)
+    return _wrap_text(text, lambda line: _fits_box(line, limit, face))
 
 
 class IssueBuilder:
@@ -217,8 +242,7 @@ class IssueBuilder:
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self._busy = False
-        self._shown = ""
-        self._pending = ""
+        self._wrapping = False
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -244,22 +268,33 @@ class IssueBuilder:
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
         ) as body:
             dpg.bind_item_theme(body, layout.node_body_theme())
-            dpg.add_input_text(
-                parent=body,
-                tag=self._tag("chat"),
-                multiline=True,
-                width=TEXT_W,
-                height=TEXT_H,
-                default_value=self._draft,
-                hint="request",
-                on_enter=True,
-                ctrl_enter_for_new_line=True,
-                no_horizontal_scroll=True,
-                callback=self._on_submit,
-            )
-            self._layout.record(self._tag("chat"), TEXT_W, TEXT_H)
-            layout.tooltip(self._tag("chat"), "request. enter defines it and files a git issue")
+            with dpg.group(parent=body, horizontal=True) as row:
+                dpg.add_input_text(
+                    parent=row,
+                    tag=self._tag("chat"),
+                    multiline=True,
+                    width=TEXT_W,
+                    height=TEXT_H,
+                    default_value=self._draft,
+                    hint="request",
+                    on_enter=True,
+                    ctrl_enter_for_new_line=True,
+                    no_horizontal_scroll=True,
+                    callback=self._on_submit,
+                )
+                self._layout.record(self._tag("chat"), TEXT_W, TEXT_H)
+                layout.tooltip(self._tag("chat"), "request. enter files a git issue")
+                layout.lamp(
+                    row,
+                    self._tag("filed_light_dl"),
+                    self._tag("filed_light"),
+                    COLOR_DIM,
+                    tooltip="cyan when the git issue is filed",
+                )
+            dpg.set_item_user_data(self._tag("filed_light"), COLOR_DIM)
 
+        self._bind_wrap()
+        self._apply_wrap()
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
 
@@ -283,7 +318,7 @@ class IssueBuilder:
             bus.attach(
                 key,
                 evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
+                apply_zoom=self._apply_zoom,
                 zoomable=self.zoomable_items(),
             )
 
@@ -303,16 +338,15 @@ class IssueBuilder:
         """FILE_ISSUE. Define the chat text and open it on the cabled repo."""
         if self._busy:
             return
-        request = _next_request(self._read(), self._shown, self._pending)
+        self._apply_wrap()
+        request = (self._read() or "").strip()
         if not request:
             return
+        self._set_lamp(False)
         url = (connected_git_url(self._root_tag) or "").strip()
-        self._pending = request
         if not url:
-            self._show(_error_text(request, "unplugged"))
             return
         self._busy = True
-        self._show(_pending_text(request))
         self._worker = threading.Thread(
             target=self._work,
             args=(request, url),
@@ -327,17 +361,16 @@ class IssueBuilder:
 
     def _work(self, request: str, repo_url: str) -> None:
         try:
-            filed = _file_request(request, repo_url)
-        except RuntimeError as exc:
-            note = str(exc) or "failed"
-            self._ui_queue.put(("error", request, note))
+            _file_request(request, repo_url)
+        except RuntimeError:
+            self._ui_queue.put(("error",))
             return
         except Exception:
-            self._ui_queue.put(("error", request, "model"))
+            self._ui_queue.put(("error",))
             return
         if self._stop.is_set():
             return
-        self._ui_queue.put(("filed", filed))
+        self._ui_queue.put(("filed",))
 
     def _drain(self) -> None:
         if self._stop.is_set():
@@ -348,14 +381,7 @@ class IssueBuilder:
             except queue.Empty:
                 return
             self._busy = False
-            if item[0] == "filed":
-                filed = item[1]
-                self._pending = ""
-                self._show(_filed_text(filed))
-            else:
-                _kind, request, note = item
-                self._pending = request
-                self._show(_error_text(request, note))
+            self._set_lamp(item[0] == "filed")
 
     def _read(self) -> str:
         tag = self._tag("chat")
@@ -363,11 +389,45 @@ class IssueBuilder:
             return ""
         return dpg.get_value(tag) or ""
 
-    def _show(self, text: str) -> None:
+    def _set_lamp(self, on: bool) -> None:
+        color = COLOR_OK if on else COLOR_DIM
+        tag = self._tag("filed_light")
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(tag, fill=color, color=color)
+        dpg.set_item_user_data(tag, color)
+
+    def _apply_zoom(self, zoom: float) -> None:
+        self._layout.apply_zoom(zoom)
+        self._apply_wrap()
+
+    def _bind_wrap(self) -> None:
+        registry = self._tag("chat_edit")
+        with dpg.item_handler_registry(tag=registry):
+            dpg.add_item_edited_handler(callback=self._on_edited)
+        dpg.bind_item_handler_registry(self._tag("chat"), registry)
+
+    def _on_edited(self, sender=None, app_data=None, user_data=None) -> None:
+        _ = sender, app_data, user_data
+        self._apply_wrap()
+
+    def _apply_wrap(self) -> None:
+        if self._wrapping:
+            return
         tag = self._tag("chat")
-        self._shown = text
-        if dpg.does_item_exist(tag):
-            dpg.set_value(tag, text)
+        if not dpg.does_item_exist(tag):
+            return
+        raw = dpg.get_value(tag) or ""
+        width = float(dpg.get_item_configuration(tag).get("width") or TEXT_W)
+        font = dpg.get_item_font(tag) or _font_for(width)
+        wrapped = _wrap_box(raw, width, font)
+        if wrapped == raw:
+            return
+        self._wrapping = True
+        try:
+            dpg.set_value(tag, wrapped)
+        finally:
+            self._wrapping = False
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -378,6 +438,9 @@ class IssueBuilder:
             and worker is not threading.current_thread()
         ):
             worker.join(timeout=0.2)
+        registry = self._tag("chat_edit")
+        if dpg.does_item_exist(registry):
+            dpg.delete_item(registry)
         _LIVE.pop(self._root_tag, None)
 
 
@@ -418,7 +481,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
         return {}
     drafts = {
         "one": "fix the login flicker",
-        "long": _wrap(
+        "long": (
             "the login form flickers on the first paint because styles land "
             "after the frame and the button jumps"
         ),
