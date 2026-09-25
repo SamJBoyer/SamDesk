@@ -159,6 +159,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
     model = SimpleNamespace(
         path=Path("only.json"),
         members={"m": member},
+        connections=[],
         delete_file=MagicMock(),
         close_all=MagicMock(),
     )

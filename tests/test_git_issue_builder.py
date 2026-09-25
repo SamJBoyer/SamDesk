@@ -305,7 +305,7 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
     git = harness.drop("git")
     node = harness.drop("git_issue_builder")
     git.type_into("git_url", GIT_URL)
-    harness.engine.on_link(
+    harness.board.on_link(
         "graph_editor",
         (
             pin_tag(git.tag_prefix, "git", "out"),

@@ -11,6 +11,9 @@ COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 DOCKERFILE = (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
 ENTRYPOINT = (ROOT / "docker" / "entrypoint.py").read_text(encoding="utf-8")
 CANVAS_MAIN = (ROOT / "MegaDesk-Canvas" / "main.py").read_text(encoding="utf-8")
+ENGINE = (ROOT / "MegaDesk-Engine" / "megadesk_engine" / "engine.py").read_text(
+    encoding="utf-8"
+)
 START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
 STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
 UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
@@ -107,8 +110,10 @@ def test_selkies_webrtc_is_loopback_advertised() -> None:
 
 
 def test_undecorated_viewport_fills_xvfb() -> None:
-    assert '{"x_pos": 0, "y_pos": 0}' in CANVAS_MAIN
-    assert "fill_display" in CANVAS_MAIN
+    """The MegaDesk Engine owns the viewport; main.py only composes panels."""
+    assert '{"x_pos": 0, "y_pos": 0}' in ENGINE
+    assert "fill_display" in ENGINE
+    assert "maximize_viewport" not in ENGINE
     assert "maximize_viewport" not in CANVAS_MAIN
 
 

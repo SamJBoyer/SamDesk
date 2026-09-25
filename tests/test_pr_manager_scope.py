@@ -170,6 +170,49 @@ def test_close_pr_closes_the_github_pr(monkeypatch) -> None:
     assert gh.pull_requests[0].state == "closed"
 
 
+def test_refresh_runs_only_after_poll_input(monkeypatch) -> None:
+    """A waiter thread does not list PRs until poll_remote, and not again after."""
+    import threading
+    import time
+
+    import pr_manager_app
+
+    calls: list[tuple[str, str]] = []
+
+    def fake_fetch(self, owner, repo):
+        calls.append((owner, repo))
+        return True, [], None, []
+
+    monkeypatch.setattr(pr_manager_app.PRManager, "_fetch_merge_success", fake_fetch)
+    node = pr_manager_app.PRManager()
+    assert node._polls == 0
+    assert not node._wake.is_set()
+    assert node._poll_thread is None
+    node._sync_url_from_connection = lambda: None
+    node._current_repo_url = "https://github.com/acme/widgets"
+    node._poll_thread = threading.Thread(
+        target=node._poll_loop, name="pr-manager-poll-test", daemon=True
+    )
+    node._poll_thread.start()
+    try:
+        time.sleep(0.2)
+        assert calls == []
+        node._jobs.put((99, None))
+        node._wake.set()
+        time.sleep(0.2)
+        assert calls == []
+        pr_manager_app.poll_remote("missing")
+        node.poll_remote()
+        deadline = time.monotonic() + 2.0
+        while not calls and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert calls == [("acme", "widgets")]
+        time.sleep(0.2)
+        assert calls == [("acme", "widgets")]
+    finally:
+        node.shutdown()
+
+
 def test_close_pr_reports_a_missing_pr(monkeypatch) -> None:
     from megadesk_contracts.testing import FakeGh
     import pr_manager_app

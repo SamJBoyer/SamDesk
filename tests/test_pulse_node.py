@@ -11,7 +11,7 @@ pytestmark = pytest.mark.canvas
 def _link_wildcard(harness, source, sink) -> None:
     src = pin_tag(source.tag_prefix, "wildcard", "out")
     dst = pin_tag(sink.tag_prefix, "wildcard", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
+    harness.board.on_link("graph_editor", (src, dst))
 
 
 def test_catalog_offers_pulse(harness) -> None:
@@ -42,15 +42,15 @@ def test_wildcard_pins_accept_a_match_and_refuse_git(harness) -> None:
     git_out = pin_tag(git.tag_prefix, "git", "out")
     node_in = pin_tag(node.tag_prefix, "wildcard", "in")
 
-    harness.engine.on_link("graph_editor", (src, other_in))
-    assert harness.engine.cables.connected(other_in)
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, other_in))
+    assert harness.board.cables.connected(other_in)
+    assert "linked" in harness.board.cables.last_note
 
-    before = len(harness.engine.cables.links)
-    harness.engine.on_link("graph_editor", (git_out, node_in))
-    assert len(harness.engine.cables.links) == before
-    assert not harness.engine.cables.connected(node_in)
-    assert "blocked" in harness.engine.cables.last_note
+    before = len(harness.board.cables.links)
+    harness.board.on_link("graph_editor", (git_out, node_in))
+    assert len(harness.board.cables.links) == before
+    assert not harness.board.cables.connected(node_in)
+    assert "blocked" in harness.board.cables.last_note
 
 
 def test_pad_emits_on_wildcard_and_calls_the_cabled_sink(harness) -> None:
@@ -60,7 +60,7 @@ def test_pad_emits_on_wildcard_and_calls_the_cabled_sink(harness) -> None:
 
     source.click("pulse")
     out = pin_tag(sink.tag_prefix, "wildcard", "out")
-    assert harness.engine.cables.values.get(out) == 1.0
+    assert harness.board.cables.values.get(out) == 1.0
 
 
 def test_public_pulse_emits_on_the_source(harness) -> None:
@@ -69,7 +69,7 @@ def test_public_pulse_emits_on_the_source(harness) -> None:
     node = harness.drop("pulse")
     fire(node.tag_prefix)
     out = pin_tag(node.tag_prefix, "wildcard", "out")
-    assert harness.engine.cables.values.get(out) == 1.0
+    assert harness.board.cables.values.get(out) == 1.0
 
 
 def test_timer_fires_pulse_after_the_interval(harness) -> None:
@@ -77,5 +77,5 @@ def test_timer_fires_pulse_after_the_interval(harness) -> None:
     node.set("timer", 0.1)
     node.set("timer_on", True)
     out = pin_tag(node.tag_prefix, "wildcard", "out")
-    harness.engine.cables.tick(0.12)
-    assert harness.engine.cables.values.get(out) == 1.0
+    harness.board.cables.tick(0.12)
+    assert harness.board.cables.values.get(out) == 1.0
