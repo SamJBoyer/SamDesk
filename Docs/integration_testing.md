@@ -86,8 +86,7 @@ plus `test_first_node_on_an_empty_board_still_updates` in
 
 WorkDispatcher → CloudFactory → PRManager. Factory pipeline traffic is on
 the same Redis database as Supervisor keys (`REDIS_URL`).
-PRManager does not read Redis: it lists open PRs that merge-check marked
-`mergeable` (or, with no check yet, GitHub's native `mergeable` field).
+PRManager does not read Redis: it lists open PRs GitHub marks mergeable.
 
 The middle of the chain is not testable in a fast loop: `CloudFactoryManager`
 talks to Cursor's cloud API. **Cut at the VM boundary.** `FakeCloudFactory`
@@ -107,6 +106,13 @@ WORK hashes keep extra keys. Tests assert the contract names are present — see
 CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
 and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
 
+CloudRemote is the same cut: `FakeCloudFactory` plus a `CLOUDTARGET` machine
+name. With no name, the order stays pending. A machine that already has a
+queued or running `REMOTERUN` holds later orders; finishing, erroring, or
+aborting that agent launches the next one, and an idle machine in
+`CLOUDTARGET` launches it there. Live rows are `REMOTERUN`, not
+`CLOUDRUN`. See [`tests/test_cloudremote_flow.py`](../tests/test_cloudremote_flow.py).
+
 ---
 
 ## Harness
@@ -121,10 +127,9 @@ tests/
   conftest.py
   test_frame_pump.py
   test_canvas_harness.py
-  test_git_node.py              # GIT source → cabled GIT_URL sinks
+  test_git_node.py              # GIT source → cabled GIT sinks
   test_nodeflow.py              # WorkDispatcher → PRManager seams
   test_humangate_flow.py        # AutoIntegrate: conflicting PR → order ref
-  test_merge_check.py           # mergeable status rollup (no canvas)
   test_node_runtime.py
   test_wire_contract.py
   test_cloudfactory_flow.py
@@ -148,8 +153,15 @@ thread → `_ui_queue` → frame-pump drain, so a fixed frame count is a race.
 ### `NodeDriver`
 
 ```python
+from megadesk_contracts.cables import pin_tag
+
 d = harness.drop("work_dispatcher")
-d.type_into("git_url", "https://github.com/acme/widgets")
+git = harness.drop("git")
+git.type_into("git_url", "https://github.com/acme/widgets")
+harness.engine.on_link(
+    "graph_editor",
+    (pin_tag(git.tag_prefix, "git", "out"), pin_tag(d.tag_prefix, "git", "in")),
+)
 harness.wait_for_widget(d, f"ticket_btn_{issue_id}")
 d.select(f"ticket_model_{issue_id}", "high")
 d.click(f"ticket_btn_{issue_id}")
@@ -162,11 +174,10 @@ with as many of `(sender, app_data, user_data)` as their signature accepts.
 
 **`FakeGh`** — monkeypatches `github_request` on `megadesk_contracts.human_gate`
 for the human gates and PRManager. It answers GitHub REST: repo GET, label
-list/create, `GET /issues?labels=…`, issue label add/remove, `GET /pulls`, and
-commit check-runs. Issue lists are filtered by
-label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
-`add_merge_success` / `add_merge_fail` register open PRs with a `mergeable`
-check, the signal merge-check posts.
+list/create, `GET /issues?labels=…`, issue label add/remove, and `GET /pulls`.
+Issue lists are filtered by label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
+`add_merge_success` / `add_merge_fail` register open PRs GitHub marks
+mergeable or conflicting.
 
 ### Redis
 
@@ -198,8 +209,9 @@ the Canvas container is up.
 | T4 | Seed a mergeable PR, pump. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
 | T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
-| T5c | An open PR GitHub already marks mergeable (no merge-check run) is listed | Cloud PRs on repos without Actions |
+| T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
 | T7 | Click dismiss. Row gone, GitHub PR still open | Local hide vs GUI teardown |
+| T7b | Dismiss, then `mergeable` null, then mergeable again. Row stays gone | A recalculation clearing dismiss |
 | T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
 | T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
@@ -210,11 +222,12 @@ the Canvas container is up.
 |---|---|---|
 | H1 | The target-label dropdown offers the repo's own labels | A gate that can only ever watch its default |
 | H1c | An issue that loses the target label disappears on the next poll | Dead tickets staying on the board |
-| H2 | AutoIntegrate reads the PR branch off a failed `mergeable` status and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
-| H2d | A clicked AutoIntegrate PR leaves the bar and stays gone on the next poll | Two agents sent at the same conflict |
+| H2 | AutoIntegrate reads the PR branch off a conflicting pull (`mergeable: false`) and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
+| H2d | A clicked AutoIntegrate PR stays on the board disarmed ("fixing") through the next poll, and leaves once GitHub stops listing it | Two agents sent at the same conflict |
+| H2e | After dispatch, `mergeable` null then `false` again keeps the PR on the board disarmed. `true` clears the stale mark and the row leaves | A recalculation looking like a resolved conflict |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
-| H4c | A conflict GitHub already marks (`mergeable: false`, no merge-check run) is on AutoIntegrate | Cloud PRs on repos without Actions |
+| H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
 | H5 | WorkDispatcher leaves `ref` empty, so the factory falls back to `dev` | A default branch quietly becoming mandatory |
 
 Failure artifacts: `wait_until` writes a screenshot on timeout into

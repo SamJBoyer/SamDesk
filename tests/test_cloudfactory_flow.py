@@ -11,6 +11,8 @@ and the retry rules get tested harder than the rest.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from conftest import (
     CLOUDFINISHED_CANONICAL_FIELDS,
@@ -18,6 +20,8 @@ from conftest import (
     TEST_SINK_ID,
     WORK_CONTRACT_FIELDS,
     attach_factory,
+    attach_git,
+    signal_poll,
 )
 from megadesk_contracts import AgentStartupError
 from megadesk_contracts.wire import cloud as wire
@@ -91,6 +95,7 @@ def seed_run(
     pr_url: str = "",
     title: str = TITLE,
     order_id: str = "",
+    run_id: str = "",
 ) -> str:
     redis_client.hset(
         wire.cloudrun_key(agent_id),
@@ -100,6 +105,7 @@ def seed_run(
             title=title,
             status=status,
             pr_url=pr_url,
+            run_id=run_id,
         ),
     )
     return agent_id
@@ -114,6 +120,14 @@ def runs_on(redis_client) -> dict[str, dict[str, str]]:
 
 def finished(read_stream) -> list[dict[str, str]]:
     return [fields for _entry_id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+
+
+def _rgb(fill) -> tuple[int, int, int]:
+    values = tuple(fill or ())
+    if len(values) < 3:
+        return (0, 0, 0)
+    scale = 255 if max(values[:3]) <= 1 else 1
+    return tuple(int(round(channel * scale)) for channel in values[:3])
 
 
 def pending_orders(cloud_factory) -> int:
@@ -475,6 +489,16 @@ def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
         **cloud_launch_options(repo_url=REPO_URL, ref="main")
     ).to_json()
     assert with_ref["repos"] == [{"url": REPO_URL, "startingRef": "main"}]
+    assert "env" not in payload
+
+    on_machine = CloudAgentOptions(
+        **cloud_launch_options(repo_url=REPO_URL, machine="devbox")
+    ).to_json()
+    assert on_machine["env"] == {
+        "type": "CLOUD_ENVIRONMENT_TYPE_MACHINE",
+        "name": "devbox",
+    }
+    assert on_machine["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
 
 
 def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
@@ -782,7 +806,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     from megadesk_contracts import RunHandle
 
     sent: list[object] = []
-    shot = "https://github.com/user-attachments/assets/cloud-shot"
+    shot = "https://example.com/cloud-shot.png"
 
     class _Agent:
         agent_id = "bc-pics01"
@@ -833,6 +857,92 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     assert any(shot in str(item) for item in images)
 
 
+def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    import CloudFactoryManager.runtime as runtime_module
+    from CloudFactoryManager.runtime import CursorCloudFactory
+    from megadesk_contracts import RunHandle
+    from megadesk_contracts.human_gate import IssuePicture
+
+    sent: list[object] = []
+    private = "https://github.com/user-attachments/assets/deadbeef"
+
+    class _Agent:
+        agent_id = "bc-pics02"
+
+        async def send(self, payload):
+            sent.append(payload)
+            return SimpleNamespace(id="run-2")
+
+    class _Agents:
+        async def create(self, **kwargs):
+            return _Agent()
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+
+    def inline(urls, **kwargs):
+        return [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")], []
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", inline)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle == RunHandle(run_key="bc-pics02", run_id="run-2")
+    payload = sent[-1]
+    images = (
+        payload.get("images")
+        if isinstance(payload, dict)
+        else getattr(payload, "images", None)
+    )
+    assert images
+    blob = str(images[0])
+    assert private not in blob
+    assert "89PNG" in blob or getattr(images[0], "data", "") or (
+        isinstance(images[0], dict) and images[0].get("data")
+    )
+
+    def omit(urls, **kwargs):
+        return [], list(urls)
+
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", omit)
+    handle = runtime.launch(
+        {
+            "repo_url": REPO_URL,
+            "instructions": INSTRUCTIONS,
+            "title": TITLE,
+            "issue": "145",
+            "pictures": [private],
+        }
+    )
+    assert handle.run_key == "bc-pics02"
+    assert isinstance(sent[-1], str)
+
+
 # --- the frontend ----------------------------------------------------------
 
 
@@ -855,7 +965,8 @@ def test_work_dispatcher_publishes_a_work_hash(
     fake_gh.add_issue(41, TITLE, INSTRUCTIONS)
     dispatcher = harness.drop("work_dispatcher")
     factory = attach_factory(harness, dispatcher, manager=cloud_factory)
-    dispatcher.type_into("git_url", REPO_URL)
+    attach_git(harness, dispatcher, REPO_URL)
+    signal_poll(dispatcher)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
@@ -898,7 +1009,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
         assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
-    assert fe.exists("error_lamp")
+    assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
     assert fe.exists("work.in")
@@ -943,28 +1054,64 @@ def test_a_run_leaves_the_board_after_handoff(
 
 
 @pytest.mark.canvas
-def test_a_run_that_never_started_turns_the_lamp_red(
-    harness, redis_client, read_stream
-) -> None:
-    fe = harness.drop("cloud_factory")
+def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
+    import dearpygui.dearpygui as dpg
+    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+
+    waiting_id = store_order(redis_client, title="waiting ticket")
+    dead_id = store_order(redis_client, title="dead ticket")
     redis_client.xadd(
         wire.CLOUDFINISHED_STREAM,
         wire.cloudfinished_fields(
-            order_id=wire.new_order_id(), status=wire.STATUS_STARTUP_ERROR
+            order_id=dead_id, status=wire.STATUS_STARTUP_ERROR
         ),
     )
+    fe = harness.drop("cloud_factory")
 
     harness.wait_until(
-        lambda: fe.user_data("error_lamp") is True,
-        message="the error lamp to turn red",
+        lambda: shows_ticket(fe, "queue", "waiting ticket")
+        and shows_ticket(fe, "queue", "dead ticket"),
+        message="both queued orders to appear",
     )
+    harness.wait_until(
+        lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
+        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each queued order to carry its own lamp state",
+    )
+    assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
+        f"queue_lamp_{dead_id}"
+    )
+
+    waiting_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
+    )
+    dead_fill = _rgb(
+        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+    )
+    assert dead_fill == STATUS_WARN[:3]
+    assert waiting_fill != dead_fill
+    heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
+    assert heading == MUTED[:3]
+
+    queue = fe.tag("queue_list")
+    for order_id in (waiting_id, dead_id):
+        lamp = fe.require(f"queue_lamp_{order_id}")
+        parent = dpg.get_item_parent(lamp)
+        seen = set()
+        while parent and parent not in seen:
+            if parent == queue:
+                break
+            seen.add(parent)
+            parent = dpg.get_item_parent(parent)
+        assert parent == queue
+    harness.screenshot("queue-status-lamps")
 
 
 @pytest.mark.canvas
 def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
-    store_order(redis_client)
+    order_id = store_order(redis_client)
     fe = harness.drop("cloud_factory")
 
     harness.wait_until(
@@ -972,10 +1119,52 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
         message="the queued order to appear",
     )
     harness.wait_until(
-        lambda: fe.user_data("error_lamp") == "starting",
+        lambda: fe.user_data(f"queue_lamp_{order_id}") == "starting",
         message="the lamp to blink starting while the agent is still booting",
     )
+    assert not fe.exists("error_lamp")
     assert ticket_labels(fe, "live") == []
+
+
+@pytest.mark.canvas
+def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> None:
+    """The side lamp is gone, so a dead link has to show on the column labels."""
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import _LIVE
+    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+
+    fe = harness.drop("cloud_factory")
+    board = _LIVE[fe.tag_prefix]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    assert dpg.get_value(fe.tag("queue_list_tip")) == "queued"
+
+    url = board.redis_url
+    board.redis_url = "redis://127.0.0.1:1/0"
+    board._redis = None
+    board._poll(force=True)
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
+    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    assert not fe.exists("error_lamp")
+
+    board.redis_url = url
+    board._redis = None
+    board._poll(force=True)
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    assert dpg.get_value(fe.tag("live_heading_tip")) == "running"
+
+    order_id = store_order(redis_client)
+    harness.wait_until(
+        lambda: shows_ticket(fe, "queue", TITLE),
+        message="the queued order to appear after redis returns",
+    )
+    board.redis_url = "redis://127.0.0.1:1/0"
+    board._redis = None
+    assert board.remove_queued_order(order_id) is False
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert shows_ticket(fe, "queue", TITLE)
 
 
 @pytest.mark.canvas
@@ -999,7 +1188,6 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
-    assert fe.user_data("error_lamp") is False
 
 
 @pytest.mark.canvas
@@ -1063,3 +1251,647 @@ def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) 
         item["agent_id"] == live_id and item["status"] == wire.STATUS_CANCELLED
         for item in reports
     )
+
+
+# --- live transcript -------------------------------------------------------
+
+
+def _assistant(text: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        type="assistant",
+        message=SimpleNamespace(content=(SimpleNamespace(text=text),)),
+    )
+
+
+def _wait_until(predicate, timeout: float = 3.0, detail: str = "") -> None:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.02)
+    raise AssertionError(detail or "condition was not met in time")
+
+
+class _LogLines:
+    def __init__(self) -> None:
+        import logging
+
+        self.lines: list[str] = []
+        self._logger = logging.getLogger("cloud_factory.runtime")
+        self._level = self._logger.level
+        self._logger.setLevel(logging.INFO)
+        self._handler = logging.Handler()
+        self._handler.setLevel(logging.INFO)
+        self._handler.emit = lambda record: self.lines.append(record.getMessage())  # type: ignore[method-assign]
+        self._logger.addHandler(self._handler)
+
+    def close(self) -> None:
+        self._logger.removeHandler(self._handler)
+        self._logger.setLevel(self._level)
+
+
+class _Opts:
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+
+
+class _ScriptedClient:
+    """Stand-in for the SDK bridge. ``run_for`` builds the Send handle."""
+
+    def __init__(self, run_for) -> None:
+        self._run_for = run_for
+        self.agents = self
+        self.made: list[Any] = []
+        self.listed: list[tuple[str, str | None]] = []
+        self.usage_calls: list[str | None] = []
+        self.usage_error = False
+        self.usage = None
+        self.observed: list[tuple[str, str | None]] = []
+        self._replayed = False
+
+    async def list_repositories(self, api_key=None):
+        return [REPO_URL]
+
+    async def create(self, **_kwargs):
+        agent_id = f"bc-stream{len(self.made) + 1:02d}"
+        run = self._run_for(agent_id)
+        agent = _ScriptedAgent(self, agent_id, run)
+        self.made.append(agent)
+        return agent
+
+    async def resume(self, agent_id, _options=None):
+        return _ScriptedAgent(self, agent_id, None)
+
+    async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+        self.listed.append((agent_id, runtime))
+        from types import SimpleNamespace
+
+        return [
+            SimpleNamespace(id="run-1", created_at="1", status="running", git=None)
+        ]
+
+    def observe_run(self, run_id, after_offset=None):
+        self.observed.append((run_id, after_offset))
+
+        async def _gen():
+            from types import SimpleNamespace
+
+            if not self._replayed:
+                self._replayed = True
+                yield SimpleNamespace(offset="1", sdk_message=_assistant("replayed turn"))
+            import asyncio
+
+            while True:
+                await asyncio.sleep(0.05)
+
+        return _gen()
+
+
+class _ScriptedAgent:
+    def __init__(self, client: _ScriptedClient, agent_id: str, run: Any) -> None:
+        self.client = client
+        self.agent_id = agent_id
+        self._run = run
+
+    async def send(self, _message):
+        return self._run
+
+    async def get_usage(self, run_id=None):
+        self.client.usage_calls.append(run_id)
+        if self.client.usage_error:
+            raise RuntimeError("cost not ready")
+        return self.client.usage
+
+
+def _install_runtime(monkeypatch: pytest.MonkeyPatch, runtime, run_for) -> _ScriptedClient:
+    client = _ScriptedClient(run_for)
+
+    async def _client():
+        return client
+
+    monkeypatch.setattr(runtime, "_options_cls", lambda: _Opts)
+    monkeypatch.setattr(runtime, "_ensure_client", _client)
+    return client
+
+
+def _launch_now(runtime, order: dict):
+    """``launch`` must return while the Send stream is still open."""
+    import threading
+
+    box: dict = {}
+
+    def _call() -> None:
+        try:
+            box["handle"] = runtime.launch(order)
+        except Exception as exc:  # noqa: BLE001 — the assertion reports it
+            box["exc"] = exc
+
+    thread = threading.Thread(target=_call)
+    thread.start()
+    thread.join(3)
+    assert not thread.is_alive(), "launch() waited on the Send stream"
+    if "exc" in box:
+        raise box["exc"]
+    return box["handle"]
+
+
+def _order() -> dict:
+    return {
+        "repo_url": REPO_URL,
+        "instructions": INSTRUCTIONS,
+        "title": TITLE,
+        "model": "auto",
+    }
+
+
+def test_launch_returns_while_the_send_stream_is_still_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Assistant, tool, and usage lines are logged without waiting out the run."""
+    import threading
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+    from CloudFactoryManager.transcript import agent_suffix
+
+    long_id = "bc-12345678-aaaa-bbbb-cccc-ddddeeee1234"
+    assert agent_suffix(long_id) == long_id[-8:]
+    assert agent_suffix("bc-stream01") == "bc-stream01"
+
+    holds: list[threading.Event] = []
+
+    def run_for(_agent_id: str):
+        hold = threading.Event()
+        holds.append(hold)
+
+        async def _gen():
+            yield _assistant("line one\nline two")
+            yield SimpleNamespace(type="thinking", text="SECRET_THOUGHT")
+            yield SimpleNamespace(
+                type="tool_call",
+                name="Shell",
+                status="completed",
+                args="SECRET_ARGS",
+                result="SECRET_RESULT",
+            )
+            yield SimpleNamespace(type="status", status="running", message="working")
+            yield SimpleNamespace(
+                type="usage",
+                usage=SimpleNamespace(
+                    input_tokens=3,
+                    output_tokens=1,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    total_tokens=4,
+                ),
+            )
+            yield SimpleNamespace(
+                type="usage",
+                usage=SimpleNamespace(
+                    input_tokens=2,
+                    output_tokens=2,
+                    cache_read_tokens=1,
+                    cache_write_tokens=1,
+                    total_tokens=6,
+                ),
+            )
+            while not hold.is_set():
+                import asyncio
+
+                await asyncio.sleep(0.01)
+
+        class _Run:
+            def __init__(self) -> None:
+                self.id = "run-open"
+
+            def stream(self):
+                return _gen()
+
+        return _Run()
+
+    logs = _LogLines()
+    runtime = CursorCloudFactory(api_key="key")
+    _install_runtime(monkeypatch, runtime, run_for)
+    try:
+        first = _launch_now(runtime, _order())
+        second = _launch_now(runtime, _order())
+        assert first.run_key == "bc-stream01"
+        assert second.run_key == "bc-stream02"
+        assert first.run_id == "run-open"
+
+        def _logged() -> bool:
+            text = "\n".join(logs.lines)
+            return (
+                "bc-stream01 assistant line one line two" in text
+                and "bc-stream02 assistant line one line two" in text
+                and "usage input=5 output=3 cache_read=1 cache_write=1 total=10" in text
+            )
+
+        _wait_until(_logged, detail="\n".join(logs.lines))
+        joined = "\n".join(logs.lines)
+        assert "bc-stream01 tool Shell completed" in joined
+        assert "bc-stream01 status running working" in joined
+        assert "SECRET_ARGS" not in joined
+        assert "SECRET_RESULT" not in joined
+        assert "SECRET_THOUGHT" not in joined
+        assert not runtime._follows[first.run_key].done()
+        assert not runtime._follows[second.run_key].done()
+        assert set(runtime._follows) == {"bc-stream01", "bc-stream02"}
+    finally:
+        for hold in holds:
+            hold.set()
+        runtime.close()
+        logs.close()
+
+
+def _manager_for(redis_client, runtime):
+    from CloudFactoryManager.manager import CloudFactoryManager
+
+    manager = CloudFactoryManager(
+        redis=redis_client,
+        runtime=runtime,
+        sink_id=TEST_SINK_ID,
+        consumer="test-transcript",
+        run_poll_interval=0.0,
+        retry_delay=0.0,
+    )
+    manager.ensure_group()
+    return manager
+
+
+def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
+    monkeypatch: pytest.MonkeyPatch, redis_client, read_stream
+) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    hold = threading.Event()
+    run_box: dict = {}
+
+    def run_for(_agent_id: str):
+        async def _gen():
+            yield SimpleNamespace(offset="3", sdk_message=_assistant("pushed the branch"))
+            while not hold.is_set():
+                import asyncio
+
+                await asyncio.sleep(0.01)
+
+        class _Run:
+            def __init__(self) -> None:
+                self.id = "run-pr"
+
+            def events(self):
+                return _gen()
+
+        run_box["run"] = _Run()
+        return run_box["run"]
+
+    logs = _LogLines()
+    runtime = CursorCloudFactory(api_key="key")
+    runtime.transcript_poll_sec = 0.02
+    runtime.transcript_retry_sec = 0.02
+    client = _install_runtime(monkeypatch, runtime, run_for)
+    client.usage = SimpleNamespace(
+        cost=SimpleNamespace(raw_cost_cents=12.5, charged_cents=9.0)
+    )
+    manager = _manager_for(redis_client, runtime)
+    try:
+        place_order(redis_client)
+        assert manager.poll_orders() == 1
+        agent_id = client.made[0].agent_id
+        _wait_until(
+            lambda: any("assistant pushed the branch" in line for line in logs.lines),
+            detail="\n".join(logs.lines),
+        )
+        redis_client.hset(wire.cloudrun_key(agent_id), "pr_url", "https://github.com/acme/widgets/pull/9")
+        hold.set()
+        task = runtime._follows[agent_id]
+        _wait_until(task.done, detail="\n".join(logs.lines))
+        assert task.exception() is None
+        joined = "\n".join(logs.lines)
+        assert "raw_cost_cents=12.5" in joined
+        assert "charged_cents=9" in joined
+        assert client.usage_calls == ["run-pr"]
+        assert finished(read_stream) == []
+        assert manager.poll_runs(force=True) == 0
+        assert finished(read_stream) == []
+        stored = runs_on(redis_client)[agent_id]
+        assert stored["status"] == wire.STATUS_RUNNING
+        assert stored["pr_url"] == "https://github.com/acme/widgets/pull/9"
+    finally:
+        hold.set()
+        runtime.close()
+        logs.close()
+
+
+def test_a_stream_exception_leaves_the_run_for_list_runs(
+    monkeypatch: pytest.MonkeyPatch, redis_client, read_stream
+) -> None:
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    run_box: dict = {}
+
+    def run_for(_agent_id: str):
+        class _Run:
+            def __init__(self) -> None:
+                self.id = "run-err"
+                self.observed: list[str | None] = []
+                self.polled = 0
+
+            def events(self):
+                async def _gen():
+                    yield SimpleNamespace(offset="9", sdk_message=_assistant("partial"))
+                    raise RuntimeError("stream dropped")
+
+                return _gen()
+
+            def observe(self, *, after_offset=None):
+                self.observed.append(after_offset)
+
+                async def _gen():
+                    raise RuntimeError(f"Run {self.id} not found")
+                    yield None
+
+                return _gen()
+
+            async def conversation(self):
+                self.polled += 1
+                steps = [
+                    SimpleNamespace(
+                        type="assistantMessage",
+                        message=SimpleNamespace(text="from the poll"),
+                    )
+                ]
+                if self.polled >= 2:
+                    steps.append(
+                        SimpleNamespace(
+                            type="assistantMessage",
+                            message=SimpleNamespace(text="grew the turn"),
+                        )
+                    )
+                return [
+                    SimpleNamespace(
+                        type="agentConversationTurn",
+                        turn=SimpleNamespace(steps=tuple(steps)),
+                    )
+                ]
+
+        run_box["run"] = _Run()
+        return run_box["run"]
+
+    logs = _LogLines()
+    runtime = CursorCloudFactory(api_key="key")
+    runtime.transcript_poll_sec = 0.02
+    runtime.transcript_retry_sec = 0.02
+    client = _install_runtime(monkeypatch, runtime, run_for)
+    client.usage_error = True
+    manager = _manager_for(redis_client, runtime)
+    try:
+        place_order(redis_client)
+        assert manager.poll_orders() == 1
+        agent_id = client.made[0].agent_id
+        _wait_until(
+            lambda: any("a few seconds behind" in line for line in logs.lines),
+            detail="\n".join(logs.lines),
+        )
+        joined = "\n".join(logs.lines)
+        assert "stream dropped" in joined
+        assert "replay" not in joined
+        assert run_box["run"].observed == ["9"]
+        assert any(
+            line.startswith(f"{agent_id} conversation assistant from the poll")
+            for line in logs.lines
+        )
+        assert client.usage_calls == []
+        stored = runs_on(redis_client)[agent_id]
+        assert stored["status"] == wire.STATUS_RUNNING
+        assert stored["pr_url"] == ""
+        assert finished(read_stream) == []
+        assert manager.poll_runs(force=True) == 0
+        assert finished(read_stream) == []
+        assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
+        assert client.listed == [(agent_id, "cloud")]
+        _wait_until(
+            lambda: any("grew the turn" in line for line in logs.lines),
+            detail="\n".join(logs.lines),
+        )
+        assert sum("from the poll" in line for line in logs.lines) == 1
+        assert sum("grew the turn" in line for line in logs.lines) == 1
+    finally:
+        runtime.close()
+        logs.close()
+
+
+def test_a_missing_cost_on_handoff_is_a_blank_line(
+    monkeypatch: pytest.MonkeyPatch, redis_client, read_stream
+) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    hold = threading.Event()
+
+    def run_for(_agent_id: str):
+        async def _gen():
+            yield SimpleNamespace(offset="1", sdk_message=_assistant("done enough"))
+            while not hold.is_set():
+                import asyncio
+
+                await asyncio.sleep(0.01)
+
+        class _Run:
+            def __init__(self) -> None:
+                self.id = "run-cost"
+
+            def events(self):
+                return _gen()
+
+        return _Run()
+
+    logs = _LogLines()
+    runtime = CursorCloudFactory(api_key="key")
+    client = _install_runtime(monkeypatch, runtime, run_for)
+    client.usage_error = True
+    manager = _manager_for(redis_client, runtime)
+    try:
+        place_order(redis_client)
+        assert manager.poll_orders() == 1
+        agent_id = client.made[0].agent_id
+        _wait_until(
+            lambda: any("done enough" in line for line in logs.lines),
+            detail="\n".join(logs.lines),
+        )
+        redis_client.hset(
+            wire.cloudrun_key(agent_id),
+            "pr_url",
+            "https://github.com/acme/widgets/pull/4",
+        )
+        hold.set()
+        task = runtime._follows[agent_id]
+        _wait_until(task.done, detail="\n".join(logs.lines))
+        assert task.exception() is None
+        assert f"{agent_id} cost" in logs.lines
+        assert not any("raw_cost_cents" in line for line in logs.lines)
+        assert finished(read_stream) == []
+    finally:
+        hold.set()
+        runtime.close()
+        logs.close()
+
+
+def test_a_restart_replays_an_open_run(
+    monkeypatch: pytest.MonkeyPatch, redis_client, read_stream
+) -> None:
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    logs = _LogLines()
+    runtime = CursorCloudFactory(api_key="key")
+    runtime.transcript_retry_sec = 0.02
+    client = _install_runtime(monkeypatch, runtime, lambda _agent_id: None)
+    manager = _manager_for(redis_client, runtime)
+    agent_id = seed_run(redis_client, run_id="run-restart")
+    try:
+        assert manager.poll_runs(force=True) == 0
+        _wait_until(
+            lambda: any(line == f"{agent_id} replay" for line in logs.lines)
+            and any("assistant replayed turn" in line for line in logs.lines),
+            detail="\n".join(logs.lines),
+        )
+        assert client.observed == [("run-restart", None)]
+        assert finished(read_stream) == []
+        assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
+        assert client.listed == [(agent_id, "cloud")]
+        # The resume cursor lives on the task. A second pass must not start another.
+        assert len(runtime._follows) == 1
+        manager.poll_runs(force=True)
+        assert len(runtime._follows) == 1
+        assert not runtime._follows[agent_id].done()
+    finally:
+        runtime.close()
+        logs.close()
+
+
+def test_installed_sdk_messages_log_without_tool_payloads() -> None:
+    """The shapes ``cursor_sdk`` 1.0.32 actually yields, not a lookalike."""
+    pytest.importorskip("cursor_sdk")
+    from cursor_sdk.types import (
+        SDKAssistantMessage,
+        SDKAssistantMessageContent,
+        SDKToolUseMessage,
+        SDKUsageMessage,
+        TextBlock,
+        TokenUsage,
+    )
+
+    from CloudFactoryManager.transcript import Transcript
+
+    logs = _LogLines()
+    try:
+        follower = Transcript(object(), "bc-stream01", "run-1")
+        follower._log_message(
+            SDKAssistantMessage(
+                type="assistant",
+                agent_id="bc-stream01",
+                run_id="run-1",
+                message=SDKAssistantMessageContent(
+                    content=(TextBlock(type="text", text="sdk hello"),)
+                ),
+            )
+        )
+        follower._log_message(
+            SDKToolUseMessage(
+                type="tool_call",
+                agent_id="bc-stream01",
+                run_id="run-1",
+                call_id="call-1",
+                name="Shell",
+                status="completed",
+                args={"command": "SECRET_ARGS"},
+                result={"stdout": "SECRET_RESULT"},
+            )
+        )
+        follower._log_message(
+            SDKUsageMessage(
+                type="usage",
+                agent_id="bc-stream01",
+                run_id="run-1",
+                usage=TokenUsage(
+                    input_tokens=1,
+                    output_tokens=2,
+                    cache_read_tokens=3,
+                    cache_write_tokens=4,
+                    total_tokens=10,
+                ),
+            )
+        )
+        joined = "\n".join(logs.lines)
+        assert "bc-stream01 assistant sdk hello" in joined
+        assert "bc-stream01 tool Shell completed" in joined
+        assert "SECRET_ARGS" not in joined
+        assert "SECRET_RESULT" not in joined
+        assert "usage input=1 output=2 cache_read=3 cache_write=4 total=10" in joined
+    finally:
+        logs.close()
+
+
+def test_launch_bridge_disables_only_the_stream_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """cursor-sdk 1.0.32's launch_bridge has no stream_timeout parameter."""
+    import asyncio
+    import sys
+    import types
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    captured: dict = {}
+
+    class _Transport:
+        def __init__(self) -> None:
+            self.stream_timeout = 600.0
+
+    class _Client:
+        def __init__(self) -> None:
+            self._transport = _Transport()
+
+    class _AsyncClient:
+        @classmethod
+        async def launch_bridge(cls, command=None, *, workspace=None, **kwargs):
+            captured["workspace"] = workspace
+            captured["kwargs"] = dict(kwargs)
+            return _Client()
+
+    package = types.ModuleType("cursor_sdk")
+    package.__path__ = []  # type: ignore[attr-defined]
+    submodule = types.ModuleType("cursor_sdk.asyncio")
+    submodule.AsyncClient = _AsyncClient
+    monkeypatch.setitem(sys.modules, "cursor_sdk", package)
+    monkeypatch.setitem(sys.modules, "cursor_sdk.asyncio", submodule)
+
+    runtime = CursorCloudFactory(api_key="key")
+    client = asyncio.run(runtime._ensure_client())
+    assert captured["kwargs"] == {}
+    assert client._transport.stream_timeout is None
+
+    named: dict = {}
+
+    class _Named:
+        @classmethod
+        async def launch_bridge(cls, *, workspace=None, stream_timeout=600.0):
+            named["stream_timeout"] = stream_timeout
+            client = _Client()
+            client._transport.stream_timeout = 600.0 if stream_timeout is None else stream_timeout
+            return client
+
+    submodule.AsyncClient = _Named
+    runtime._client = None
+    bridged = asyncio.run(runtime._ensure_client())
+    assert named["stream_timeout"] is None
+    assert bridged._transport.stream_timeout is None

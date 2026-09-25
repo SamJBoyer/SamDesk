@@ -27,6 +27,24 @@ log = logging.getLogger("megadesk.supervisor")
 _REAP_INTERVAL_S = 1.0
 
 
+def iter_control_messages(results):
+    """Yield ``(stream, msg_id, fields)`` with kills before launches.
+
+    A graph switch writes ``KILLREQUEST`` and then ``LAUNCHREQUEST`` for the
+    same BE type, and both often land in one read. Kills go first so the
+    singleton can start the replacement instead of keeping the process that
+    is about to stop. Order within each stream is preserved.
+    """
+    ranked = []
+    for stream_name, messages in results or ():
+        rank = 0 if stream_name == KILLREQUEST_STREAM else 1
+        for msg_id, fields in messages:
+            ranked.append((rank, stream_name, msg_id, fields))
+    ranked.sort(key=lambda item: item[0])
+    for _rank, stream_name, msg_id, fields in ranked:
+        yield stream_name, msg_id, fields
+
+
 class SupervisorServer:
     def __init__(
         self,
@@ -127,21 +145,20 @@ class SupervisorServer:
             if not results:
                 continue
 
-            for stream_name, messages in results:
-                for msg_id, fields in messages:
-                    try:
-                        self._handle_message(stream_name, fields)
-                    except Exception:
-                        log.exception(
-                            "Error handling %s message %s: %s",
-                            stream_name,
-                            msg_id,
-                            fields,
-                        )
-                    try:
-                        self.redis.xack(stream_name, CONSUMER_GROUP, msg_id)
-                    except Exception as exc:
-                        log.warning("xack failed for %s %s: %s", stream_name, msg_id, exc)
+            for stream_name, msg_id, fields in iter_control_messages(results):
+                try:
+                    self._handle_message(stream_name, fields)
+                except Exception:
+                    log.exception(
+                        "Error handling %s message %s: %s",
+                        stream_name,
+                        msg_id,
+                        fields,
+                    )
+                try:
+                    self.redis.xack(stream_name, CONSUMER_GROUP, msg_id)
+                except Exception as exc:
+                    log.warning("xack failed for %s %s: %s", stream_name, msg_id, exc)
 
     def _handle_message(self, stream_name: str, fields: dict) -> None:
         if stream_name == LAUNCHREQUEST_STREAM:

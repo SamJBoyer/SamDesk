@@ -1,25 +1,28 @@
-"""Typed graph cables: signal / color / gate / work / git / wildcard.
+"""Typed graph cables: signal / color / gate / work / git / wildcard / poll.
 
 The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
 nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
 WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
-sink tells the source to publish on that sink's member id.
+sink tells the source to publish on that sink's member id. A WORK sink accepts
+every cabled source. Each cable is a source that can publish a contract there.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
-and treats that string as its ``GIT_URL``.
+and uses that string as its repository. Sinks do not keep a URL field.
 
-WILDCARD pins are discrete events. Emitting on a WILDCARD source calls the
-API method bound to every cabled WILDCARD sink. What that method does — and
-what happens downstream — is arranged by the cables, not by the emitter.
+WILDCARD and POLL pins are discrete events. Emitting on a source calls the
+API method bound to every cabled sink. A sink accepts its own kind. A
+WILDCARD source may also feed a POLL sink, so a wildcard pulse fires
+``poll_remote``. A POLL source does not feed a WILDCARD sink. What the
+method does downstream is arranged by the cables, not by the emitter.
 """
 
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
-PIN_KINDS = ("signal", "color", "gate", "work", "git", "wildcard")
+PIN_KINDS = ("signal", "color", "gate", "work", "git", "wildcard", "poll")
 
 # (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
 DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
@@ -37,6 +40,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "work": None,
     "git": None,
     "wildcard": None,
+    "poll": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
@@ -63,20 +67,25 @@ def pin_shape(kind: str):
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
+        _PIN_SHAPES["poll"] = dpg.mvNode_PinShape_Circle
     return _PIN_SHAPES[kind]
 
 
 def pin_label_color(kind: str):
-    """Label color for a pin kind. WILDCARD reuses GATE; it is a trigger, not a new accent."""
-    from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD
+    """Label color for a pin kind.
+
+    WORK is its own accent. Git reuses SIGNAL. WILDCARD and POLL reuse GATE.
+    """
+    from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
     return {
         "signal": SIGNAL,
         "color": COLOR,
         "gate": GATE,
-        "work": SIGNAL,
+        "work": WORK,
         "git": SIGNAL,
         "wildcard": WILDCARD,
+        "poll": WILDCARD,
     }.get(kind, SIGNAL)
 
 
@@ -97,8 +106,14 @@ def orient_ends(
 
 
 def kinds_compatible(src_meta: dict[str, Any], dst_meta: dict[str, Any]) -> bool:
-    kind = src_meta.get("kind")
-    return kind in PIN_KINDS and kind == dst_meta.get("kind")
+    src = src_meta.get("kind")
+    dst = dst_meta.get("kind")
+    if src not in PIN_KINDS or dst not in PIN_KINDS:
+        return False
+    if src == dst:
+        return True
+    # A wildcard pulse is allowed to fire a poll sink.
+    return src == "wildcard" and dst == "poll"
 
 
 def pin_meta(*, node: str, name: str, role: str, kind: str) -> dict[str, str]:
@@ -181,14 +196,22 @@ def _add_kind_pin(
     return tag
 
 
-def add_work_pin(node_tag: str, *, role: str, node: str) -> str:
+def add_work_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
     """Attach a WORK source (out) or sink (in) to an already-built hosted node."""
-    return _add_kind_pin(node_tag, name="work", role=role, kind="work", node=node)
+    return _add_kind_pin(
+        node_tag, name="work", role=role, kind="work", node=node, caption=caption
+    )
 
 
-def add_git_pin(node_tag: str, *, role: str, node: str) -> str:
+def add_git_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
     """Attach a GIT source (out) or sink (in) to an already-built hosted node."""
-    return _add_kind_pin(node_tag, name="git", role=role, kind="git", node=node)
+    return _add_kind_pin(
+        node_tag, name="git", role=role, kind="git", node=node, caption=caption
+    )
 
 
 def add_wildcard_pin(
@@ -229,6 +252,44 @@ def emit_wildcard(source_node_tag: str) -> None:
         emit(pin_tag(source_node_tag, "wildcard", "out"))
 
 
+def add_poll_pin(
+    node_tag: str,
+    *,
+    role: str,
+    node: str,
+    on_pulse: WildcardFn | None = None,
+    caption: str | None = None,
+) -> str:
+    """Attach a POLL source (out) or sink (in).
+
+    A sink may bind ``on_pulse``. The canvas calls that callable when a cabled
+    POLL source emits. WorkDispatcher and AutoIntegrate bind this to poll the
+    git remote.
+    """
+    tag = _add_kind_pin(
+        node_tag,
+        name="poll",
+        role=role,
+        kind="poll",
+        node=node,
+        caption=caption,
+    )
+    if role == "in" and on_pulse is not None:
+        bus = current_graph()
+        bind = getattr(bus, "bind_poll", None)
+        if callable(bind):
+            bind(tag, on_pulse)
+    return tag
+
+
+def emit_poll(source_node_tag: str) -> None:
+    """Emit a POLL pulse from this node's ``poll.out``."""
+    bus = current_graph()
+    emit = getattr(bus, "emit", None)
+    if callable(emit):
+        emit(pin_tag(source_node_tag, "poll", "out"))
+
+
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
     """Sink member ids (and graphtype) currently cabled to this node's WORK out."""
     bus = current_graph()
@@ -245,23 +306,6 @@ def connected_git_url(sink_node_tag: str) -> str | None:
     if bus is None or not bus.connected(pin):
         return None
     return str(bus.read(pin, "") or "").strip()
-
-
-def apply_connected_git_url(sink_node_tag: str, widget: str) -> bool:
-    """Copy a cabled GIT URL into ``widget``. Returns whether ``git.in`` is linked.
-
-    While cabled the widget is locked so the GIT source owns the URL. Unlinking
-    re-enables it and leaves the last value in place.
-    """
-    import dearpygui.dearpygui as dpg
-
-    url = connected_git_url(sink_node_tag)
-    cabled = url is not None
-    if dpg.does_item_exist(widget):
-        dpg.configure_item(widget, enabled=not cabled)
-        if cabled and dpg.get_value(widget) != url:
-            dpg.set_value(widget, url)
-    return cabled
 
 
 @runtime_checkable
@@ -291,6 +335,8 @@ class GraphBus(Protocol):
     def pin_theme(self, kind: str) -> Any: ...
 
     def bind_wildcard(self, pin: str, handler: WildcardFn) -> None: ...
+
+    def bind_poll(self, pin: str, handler: WildcardFn) -> None: ...
 
     def emit(self, pin: str) -> None: ...
 

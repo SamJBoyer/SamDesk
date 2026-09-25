@@ -24,13 +24,15 @@ sys.path[:0] = [
     for part in (
         "MegaDesk-Contracts",
         "MegaDesk-Canvas",
-        "Nodes/HumanGates/WorkDispatcher",
-        "Nodes/HumanGates/AutoIntegrate",
+        "Nodes/WorkDispatcher",
+        "Nodes/AutoIntegrate",
         "Nodes/PRManager",
-        "Nodes/Factory/CloudFactory",
+        "Nodes/CloudFactory",
+        "Nodes/CloudRemote",
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )
 ]
@@ -45,6 +47,20 @@ _OPERATOR_REDIS_URL = (
 )
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    """Run each canvas test in a forked child on POSIX.
+
+    Recreating a Dear PyGui viewport context in one process corrupts the heap
+    on Linux, and a later boot segfaults
+    (Docs/Bugs/canvas_context_recreate_segfault.md).
+    """
+    if not hasattr(os, "fork"):
+        return
+    for item in items:
+        if item.get_closest_marker("canvas") is not None:
+            item.add_marker(pytest.mark.forked)
 
 
 @pytest.fixture(autouse=True)
@@ -148,15 +164,11 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import auto_integrate_app
     import git_app
     import pr_manager_app
-    import work_dispatcher_app
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
-        work_dispatcher_app,
-        auto_integrate_app,
         pr_manager_app,
         cloud_factory_app,
         git_app,
@@ -283,6 +295,28 @@ def attach_factory(harness, source, manager=None):
     """Drop CloudFactory, cable WORK, and optionally rebind the test manager."""
     factory = harness.drop("cloud_factory")
     return wire_work(harness, source, factory, manager=manager)
+
+
+def signal_poll(driver) -> None:
+    """Fire a gate's poll the way a POLL or WILDCARD cable would."""
+    if getattr(driver, "node_name", "") == "auto_integrate":
+        from auto_integrate_app import poll_remote
+    else:
+        from work_dispatcher_app import poll_remote
+
+    poll_remote(driver.tag_prefix)
+
+
+def attach_git(harness, sink, url: str):
+    """Drop a Git node, set its URL, and cable GIT out into ``sink``."""
+    from megadesk_contracts.cables import pin_tag
+
+    git = harness.drop("git")
+    git.type_into("git_url", url)
+    src = pin_tag(git.tag_prefix, "git", "out")
+    dst = pin_tag(sink.tag_prefix, "git", "in")
+    harness.engine.on_link("graph_editor", (src, dst))
+    return git
 
 
 @pytest.fixture

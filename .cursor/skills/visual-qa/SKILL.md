@@ -1,13 +1,31 @@
 ---
 name: visual-qa
-description: Capture the Selkies/MegaDesk stream, score layout aesthetics, and iterate until the canvas fills the display. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, or the streamed canvas looks misaligned.
+description: Capture the Selkies/MegaDesk stream, score layout aesthetics, and iterate until the canvas fills the display; in node mode, render one node per state and zoom and check it against the STYLE.md checklist. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, the streamed canvas looks misaligned, or after changing any node front-end.
 ---
 
 # Visual QA
 
-After any change that affects what the stream looks like, capture a frame, look at it, and keep going until the report says aligned.
+Two modes. **Canvas mode** (below): after any change that affects what the stream looks like, capture a frame, look at it, and keep going until the report says aligned. **Node mode**: after changing any node front-end.
 
-## Loop
+## Node mode
+
+1. Render every state the node offers at both zooms:
+
+```
+docker compose exec canvas python scripts/node_preview.py <catalog-name>
+```
+
+   On a Linux host without the container: `xvfb-run -a python scripts/node_preview.py <catalog-name>`. Output is `preview/nodes/<name>_<state>_<zoom>.png` (default zooms 1.0 and 2.0).
+2. Read every PNG with the image tool.
+3. Walk the pre-ship checklist in `Docs/STYLE.md` ("Building a node UI") against each image: nothing stretches past its content, no gap bigger than one row height, no truncated text, widths from the token set, padded header, clean 2x.
+4. Run `pytest -m canvas tests/test_node_layout.py -k <catalog-name>`.
+5. Fix with `megadesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
+
+A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `Nodes/Git/git_app.py`) so `one` / `many` / `long` get looked at too.
+
+## Canvas mode
+
+### Loop
 
 1. Rebuild/restart if canvas or Docker files changed: `python scripts/up.py`
 2. Capture:
@@ -22,7 +40,7 @@ python scripts/preview.py
 
 Exit codes: `0` aligned, `1` scored but misaligned, `2` capture failed.
 
-## Sources
+### Sources
 
 `python scripts/preview.py` tries a headless Chromium screenshot of `http://127.0.0.1:8082` (Selkies, forced onto the websockets client so the frame is paintable), then falls back to an X11 grab inside `docker compose exec`.
 
@@ -41,7 +59,7 @@ python -m playwright install chromium
 
 `--from-png` also accepts JPEG/WebP when Pillow is installed (chat screenshots are often JPEG).
 
-## What "aligned" means
+### What "aligned" means
 
 The Xvfb root is true black. The canvas background is dark navy, not black. Black bars around the UI are letterboxing: the GLFW window is smaller than the display (there is no window manager, so `maximize_viewport()` does nothing).
 
@@ -51,7 +69,7 @@ Fix that in `MegaDesk-Canvas/engine/display.py` / `MegaDesk-Canvas/main.py`:
 - Follow RandR when Selkies resizes the display
 
 Other tells in the PNG:
-- HUD (`MEGADESK`, LIVE) clipped or missing → `TOP_CHROME`
+- HUD (`MEGADESK`) clipped or missing → `TOP_CHROME`
 - Status strip missing → `BOTTOM_CHROME`
 - Completely black → stream never painted; do not treat as a layout win
 

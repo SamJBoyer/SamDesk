@@ -1,0 +1,1 @@
+"""CloudRemote canvas board."""

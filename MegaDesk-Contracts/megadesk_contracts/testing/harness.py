@@ -73,7 +73,6 @@ class CanvasHarness:
 
         with CanvasHarness(graph_path=tmp_path / "graph.json") as harness:
             d = harness.drop("work_dispatcher")
-            d.type_into("git_url", "https://github.com/acme/widgets")
             harness.wait_until(lambda: d.get("status_text") != "Idle")
     """
 
@@ -310,6 +309,9 @@ class CanvasHarness:
         apply = getattr(self.engine, "apply_member_view", None)
         if callable(apply):
             apply(member)
+            hooks = getattr(getattr(self.engine, "cables", None), "apply_zoom_hooks", None)
+            if callable(hooks):
+                hooks(getattr(self.engine, "zoom", 1.0))
             return
         tag = member.hosted_tag()
         if dpg.does_item_exist(tag):
@@ -336,6 +338,13 @@ class CanvasHarness:
         """
         if self.model is None:
             return
+        # Drop cable widgets while the pins still exist. Deleting a node that
+        # still owns a link access-violates inside Dear PyGui.
+        if self.engine is not None:
+            try:
+                self.engine.cables.clear_links()
+            except Exception:
+                pass
         try:
             self.model.close_all()
         except Exception:

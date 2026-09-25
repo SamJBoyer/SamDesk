@@ -1,4 +1,4 @@
-"""Top HUD: brand, LIVE, graph file ops. Status lives on the bottom strip.
+"""Top HUD: brand and graph file ops. Status lives on the bottom strip.
 
 Selecting in the combo loads that graph immediately — the board is what the open
 graph says it is. Everything else acts on the open graph. Because any ``.json``
@@ -9,25 +9,20 @@ can be selected (the ``…`` button opens a file dialog), every operation report
 from __future__ import annotations
 
 import logging
-import time
 from pathlib import Path
 from typing import Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import SupervisorClient, frame_pump
-from megadesk_contracts.chrome import COLOR, GATE, MUTED, PAPER, SIGNAL, STATUS_WARN
+from megadesk_contracts.chrome import MUTED, PAPER, SIGNAL, STATUS_WARN
 
 from engine.display_engine import DisplayEngine
 from engine.graph_model import GRAPH_SUFFIX, GRAPHS_DIR, GraphError, graph_path_for_name
-from engine.theme import LIVE_BTN_THEME
 
 log = logging.getLogger("megadesk.canvas")
 
 GRAPH_BAR_TAG = "graph_bar"
 BAR_HEIGHT = 36
 BRAND_TAG = f"{GRAPH_BAR_TAG}::brand"
-LIVE_TAG = f"{GRAPH_BAR_TAG}::live"
-STATS_TAG = f"{GRAPH_BAR_TAG}::stats"
 
 SELECT_TAG = f"{GRAPH_BAR_TAG}::select"
 BROWSE_TAG = f"{GRAPH_BAR_TAG}::browse"
@@ -39,8 +34,6 @@ CAPTURE_TAG = f"{GRAPH_BAR_TAG}::capture"
 DELETE_TAG = f"{GRAPH_BAR_TAG}::delete"
 STATUS_TAG = f"{GRAPH_BAR_TAG}::status"
 
-_STATUS_POLL_S = 1.0
-
 
 class GraphBar:
     """The graph chrome above the Catalog and the graph editor."""
@@ -48,10 +41,6 @@ class GraphBar:
     def __init__(self, engine: DisplayEngine) -> None:
         self.engine = engine
         self._by_label: dict[str, Path] = {}
-        self._client: Optional[SupervisorClient] = None
-        self._last_poll = 0.0
-        self._live = False
-        self._frame_registered = False
 
     # --- build ---
 
@@ -62,15 +51,6 @@ class GraphBar:
                 dpg.bind_item_font(BRAND_TAG, "font_title")
             dpg.add_text("  infinite canvas", color=MUTED)
             dpg.add_spacer(width=18)
-            dpg.add_button(label="  LIVE  ", tag=LIVE_TAG, callback=self._on_live)
-            if dpg.does_item_exist(LIVE_BTN_THEME):
-                dpg.bind_item_theme(LIVE_TAG, LIVE_BTN_THEME)
-            dpg.add_text("  gate", color=GATE)
-            dpg.add_text("·", color=MUTED)
-            dpg.add_text("factory", color=SIGNAL)
-            dpg.add_text("·", color=MUTED)
-            dpg.add_text("review", color=COLOR)
-            dpg.add_spacer(width=16)
             dpg.add_combo(
                 tag=SELECT_TAG,
                 items=[],
@@ -100,7 +80,6 @@ class GraphBar:
             dpg.add_button(
                 label="delete", width=48, tag=DELETE_TAG, callback=self._on_delete
             )
-            dpg.add_text("", tag=STATS_TAG, color=MUTED)
 
         status_parent = "bottom_bar" if dpg.does_item_exist("bottom_bar") else parent
         dpg.add_text("", tag=STATUS_TAG, parent=status_parent, color=MUTED)
@@ -118,38 +97,6 @@ class GraphBar:
 
         self.engine.on_graph_changed = self.refresh
         self.refresh()
-        if not self._frame_registered:
-            frame_pump.register(self._on_frame)
-            self._frame_registered = True
-
-    def shutdown(self) -> None:
-        if self._frame_registered:
-            frame_pump.unregister(self._on_frame)
-            self._frame_registered = False
-
-    def _on_frame(self) -> None:
-        now = time.monotonic()
-        if now - self._last_poll < _STATUS_POLL_S:
-            return
-        self._last_poll = now
-        self._poll_live()
-
-    def _poll_live(self) -> None:
-        if not dpg.does_item_exist(LIVE_TAG):
-            return
-        try:
-            if self._client is None:
-                self._client = SupervisorClient()
-            ok = self._client.redis_ok() and self._client.backend_ok()
-        except Exception:
-            ok = False
-        self._live = ok
-        dpg.configure_item(LIVE_TAG, label="  LIVE  " if ok else "  DOWN  ")
-
-    def _on_live(self, sender=None, app_data=None, user_data=None) -> None:
-        if self.engine.supervisor_enabled and not self.engine.supervisor_expanded:
-            self.engine.toggle_supervisor()
-        self._poll_live()
 
     # --- state ---
 
@@ -165,7 +112,6 @@ class GraphBar:
         current_label = current.stem if current.parent == GRAPHS_DIR else str(current)
         dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
         dpg.set_value(SELECT_TAG, current_label)
-        self.update_live_stats()
 
     def _status(self, text: str, color: tuple[int, int, int, int] = MUTED) -> None:
         if dpg.does_item_exist(STATUS_TAG):
@@ -177,21 +123,6 @@ class GraphBar:
 
     def _member_count(self) -> int:
         return len(self.engine.model.members)
-
-    def update_live_stats(self) -> None:
-        if not dpg.does_item_exist(STATS_TAG):
-            return
-        current = self.engine.graph_path()
-        bus = getattr(self.engine, "cables", None)
-        cables = len(bus.links) if bus is not None else 0
-        zoom = getattr(self.engine, "zoom", 1.0)
-        text = (
-            f"  {self._member_count()} nodes    {cables} cables    "
-            f"{zoom:.0%}    {current.stem}"
-        )
-        if dpg.get_value(STATS_TAG) == text:
-            return
-        dpg.set_value(STATS_TAG, text)
 
     # --- callbacks ---
 

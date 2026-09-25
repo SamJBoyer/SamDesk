@@ -12,7 +12,7 @@ from conftest import (
     CLOUDRUN_CANONICAL_FIELDS,
     WORK_CONTRACT_FIELDS,
 )
-from megadesk_contracts.wire import cloud, factory as factory_wire, work
+from megadesk_contracts.wire import cloud, factory as factory_wire, remote, work
 
 
 WORK_SAMPLE = {
@@ -58,6 +58,30 @@ def test_cloudrun_writer_emits_only_canonical_fields() -> None:
     assert all(isinstance(v, str) for v in fields.values())
 
 
+def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
+    fields = remote.remoterun_fields(
+        order_id="order-1",
+        repo_url="https://github.com/acme/widgets",
+        title="add-widget-tests",
+        status=remote.STATUS_RUNNING,
+        machine="devbox",
+        run_id="run_001",
+    )
+    assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS) | {"machine"}
+    assert fields["machine"] == "devbox"
+    assert remote.cloudrun_key("bc-1") == "REMOTERUN:bc-1"
+    assert remote.parse_remoterun(fields)["machine"] == "devbox"
+    assert remote.cloudfinished_fields is cloud.cloudfinished_fields
+    with pytest.raises(ValueError):
+        remote.remoterun_fields(
+            order_id="order-1",
+            repo_url="https://github.com/acme/widgets",
+            title="add-widget-tests",
+            status=remote.STATUS_RUNNING,
+            machine="",
+        )
+
+
 def test_every_writer_shares_one_definition() -> None:
     import auto_integrate_app
     import work_dispatcher_app
@@ -91,6 +115,26 @@ def test_prompt_payload_stays_a_string_without_pictures() -> None:
     from megadesk_contracts.factory import prompt_payload
 
     assert prompt_payload("do the work") == "do the work"
+
+
+def test_prompt_payload_inlines_picture_bytes() -> None:
+    from megadesk_contracts.factory import prompt_payload
+    from megadesk_contracts.human_gate import IssuePicture
+
+    payload = prompt_payload(
+        "look",
+        [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")],
+    )
+    if isinstance(payload, dict):
+        image = payload["images"][0]
+        assert "url" not in image
+        assert image["mime_type"] == "image/png"
+        assert image["data"]
+    else:
+        image = payload.images[0]
+        assert not getattr(image, "url", None)
+        assert getattr(image, "mime_type", "") == "image/png"
+        assert getattr(image, "data", "")
 
 
 def test_pictures_round_trip_on_a_work_hash() -> None:

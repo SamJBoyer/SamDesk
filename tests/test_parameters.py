@@ -36,18 +36,11 @@ def test_human_gates_declare_their_parameters() -> None:
     import work_dispatcher_node
 
     assert load_parameter_names(work_dispatcher_node.__file__) == (
-        "GIT_URL",
         "ISSUE_LABEL",
         "MAX_DEPTH",
     )
-    assert load_parameter_names(auto_integrate_node.__file__) == (
-        "GIT_URL",
-        "MAX_DEPTH",
-    )
-    assert load_parameter_names(pr_manager_node.__file__) == (
-        "GIT_URL",
-        "MAX_DEPTH",
-    )
+    assert load_parameter_names(auto_integrate_node.__file__) == ("MAX_DEPTH",)
+    assert load_parameter_names(pr_manager_node.__file__) == ("MAX_DEPTH",)
     assert load_parameter_names(git_node.__file__) == ("GIT_URL",)
 
 

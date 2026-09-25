@@ -12,9 +12,21 @@ import json
 
 import dearpygui.dearpygui as dpg
 import pytest
+from conftest import signal_poll
 from megadesk_contracts.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
+
+
+def _child_text(tag: str) -> list[str]:
+    found: list[str] = []
+    for child in dpg.get_item_children(tag, slot=1) or []:
+        try:
+            found.append(str(dpg.get_value(child) or ""))
+        except Exception:
+            pass
+        found.extend(_child_text(child))
+    return found
 
 
 def test_boot_builds_the_engine_chrome(harness) -> None:
@@ -34,13 +46,18 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
     assert dpg.does_item_exist(SELECT_TAG)
     assert dpg.does_item_exist(CAPTURE_TAG)
+    assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::live")
+    texts = _child_text(GRAPH_BAR_TAG)
+    assert "  gate" not in texts
+    assert "factory" not in texts
+    assert "review" not in texts
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
     from engine.megadesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "pr_manager", "cloud_factory", "git", "pulse", "oscillator", "chroma", "stage"} <= names
+    assert {"work_dispatcher", "pr_manager", "cloud_factory", "cloud_remote", "git", "pulse", "oscillator", "chroma", "stage"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
@@ -49,8 +66,11 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
     # Tags the FE derives from the tag_prefix the host handed to FeSpec.build.
-    for suffix in ("git_url", "status_text", "ticket_scroll", "sequence_scroll"):
+    for suffix in ("status_text", "ticket_scroll", "label_combo", "git.in", "poll.in", "work.out"):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
+    assert not driver.exists("sequence_scroll")
+    assert not driver.exists("max_depth")
+    assert not driver.exists("git_url")
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
@@ -67,13 +87,12 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     driver = harness.drop("work_dispatcher")
 
-    driver.type_into("git_url", "https://github.com/acme/widgets")
-    assert driver.get("git_url") == "https://github.com/acme/widgets"
-    # The input's own callback queues a status change, drained by the frame pump.
-    harness.wait_until(
-        lambda: driver.get("status_text") != "Idle",
-        message="WorkDispatcher status to leave Idle",
-    )
+    driver.set("label_combo", "docs")
+    driver.fire("label_combo", app_data="docs")
+    assert driver.get("label_combo") == "docs"
+    # A label change remembers the target. It does not fetch.
+    harness.pump(2)
+    assert driver.get("status_text") == "Idle"
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
@@ -122,17 +141,19 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
     assert dpg.get_frame_count() > 1
 
     driver = harness.drop("work_dispatcher")
+    signal_poll(driver)
 
     # Only reachable if the FE's per-frame drain is actually running: the text
     # is written by the poll thread through _ui_queue.
     harness.wait_until(
-        lambda: driver.get("status_text") == "Enter a GitHub repository URL",
+        lambda: driver.get("status_text") == "No Git connection",
         message="the first node's queue to drain through the shared frame pump",
     )
 
 
 def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     dispatcher = harness.drop("work_dispatcher")
+    signal_poll(dispatcher)
     manager = harness.drop("pr_manager")
 
     probe = harness.install_pump_probe()
@@ -140,7 +161,7 @@ def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     assert probe.ticks >= 8
 
     harness.wait_until(
-        lambda: dispatcher.get("status_text") == "Enter a GitHub repository URL",
+        lambda: dispatcher.get("status_text") == "No Git connection",
         message="WorkDispatcher to drain with a second FE on the board",
     )
     assert manager.exists("issue_scroll")

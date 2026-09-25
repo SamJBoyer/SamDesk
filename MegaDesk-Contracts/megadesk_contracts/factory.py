@@ -25,6 +25,7 @@ paid Cursor VM; see ``megadesk_contracts.testing.fakes``.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, runtime_checkable
@@ -69,22 +70,64 @@ class AgentFactory(Protocol):
     def cancel(self, run_key: str) -> None: ...
 
 
-def prompt_payload(text: str, pictures: Sequence[str] = ()) -> Any:
-    """What ``agent.send`` receives: a string, or text plus image URLs.
+def prompt_payload(text: str, pictures: Sequence[Any] = ()) -> Any:
+    """What ``agent.send`` receives: a string, or text plus images.
 
     A bare string stays the payload when the order has no pictures, so
-    existing callers and test fakes keep working. Cursor accepts a
-    ``UserMessage`` (or a dict with ``images``) when reference pictures
-    need to travel with the prompt.
+    existing callers and test fakes keep working. Each picture is a URL
+    string or an object with ``url`` / ``data`` / ``mime_type`` (see
+    ``IssuePicture``). Bytes are sent inline; Cursor fetches URL images
+    itself, which 404s for private GitHub attachments.
     """
-    urls = [str(url).strip() for url in pictures if str(url).strip()]
-    if not urls:
+    specs = [spec for spec in (_picture_view(item) for item in pictures) if spec]
+    if not specs:
         return text
     try:
         from cursor_sdk import SDKImage, UserMessage
     except ImportError:
-        return {"text": text, "images": [{"url": url} for url in urls]}
+        return _payload_dict(text, specs)
+    if any(data for _url, data, _mime in specs) and not callable(
+        getattr(SDKImage, "from_data", None)
+    ):
+        return _payload_dict(text, specs)
     builder = getattr(SDKImage, "url_image", None)
-    if callable(builder):
-        return UserMessage(text=text, images=[builder(url) for url in urls])
-    return {"text": text, "images": [{"url": url} for url in urls]}
+    images: list[Any] = []
+    for url, data, mime in specs:
+        if data:
+            images.append(
+                SDKImage.from_data(data, mime or "application/octet-stream")
+            )
+        elif callable(builder):
+            images.append(builder(url))
+        else:
+            images.append({"url": url})
+    return UserMessage(text=text, images=images)
+
+
+def _picture_view(item: Any) -> tuple[str, bytes, str] | None:
+    if isinstance(item, str):
+        url = item.strip()
+        return (url, b"", "") if url else None
+    url = str(getattr(item, "url", "") or "").strip()
+    data = getattr(item, "data", b"") or b""
+    mime = str(getattr(item, "mime_type", "") or "").strip()
+    if isinstance(data, str) or not isinstance(data, (bytes, bytearray)):
+        data = b""
+    if not url and not data:
+        return None
+    return url, bytes(data), mime
+
+
+def _payload_dict(text: str, specs: Sequence[tuple[str, bytes, str]]) -> dict[str, Any]:
+    images: list[dict[str, str]] = []
+    for url, data, mime in specs:
+        if data:
+            images.append(
+                {
+                    "data": base64.b64encode(data).decode("ascii"),
+                    "mime_type": mime or "application/octet-stream",
+                }
+            )
+        else:
+            images.append({"url": url})
+    return {"text": text, "images": images}

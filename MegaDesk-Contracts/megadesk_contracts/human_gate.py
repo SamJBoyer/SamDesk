@@ -4,13 +4,16 @@ A **human gate** is a node where a person decides that a step may proceed:
 WorkDispatcher hands an agent-ready ticket to a factory, AutoIntegrate sends an
 agent at a pull request that stopped merging. What pressing the button means is
 different enough that the two are separate nodes with separate wiring — see
-``Nodes/HumanGates/README.md``. WorkDispatcher still reads issue labels.
-AutoIntegrate and PRManager read the ``mergeable`` check
-``.github/workflows/merge-check.yml`` posts on each PR head: failure is
-AutoIntegrate's queue, success is PRManager's. When that check has not
-spoken yet (a repo without the workflow, or a PR GitHub has not scored),
-``list_merge_prs`` falls back to the pull's native ``mergeable`` field so a
-new cloud PR is not invisible until Actions is installed.
+``Nodes/WorkDispatcher`` and ``Nodes/AutoIntegrate``. WorkDispatcher still reads issue labels.
+AutoIntegrate and PRManager read GitHub's own ``mergeable`` field on each
+open pull request: ``false`` is AutoIntegrate's queue, ``true`` is
+PRManager's. GitHub calculates that field whenever the head or the base
+moves, so this repo does not post a merge check of its own. The list
+endpoint leaves ``mergeable`` null; ``list_merge_prs`` reads it from
+``GET /pulls/{number}``. A pull GitHub has not scored yet stays off both
+queues until the field is ``true`` or ``false``. Callers that pass
+``unscored`` learn those numbers: null is not the same as leaving the
+queue. A failed read is an error, not an empty queue.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
@@ -21,6 +24,7 @@ means patching ``megadesk_contracts.human_gate.github_request`` is enough.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -28,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, Sequence
 from urllib.parse import urlparse
 
 from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
@@ -43,10 +47,8 @@ LABEL_CREATE_COLOR = "D93F0B"
 LABEL_AGENT_READY = "agent-ready"
 LABEL_IN_PROGRESS = "in-progress"
 
-# Check name merge-check posts, and the only name AutoIntegrate / PRManager
-# look for on ``statusCheckRollup``. Spelled again in
-# ``.github/workflows/merge-check.yml``.
-MERGE_CHECK_CONTEXT = "mergeable"
+# Verdicts ``list_merge_prs`` filters on. They mirror GitHub's ``mergeable``
+# boolean: ``true`` is success, ``false`` is failure.
 MERGE_CHECK_SUCCESS = "success"
 MERGE_CHECK_FAILURE = "failure"
 
@@ -56,9 +58,16 @@ _HTML_IMAGE = re.compile(
     r"<img\b[^>]*\bsrc=['\"](https?://[^'\"]+)['\"]",
     re.IGNORECASE,
 )
-
-_SUCCESS_STATES = frozenset({"SUCCESS"})
-_FAILURE_STATES = frozenset({"FAILURE", "ERROR", "TIMED_OUT"})
+# Private-repo screenshots. The web URL 404s without a browser session;
+# the HTML issue body rewrites it onto this host with a short-lived JWT.
+_USER_ATTACHMENT = re.compile(
+    r"^https?://(?:www\.)?github\.com/user-attachments/assets/"
+    r"([A-Za-z0-9-]+)(?:[/?].*)?$",
+    re.IGNORECASE,
+)
+_PRIVATE_IMAGE_HOST = "private-user-images.githubusercontent.com"
+ISSUE_HTML_ACCEPT = "application/vnd.github.html+json"
+MAX_PROMPT_IMAGE_BYTES = 8 * 1024 * 1024
 
 GitHubRequest = Callable[..., tuple[bool, Any, str]]
 
@@ -72,21 +81,34 @@ __all__ = [
     "ISSUE_LIST_LIMIT",
     "LABEL_AGENT_READY",
     "LABEL_IN_PROGRESS",
-    "MERGE_CHECK_CONTEXT",
     "MERGE_CHECK_FAILURE",
     "MERGE_CHECK_SUCCESS",
     "check_repo",
+    "IssuePicture",
     "extract_issue_pictures",
     "github_request",
+    "resolve_issue_pictures",
     "list_labeled_issues",
     "list_merge_prs",
     "list_repo_labels",
-    "merge_check_verdict",
     "normalize_repo_url",
     "parse_github_repo",
     "relabel_issue",
     "resolve_github_token",
 ]
+
+
+@dataclass(frozen=True)
+class IssuePicture:
+    """One screenshot safe to attach to an agent prompt.
+
+    ``url`` is a picture Cursor can fetch itself. ``data`` is bytes we already
+    downloaded, for a private GitHub attachment whose web URL returns 404.
+    """
+
+    url: str = ""
+    data: bytes = b""
+    mime_type: str = ""
 
 
 @dataclass
@@ -100,7 +122,7 @@ class GateIssue:
 
 @dataclass
 class GatePullRequest:
-    """One open PR merge-check has posted a ``mergeable`` status on."""
+    """One open PR whose GitHub ``mergeable`` field has been scored."""
 
     number: int
     title: str
@@ -122,6 +144,7 @@ def github_request(
     *,
     query: Optional[Mapping[str, Any]] = None,
     body: Any = None,
+    accept: str = "",
 ) -> tuple[bool, Any, str]:
     """One GitHub REST call. ``(ok, parsed_json, error)``; never raises.
 
@@ -146,7 +169,7 @@ def github_request(
             url = f"{url}?{encoded}"
 
     headers = {
-        "Accept": "application/vnd.github+json",
+        "Accept": (accept or "").strip() or "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
         "User-Agent": "MegaDesk",
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
@@ -233,6 +256,162 @@ def extract_issue_pictures(body: str) -> list[str]:
         seen.add(url)
         out.append(url)
     return out
+
+
+def resolve_issue_pictures(
+    urls: Sequence[str],
+    *,
+    repo_url: str = "",
+    issue: str = "",
+    api: Optional[GitHubRequest] = None,
+    download: Optional[Callable[[str], tuple[bytes, str]]] = None,
+) -> tuple[list[IssuePicture], list[str]]:
+    """Pictures Cursor can accept, and the URLs that were left off.
+
+    A normal ``https`` URL is passed through. ``github.com/user-attachments``
+    on a private repo 404s for Cursor's fetcher and for a token presented to
+    that same URL — GitHub only serves it to a browser session. The issue's
+    HTML body rewrites the image onto a short-lived signed
+    ``private-user-images`` URL; those bytes are inlined. A private attachment
+    we cannot download is omitted so ``agent.send`` is not rejected with
+    ``Image URL returned status 404``.
+    """
+    fetcher = download or download_image
+    ordered = [str(url).strip() for url in urls if str(url).strip()]
+    classified = [(url, _attachment_asset_id(url)) for url in ordered]
+    html_ok = False
+    rendered = ""
+    if any(asset for _url, asset in classified):
+        parsed = parse_github_repo(repo_url)
+        number = _issue_number(issue)
+        if parsed and number:
+            owner, repo = parsed
+            html_ok, rendered, _err = fetch_issue_body_html(
+                owner, repo, number, api=api
+            )
+    images: list[IssuePicture] = []
+    dropped: list[str] = []
+    for url, asset in classified:
+        if not asset:
+            images.append(IssuePicture(url=url))
+            continue
+        signed = signed_attachment_url(rendered, asset) if html_ok else ""
+        if signed:
+            try:
+                data, mime = fetcher(signed)
+            except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+                dropped.append(url)
+                continue
+            if not data:
+                dropped.append(url)
+                continue
+            images.append(IssuePicture(data=data, mime_type=mime))
+            continue
+        if html_ok and _public_attachment_src(rendered, asset):
+            images.append(IssuePicture(url=url))
+            continue
+        dropped.append(url)
+    return images, dropped
+
+
+def fetch_issue_body_html(
+    owner: str,
+    repo: str,
+    number: str,
+    *,
+    api: Optional[GitHubRequest] = None,
+) -> tuple[bool, str, str]:
+    """``(ok, body_html, error)``. HTML is what rewrites private attachments."""
+    client = _client(api)
+    ok, payload, err = client(
+        "GET",
+        _api_path("repos", owner, repo, "issues", number),
+        accept=ISSUE_HTML_ACCEPT,
+    )
+    if not ok or not isinstance(payload, dict):
+        return False, "", err or "Issue HTML unavailable"
+    return True, str(payload.get("body_html") or ""), ""
+
+
+def signed_attachment_url(body_html: str, asset_id: str) -> str:
+    """Signed ``private-user-images`` URL for this asset, or ``""``."""
+    if not asset_id:
+        return ""
+    text = html.unescape(body_html or "")
+    for match in _HTML_IMAGE.finditer(text):
+        src = html.unescape(match.group(1).strip())
+        parsed = urlparse(src)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host != _PRIVATE_IMAGE_HOST:
+            continue
+        if asset_id not in (parsed.path or ""):
+            continue
+        return src
+    return ""
+
+
+def download_image(url: str) -> tuple[bytes, str]:
+    """Bytes and mime type for a signed private-user-images URL.
+
+    Refuses every other host. The signed URL already carries its JWT, so
+    this request sends no GitHub token.
+    """
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or host != _PRIVATE_IMAGE_HOST
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError("refusing image host")
+    request = urllib.request.Request(url, headers={"User-Agent": "MegaDesk"})
+    with urllib.request.urlopen(request, timeout=GH_TIMEOUT_SEC) as response:
+        header = response.headers.get("Content-Type") or ""
+        length = response.headers.get("Content-Length") or ""
+        if length.isdigit() and int(length) > MAX_PROMPT_IMAGE_BYTES:
+            raise ValueError("image too large")
+        data = response.read(MAX_PROMPT_IMAGE_BYTES + 1)
+    if len(data) > MAX_PROMPT_IMAGE_BYTES:
+        raise ValueError("image too large")
+    return data, _image_mime(header, data)
+
+
+def _public_attachment_src(body_html: str, asset_id: str) -> bool:
+    """True when the rendered ``<img>`` still points at the public asset URL."""
+    text = html.unescape(body_html or "")
+    needle = f"github.com/user-attachments/assets/{asset_id}"
+    for match in _HTML_IMAGE.finditer(text):
+        src = html.unescape(match.group(1).strip())
+        host = (urlparse(src).hostname or "").lower()
+        if host in ("github.com", "www.github.com") and needle in src:
+            return True
+    return False
+
+
+def _attachment_asset_id(url: str) -> str:
+    match = _USER_ATTACHMENT.match((url or "").strip())
+    return match.group(1) if match else ""
+
+
+def _issue_number(issue: str) -> str:
+    text = (issue or "").strip().lstrip("#")
+    return text if text.isdigit() else ""
+
+
+def _image_mime(header: str, data: bytes) -> str:
+    mime = (header or "").split(";", 1)[0].strip().lower()
+    if mime.startswith("image/"):
+        return mime
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise ValueError(f"not an image ({mime or 'unknown'})")
 
 
 def check_repo(
@@ -353,44 +532,6 @@ def relabel_issue(
     return True, ""
 
 
-def merge_check_verdict(rollup: Any) -> Optional[str]:
-    """Latest ``mergeable`` signal on a PR: ``success``, ``failure``, or None.
-
-    GitHub's Actions job on a PR does not re-run when ``dev`` moves, so
-    merge-check posts a check named ``mergeable`` onto the PR head. A later
-    check on the same SHA is a new run; the newest timestamp wins. The
-    rollup can still contain a stale job named ``report``; only
-    ``MERGE_CHECK_CONTEXT`` counts.
-
-    Accepts GraphQL ``statusCheckRollup`` rows (camelCase) and REST
-    check-runs (snake_case).
-    """
-    chosen: Optional[tuple[str, str]] = None
-    for item in rollup or []:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("name") or item.get("context") or "")
-        if name != MERGE_CHECK_CONTEXT:
-            continue
-        raw = str(item.get("conclusion") or item.get("state") or "").upper()
-        if raw in _SUCCESS_STATES:
-            verdict = MERGE_CHECK_SUCCESS
-        elif raw in _FAILURE_STATES:
-            verdict = MERGE_CHECK_FAILURE
-        else:
-            continue
-        when = str(
-            item.get("completedAt")
-            or item.get("completed_at")
-            or item.get("startedAt")
-            or item.get("started_at")
-            or ""
-        )
-        if chosen is None or when >= chosen[0]:
-            chosen = (when, verdict)
-    return chosen[1] if chosen else None
-
-
 def list_merge_prs(
     owner: str,
     repo: str,
@@ -399,16 +540,21 @@ def list_merge_prs(
     api: Optional[GitHubRequest] = None,
     base: str = DEFAULT_STARTING_REF,
     limit: int = ISSUE_LIST_LIMIT,
+    unscored: Optional[list[int]] = None,
 ) -> tuple[bool, list[GatePullRequest], str]:
-    """Open PRs into ``base`` whose latest mergeability is ``verdict``.
+    """Open PRs into ``base`` whose GitHub ``mergeable`` field is ``verdict``.
 
-    The merge-check ``mergeable`` check-run wins when it exists. GitHub's
-    pull list omits ``mergeable``, so an unchecked PR is scored with
-    ``GET /pulls/{number}``.
+    ``MERGE_CHECK_SUCCESS`` is ``mergeable: true``; ``MERGE_CHECK_FAILURE``
+    is ``mergeable: false``. The pull list leaves the field null, so each
+    open pull is read with ``GET /pulls/{number}``. A null result (GitHub
+    still calculating) is omitted from the returned list. When ``unscored``
+    is provided, those pull numbers are appended there so a caller can tell
+    "not scored yet" from "left this queue". A failed read aborts the list;
+    a 404 means that pull is gone and is neither queued nor unscored.
     """
     wanted = (verdict or "").strip().lower()
     if wanted not in (MERGE_CHECK_SUCCESS, MERGE_CHECK_FAILURE):
-        return False, [], f"Unknown merge-check verdict {verdict!r}"
+        return False, [], f"Unknown merge verdict {verdict!r}"
 
     client = _client(api)
     ok, payload, err = _get_pages(
@@ -426,6 +572,7 @@ def list_merge_prs(
         return False, [], err or "Failed to list pull requests"
 
     prs: list[GatePullRequest] = []
+    pending_unscored: list[int] = []
     for item in payload:
         if not isinstance(item, dict):
             continue
@@ -434,18 +581,21 @@ def list_merge_prs(
             continue
         head = item.get("head") if isinstance(item.get("head"), dict) else {}
         base_info = item.get("base") if isinstance(item.get("base"), dict) else {}
-        sha = str(head.get("sha") or "")
-        rollup = _check_runs_for_sha(client, owner, repo, sha)
-        if rollup is None:
-            return False, [], f"Failed to read mergeable check for PR #{int(number)}"
-        scored = merge_check_verdict(rollup)
+        n = int(number)
+        scored = _native_merge_verdict(item)
         if scored is None:
-            scored = _native_merge_verdict(item)
+            scored, read_err, missing = _pull_native_merge_verdict(
+                client, owner, repo, n
+            )
+            if read_err:
+                return False, [], read_err
+            if missing:
+                continue
         if scored is None:
-            scored = _pull_native_merge_verdict(client, owner, repo, int(number))
+            pending_unscored.append(n)
+            continue
         if scored != wanted:
             continue
-        n = int(number)
         prs.append(
             GatePullRequest(
                 number=n,
@@ -456,6 +606,8 @@ def list_merge_prs(
                 base=str(base_info.get("ref") or item.get("baseRefName") or base),
             )
         )
+    if unscored is not None:
+        unscored.extend(pending_unscored)
     return True, prs, ""
 
 
@@ -510,35 +662,29 @@ def _native_merge_verdict(payload: Any) -> Optional[str]:
 
 def _pull_native_merge_verdict(
     api: GitHubRequest, owner: str, repo: str, number: int
-) -> Optional[str]:
-    """``GET /pulls/{n}`` — the list endpoint leaves ``mergeable`` null."""
-    ok, payload, _err = api(
+) -> tuple[Optional[str], str, bool]:
+    """``GET /pulls/{n}`` — the list endpoint leaves ``mergeable`` null.
+
+    Returns ``(verdict, error, missing)``. ``verdict`` is success, failure,
+    or None while GitHub is still calculating. ``error`` is set when the GET
+    fails for a reason other than 404. ``missing`` is True when the pull is
+    gone, so the caller does not treat a deleted pull as still unscored.
+    """
+    ok, payload, err = api(
         "GET",
         _api_path("repos", owner, repo, "pulls", str(int(number))),
     )
     if not ok:
-        return None
-    return _native_merge_verdict(payload)
-
-
-def _check_runs_for_sha(
-    api: GitHubRequest, owner: str, repo: str, sha: str
-) -> Optional[list[Any]]:
-    if not sha:
-        return []
-    ok, payload, _err = api(
-        "GET",
-        _api_path("repos", owner, repo, "commits", sha, "check-runs"),
-        query={"check_name": MERGE_CHECK_CONTEXT, "per_page": GITHUB_PER_PAGE},
-    )
-    if not ok:
-        return None
-    if isinstance(payload, dict):
-        runs = payload.get("check_runs")
-        return runs if isinstance(runs, list) else []
-    if isinstance(payload, list):
-        return payload
-    return []
+        if _is_http_not_found(err or ""):
+            return None, "", True
+        return (
+            None,
+            err or f"Failed to read mergeable for PR #{int(number)}",
+            False,
+        )
+    if not isinstance(payload, dict):
+        return None, "Invalid GitHub JSON", False
+    return _native_merge_verdict(payload), "", False
 
 
 def _github_http_error(exc: urllib.error.HTTPError) -> str:

@@ -149,11 +149,334 @@ def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> No
 
     driver = panel_harness.drop("work_dispatcher")
     hosted = f"megadesk::{driver.member_id}"
-    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [hosted])
+    # Dear PyGui reports the numeric item id, not the megadesk:: alias.
+    node_id = dpg.get_alias_id(hosted)
+    assert isinstance(node_id, int)
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(2)
 
     assert marker in str(dpg.get_value(PROCESS_LOG) or "")
     assert _alias(dpg.get_value(TABS)) == TAB_LOGS
+
+
+def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) -> None:
+    """The running listbox highlights its first row without a click.
+
+    That default must not replace the log for the node selected on the board.
+    """
+    import supervisor.panel as panel_mod
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    marker = "dispatcher-not-factory"
+    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text("factory-log\n", encoding="utf-8")
+
+    driver = panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    dpg.configure_item(
+        "supervisor_panel_window::running",
+        items=panel._running_labels,
+    )
+    assert dpg.get_value("supervisor_panel_window::running") == panel._running_labels[0]
+
+    monkeypatch.setattr(panel_mod, "_STATUS_POLL_S", 0)
+    monkeypatch.setattr(panel.client, "redis_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "list_running", lambda: [dict(running)])
+
+    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(2)
+
+    text = str(dpg.get_value(PROCESS_LOG) or "")
+    assert marker in text
+    assert "factory-log" not in text
+    assert _alias(dpg.get_value(TABS)) == TAB_LOGS
+
+
+def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
+    """The highlighted first running row is not a click.
+
+    A canvas node's log can be open while that row is highlighted. Stop must
+    not kill it.
+    """
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    session_log_path("work_dispatcher").write_text("dispatcher-log\n", encoding="utf-8")
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text("factory-log\n", encoding="utf-8")
+
+    driver = panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    dpg.configure_item(
+        "supervisor_panel_window::running",
+        items=panel._running_labels,
+    )
+    assert dpg.get_value("supervisor_panel_window::running") == panel._running_labels[0]
+
+    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(1)
+
+    killed: list[tuple[str, str]] = []
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(
+        panel.client,
+        "kill_node",
+        lambda endpoint, uid: killed.append((endpoint, uid)) or "1-0",
+    )
+    panel._on_stop()
+
+    assert killed == []
+    assert "select a running node" in str(dpg.get_value("supervisor_panel_window::log") or "")
+    assert "dispatcher-log" in str(dpg.get_value(PROCESS_LOG) or "")
+
+
+def test_clicked_running_row_is_the_stop_target(panel_harness, monkeypatch) -> None:
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text("factory-log\n", encoding="utf-8")
+
+    panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    dpg.configure_item(
+        "supervisor_panel_window::running",
+        items=panel._running_labels,
+    )
+
+    panel._on_running_select(None, panel._running_labels[0])
+    killed: list[tuple[str, str]] = []
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(
+        panel.client,
+        "kill_node",
+        lambda endpoint, uid: killed.append((endpoint, uid)) or "1-0",
+    )
+    panel._on_stop()
+
+    assert killed == [("cloud_factory", "u1")]
+    assert "factory-log" in str(dpg.get_value(PROCESS_LOG) or "")
+    assert _alias(dpg.get_value(TABS)) == TAB_LOGS
+
+
+def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
+    """KILLREQUEST returns before the process leaves the running list.
+
+    Dear PyGui will not run the listbox callback for a row that is already
+    highlighted, so Stop has to keep that click. Once the process is gone,
+    the list's default highlight is still not a target.
+    """
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text("factory-log\n", encoding="utf-8")
+    dispatcher_log = session_log_path("work_dispatcher")
+    dispatcher_log.write_text("dispatcher-log\n", encoding="utf-8")
+
+    panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    factory = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    dispatcher = {
+        "node_endpoint": "work_dispatcher",
+        "unique_id": "u2",
+        "PID": "4",
+        "log_path": str(dispatcher_log),
+    }
+    listed = [factory, dispatcher]
+    panel._running = [dict(item) for item in listed]
+    panel._running_labels = [panel._running_label(item) for item in panel._running]
+    dpg.configure_item(
+        "supervisor_panel_window::running",
+        items=panel._running_labels,
+    )
+
+    panel._on_running_select(None, panel._running_labels[1])
+    killed: list[tuple[str, str]] = []
+    monkeypatch.setattr(panel.client, "redis_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "list_running", lambda: [dict(item) for item in listed])
+    monkeypatch.setattr(
+        panel.client,
+        "kill_node",
+        lambda endpoint, uid: killed.append((endpoint, uid)) or "1-0",
+    )
+
+    panel._on_stop()
+    panel._on_stop()
+    assert killed == [("work_dispatcher", "u2"), ("work_dispatcher", "u2")]
+
+    listed.remove(dispatcher)
+    panel._poll_status(force=True)
+    assert dpg.get_value("supervisor_panel_window::running") == panel._running_labels[0]
+    killed.clear()
+    panel._on_stop()
+
+    assert killed == []
+    assert "select a running node" in str(dpg.get_value("supervisor_panel_window::log") or "")
+
+
+def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch) -> None:
+    """A selected board node keeps its session log after its process is reaped."""
+    import supervisor.panel as panel_mod
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    marker = "dispatcher-after-exit"
+    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    stale = session_log_path("cloud_factory")
+    stale.write_text("stale-running-file\n", encoding="utf-8")
+
+    driver = panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "work_dispatcher",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(stale),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+
+    monkeypatch.setattr(panel_mod, "_STATUS_POLL_S", 0)
+    monkeypatch.setattr(panel.client, "redis_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
+    monkeypatch.setattr(panel.client, "list_running", lambda: [dict(running)])
+
+    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    assert isinstance(node_id, int)
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(2)
+
+    assert "stale-running-file" in str(dpg.get_value(PROCESS_LOG) or "")
+
+    monkeypatch.setattr(panel.client, "list_running", lambda: [])
+    panel_harness.pump(1)
+
+    text = str(dpg.get_value(PROCESS_LOG) or "")
+    assert marker in text
+    assert "stale-running-file" not in text
+    assert "Select a running node" not in text
+
+
+def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    marker = "session-not-missing-path"
+    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
+
+    panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    missing = session_log_path("work_dispatcher").parent / "not-created.md"
+    running = {
+        "node_endpoint": "work_dispatcher",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(missing),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    panel._on_running_select(None, panel._running_labels[0])
+
+    text = str(dpg.get_value(PROCESS_LOG) or "")
+    assert marker in text
+    assert "log file missing" not in text
+    assert str(missing) not in text
+
+
+def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
+    """A missing RUNNINGNODES file must not fall back to printing any path."""
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    missing = session_log_path("cloud_factory").parent / "not-created.md"
+    session = session_log_path("cloud_factory")
+    assert not missing.exists()
+    assert not session.exists()
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(missing),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    panel._on_running_select(None, panel._running_labels[0])
+
+    text = str(dpg.get_value(PROCESS_LOG) or "")
+    assert text.strip() == "(no log)"
+    assert str(missing) not in text
+    assert str(session) not in text
+    assert "log file missing" not in text
+
+
+def test_log_text_that_looks_like_a_read_error_stays(panel_harness) -> None:
+    """A real log that starts like ``_tail_file``'s error is still the log."""
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    marker = "(log file missing: keep this line)"
+    factory_log = session_log_path("cloud_factory")
+    factory_log.write_text(f"{marker}\n", encoding="utf-8")
+
+    panel_harness.drop("work_dispatcher")
+    panel = live_panel()
+    assert panel is not None
+    running = {
+        "node_endpoint": "cloud_factory",
+        "unique_id": "u1",
+        "PID": "9",
+        "log_path": str(factory_log),
+    }
+    panel._running = [running]
+    panel._running_labels = [panel._running_label(running)]
+    panel._on_running_select(None, panel._running_labels[0])
+
+    assert marker in str(dpg.get_value(PROCESS_LOG) or "")
 
 
 def test_notify_member_clicked_uses_the_same_log_path(panel_harness) -> None:

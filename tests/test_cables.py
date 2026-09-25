@@ -72,12 +72,39 @@ def test_split_pin_tag_reads_member_name_and_role() -> None:
     assert split_pin_tag("signal.out") is None
 
 
+def test_poll_sink_accepts_poll_and_wildcard() -> None:
+    src = pin_meta(node="pulse", name="poll", role="out", kind="poll")
+    dst = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
+    git = pin_meta(node="git", name="git", role="out", kind="git")
+    work = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
+    wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
+    assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(git, dst) is False
+    assert kinds_compatible(work, dst) is False
+    assert kinds_compatible(wildcard, dst) is True
+    assert kinds_compatible(dst, wildcard) is False
+
+
 def test_wildcard_pins_only_patch_wildcard() -> None:
     src = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
     dst = pin_meta(node="pulse", name="wildcard", role="in", kind="wildcard")
     git = pin_meta(node="git", name="git", role="in", kind="git")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
+    poll = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
     assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(src, poll) is True
     assert kinds_compatible(src, git) is False
     assert kinds_compatible(src, signal) is False
+
+
+def test_work_labels_are_purple_and_git_stays_cyan() -> None:
+    from megadesk_contracts.chrome import SIGNAL, WORK
+    from megadesk_contracts.cables import pin_label_color
+
+    assert WORK == (176, 96, 255, 255)
+    assert pin_label_color("work") == WORK
+    assert pin_label_color("git") == SIGNAL
+    assert pin_label_color("signal") == SIGNAL
+    assert pin_label_color("wildcard") == pin_label_color("poll")
+    assert WORK != SIGNAL
 

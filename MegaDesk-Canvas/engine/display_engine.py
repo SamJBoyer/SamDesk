@@ -15,7 +15,7 @@ from megadesk_contracts.chrome import MUTED
 
 from engine.cables import CableGraph
 from engine.display import editor_host_height
-from engine.fonts import bind_font_tree, node_font_tag
+from engine.fonts import bind_font_tree, item_children, node_font_tag
 from engine.graph_model import (
     GraphModel,
     available_graphs,
@@ -64,6 +64,14 @@ SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
 SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
 SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
 BOTTOM_BAR_TAG = "bottom_bar"
+GRAPH_SELECT_TAG = "graph_bar::select"
+# Dear ImGui's small combo popup shows at most four rows. The list is an ImGui
+# popup, so its height is CalcMaxPopupHeightFromItemCount on the global theme:
+# font_body 16, ItemSpacing.y 5, WindowPadding.y 8.
+_GRAPH_SELECT_ROWS = 4
+_GRAPH_SELECT_FONT = 16.0
+_GRAPH_SELECT_SPACING = 5.0
+_GRAPH_SELECT_PAD = 8.0
 
 CATALOG_WIDTH = 196
 SUPERVISOR_WIDTH = 300
@@ -207,11 +215,9 @@ class DisplayEngine:
             return
 
         to_delete: list[str] = []
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            member_id = member_id_from_hosted_tag(tag)
-            if member_id and member_id in self.model.members:
+        for raw in selected:
+            member_id = self._member_id_from_selection(raw)
+            if member_id:
                 to_delete.append(member_id)
 
         for member_id in to_delete:
@@ -259,7 +265,11 @@ class DisplayEngine:
         )
         self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
+        # The node theme is created at 1×. Scale it before the board measures,
+        # or a drop while zoomed lays out against full-size item gaps.
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
@@ -400,6 +410,7 @@ class DisplayEngine:
                 member, force_relaunch=force, launched=launched
             )
         apply_theme_zoom(self.zoom)
+        self.cables.apply_zoom_hooks(self.zoom)
         seated = self.cables.restore_connections(self.model.connections)
         if seated:
             log.info("Seated %s saved cable(s)", seated)
@@ -528,11 +539,9 @@ class DisplayEngine:
         except Exception:
             selected = []
         member_id: Optional[str] = None
-        for tag in selected:
-            if tag == REF_NODE:
-                continue
-            parsed = member_id_from_hosted_tag(tag)
-            if parsed and parsed in self.model.members:
+        for raw in selected:
+            parsed = self._member_id_from_selection(raw)
+            if parsed:
                 member_id = parsed
                 break
         if member_id == self._selected_member_id:
@@ -543,6 +552,21 @@ class DisplayEngine:
         member = self.model.members[member_id]
         backends = tuple(member.spec.backends or ())
         self.on_member_selected(member.name, backends)
+
+    def _member_id_from_selection(self, raw) -> Optional[str]:
+        """Map a node-editor selection to a hosted member.
+
+        ``get_selected_nodes`` returns the numeric item id. Hosted nodes are
+        addressed by their ``megadesk::`` alias, so the id has to be resolved
+        before it can open that node's log.
+        """
+        tag = self._item_alias(raw)
+        if tag == REF_NODE:
+            return None
+        member_id = member_id_from_hosted_tag(tag)
+        if member_id and member_id in self.model.members:
+            return member_id
+        return None
 
     def notify_member_clicked(self, member_id: str) -> None:
         """Show logs for a canvas member (same path as a node_editor selection)."""
@@ -682,7 +706,7 @@ class DisplayEngine:
         for i in range(0, len(entries), cols):
             with dpg.group(horizontal=True):
                 for key, label, description, icon_path in entries[i : i + cols]:
-                    tex = get_icon_texture_for_path(icon_path, tag_suffix=key)
+                    tex = get_icon_texture_for_path(icon_path, tag_suffix=key, name=label)
                     with dpg.group():
                         btn = dpg.add_image_button(
                             tex,
@@ -785,17 +809,142 @@ class DisplayEngine:
     def _is_hovered(self, tag) -> bool:
         return bool(self._item_state(tag).get("hovered"))
 
-    def _canvas_hovered(self) -> bool:
-        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
-            if self._is_hovered(tag):
+    def _screen_rect(self, state: dict):
+        """Viewport rect from item state, or None when it is not laid out.
+
+        Nodes publish ``rect_min`` / ``rect_max``. Child windows (the side
+        panes) publish ``pos`` + ``rect_size`` instead. A zero rect, which the
+        node editor reports, is ignored so ``pos`` cannot be read as screen
+        space — for a node that field is the editor grid.
+        """
+        rect_min = state.get("rect_min")
+        rect_max = state.get("rect_max")
+        if rect_min is not None or rect_max is not None:
+            if (
+                not rect_min
+                or not rect_max
+                or len(rect_min) < 2
+                or len(rect_max) < 2
+            ):
+                return None
+            left, top = float(rect_min[0]), float(rect_min[1])
+            right, bottom = float(rect_max[0]), float(rect_max[1])
+            if right <= left or bottom <= top:
+                return None
+            return left, top, right, bottom
+        pos = state.get("pos")
+        size = state.get("rect_size")
+        if not pos or not size or len(pos) < 2 or len(size) < 2:
+            return None
+        left, top = float(pos[0]), float(pos[1])
+        right = left + float(size[0])
+        bottom = top + float(size[1])
+        if right <= left or bottom <= top:
+            return None
+        return left, top, right, bottom
+
+    def _pointer_inside(self, tag) -> bool:
+        """True when the cursor sits inside ``tag``'s laid-out screen rect."""
+        if not tag or not dpg.does_item_exist(tag):
+            return False
+        try:
+            if not dpg.is_item_shown(tag):
                 return False
-        for tag in (EDITOR_HOST_TAG, NODE_EDITOR):
-            if self._is_hovered(tag):
+        except Exception:
+            pass
+        rect = self._screen_rect(self._item_state(tag))
+        if rect is None:
+            return False
+        left, top, right, bottom = rect
+        x, y = self._viewport_pointer()
+        return left <= x <= right and top <= y <= bottom
+
+    def _subtree_hovered(self, tag, seen: Optional[set] = None) -> bool:
+        """True when ``tag`` or any descendant is the hovered widget."""
+        if not tag:
+            return False
+        seen = seen if seen is not None else set()
+        key = str(tag)
+        if key in seen:
+            return False
+        seen.add(key)
+        if self._is_hovered(tag):
+            return True
+        for child in item_children(tag):
+            if self._subtree_hovered(child, seen):
                 return True
+        return False
+
+    def _graph_select_popup_rect(self):
+        """Viewport rect of the open graph dropdown, or None when it is closed.
+
+        Dear PyGui draws the combo list as an ImGui popup, not as a child of
+        ``graph_bar``. While that popup is open the combo's rect collapses to
+        a zero-height line along the button's bottom edge; the list hangs
+        below it, over the canvas.
+        """
+        if not dpg.does_item_exist(GRAPH_SELECT_TAG):
+            return None
+        state = self._item_state(GRAPH_SELECT_TAG)
+        rect_min = state.get("rect_min")
+        rect_max = state.get("rect_max")
+        if (
+            not rect_min
+            or not rect_max
+            or len(rect_min) < 2
+            or len(rect_max) < 2
+        ):
+            return None
+        left, top = float(rect_min[0]), float(rect_min[1])
+        right, bottom = float(rect_max[0]), float(rect_max[1])
+        if right <= left or bottom - top > 0.5:
+            return None
+        rows = self._graph_select_rows()
+        if rows <= 0:
+            return None
+        height = (
+            (_GRAPH_SELECT_FONT + _GRAPH_SELECT_SPACING) * rows
+            - _GRAPH_SELECT_SPACING
+            + _GRAPH_SELECT_PAD * 2
+        )
+        return left, top, right, top + height
+
+    def _graph_select_rows(self) -> int:
+        """Visible rows in the open graph list, capped at ImGui's small height."""
+        try:
+            cfg = dpg.get_item_configuration(GRAPH_SELECT_TAG) or {}
+        except Exception:
+            return _GRAPH_SELECT_ROWS
+        items = cfg.get("items")
+        if not isinstance(items, (list, tuple)):
+            return _GRAPH_SELECT_ROWS
+        return max(0, min(len(items), _GRAPH_SELECT_ROWS))
+
+    def _canvas_hovered(self) -> bool:
+        """Wheel zoom only while the cursor is on empty canvas.
+
+        Hover lands on the inner log or list, not on the pane or node that
+        owns it, so a wheel notch there used to zoom the whole graph. Those
+        surfaces keep the wheel and scroll themselves. The graph dropdown is
+        the same kind of surface, even though it is not parented under the bar.
+        """
+        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
+            if self._pointer_inside(tag) or self._subtree_hovered(tag):
+                return False
+        popup = self._graph_select_popup_rect()
+        if popup is not None:
+            left, top, right, bottom = popup
+            x, y = self._viewport_pointer()
+            if left <= x <= right and top <= y <= bottom:
+                return False
         for member in self.model.members.values():
-            if self._is_hovered(member.hosted_tag()):
+            tag = member.hosted_tag()
+            if self._pointer_inside(tag) or self._subtree_hovered(tag):
+                return False
+        for tag in (NODE_EDITOR, EDITOR_HOST_TAG):
+            if self._pointer_inside(tag) or self._is_hovered(tag):
                 return True
-        return True
+        return False
 
     def zoom_by(self, wheel_delta: float, origin=None) -> None:
         old = self.zoom
@@ -812,8 +961,6 @@ class DisplayEngine:
             self.apply_member_view(member)
         self.cables.apply_zoom_hooks(new)
         self.note(f"zoom {new:.0%}")
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def apply_member_view(self, member: MegaDeskMember) -> None:
         """Place and size a hosted node from its canonical world rect."""
@@ -893,11 +1040,12 @@ class DisplayEngine:
             member.position[1] = world[1]
         if moved and not dragging:
             self.apply_member_view(member)
+            self.cables.apply_zoom_hooks(self.zoom)
 
     def _apply_zoom_to_member(self, member: MegaDeskMember) -> None:
+        apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
-        apply_theme_zoom(self.zoom)
 
     def tick(self) -> None:
         now = time.perf_counter()
@@ -906,8 +1054,6 @@ class DisplayEngine:
         self.cables.tick(dt)
         self._clamp_scroll()
         self._lock_scroll_positions()
-        if self.graph_bar is not None:
-            self.graph_bar.update_live_stats()
 
     def _clamp_scroll(self) -> None:
         for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):

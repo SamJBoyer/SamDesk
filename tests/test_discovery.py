@@ -71,6 +71,7 @@ def test_tree_manifest_lists_in_repo_nodes() -> None:
         "git",
         "pulse",
         "cloud_factory",
+        "cloud_remote",
         "agent",
         "squad",
         "work_dispatcher",
