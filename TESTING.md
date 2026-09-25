@@ -34,7 +34,11 @@ points Cursor at that venv. Do not use a conda env for this.
 ## Canvas vs Redis
 
 - **Canvas** tests (`@pytest.mark.canvas`) need a display and must run
-  serially.
+  serially. On Linux/macOS `tests/conftest.py` forks each one into its own
+  process (`pytest-forked`), because recreating a Dear PyGui context in one
+  process segfaults there — see
+  [`Docs/Bugs/canvas_context_recreate_segfault.md`](Docs/Bugs/canvas_context_recreate_segfault.md).
+  A new canvas test must not create more than one viewport context itself.
 - **Redis** tests opt in through the `redis_client` fixture. Ordinary runs
   should use the intended fence default
   `REDIS_URL=redis://127.0.0.1:6390/0`. Do **not** point `REDIS_URL` at the

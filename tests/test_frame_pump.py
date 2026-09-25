@@ -17,6 +17,7 @@ Both failures were measured, not hypothesized:
 from __future__ import annotations
 
 import contextlib
+import sys
 from typing import Iterator
 
 import dearpygui.dearpygui as dpg
@@ -127,6 +128,11 @@ def test_unregister_stops_only_that_callback() -> None:
 
 
 @pytest.mark.canvas
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="recreating a DPG context segfaults on Linux; "
+    "see Docs/Bugs/canvas_context_recreate_segfault.md",
+)
 def test_each_context_cycle_gets_its_own_live_pump() -> None:
     """Three create/destroy cycles in one process, as a test session does.
 
