@@ -22,6 +22,7 @@ from megadesk_engine.dock import (
     dock_layout,
 )
 from megadesk_engine.engine import MAX_FRAME_DT
+from megadesk_engine.fps import FPS_TAG
 
 
 class Probe(Panel):
@@ -295,5 +296,48 @@ def test_a_side_panel_collapses_to_a_rail_and_the_view_menu_lists_it() -> None:
         assert _width(left.tag) == 180
         assert dpg.get_item_configuration(left.body_tag).get("show", True) is not False
         assert engine.step()
+    finally:
+        engine.shutdown()
+
+
+@pytest.mark.canvas
+def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog) -> None:
+    clock = {"t": 1000.0}
+    monkeypatch.setattr("megadesk_engine.engine.time.perf_counter", lambda: clock["t"])
+    top = Probe("top", TOP)
+    engine = _engine([top, Probe("center", CENTER)])
+    engine.boot()
+    try:
+        assert dpg.get_item_parent(FPS_TAG) == top.tag
+        assert dpg.get_value(FPS_TAG) == "0 fps"
+        assert engine.fps == 0
+        with caplog.at_level("INFO", logger="megadesk.engine"):
+            for _ in range(60):
+                clock["t"] += 1 / 60
+                assert engine.step()
+            assert engine.fps == 60
+            assert engine.fps_alert is False
+            assert dpg.get_value(FPS_TAG) == "60 fps"
+            assert "fps 60" in caplog.text
+            assert "alert:" not in caplog.text
+            muted = dpg.get_item_configuration(FPS_TAG)["color"]
+            assert muted[0] < 0.7
+
+            top_state = dpg.get_item_state(top.tag)
+            fps_state = dpg.get_item_state(FPS_TAG)
+            left = top_state["pos"][0]
+            right = left + top_state["rect_size"][0]
+            top_y = top_state["pos"][1]
+            bottom = top_y + top_state["rect_size"][1]
+            assert fps_state["rect_min"][0] > (left + right) / 2
+            assert fps_state["rect_max"][0] <= right + 1
+            assert fps_state["rect_min"][1] >= top_y - 1
+            assert fps_state["rect_max"][1] <= bottom + 1
+
+            clock["t"] += 0.04
+            assert engine.step()
+        assert engine.fps_alert is True
+        assert "alert: dropped 1 frame" in caplog.text
+        assert dpg.get_item_configuration(FPS_TAG)["color"][0] > 0.9
     finally:
         engine.shutdown()

@@ -23,11 +23,12 @@ Shared contract: `megadesk-contracts` in `MegaDesk-Contracts/` (`FeSpec` / `BeSp
 `megadesk_engine.Engine(panels, *, title, width, height, viewport_pos=None, fill_display=None, menus=("View",), setup_theme=None, start_supervisor=False, frame_pace_ms=None)`:
 
 - `boot()` — `start_services()`, bind a fresh `LocalPubSub`, `frame_pump.reset()` + `claim()`, create the context and dock, call each panel's `attach` → `build_menus` → `build(body_tag)` → (dock laid out) → `ready`. Returns the engine.
-- `step()` — one frame: `pubsub.drain()`, `frame_pump.tick()`, every panel's `on_frame(dt)` (dt ≤ 0.05 s), follow the X display, render. Returns `False` once the viewport closed. Tests drive frames with this.
+- `step()` — one frame: `pubsub.drain()`, `frame_pump.tick()`, every panel's `on_frame(dt)` (dt ≤ 0.05 s), follow the X display, render. The real frame interval (not the clamped dt) feeds the FPS monitor. Returns `False` once the viewport closed. Tests drive frames with this.
 - `run()` — `boot()`, `step()` until closed (sleeping `MEGADESK_FRAME_PACE_MS`), `shutdown()`.
 - `shutdown()` — panels' `shutdown()` in reverse order, their subscriptions dropped, bus unbound, `frame_pump.reset()`, context destroyed.
 - `start_services()` — once: DEV_FLUSH_MODE flush, `ensure_supervisor_running()`, attach `canvas.md` (only when `start_supervisor`). `main()` calls it before `model.load()` so graph-load errors reach the session log.
-- Identity and host API: `panel(id)`, `panels()`, `slot(slot)`, `menu(label) -> tag`, `expanded(id)`, `set_expanded(id, bool)`, `toggle(id)`, `pointer()`, `pointer_elsewhere(panel_id, pointer)`, `stop()`, `frames`, `pubsub`.
+- Identity and host API: `panel(id)`, `panels()`, `slot(slot)`, `menu(label) -> tag`, `expanded(id)`, `set_expanded(id, bool)`, `toggle(id)`, `pointer()`, `pointer_elsewhere(panel_id, pointer)`, `stop()`, `frames`, `fps`, `fps_alert`, `pubsub`.
+- FPS monitor (`megadesk_engine.fps`): `fps` is the frame count of the last full second (0 until then). `fps_alert` stays true after a dropped frame until a later second completes with none. The top panel shows it as `engine::fps` on the right (`N fps`). Once a second the engine logs `fps N`. A frame longer than 1.5× the refresh budget — 60 Hz, or `MEGADESK_FRAME_PACE_MS` when that pace is set — logs a warning `alert: dropped N frame(s)`, at most once per that second.
 - Rules checked at construction (`ValueError`): unique non-empty `panel_id`, known slot, one panel per slot, non-empty `tag`, `collapsible` only in side slots.
 - Dock (`megadesk_engine.dock`): tags `engine_window`, `engine_menu`, `engine_row`; `dock_layout(w, h, left=, right=)`; collapsed rail `COLLAPSED_PANEL_WIDTH=108`. `megadesk_engine.display` holds viewport sizing (`viewport_size`, `should_fill_display`, `TOP_CHROME`, `BOTTOM_CHROME`, `editor_host_height`).
 
