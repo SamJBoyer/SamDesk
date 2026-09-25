@@ -69,7 +69,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     for suffix in ("status_text", "ticket_scroll", "label_combo", "git.in", "poll.in", "work.out"):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
     assert not driver.exists("sequence_scroll")
-    assert not driver.exists("max_depth")
+    assert driver.exists("max_depth")
     assert not driver.exists("git_url")
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
