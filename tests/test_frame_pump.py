@@ -176,3 +176,24 @@ def test_reset_clears_callbacks_and_rearms() -> None:
 
     assert dropped.ticks == before, "reset must drop previously registered callbacks"
     assert fresh.ticks >= 8, "reset must leave the pump able to arm again"
+
+
+@pytest.mark.canvas
+def test_claim_stops_the_self_armed_chain() -> None:
+    """Once the engine claims the pump, only ``tick()`` runs callbacks.
+
+    Otherwise a chain armed before the claim would tick every callback twice
+    per frame.
+    """
+    counter = Counter()
+    with dpg_session():
+        frame_pump.register(counter)
+        render(5)
+        assert counter.ticks >= 3
+        frame_pump.claim()
+        render(2)
+        at_claim = counter.ticks
+        render(10)
+        assert counter.ticks == at_claim
+        frame_pump.tick()
+        assert counter.ticks == at_claim + 1

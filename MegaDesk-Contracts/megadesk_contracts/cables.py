@@ -264,8 +264,8 @@ def add_poll_pin(
     """Attach a POLL source (out) or sink (in).
 
     A sink may bind ``on_pulse``. The canvas calls that callable when a cabled
-    POLL source emits. WorkDispatcher and AutoIntegrate bind this to poll the
-    git remote.
+    POLL source emits. WorkDispatcher, AutoIntegrate, and PRManager bind this
+    to poll the git remote. The caller owns the schedule.
     """
     tag = _add_kind_pin(
         node_tag,

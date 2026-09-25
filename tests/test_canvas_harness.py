@@ -1,7 +1,7 @@
 """Smoke tests for piloting the real canvas.
 
-These assert the harness itself reaches production code: the canvas chrome the
-engine builds, the Catalog drop path, tag-addressable FE widgets, the close
+These assert the harness itself reaches production code: the chrome the
+MegaDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, the close
 button, and a readable screenshot. If any of these break, every scenario in
 `test_nodeflow.py` becomes untrustworthy rather than merely failing.
 """
@@ -31,21 +31,48 @@ def _child_text(tag: str) -> list[str]:
 
 def test_boot_builds_the_engine_chrome(harness) -> None:
     assert harness.model.members == {}
-    from engine.display_engine import (
-        CATALOG_TOGGLE_TAG,
-        GRAPH_WINDOW,
-        NODE_EDITOR,
-        SIDEBAR_TAG,
-    )
-    from engine.graph_bar import GRAPH_BAR_TAG, SELECT_TAG, CAPTURE_TAG
+    from engine.display_engine import NODE_EDITOR
+    from megadesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
+    from panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
+    from panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
+    from panels.status import KEYMAP_TAG, STATUS_TAG
 
-    assert dpg.does_item_exist(GRAPH_WINDOW)
-    assert dpg.does_item_exist(SIDEBAR_TAG)
+    assert [p.panel_id for p in harness.engine.panels()] == [
+        "files",
+        "catalog",
+        "canvas",
+        "status",
+    ]
+    assert dpg.does_item_exist(ENGINE_WINDOW)
+    assert dpg.does_item_exist(ENGINE_MENU_BAR)
+    assert dpg.does_item_exist(CATALOG_TAG)
     assert dpg.does_item_exist(CATALOG_TOGGLE_TAG)
     assert dpg.does_item_exist(NODE_EDITOR)
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
     assert dpg.does_item_exist(SELECT_TAG)
     assert dpg.does_item_exist(CAPTURE_TAG)
+    assert dpg.does_item_exist(STATUS_TAG)
+    assert dpg.does_item_exist(KEYMAP_TAG)
+
+    def labels(tag) -> list[str]:
+        return [
+            str(dpg.get_item_label(child) or "")
+            for child in dpg.get_item_children(tag, slot=1) or []
+        ]
+
+    assert labels(ENGINE_MENU_BAR) == ["Graph", "View"]
+    assert labels(harness.engine.menu("Graph")) == [
+        "Save",
+        "Save as",
+        "Capture parameters",
+        "Delete graph",
+        "",
+        "Rewire demo patch",
+        "Clear cables",
+        "",
+        "Quit",
+    ]
+    assert labels(harness.engine.menu("View")) == ["Catalog", "Minimap"]
     assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::live")
     texts = _child_text(GRAPH_BAR_TAG)
     assert "  gate" not in texts

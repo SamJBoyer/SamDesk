@@ -160,17 +160,17 @@ def test_poll_cable_fetches_the_remote_when_triggered(fake_gh, harness) -> None:
     add_poll_pin(source.tag_prefix, role="out", node="pulse", caption="")
     src = pin_tag(source.tag_prefix, "poll", "out")
     dst = pin_tag(gate.tag_prefix, "poll", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    assert "linked" in harness.board.cables.last_note
 
     git = harness.drop("git")
-    before = len(harness.engine.cables.links)
-    harness.engine.on_link(
+    before = len(harness.board.cables.links)
+    harness.board.on_link(
         "graph_editor", (pin_tag(git.tag_prefix, "git", "out"), dst)
     )
-    assert len(harness.engine.cables.links) == before
-    assert "blocked" in harness.engine.cables.last_note
+    assert len(harness.board.cables.links) == before
+    assert "blocked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
     node._sync_url_from_connection()
@@ -186,7 +186,7 @@ def test_poll_cable_fetches_the_remote_when_triggered(fake_gh, harness) -> None:
 
     assert gate.exists("ticket_btn_41")
     assert gate.get("status_text").startswith("Connected")
-    harness.engine.cables.clear_links()
+    harness.board.cables.clear_links()
 
 
 @pytest.mark.canvas
@@ -198,9 +198,9 @@ def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
     source = harness.drop("pulse")
     src = pin_tag(source.tag_prefix, "wildcard", "out")
     dst = pin_tag(gate.tag_prefix, "poll", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    assert "linked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
     emit_wildcard(source.tag_prefix)
@@ -211,4 +211,4 @@ def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
             break
         time.sleep(0.02)
     assert gate.get("status_text") == "No Git connection"
-    harness.engine.cables.clear_links()
+    harness.board.cables.clear_links()
