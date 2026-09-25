@@ -10,7 +10,14 @@ import pytest
 from conftest import TEST_SINK_ID
 from megadesk_contracts.wire import cloud as cloud_wire
 from megadesk_contracts.wire import remote as remote_wire
-from test_cloudfactory_flow import REPO_URL, TITLE, place_order, shows_ticket, store_order
+from test_cloudfactory_flow import (
+    REPO_URL,
+    TITLE,
+    _rgb,
+    place_order,
+    shows_ticket,
+    store_order,
+)
 
 SINK = "remote-sink"
 
@@ -388,3 +395,42 @@ def test_the_dropdown_picks_a_machine_and_ignores_cursor_vms(
     assert not shows_ticket(fe, "live", "cloud ticket")
     assert not shows_ticket(fe, "queue", "remote ticket")
     harness.screenshot("cloud-remote-board")
+
+
+@pytest.mark.canvas
+@pytest.mark.redis
+def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) -> None:
+    """The board repaints after the machine list is read. A failed read must stay offline."""
+    import dearpygui.dearpygui as dpg
+    from cloud_remote_frontend.app import _LIVE
+    from megadesk_contracts.chrome import STATUS_WARN
+    from redis.exceptions import RedisError
+
+    class _MachineReadFails:
+        def __init__(self, client) -> None:
+            self._client = client
+
+        def hget(self, key, field):
+            _ = key, field
+            raise RedisError("lost")
+
+        def __getattr__(self, name):
+            return getattr(self._client, name)
+
+    redis_client.hset(
+        remote_wire.CLOUDMACHINES_KEY,
+        mapping={"names": remote_wire.machine_names_json(["devbox"])},
+    )
+    fe = harness.drop("cloud_remote")
+    harness.wait_until(
+        lambda: fe.items("remote_combo")[:1] == ["devbox"],
+        message="the machine dropdown to list the connected worker",
+    )
+    board = _LIVE[fe.tag_prefix]
+    board._redis = _MachineReadFails(board._redis)
+    board._poll(force=True)
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
+    assert fe.items("remote_combo")[:1] == ["devbox"]
+    assert fe.exists("error_lamp")
