@@ -54,9 +54,6 @@ PARAM_MAX_DEPTH = "MAX_DEPTH"
 ROW_H = layout.ROW_H
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-# Rows sit inside the well's window padding.
-ROW_W = layout.W_XL - 2 * layout.FRAME_PADDING[0]
-LABEL_W = layout.fit_width(layout.LAMP, total=ROW_W)
 DEPTH_W = layout.fit_width(layout.W_XS)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
@@ -528,6 +525,8 @@ class AutoIntegrate:
     def _apply_layout(self) -> None:
         scroll = self._tag("issue_scroll")
         if dpg.does_item_exist(scroll):
+            # The well is not on ``self._layout`` (its visible row count
+            # changes). Fit the snapped row height or the list scrolls.
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
@@ -623,8 +622,9 @@ class AutoIntegrate:
         btn = self._tag(f"issue_btn_{row.id}")
         if not dpg.does_item_exist(btn):
             return
-        pad = 2 * layout.FRAME_PADDING[0] + 4
-        label = self._fit(self._row_label(row), btn, (LABEL_W - pad) * self._zoom)
+        pad = (2 * layout.FRAME_PADDING[0] + 4) * float(self._zoom)
+        btn_w = float(dpg.get_item_configuration(btn).get("width") or 0)
+        label = self._fit(self._row_label(row), btn, max(1.0, btn_w - pad))
         dpg.configure_item(btn, label=label)
 
     def _ensure_row(self, row: GateRow) -> None:
@@ -658,7 +658,6 @@ class AutoIntegrate:
                         },
                     ),
                 ],
-                total=ROW_W,
                 scope=scope,
             )
             self._add_tip(self._tag(f"issue_btn_{row.id}"), "")
