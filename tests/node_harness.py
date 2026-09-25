@@ -38,6 +38,7 @@ NODE_SOURCE_DIRS = (
     "Nodes/Pulse",
     "Nodes/Demo",
     "Nodes/Git",
+    "Nodes/GitIssueBuilder",
     "Nodes/Agent",
 )
 for _part in reversed(NODE_SOURCE_DIRS):
