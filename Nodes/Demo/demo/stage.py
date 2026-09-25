@@ -8,13 +8,15 @@ from collections import deque
 from dataclasses import dataclass
 
 import dearpygui.dearpygui as dpg
+from megadesk_contracts import layout
 from megadesk_contracts.cables import current_graph
 from megadesk_contracts.chrome import COLOR, GATE, MUTED, SIGNAL, shift_hue
 from megadesk_contracts.zoom import scaled_size
 
 from .base import DemoRuntime
 
-STAGE_W, STAGE_H = 320, 210
+STAGE_W, STAGE_H = layout.W_XL, 210
+PLOT_H = 92
 
 
 @dataclass
@@ -48,6 +50,7 @@ class StageRuntime(DemoRuntime):
         self.prev_gate = 0.0
         self.view_w = STAGE_W
         self.view_h = STAGE_H
+        self._layout = layout.LayoutScope()
 
     def draw(self, parent: str) -> None:
         with self.pin(parent, "signal", "in", "signal"):
@@ -56,34 +59,26 @@ class StageRuntime(DemoRuntime):
             dpg.add_text("color", color=COLOR)
         with self.pin(parent, "gate", "in", "gate"):
             dpg.add_text("gate", color=GATE)
-        with self.static(parent):
-            dpg.add_combo(
+        with self._layout, self.static(parent) as body:
+            dpg.bind_item_theme(body, layout.node_body_theme())
+            layout.combo(
+                body,
+                self.widget("scene"),
                 ("orbits", "barrage", "ripples", "eq"),
+                layout.W_L,
                 default_value="orbits",
-                tag=self.widget("scene"),
-                width=220,
-                label="scene",
+                tooltip="scene",
             )
-            dpg.add_slider_float(
-                tag=self.widget("trail"),
-                label="trail",
-                default_value=0.35,
-                min_value=0.0,
-                max_value=0.92,
-                width=170,
+            self._slider(body, "trail", 0.35, 0.0, 0.92)
+            self._slider(body, "scale", 1.0, 0.35, 2.2)
+            dpg.add_checkbox(
+                parent=body, tag=self.widget("bloom"), label="", default_value=True
             )
-            dpg.add_slider_float(
-                tag=self.widget("scale"),
-                label="scale",
-                default_value=1.0,
-                min_value=0.35,
-                max_value=2.2,
-                width=170,
-            )
-            dpg.add_checkbox(tag=self.widget("bloom"), label="bloom", default_value=True)
+            layout.tooltip(self.widget("bloom"), "bloom")
             with dpg.plot(
+                parent=body,
                 tag=self.widget("plot"),
-                height=92,
+                height=PLOT_H,
                 width=STAGE_W,
                 no_title=True,
                 no_menus=True,
@@ -102,19 +97,34 @@ class StageRuntime(DemoRuntime):
                     dpg.add_line_series(
                         self.wave_x, list(self.wave_y), tag=self.widget("series")
                     )
-            dpg.add_drawlist(tag=self.widget("view"), width=STAGE_W, height=STAGE_H)
-            dpg.add_text("", tag=self.widget("readout"), color=MUTED)
+            self._layout.record(self.widget("plot"), STAGE_W, PLOT_H)
+            dpg.add_drawlist(
+                parent=body, tag=self.widget("view"), width=STAGE_W, height=STAGE_H
+            )
+            self._layout.record(self.widget("view"), STAGE_W, STAGE_H)
+            dpg.add_text("", parent=body, tag=self.widget("readout"), color=MUTED)
+
+    def _slider(
+        self, parent: str, name: str, default: float, lo: float, hi: float
+    ) -> None:
+        tag = self.widget(name)
+        dpg.add_slider_float(
+            parent=parent,
+            tag=tag,
+            label="",
+            default_value=default,
+            min_value=lo,
+            max_value=hi,
+            width=layout.W_S,
+        )
+        self._layout.record(tag, layout.W_S)
+        layout.tooltip(tag, name)
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return [
-            (self.widget("scene"), 220, None),
-            (self.widget("trail"), 170, None),
-            (self.widget("scale"), 170, None),
-            (self.widget("plot"), STAGE_W, 92),
-            (self.widget("view"), STAGE_W, STAGE_H),
-        ]
+        return self._layout.zoomable_items()
 
     def on_zoom(self, zoom: float) -> None:
+        self._layout.apply_zoom(zoom)
         self.view_w = scaled_size(STAGE_W, zoom)
         self.view_h = scaled_size(STAGE_H, zoom)
 

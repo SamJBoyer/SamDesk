@@ -88,33 +88,49 @@ def well_inner_width(outer: int = W_XL) -> int:
     return max(0, int(outer) - 2 * FRAME_PADDING[0])
 
 
-def fitted_well_height(rows: int, zoom: float = 1.0, row_h: int = ROW_H) -> int:
-    """Well height at ``zoom``, from each scaled row, gap, and pad.
+# Canvas node text is a 16px face, never drawn under 8px
+# (``engine.fonts.node_font_tag``). Inputs take their height from that face
+# plus frame padding, which does not equal ``scaled_size(ROW_H)`` at every
+# wheel step.
+_NODE_FONT = 16
+_NODE_FONT_MIN = 8
 
-    ``scaled_size(well_height(rows), zoom)`` rounds the sum. Rounding the
-    pieces separately (what Dear PyGui actually draws) is a pixel or two
-    taller at some wheel steps, and that overflow scrolls the list.
-    """
+
+def scaled_control_height(zoom: float) -> int:
+    """Height of a text control once the node font and frame padding snap."""
+    font = max(_NODE_FONT_MIN, int(round(_NODE_FONT * float(zoom))))
+    pad_y = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
+    return font + 2 * pad_y
+
+
+def fitted_row_height(zoom: float, row_h: int = ROW_H) -> int:
+    """Row height after zoom. The default row tracks text controls."""
+    scaled = scaled_size(row_h, zoom)
+    if int(row_h) == ROW_H:
+        return max(scaled, scaled_control_height(zoom))
+    return scaled
+
+
+def fitted_well_height(rows: int, zoom: float, row_h: int = ROW_H) -> int:
+    """Outer well height that holds ``rows`` rows at ``zoom`` without scrolling."""
     rows = max(1, int(rows))
-    rh = scaled_size(row_h, zoom)
+    pad_y = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
     gap = int(snap_style(ITEM_SPACING[1] * float(zoom), ITEM_SPACING[1]))
-    pad = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
-    return rows * rh + (rows - 1) * gap + 2 * pad
+    body = rows * fitted_row_height(zoom, row_h) + (rows - 1) * gap
+    return body + 2 * pad_y
 
 
-def fitted_flex_width(
-    fixed: Sequence[int], *, outer: int, zoom: float = 1.0
-) -> int:
-    """Flex-cell width so a row fills a well of scaled ``outer`` width.
+def fitted_flex_width(fixed: Sequence[int], outer: int, zoom: float) -> int:
+    """Flex width that fills a well's padded interior after sizes snap.
 
-    ``fixed`` are already scaled. One gap is counted per fixed cell, and both
-    sides of the well padding are subtracted, using the same pixel snap as
-    the body theme.
+    Scaling each cell and the padding on its own can make the row wider than
+    the well. The flex cell gives that pixel back.
     """
+    pad_x = int(snap_style(FRAME_PADDING[0] * float(zoom), FRAME_PADDING[0]))
     gap = int(snap_style(ITEM_SPACING[0] * float(zoom), ITEM_SPACING[0]))
-    pad = int(snap_style(FRAME_PADDING[0] * float(zoom), FRAME_PADDING[0]))
-    inner = max(0, int(outer) - 2 * pad)
-    return max(0, inner - sum(int(w) for w in fixed) - gap * len(fixed))
+    available = scaled_size(outer, zoom) - 2 * pad_x
+    used = sum(scaled_size(int(w), zoom) for w in fixed) + gap * len(fixed)
+    return max(0, available - used)
 
 
 def is_flex(tag: Any) -> bool:
@@ -130,7 +146,11 @@ class LayoutScope:
 
     def __init__(self) -> None:
         self._items: list[tuple[str, float, Optional[float]]] = []
-        self._lamps: list[tuple[str, float]] = []
+        self._lamps: list[tuple[str, float, float, float]] = []
+        # tag, outer width, rows, row height — refit after zoom snapping.
+        self._wells: list[tuple[str, int, int, int]] = []
+        # flex tag, fixed cell widths, well tag.
+        self._flex_rows: list[tuple[str, tuple[int, ...], str]] = []
 
     def __enter__(self) -> "LayoutScope":
         _ACTIVE.append(self)
@@ -161,7 +181,11 @@ class LayoutScope:
         return list(self._items)
 
     def apply_zoom(self, zoom: float) -> None:
-        """Scale every recorded size, lamp dot, and the shared body theme."""
+        """Scale every recorded size, lamp dot, and the shared body theme.
+
+        Wells are then fitted again: independent rounding of padding, row
+        height, and cell widths would otherwise open a scrollbar.
+        """
         import dearpygui.dearpygui as dpg
 
         for tag, base_w, base_h in self._items:
@@ -169,19 +193,35 @@ class LayoutScope:
                 continue
             kwargs: dict[str, int] = {"width": scaled_size(base_w, zoom)}
             if base_h is not None:
-                kwargs["height"] = scaled_size(base_h, zoom)
+                kwargs["height"] = _box_height(base_h, zoom)
             dpg.configure_item(tag, **kwargs)
         for dot, radius, width, height in self._lamps:
             if dpg.does_item_exist(dot):
+                box_h = _box_height(height, zoom)
                 dpg.configure_item(
                     dot,
-                    center=(
-                        scaled_size(width, zoom) / 2.0,
-                        scaled_size(height, zoom) / 2.0,
-                    ),
+                    center=(scaled_size(width, zoom) / 2.0, box_h / 2.0),
                     radius=max(1.0, radius * zoom),
                 )
+        wells = {tag: (outer, rows, row_h) for tag, outer, rows, row_h in self._wells}
+        for tag, _outer, rows, row_h in self._wells:
+            if dpg.does_item_exist(tag):
+                dpg.configure_item(tag, height=fitted_well_height(rows, zoom, row_h))
+        for flex_tag, fixed, well_tag in self._flex_rows:
+            info = wells.get(well_tag)
+            if info is None or not dpg.does_item_exist(flex_tag):
+                continue
+            dpg.configure_item(
+                flex_tag, width=fitted_flex_width(fixed, info[0], zoom)
+            )
         apply_theme_zoom(zoom)
+
+
+def _box_height(base_h: float, zoom: float) -> int:
+    """Pixel height for a recorded widget. ``ROW_H`` tracks text controls."""
+    if int(base_h) == ROW_H:
+        return fitted_row_height(zoom, ROW_H)
+    return scaled_size(base_h, zoom)
 
 
 def _scope(scope: Optional[LayoutScope]) -> Optional[LayoutScope]:
@@ -417,10 +457,14 @@ def list_well(
     """Bordered scroll list sized to ``rows`` rows. Add list_row items into it."""
     import dearpygui.dearpygui as dpg
 
+    rows = max(1, int(rows))
     height = well_height(rows, row_h)
     dpg.add_child_window(parent=parent, tag=tag, width=width, height=height, border=True)
     _WELL_INNER[str(tag)] = well_inner_width(width)
     _record(scope, tag, width, height)
+    active = _scope(scope)
+    if active is not None:
+        active._wells.append((str(tag), int(width), rows, int(row_h)))
     return tag
 
 
@@ -440,18 +484,26 @@ def list_row(
     ``kind`` is one of button / input / int / combo / lamp. At most one cell
     may use ``FLEX`` as its width; it gets :func:`fit_width` of the others
     within ``total``. Inside a :func:`list_well`, the default total is that
-    well's inner width so the row does not scroll sideways.
+    well's inner width so the row does not scroll sideways. ``apply_zoom``
+    refits that flex cell after pixel snapping.
     """
     import dearpygui.dearpygui as dpg
 
+    well_tag: Optional[str] = None
     if total is None:
-        total = _WELL_INNER.get(str(parent), W_XL)
+        parent_key = str(parent)
+        if parent_key in _WELL_INNER:
+            total = _WELL_INNER[parent_key]
+            well_tag = parent_key
+        else:
+            total = W_XL
     specs = [_cell(c) for c in cells]
     flex = [s for s in specs if s[1] == FLEX]
     if len(flex) > 1:
         raise ValueError("list_row allows exactly one flex cell")
     fixed = [int(s[1]) for s in specs if s[1] != FLEX]
     flex_w = fit_width(*fixed, total=total)
+    flex_tag = str(flex[0][2]) if flex else None
 
     with dpg.group(parent=parent, tag=tag, horizontal=True):
         for kind, width, cell_tag, opts in specs:
@@ -459,6 +511,10 @@ def list_row(
             if width == FLEX:
                 _FLEX_TAGS.add(str(cell_tag))
             _build_cell(tag, kind, w, cell_tag, dict(opts), scope)
+    if well_tag is not None and flex_tag is not None:
+        active = _scope(scope)
+        if active is not None:
+            active._flex_rows.append((flex_tag, tuple(fixed), well_tag))
     return tag
 
 
