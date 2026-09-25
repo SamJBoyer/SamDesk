@@ -98,7 +98,7 @@ class DisplayEngine:
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
         self._pointer: Optional[list[float]] = None
-        self.cables = CableGraph()
+        self.cables = CableGraph(graph_path=lambda: self.model.path)
         self._last_tick = time.perf_counter()
         # Last editor-grid pose per hosted node, used to detect an in-progress drag.
         self._last_node_display: dict[str, tuple[float, float]] = {}

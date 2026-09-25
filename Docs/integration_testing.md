@@ -102,7 +102,7 @@ WORK hashes keep extra keys. Tests assert the contract names are present — see
 [`tests/test_wire_contract.py`](../tests/test_wire_contract.py).
 
 `WORK` contract names: `order_id`, `repo_url`, `issue`, `title`, `model`,
-`instructions`, `graphtype`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
+`instructions`, `graphtype`, `graph`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
 CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
 and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
 
