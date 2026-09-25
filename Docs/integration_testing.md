@@ -176,7 +176,8 @@ with as many of `(sender, app_data, user_data)` as their signature accepts.
 
 **`FakeGh`** — monkeypatches `github_request` on `megadesk_contracts.human_gate`
 for the human gates and PRManager. It answers GitHub REST: repo GET, label
-list/create, `GET /issues?labels=…`, issue label add/remove, and `GET /pulls`.
+list/create, `GET /issues?labels=…`, issue label add/remove, issue comments,
+pull-request body updates, and `GET /pulls`.
 Issue lists are filtered by label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
 `add_merge_success` / `add_merge_fail` register open PRs GitHub marks
 mergeable or conflicting.
@@ -204,7 +205,7 @@ the Canvas container is up.
 
 | # | Scenario | Catches |
 |---|---|---|
-| T1 | Cable WORK to CloudFactory. Click a ticket row. Assert a `WORK:<order_id>` hash carries the contract (`repo_url`, `issue`, `title`, `model`, `instructions`, `graphtype`, `sink_id`). | Unrouted dispatch / field drops |
+| T1 | Cable WORK to CloudFactory. Click a ticket row. Assert a `WORK:<order_id>` hash carries the contract (`repo_url`, `issue`, `title`, `model`, `instructions`, `graphtype`, `sink_id`). The click does not relabel the issue. | Unrouted dispatch / field drops; a click claiming the ticket before the factory accepts it |
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
 | T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
@@ -212,9 +213,9 @@ the Canvas container is up.
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
 | T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
 | T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
-| T7 | Click dismiss. Row gone, GitHub PR still open | Local hide vs GUI teardown |
+| T7 | Click dismiss. Row gone, GitHub PR still open, no issue closed | Local hide vs GUI teardown |
 | T7b | Dismiss, then `mergeable` null, then mergeable again. Row stays gone | A recalculation clearing dismiss |
-| T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
+| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch || T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
 | T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
 | T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
 

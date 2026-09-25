@@ -9,7 +9,10 @@ a hash per live Cursor agent, and a finished stream for failure / cancel.
     agent_id is empty when no agent exists: startup_error, or cancelled before launch
 
 (HASH) CLOUDRUN:<agent_id>
-  - order_id, repo_url, title, status, pr_url, run_id
+  - order_id, repo_url, title, status, pr_url, run_id, issue, repo
+  ``issue`` is the GitHub issue number (empty when the order is not a ticket).
+  ``repo`` is ``owner/name`` so a later pass can update that ticket without
+  parsing the clone URL again.
 
 A cloud agent clones the repo onto Cursor's own VM and pushes a branch, so
 ``repo_url`` is the whole input and a pull request is the whole output.
@@ -150,6 +153,8 @@ def cloudrun_fields(
     status: str,
     pr_url: str = "",
     run_id: str = "",
+    issue: str = "",
+    repo: str = "",
 ) -> dict[str, str]:
     fields = {
         "order_id": stripped(order_id),
@@ -158,6 +163,8 @@ def cloudrun_fields(
         "status": one_of("CLOUDRUN", "status", stripped(status), RUN_STATUSES),
         "pr_url": stripped(pr_url),
         "run_id": stripped(run_id),
+        "issue": stripped(issue).lstrip("#"),
+        "repo": stripped(repo),
     }
     require("CLOUDRUN", fields, ("order_id", "repo_url", "title"))
     return fields
@@ -171,6 +178,10 @@ def parse_cloudrun(fields: Mapping[str, Any]) -> dict[str, str]:
         "status": stripped(fields.get("status")),
         "pr_url": stripped(fields.get("pr_url")),
         "run_id": stripped(fields.get("run_id")),
+        # Missing on hashes written before issue tracking. Empty, not an error,
+        # so a restarted manager can still follow those runs.
+        "issue": stripped(fields.get("issue")).lstrip("#"),
+        "repo": stripped(fields.get("repo")),
     }
     require("CLOUDRUN", parsed, ("order_id", "repo_url", "title", "status"))
     one_of("CLOUDRUN", "status", parsed["status"], RUN_STATUSES)
