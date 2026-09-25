@@ -90,11 +90,9 @@ def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     driver.set("label_combo", "docs")
     driver.fire("label_combo", app_data="docs")
     assert driver.get("label_combo") == "docs"
-    # Changing the label asks for a fetch; the frame pump drains that status.
-    harness.wait_until(
-        lambda: driver.get("status_text") != "Idle",
-        message="WorkDispatcher status to leave Idle",
-    )
+    # A label change remembers the target. It does not fetch.
+    harness.pump(2)
+    assert driver.get("status_text") == "Idle"
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
