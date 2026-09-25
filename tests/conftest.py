@@ -92,7 +92,16 @@ CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
     {"agent_id", "order_id", "status", "pr_url"}
 )
 CLOUDRUN_CANONICAL_FIELDS = frozenset(
-    {"order_id", "repo_url", "title", "status", "pr_url", "run_id"}
+    {
+        "order_id",
+        "repo_url",
+        "title",
+        "status",
+        "pr_url",
+        "run_id",
+        "issue",
+        "repo",
+    }
 )
 
 TEST_SINK_ID = "test-factory"
@@ -187,7 +196,9 @@ def harness(
     from megadesk_contracts import frame_pump
     from megadesk_contracts.testing import CanvasHarness
 
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(tmp_path / "Graphs"))
+    graphs_root = tmp_path / "Graphs"
+    graphs_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",

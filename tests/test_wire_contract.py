@@ -55,7 +55,20 @@ def test_cloudrun_writer_emits_only_canonical_fields() -> None:
         run_id="run_001",
     )
     assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS)
+    assert fields["issue"] == ""
+    assert fields["repo"] == ""
     assert all(isinstance(v, str) for v in fields.values())
+    traced = cloud.cloudrun_fields(
+        order_id="order-1",
+        repo_url="https://github.com/acme/widgets",
+        title="add-widget-tests",
+        status=cloud.STATUS_RUNNING,
+        issue="#41",
+        repo="acme/widgets",
+    )
+    assert traced["issue"] == "41"
+    assert traced["repo"] == "acme/widgets"
+    assert cloud.parse_cloudrun(traced)["issue"] == "41"
 
 
 def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
@@ -69,6 +82,19 @@ def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
     )
     assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS) | {"machine"}
     assert fields["machine"] == "devbox"
+    assert fields["issue"] == ""
+    traced = remote.remoterun_fields(
+        order_id="order-1",
+        repo_url="https://github.com/acme/widgets",
+        title="add-widget-tests",
+        status=remote.STATUS_RUNNING,
+        machine="devbox",
+        issue="41",
+        repo="acme/widgets",
+    )
+    assert traced["issue"] == "41"
+    assert traced["repo"] == "acme/widgets"
+    assert remote.parse_remoterun(traced)["issue"] == "41"
     assert remote.cloudrun_key("bc-1") == "REMOTERUN:bc-1"
     assert remote.parse_remoterun(fields)["machine"] == "devbox"
     assert remote.cloudfinished_fields is cloud.cloudfinished_fields
@@ -175,6 +201,20 @@ def test_cloudfinished_requires_agent_id_except_startup_or_cancel() -> None:
         order_id="order-1", status=cloud.STATUS_CANCELLED
     )
     assert cancelled["agent_id"] == ""
+
+
+def test_cloudrun_parse_tolerates_a_hash_from_before_issue_tracking() -> None:
+    fields = cloud.cloudrun_fields(
+        order_id="order-1",
+        repo_url="https://github.com/acme/widgets",
+        title="add-widget-tests",
+        status=cloud.STATUS_RUNNING,
+    )
+    fields.pop("issue")
+    fields.pop("repo")
+    parsed = cloud.parse_cloudrun(fields)
+    assert parsed["issue"] == ""
+    assert parsed["repo"] == ""
 
 
 def test_cloudrun_rejects_a_status_outside_the_shared_vocabulary() -> None:

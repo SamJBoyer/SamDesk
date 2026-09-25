@@ -9,6 +9,8 @@ def test_be_nodes_declare_their_launch_endpoints() -> None:
     from cloud_factory_node import get_fe_spec as cloud_fe
 
     assert cloud_fe().backends == ("cloud_factory",)
+    assert cloud_fe().parameters == ("MAX_DEPTH",)
+    assert cloud_fe().read_parameters is not None
     assert cloud_be().name == "cloud_factory"
     assert cloud_fe().kind == KIND_MACHINE
 
