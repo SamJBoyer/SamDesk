@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    coerce_parameters,
     frame_pump,
     layout,
     redis_connect,
@@ -50,16 +51,25 @@ LAMP_PULSE_SEC = 1.1
 # Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
 DEFAULT_SLOTS = 2
+# Graph parameter; declared in parameters.yaml. The queue grows up to this
+# many rows, then scrolls. Default matches the two-slot board.
+PARAM_MAX_DEPTH = "MAX_DEPTH"
+DEFAULT_DEPTH = DEFAULT_SLOTS
+MAX_DEPTH_LIMIT = 20
 # Two equal wells, the gap between them, and the node's own padding.
 COL_W = layout.W_M
-DEFAULT_WIDTH = COL_W * 2 + layout.ITEM_SPACING[0] + 2 * layout.NODE_PADDING[0]
-DEFAULT_HEIGHT = (
+BOARD_W = COL_W * 2 + layout.ITEM_SPACING[0]
+DEFAULT_WIDTH = BOARD_W + 2 * layout.NODE_PADDING[0]
+# Column stack only. CloudRemote adds its machine row on top of this.
+BOARD_HEIGHT = (
     layout.ROW_H
     + layout.well_height(DEFAULT_SLOTS)
     + layout.ROW_H
     + 2 * layout.ITEM_SPACING[1]
     + 2 * layout.NODE_PADDING[1]
 )
+# Depth row sits above the columns.
+DEFAULT_HEIGHT = BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
 COLOR_OK = STATUS_LIVE
 COLOR_ERR = STATUS_WARN
@@ -73,6 +83,14 @@ LAMP_STARTING = "starting"
 LAMP_OK = False
 
 _LIVE: dict[str, "CloudFactoryFE"] = {}
+
+
+def _clamp_depth(value: object) -> int:
+    try:
+        depth = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_DEPTH
+    return max(1, min(MAX_DEPTH_LIMIT, depth))
 
 
 def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
@@ -125,7 +143,7 @@ class LiveRow:
 class CloudFactoryFE:
     """Two-column factory board: queued work, running agents, abort."""
 
-    def __init__(self) -> None:
+    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
         self._content_parent = ""
@@ -137,6 +155,11 @@ class CloudFactoryFE:
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
         self._live: list[LiveRow] = []
+        # CloudRemote builds this board with no parameters and keeps the
+        # fixed two-slot wells. A mapping, even an empty one, opts into depth.
+        self._depth_enabled = parameters is not None
+        values = coerce_parameters(parameters)
+        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH) or DEFAULT_DEPTH)
         self._selected_queue = ""
         self._selected_live = ""
         self._col_w = COL_W
@@ -266,6 +289,7 @@ class CloudFactoryFE:
             if siblings and siblings[0] != pin:
                 dpg.move_item(pin, parent=tag_prefix, before=siblings[0])
         dpg.set_item_user_data(parent, self._attach())
+        self._apply_depth()
         self._poll(force=True)
         if not self._frame_registered:
             frame_pump.register(self._on_frame)
@@ -282,7 +306,35 @@ class CloudFactoryFE:
         return 0
 
     def _build_top(self) -> None:
-        return
+        if not self._depth_enabled:
+            return
+        parent = self._tag("board")
+        if not dpg.does_item_exist(parent):
+            parent = self._content_parent
+        layout.list_row(
+            parent,
+            self._tag("depth_row"),
+            [
+                (
+                    "int",
+                    layout.FLEX,
+                    self._tag("max_depth"),
+                    {
+                        "default_value": self._max_depth,
+                        "min_value": 1,
+                        "max_value": MAX_DEPTH_LIMIT,
+                        "min_clamped": True,
+                        "max_clamped": True,
+                        "callback": self._on_depth_changed,
+                        "tooltip": "rows the queue shows before it scrolls",
+                    },
+                ),
+            ],
+            total=BOARD_W,
+            scope=self._layout,
+        )
+        if dpg.does_item_exist(self._tag("depth_row")):
+            dpg.bind_item_theme(self._tag("depth_row"), layout.node_body_theme())
 
     def _build_node_lamp(self) -> None:
         layout.lamp(
@@ -420,6 +472,7 @@ class CloudFactoryFE:
         self._layout.apply_zoom(self._zoom)
         self._apply_style_zoom()
         self._apply_sizes()
+        self._apply_depth()
         self._sync_empty("queue", bool(self._orders))
         self._sync_empty("live", bool(self._live))
         self._paint_tickets()
@@ -517,6 +570,51 @@ class CloudFactoryFE:
             return False
         self._poll(force=True)
         return True
+
+    def _shown_slots(self) -> int:
+        """Rows both wells show. The queue grows up to MAX_DEPTH, then scrolls.
+
+        The running column uses the same height so the abort buttons stay
+        aligned. Fewer rows than the two-slot board do not shrink it, unless
+        MAX_DEPTH itself is set lower.
+        """
+        if not self._depth_enabled:
+            return DEFAULT_SLOTS
+        occupied = max(len(self._orders), len(self._live))
+        floor = 1 if self._max_depth < DEFAULT_SLOTS else DEFAULT_SLOTS
+        return min(self._max_depth, max(floor, occupied))
+
+    def _apply_depth(self) -> None:
+        if not self._depth_enabled:
+            return
+        slots = self._shown_slots()
+        # list_well recorded two rows. A later apply_zoom fits that count
+        # unless the scope is told how many rows are showing now.
+        self._remember_well_rows(slots)
+        height = layout.fitted_well_height(slots, self._zoom)
+        for suffix in ("queue_list", "live_list"):
+            tag = self._tag(suffix)
+            if dpg.does_item_exist(tag):
+                dpg.configure_item(tag, height=height)
+
+    def _remember_well_rows(self, slots: int) -> None:
+        targets = {self._tag("queue_list"), self._tag("live_list")}
+        self._layout._wells = [
+            (tag, outer, slots if tag in targets else rows, row_h)
+            for tag, outer, rows, row_h in self._layout._wells
+        ]
+
+    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
+        _ = user_data
+        depth = _clamp_depth(
+            app_data if app_data is not None else dpg.get_value(sender)
+        )
+        self._max_depth = depth
+        if dpg.does_item_exist(sender):
+            dpg.set_value(sender, depth)
+        self._apply_depth()
+        self._sync_empty("queue", bool(self._orders))
+        self._sync_empty("live", bool(self._live))
 
     def _on_remove_queued(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
@@ -774,6 +872,7 @@ class CloudFactoryFE:
             )
 
     def _refresh_widgets(self) -> None:
+        self._apply_depth()
         self._sync_column(
             "queue",
             [row.order_id for row in self._orders],
@@ -817,7 +916,7 @@ class CloudFactoryFE:
         pad_y = int(snap_style(layout.FRAME_PADDING[1] * self._zoom, layout.FRAME_PADDING[1]))
         return (
             max(1, scaled_size(COL_W, self._zoom) - 2 * pad_x),
-            max(1, layout.fitted_well_height(DEFAULT_SLOTS, self._zoom) - 2 * pad_y),
+            max(1, layout.fitted_well_height(self._shown_slots(), self._zoom) - 2 * pad_y),
         )
 
     def _sync_empty(self, kind: str, occupied: bool) -> None:
@@ -928,7 +1027,10 @@ class CloudFactoryFE:
         )
         dpg.bind_item_theme(title_tag, self._tag("row_theme"))
         if self._zoom != 1.0:
+            # Scales the new row. That same pass fits every recorded well,
+            # so the depth height has to be put back afterwards.
             self._layout.apply_zoom(self._zoom)
+            self._apply_depth()
         self._label_ticket(kind, key, title)
         _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
         _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
@@ -1001,11 +1103,34 @@ def build_ui(
     tag_prefix: str,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
+    parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Module-level builder for FeSpec / MegaDesk canvas hosting."""
-    CloudFactoryFE().build_ui(
+    CloudFactoryFE({} if parameters is None else parameters).build_ui(
         parent, tag_prefix=tag_prefix, width=width, height=height
     )
+
+
+def bind_build(parameters: Optional[Mapping[str, str]] = None):
+    """FeSpec ``build`` closed over the parameters a graph saved for this member.
+
+    Defined here so the wrapper's module is this app, which is where
+    ``preview_fixtures`` lives.
+    """
+    values = {} if parameters is None else parameters
+
+    def build(parent: str, **kwargs: object) -> None:
+        build_ui(parent, parameters=values, **kwargs)
+
+    return build
+
+
+def read_parameters(tag_prefix: str) -> dict[str, str]:
+    """Current MAX_DEPTH of the instance hosted under ``tag_prefix``."""
+    depth_tag = f"{tag_prefix}::max_depth"
+    if not dpg.does_item_exist(depth_tag):
+        return {}
+    return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
 
 
 def preview_fixtures(state: str):
