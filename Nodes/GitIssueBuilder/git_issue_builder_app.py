@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
+from megadesk_contracts import clear_fe_error, layout, log_fe_error
 from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
 from megadesk_contracts.human_gate import (
     github_request,
@@ -488,9 +488,11 @@ class IssueBuilder:
         url = (connected_git_url(self._root_tag) or "").strip()
         self._pending = request
         if not url:
+            log_fe_error("git_issue_builder", "unplugged")
             self._show(_error_text(request, "unplugged"))
             return
         if not resolve_github_token():
+            log_fe_error("git_issue_builder", _TOKEN_MISSING)
             self._show(_error_text(request, _TOKEN_MISSING))
             return
         self._busy = True
@@ -516,11 +518,13 @@ class IssueBuilder:
             if self._stop.is_set():
                 return
             note = str(exc) or "failed"
+            log_fe_error("git_issue_builder", note, exc)
             self._ui_queue.put(("error", request, note))
             return
-        except Exception:
+        except Exception as exc:
             if self._stop.is_set():
                 return
+            log_fe_error("git_issue_builder", "model", exc)
             self._ui_queue.put(("error", request, "model"))
             return
         if self._stop.is_set():
@@ -537,6 +541,7 @@ class IssueBuilder:
                 return
             self._busy = False
             if item[0] == "filed":
+                clear_fe_error("git_issue_builder")
                 filed = item[1]
                 self._pending = ""
                 self._show(_filed_text(filed))

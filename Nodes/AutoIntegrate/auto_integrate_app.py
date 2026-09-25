@@ -22,8 +22,10 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    clear_fe_error,
     coerce_parameters,
     layout,
+    log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
@@ -371,6 +373,7 @@ class AutoIntegrate:
 
         parsed = parse_github_repo(url)
         if not parsed:
+            log_fe_error("auto_integrate", "Unsupported repo URL")
             self._ui_queue.put(("conn", False))
             self._ui_queue.put(
                 (
@@ -385,11 +388,13 @@ class AutoIntegrate:
         owner, repo = parsed
         ok, rows, err, unscored = self._fetch_rows(owner, repo)
         if not ok:
+            log_fe_error("auto_integrate", err or "GitHub unreachable")
             self._ui_queue.put(("conn", False))
             self._ui_queue.put(
                 ("status", "GitHub unreachable", COLOR_CONFLICT, err or "Connection failed")
             )
             return
+        clear_fe_error("auto_integrate")
         self._ui_queue.put(("conn", True))
         self._ui_queue.put(("sync", rows, unscored))
 
@@ -651,6 +656,7 @@ class AutoIntegrate:
 
         branch = row.branch
         if not branch:
+            log_fe_error("auto_integrate", f"No PR branch on #{issue_id}")
             self._set_status(f"No PR branch on #{issue_id}", COLOR_CONFLICT)
             return
         base = row.base or DEFAULT_STARTING_REF
@@ -659,6 +665,7 @@ class AutoIntegrate:
             url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
+            log_fe_error("auto_integrate", "Unsupported repo URL")
             self._set_status("Unsupported repo URL", COLOR_CONFLICT, "GitHub https or SSH URL required")
             return
         owner, repo = parsed
@@ -691,6 +698,7 @@ class AutoIntegrate:
         if self._redis is None:
             self._connect_redis()
         if self._redis is None:
+            log_fe_error("auto_integrate", "Redis unavailable")
             self._set_status("Redis unavailable", COLOR_CONFLICT, "could not dispatch")
             return
 
@@ -699,12 +707,15 @@ class AutoIntegrate:
                 self._redis, self._root_tag, contract
             )
         except WorkUnrouted:
+            log_fe_error("auto_integrate", "no WORK sink")
             self._set_status("no WORK sink", COLOR_CONFLICT, "cable WORK out to a factory")
             return
         except ValueError as exc:
+            log_fe_error("auto_integrate", f"Cannot dispatch #{issue_id}: {exc}", exc)
             self._set_status(f"Cannot dispatch #{issue_id}", COLOR_CONFLICT, str(exc))
             return
         except redis.RedisError as exc:
+            log_fe_error("auto_integrate", f"Redis publish failed: {exc}", exc)
             self._set_status("Redis publish failed", COLOR_CONFLICT, str(exc))
             self._redis = None
             return

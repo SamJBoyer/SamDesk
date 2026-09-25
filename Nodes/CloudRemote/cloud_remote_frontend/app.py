@@ -149,18 +149,20 @@ class CloudRemoteFE(CloudFactoryFE):
         assert client is not None
         try:
             client.hset(remote_wire.cloudtarget_key(sink), mapping={"machine": name})
-        except RedisError:
+        except RedisError as exc:
             self._redis = None
             self._link_down = True
+            self._report_error(f"Redis write failed: {exc}", exc)
 
     def _sync_machines(self) -> None:
         if self._redis is None:
             return
         try:
             raw = self._redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
-        except RedisError:
+        except RedisError as exc:
             self._redis = None
             self._link_down = True
+            self._report_error(f"Redis read failed: {exc}", exc)
             return
         names = remote_wire.parse_machine_names(raw)
         if names == self._machines:
