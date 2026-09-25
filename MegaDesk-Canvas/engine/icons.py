@@ -120,6 +120,51 @@ def _edge(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]
     return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
 
 
+def _channel(value: int) -> float:
+    u = value / 255.0
+    if u <= 0.04045:
+        return u / 12.92
+    return ((u + 0.055) / 1.055) ** 2.4
+
+
+def _contrast(a: _Color, b: _Color) -> float:
+    la = 0.2126 * _channel(a[0]) + 0.7152 * _channel(a[1]) + 0.0722 * _channel(a[2])
+    lb = 0.2126 * _channel(b[0]) + 0.7152 * _channel(b[1]) + 0.0722 * _channel(b[2])
+    hi, lo = (la, lb) if la >= lb else (lb, la)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _mix(color: _Color, t: float) -> _Color:
+    return (
+        int(color[0] + (PAPER[0] - color[0]) * t),
+        int(color[1] + (PAPER[1] - color[1]) * t),
+        int(color[2] + (PAPER[2] - color[2]) * t),
+        255,
+    )
+
+
+def _on_ink(color: _Color, minimum: float = 3.0) -> _Color:
+    """Lighten a costume color until it reads on the ink tile.
+
+    Git, Agent, and Squad hover colors sit under 3:1 on ``NODE_BG``, so commit
+    dots and heads disappear into the tile. Marks drawn on ``PAPER`` keep the
+    original color when it already clears the floor.
+    """
+    if _contrast(color, NODE_BG) >= minimum:
+        return color
+    lo, hi = 0.0, 1.0
+    for _ in range(16):
+        mid = (lo + hi) / 2
+        if _contrast(_mix(color, mid), NODE_BG) >= minimum:
+            hi = mid
+        else:
+            lo = mid
+    mixed = _mix(color, hi)
+    if _contrast(mixed, NODE_BG) < minimum:
+        mixed = _mix(color, min(1.0, hi + 0.05))
+    return mixed
+
+
 def _inside_round(x: int, y: int, left: int, top: int, right: int, bottom: int, radius: int) -> bool:
     if x < left or x > right or y < top or y > bottom:
         return False
@@ -135,7 +180,9 @@ def _inside_round(x: int, y: int, left: int, top: int, right: int, bottom: int, 
 
 
 def _cloud(icon: _Icon, cx: float, cy: float, color: _Color, scale: float = 1.0) -> None:
-    icon.disc(cx - 6 * scale, cy + 1 * scale, 5.2 * scale, color)
+    # Left puff bottom matches the flat base (cy + 6*scale). A larger radius
+    # leaves a one-pixel drip under the cloud.
+    icon.disc(cx - 6 * scale, cy + 1 * scale, 5 * scale, color)
     icon.disc(cx + 6 * scale, cy + 1 * scale, 4.6 * scale, color)
     icon.disc(cx, cy - 3 * scale, 6.2 * scale, color)
     icon.fill_rect(int(cx - 8 * scale), int(cy + 1 * scale), int(cx + 9 * scale), int(cy + 6 * scale), color)
@@ -164,10 +211,10 @@ def _pulse(icon: _Icon, _mark: _Color, accent: _Color, _name: str) -> None:
 
 
 def _cloud_factory(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    _cloud(icon, 24, 14, mark, 1.05)
-    for x in (13, 21, 29):
-        icon.fill_rect(x, 29, x + 6, 38, accent)
-        icon.fill_rect(x + 2, 26, x + 4, 29, mark)
+    _cloud(icon, 24, 17, mark, 1.0)
+    for x in (14, 21, 28):
+        icon.fill_rect(x, 26, x + 6, 38, accent)
+        icon.fill_rect(x + 2, 22, x + 4, 27, mark)
 
 
 def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
@@ -183,8 +230,10 @@ def _agent(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
 
 
 def _squad(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    for x in (12, 24, 36):
-        _bust(icon, x, 16, mark, accent, 0.85)
+    # scale 0.85 at x = 12, 24, 36 made the shoulder discs touch, so three
+    # people rendered as one body.
+    for x in (13, 24, 35):
+        _bust(icon, x, 20, mark, accent, 0.62)
 
 
 def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
@@ -322,7 +371,7 @@ def render_node_icon(name: str, size: int = ICON_PX) -> list[float]:
     gets a two-letter monogram in that node's costume color.
     """
     icon = _Icon(size)
-    accent = costume_for(name or "").hover_color
+    accent = _on_ink(costume_for(name or "").hover_color)
     icon.round_rect(1, 8, accent)
     icon.round_rect(3, 6, NODE_BG)
     _MARKS.get(name, _monogram)(icon, PAPER, accent, name)
@@ -346,6 +395,11 @@ def _install_texture(tag: str, data: list[float], *, width: int, height: int) ->
     _ensure_registry()
     if dpg.does_item_exist(tag):
         dpg.delete_item(tag)
+    # A file load and a generated mark share this tag. Drop every cache entry
+    # that still names it, or the next lookup returns the pixels just replaced.
+    for key, value in list(_CACHE.items()):
+        if value == tag:
+            del _CACHE[key]
     dpg.add_static_texture(width, height, data, tag=tag, parent=_REGISTRY_TAG)
     return tag
 
@@ -373,7 +427,7 @@ def get_icon_texture_for_path(
     name: str | None = None,
 ) -> int | str:
     """Return a texture for an image path, or a generated mark for ``name``."""
-    node = (name or "").strip() or tag_suffix
+    node = (name or "").strip() or tag_suffix.rsplit(":", 1)[-1]
     if path:
         dpg = _dpg()
         existing = _CACHE.get(path)

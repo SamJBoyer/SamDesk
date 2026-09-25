@@ -32,6 +32,7 @@ class Issue:
     body: str = ""
     labels: tuple[str, ...] = (LABEL_AGENT_READY,)
     state: str = "open"
+    state_reason: str = ""
 
 
 @dataclass
@@ -46,6 +47,7 @@ class PullRequest:
     state: str = "open"
     sha: str = ""
     mergeable: Optional[bool] = None
+    body: str = ""
 
 
 class FakeGh:
@@ -79,6 +81,7 @@ class FakeGh:
         self.close_error = close_error
         self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
+        self.comments: dict[int, list[str]] = {}
 
     def add_issue(
         self,
@@ -147,6 +150,7 @@ class FakeGh:
         title: str = "",
         state: str = "open",
         mergeable: Optional[bool] = None,
+        body: str = "",
     ) -> PullRequest:
         n = int(number)
         pr = PullRequest(
@@ -158,6 +162,7 @@ class FakeGh:
             state=state,
             sha=f"sha-{n}",
             mergeable=mergeable,
+            body=body,
         )
         self.pull_requests = [p for p in self.pull_requests if p.number != pr.number]
         self.pull_requests.append(pr)
@@ -261,7 +266,7 @@ class FakeGh:
         if rest == ["pulls"]:
             return self._list_pulls(query)
         if len(rest) == 2 and rest[0] == "pulls":
-            return self._view_pull(rest[1])
+            return self._pull_item(method, rest[1], body)
         return (
             False,
             None,
@@ -301,7 +306,13 @@ class FakeGh:
             number = int(rest[1])
         except (IndexError, ValueError):
             return False, None, "FakeGh issue call needs a number"
-        if method == "PATCH":
+        if method == "GET" and rest[2:] == []:
+            return self._view_issue(number)
+        if method == "GET" and rest[2:] == ["comments"]:
+            return self._list_comments(number)
+        if method == "POST" and rest[2:] == ["comments"]:
+            return self._add_comment(number, body)
+        if method == "PATCH" and rest[2:] == []:
             if self.close_error and isinstance(body, dict) and body.get("state") == "closed":
                 return False, None, self.close_error
             for issue in self.issues:
@@ -309,6 +320,8 @@ class FakeGh:
                     continue
                 if isinstance(body, dict) and body.get("state"):
                     issue.state = str(body["state"])
+                if isinstance(body, dict) and body.get("state_reason"):
+                    issue.state_reason = str(body["state_reason"])
                 return True, {"number": number, "state": issue.state}, ""
             return False, None, f"Issue #{number} not found"
         if rest[2:] == ["labels"] and method == "POST":
@@ -360,11 +373,69 @@ class FakeGh:
                 "html_url": pr.url,
                 "head": {"ref": pr.head, "sha": self._pr_sha(pr)},
                 "base": {"ref": pr.base},
+                "body": pr.body,
             }
             for pr in self.pull_requests
             if pr.base == base and pr.state == state
         ]
         return True, payload, ""
+
+    def _view_issue(self, number: int) -> tuple[bool, Any, str]:
+        for issue in self.issues:
+            if issue.number == number:
+                return (
+                    True,
+                    {
+                        "number": number,
+                        "title": issue.title,
+                        "body": issue.body,
+                        "state": issue.state,
+                    },
+                    "",
+                )
+        for pr in self.pull_requests:
+            if pr.number == number:
+                return (
+                    True,
+                    {
+                        "number": number,
+                        "title": pr.title,
+                        "pull_request": {"html_url": pr.url},
+                    },
+                    "",
+                )
+        return False, None, f"Issue #{number} not found"
+
+    def _list_comments(self, number: int) -> tuple[bool, Any, str]:
+        if not any(issue.number == number for issue in self.issues):
+            return False, None, f"Issue #{number} not found"
+        return True, [{"body": text} for text in self.comments.get(number, [])], ""
+
+    def _add_comment(self, number: int, body: Any) -> tuple[bool, Any, str]:
+        if not any(issue.number == number for issue in self.issues):
+            return False, None, f"Issue #{number} not found"
+        text = ""
+        if isinstance(body, dict):
+            text = str(body.get("body") or "")
+        self.comments.setdefault(number, []).append(text)
+        return True, {"body": text}, ""
+
+    def _pull_item(self, method: str, raw_number: str, body: Any) -> tuple[bool, Any, str]:
+        try:
+            number = int(raw_number)
+        except ValueError:
+            return False, None, "FakeGh pr view needs a number"
+        if method == "GET":
+            return self._view_pull(raw_number)
+        if method == "PATCH":
+            for pr in self.pull_requests:
+                if pr.number != number:
+                    continue
+                if isinstance(body, dict) and "body" in body:
+                    pr.body = str(body.get("body") or "")
+                return True, {"number": number, "body": pr.body}, ""
+            return False, None, f"PR #{number} not found"
+        return False, None, f"FakeGh received an unexpected pull call: {method}"
 
     def _view_pull(self, raw_number: str) -> tuple[bool, Any, str]:
         try:
@@ -383,6 +454,7 @@ class FakeGh:
                         "head": {"ref": pr.head, "sha": self._pr_sha(pr)},
                         "base": {"ref": pr.base},
                         "title": pr.title,
+                        "body": pr.body,
                         "mergeable": pr.mergeable,
                     },
                     "",
