@@ -209,7 +209,8 @@ the Canvas container is up.
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
 | T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
-| T4 | Seed a mergeable PR, pump. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
+| T4 | Seed a mergeable PR, send one poll. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
+| T4p | Cable git and pump with no poll. The board stays Idle, then one poll lists the PR | PRManager fetching on its own |
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
 | T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
 | T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
