@@ -1,28 +1,31 @@
-"""Display engine: MegaDesk FE nodes hosted in a Dear PyGui node_editor."""
+"""Display engine: MegaDesk FE nodes hosted in a Dear PyGui node_editor.
+
+The canvas panel (``panels/canvas.py``) owns one of these as its board. The
+MegaDesk Engine owns the viewport, chrome, and frame; this class owns what is
+on the board: drop, delete, cables, zoom / pan, BE launch, and graph files.
+It reports to other panels over local pub/sub (``ENGINE:STATUS``,
+``CANVAS:SELECTED``, ``CANVAS:GRAPH``).
+"""
 
 from __future__ import annotations
 
 import logging
-import time
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 import dearpygui.dearpygui as dpg
 
-from megadesk_contracts import KIND_CLOUD, KIND_MACHINE, FeSpec
+from megadesk_contracts import hit_test, pubsub
 from megadesk_contracts.cables import bind_graph
-from megadesk_contracts.chrome import MUTED
 
 from engine.cables import CableGraph
-from engine.display import editor_host_height
-from engine.fonts import bind_font_tree, item_children, node_font_tag
+from engine.fonts import bind_font_tree, node_font_tag
 from engine.graph_model import (
     GraphModel,
     available_graphs,
     read_graph_document,
     remember_last_graph,
 )
-from engine.icons import ICON_PX, get_icon_texture_for_path
 from engine.megadesk_member import (
     NODE_EDITOR,
     MegaDeskMember,
@@ -30,11 +33,7 @@ from engine.megadesk_member import (
     hosted_node_tag,
     member_id_from_hosted_tag,
 )
-from engine.megadesk_registry import (
-    all_fe_specs,
-    palette_key,
-    parse_palette_key,
-)
+from engine.megadesk_registry import parse_palette_key
 from engine.theme import apply_theme_zoom
 from engine.zoom import (
     display_to_world,
@@ -48,76 +47,30 @@ from engine.zoom import (
 
 log = logging.getLogger("megadesk.canvas")
 
-GRAPH_WINDOW = "graph_window"
-SIDEBAR_TAG = "catalog_sidebar"
-CATALOG_BODY_TAG = "catalog_sidebar::body"
-CATALOG_TOGGLE_TAG = "catalog_sidebar::toggle"
-CANVAS_BODY_TAG = "canvas_body"
 EDITOR_HOST_TAG = "graph_editor_host"
 REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "MEGADESK_NODE"
-SUPERVISOR_PANEL_TAG = "supervisor_panel_window"
-SUPERVISOR_BODY_TAG = "supervisor_panel_window::body"
-SUPERVISOR_TOGGLE_TAG = "supervisor_panel_window::toggle"
-BOTTOM_BAR_TAG = "bottom_bar"
-GRAPH_SELECT_TAG = "graph_bar::select"
-# Dear ImGui's small combo popup shows at most four rows. The list is an ImGui
-# popup, so its height is CalcMaxPopupHeightFromItemCount on the global theme:
-# font_body 16, ItemSpacing.y 5, WindowPadding.y 8.
-_GRAPH_SELECT_ROWS = 4
-_GRAPH_SELECT_FONT = 16.0
-_GRAPH_SELECT_SPACING = 5.0
-_GRAPH_SELECT_PAD = 8.0
-
-CATALOG_WIDTH = 196
-SUPERVISOR_WIDTH = 300
-CATALOG_TOGGLE_LABEL = "catalog"
-SUPERVISOR_TOGGLE_LABEL = "supervisor"
-PANE_HEADER_HEIGHT = 22
-COLLAPSED_PANEL_WIDTH = 108
-_WINDOW_PAD = 24
-_PANE_GAP = 8
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 
 
 class DisplayEngine:
     def __init__(self, model: GraphModel) -> None:
         self.model = model
-        # Set by the graph bar so it can re-read the model after a load / save.
-        self.on_graph_changed: Optional[Callable[[], None]] = None
-        self.graph_bar = None
-        self.catalog_expanded = True
-        self.supervisor_expanded = True
-        self.supervisor_enabled = False
-        self.on_member_selected: Optional[Callable[[str, tuple[str, ...]], None]] = None
         self._selected_member_id: Optional[str] = None
         self.minimap = True
-        self.fill_display = False
-        self.display_size: Optional[tuple[int, int]] = None
-        self._display_check_at = 0.0
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
         self._pointer: Optional[list[float]] = None
         self.cables = CableGraph(graph_path=lambda: self.model.path)
-        self._last_tick = time.perf_counter()
+        # True while the pointer is over another panel, or a surface one hangs
+        # over the board. The canvas panel wires this to the engine.
+        self.pointer_elsewhere: Optional[Callable[[list[float]], bool]] = None
         # Last editor-grid pose per hosted node, used to detect an in-progress drag.
         self._last_node_display: dict[str, tuple[float, float]] = {}
 
-    def on_pointer_move(self, sender, app_data, user_data=None) -> None:
-        """Cache viewport pointer so wheel zoom can follow the live cursor."""
-        try:
-            mouse = dpg.get_mouse_pos(local=False)
-            if mouse is not None and len(mouse) >= 2:
-                self._pointer = [float(mouse[0]), float(mouse[1])]
-                return
-        except Exception:
-            pass
-        if app_data is None:
-            return
-        try:
-            self._pointer = [float(app_data[0]), float(app_data[1])]
-        except (TypeError, ValueError, IndexError):
-            pass
+    def track_pointer(self, pointer) -> None:
+        """Cache the viewport pointer so wheel zoom can follow the live cursor."""
+        self._pointer = [float(pointer[0]), float(pointer[1])]
 
     def _viewport_pointer(self) -> list[float]:
         if self._pointer is not None:
@@ -435,18 +388,18 @@ class DisplayEngine:
         if pending_delete:
             self._notify_graph_changed()
         self._sync_canvas_selection()
-        self.tick()
-        self.follow_display()
 
-    # --- graph file operations (driven by the graph bar) ---
+    # --- graph file operations (driven by the file explorer) ---
 
     def _notify_graph_changed(self) -> None:
-        if self.on_graph_changed is None:
-            return
-        try:
-            self.on_graph_changed()
-        except Exception:
-            log.exception("Graph bar refresh failed")
+        pubsub.publish(
+            pubsub.CANVAS_GRAPH,
+            {
+                "path": str(self.model.path),
+                "members": str(len(self.model.members)),
+                "connections": str(len(self.model.connections)),
+            },
+        )
 
     def graph_path(self) -> Path:
         return self.model.path
@@ -525,7 +478,7 @@ class DisplayEngine:
         self.model.connections = self.cables.export_connections()
 
     def _sync_canvas_selection(self) -> None:
-        """When the operator selects a hosted node, show that node's Supervisor log."""
+        """Publish ``CANVAS:SELECTED`` when a hosted node becomes the selection."""
         if not dpg.does_item_exist(NODE_EDITOR):
             return
         try:
@@ -541,11 +494,19 @@ class DisplayEngine:
         if member_id == self._selected_member_id:
             return
         self._selected_member_id = member_id
-        if member_id is None or self.on_member_selected is None:
-            return
+        if member_id is not None:
+            self._publish_selected(member_id)
+
+    def _publish_selected(self, member_id: str) -> None:
         member = self.model.members[member_id]
-        backends = tuple(member.spec.backends or ())
-        self.on_member_selected(member.name, backends)
+        pubsub.publish(
+            pubsub.CANVAS_SELECTED,
+            {
+                "member_id": member_id,
+                "name": member.name,
+                "backends": ",".join(str(ep) for ep in (member.spec.backends or ()) if ep),
+            },
+        )
 
     def _member_id_from_selection(self, raw) -> Optional[str]:
         """Map a node-editor selection to a hosted member.
@@ -563,189 +524,16 @@ class DisplayEngine:
         return None
 
     def notify_member_clicked(self, member_id: str) -> None:
-        """Show logs for a canvas member (same path as a node_editor selection)."""
+        """Select a board member by id: same ``CANVAS:SELECTED`` as a node_editor click."""
         if member_id not in self.model.members:
             return
         self._selected_member_id = member_id
-        if self.on_member_selected is None:
-            return
-        member = self.model.members[member_id]
-        self.on_member_selected(member.name, tuple(member.spec.backends or ()))
-
-    # --- Catalog / Supervisor chrome ---
-
-    def toggle_catalog(self) -> None:
-        self.catalog_expanded = not self.catalog_expanded
-        self.relayout_chrome()
-
-    def toggle_supervisor(self) -> None:
-        if not self.supervisor_enabled:
-            return
-        self.supervisor_expanded = not self.supervisor_expanded
-        self.relayout_chrome()
+        self._publish_selected(member_id)
 
     def toggle_minimap(self) -> None:
         self.minimap = not self.minimap
         if dpg.does_item_exist(NODE_EDITOR):
             dpg.configure_item(NODE_EDITOR, minimap=self.minimap)
-
-    def _configure_pane_toggle(self, tag: str, *, expanded: bool, label: str) -> None:
-        if not dpg.does_item_exist(tag):
-            return
-        dpg.configure_item(
-            tag,
-            label=label,
-            show=True,
-            width=-1,
-            height=-1 if not expanded else PANE_HEADER_HEIGHT,
-        )
-
-    def relayout_chrome(self) -> None:
-        """Size Catalog, editor, and Supervisor as one chrome row."""
-        vp_w = dpg.get_viewport_client_width() or 1280
-        vp_h = dpg.get_viewport_client_height() or 800
-        if dpg.does_item_exist(GRAPH_WINDOW):
-            dpg.set_item_width(GRAPH_WINDOW, vp_w)
-            dpg.set_item_height(GRAPH_WINDOW, vp_h)
-
-        cat_w = CATALOG_WIDTH if self.catalog_expanded else COLLAPSED_PANEL_WIDTH
-        sup_w = 0
-        if self.supervisor_enabled and dpg.does_item_exist(SUPERVISOR_PANEL_TAG):
-            sup_w = (
-                SUPERVISOR_WIDTH if self.supervisor_expanded else COLLAPSED_PANEL_WIDTH
-            )
-        gaps = _PANE_GAP + (_PANE_GAP if sup_w else 0)
-        editor_w = max(160, int(vp_w) - cat_w - sup_w - _WINDOW_PAD - gaps)
-        body_h = editor_host_height(vp_h)
-
-        if dpg.does_item_exist(SIDEBAR_TAG):
-            dpg.configure_item(SIDEBAR_TAG, width=cat_w, height=body_h, show=True)
-        if dpg.does_item_exist(CATALOG_BODY_TAG):
-            dpg.configure_item(CATALOG_BODY_TAG, show=self.catalog_expanded)
-        self._configure_pane_toggle(
-            CATALOG_TOGGLE_TAG,
-            expanded=self.catalog_expanded,
-            label=CATALOG_TOGGLE_LABEL,
-        )
-        if dpg.does_item_exist(EDITOR_HOST_TAG):
-            dpg.configure_item(EDITOR_HOST_TAG, width=editor_w, height=body_h)
-        if dpg.does_item_exist(SUPERVISOR_PANEL_TAG):
-            dpg.configure_item(
-                SUPERVISOR_PANEL_TAG,
-                width=sup_w,
-                height=body_h,
-                show=True,
-            )
-        if dpg.does_item_exist(SUPERVISOR_BODY_TAG):
-            dpg.configure_item(SUPERVISOR_BODY_TAG, show=self.supervisor_expanded)
-        self._configure_pane_toggle(
-            SUPERVISOR_TOGGLE_TAG,
-            expanded=self.supervisor_expanded,
-            label=SUPERVISOR_TOGGLE_LABEL,
-        )
-
-    # --- Catalog sidebar ---
-
-    def build_sidebar(self, parent: Optional[str] = None) -> None:
-        if parent is None:
-            parent = (
-                CATALOG_BODY_TAG
-                if dpg.does_item_exist(CATALOG_BODY_TAG)
-                else SIDEBAR_TAG
-            )
-        if not dpg.does_item_exist(parent):
-            return
-
-        dpg.delete_item(parent, children_only=True)
-
-        cols = 3
-        cell_w = ICON_PX + 16
-
-        with dpg.child_window(
-            parent=parent,
-            width=-1,
-            height=-1,
-            border=False,
-            autosize_x=False,
-            autosize_y=False,
-        ):
-            specs = list(all_fe_specs())
-            machine = [spec for spec in specs if spec.kind != KIND_CLOUD]
-            cloud = [spec for spec in specs if spec.kind == KIND_CLOUD]
-            self._add_palette_kind(KIND_MACHINE, machine, cols=cols, cell_w=cell_w)
-            if cloud:
-                self._add_palette_kind(KIND_CLOUD, cloud, cols=cols, cell_w=cell_w)
-
-    def _add_palette_kind(
-        self,
-        kind: str,
-        specs: list[FeSpec],
-        *,
-        cols: int,
-        cell_w: int,
-    ) -> None:
-        dpg.add_text(kind, color=MUTED)
-        if not specs:
-            dpg.add_spacer(height=4)
-            return
-        entries = [
-            (
-                palette_key(spec.name),
-                spec.name,
-                spec.description or "",
-                spec.icon,
-            )
-            for spec in specs
-        ]
-        for i in range(0, len(entries), cols):
-            with dpg.group(horizontal=True):
-                for key, label, description, icon_path in entries[i : i + cols]:
-                    tex = get_icon_texture_for_path(icon_path, tag_suffix=key, name=label)
-                    with dpg.group():
-                        btn = dpg.add_image_button(
-                            tex,
-                            width=ICON_PX,
-                            height=ICON_PX,
-                        )
-                        with dpg.drag_payload(
-                            parent=btn,
-                            drag_data=key,
-                            payload_type=PAYLOAD_TYPE,
-                        ):
-                            dpg.add_text(label)
-                        with dpg.tooltip(btn):
-                            dpg.add_text(label)
-                            if description:
-                                dpg.add_text(
-                                    description,
-                                    wrap=220,
-                                    color=MUTED,
-                                )
-            dpg.add_spacer(height=6)
-
-    def follow_display(self) -> None:
-        """When filling Xvfb, follow RandR (Selkies resize)."""
-        if not self.fill_display:
-            return
-        import time
-
-        from engine import display
-
-        now = time.perf_counter()
-        if now - self._display_check_at < 0.5:
-            return
-        self._display_check_at = now
-        size = display.read_display_size()
-        if not size or size == self.display_size:
-            return
-        self.display_size = size
-        dpg.set_viewport_width(size[0])
-        dpg.set_viewport_height(size[1])
-        dpg.set_viewport_pos([0, 0])
-        self.relayout_chrome()
-
-    def on_viewport_resize(self) -> None:
-        self.relayout_chrome()
 
     # --- cables / zoom ---
 
@@ -759,9 +547,7 @@ class DisplayEngine:
 
     def note(self, text: str) -> None:
         self.cables.last_note = text
-        bar = self.graph_bar
-        if bar is not None:
-            bar.note(text)
+        pubsub.publish(pubsub.STATUS, {"text": text, "tone": pubsub.TONE_NOTE})
 
     def on_link(self, sender, app_data, user_data=None) -> None:
         note = self.cables.on_link(sender, app_data)
@@ -791,151 +577,23 @@ class DisplayEngine:
             log.exception("zoom failed")
             self.note("error — zoom failed  (see logs)")
 
-    def _item_state(self, tag) -> dict:
-        if not dpg.does_item_exist(tag):
-            return {}
-        try:
-            return dpg.get_item_state(tag) or {}
-        except Exception:
-            return {}
-
-    def _is_hovered(self, tag) -> bool:
-        return bool(self._item_state(tag).get("hovered"))
-
-    def _screen_rect(self, state: dict):
-        """Viewport rect from item state, or None when it is not laid out.
-
-        Nodes publish ``rect_min`` / ``rect_max``. Child windows (the side
-        panes) publish ``pos`` + ``rect_size`` instead. A zero rect, which the
-        node editor reports, is ignored so ``pos`` cannot be read as screen
-        space — for a node that field is the editor grid.
-        """
-        rect_min = state.get("rect_min")
-        rect_max = state.get("rect_max")
-        if rect_min is not None or rect_max is not None:
-            if (
-                not rect_min
-                or not rect_max
-                or len(rect_min) < 2
-                or len(rect_max) < 2
-            ):
-                return None
-            left, top = float(rect_min[0]), float(rect_min[1])
-            right, bottom = float(rect_max[0]), float(rect_max[1])
-            if right <= left or bottom <= top:
-                return None
-            return left, top, right, bottom
-        pos = state.get("pos")
-        size = state.get("rect_size")
-        if not pos or not size or len(pos) < 2 or len(size) < 2:
-            return None
-        left, top = float(pos[0]), float(pos[1])
-        right = left + float(size[0])
-        bottom = top + float(size[1])
-        if right <= left or bottom <= top:
-            return None
-        return left, top, right, bottom
-
-    def _pointer_inside(self, tag) -> bool:
-        """True when the cursor sits inside ``tag``'s laid-out screen rect."""
-        if not tag or not dpg.does_item_exist(tag):
-            return False
-        try:
-            if not dpg.is_item_shown(tag):
-                return False
-        except Exception:
-            pass
-        rect = self._screen_rect(self._item_state(tag))
-        if rect is None:
-            return False
-        left, top, right, bottom = rect
-        x, y = self._viewport_pointer()
-        return left <= x <= right and top <= y <= bottom
-
-    def _subtree_hovered(self, tag, seen: Optional[set] = None) -> bool:
-        """True when ``tag`` or any descendant is the hovered widget."""
-        if not tag:
-            return False
-        seen = seen if seen is not None else set()
-        key = str(tag)
-        if key in seen:
-            return False
-        seen.add(key)
-        if self._is_hovered(tag):
-            return True
-        for child in item_children(tag):
-            if self._subtree_hovered(child, seen):
-                return True
-        return False
-
-    def _graph_select_popup_rect(self):
-        """Viewport rect of the open graph dropdown, or None when it is closed.
-
-        Dear PyGui draws the combo list as an ImGui popup, not as a child of
-        ``graph_bar``. While that popup is open the combo's rect collapses to
-        a zero-height line along the button's bottom edge; the list hangs
-        below it, over the canvas.
-        """
-        if not dpg.does_item_exist(GRAPH_SELECT_TAG):
-            return None
-        state = self._item_state(GRAPH_SELECT_TAG)
-        rect_min = state.get("rect_min")
-        rect_max = state.get("rect_max")
-        if (
-            not rect_min
-            or not rect_max
-            or len(rect_min) < 2
-            or len(rect_max) < 2
-        ):
-            return None
-        left, top = float(rect_min[0]), float(rect_min[1])
-        right, bottom = float(rect_max[0]), float(rect_max[1])
-        if right <= left or bottom - top > 0.5:
-            return None
-        rows = self._graph_select_rows()
-        if rows <= 0:
-            return None
-        height = (
-            (_GRAPH_SELECT_FONT + _GRAPH_SELECT_SPACING) * rows
-            - _GRAPH_SELECT_SPACING
-            + _GRAPH_SELECT_PAD * 2
-        )
-        return left, top, right, top + height
-
-    def _graph_select_rows(self) -> int:
-        """Visible rows in the open graph list, capped at ImGui's small height."""
-        try:
-            cfg = dpg.get_item_configuration(GRAPH_SELECT_TAG) or {}
-        except Exception:
-            return _GRAPH_SELECT_ROWS
-        items = cfg.get("items")
-        if not isinstance(items, (list, tuple)):
-            return _GRAPH_SELECT_ROWS
-        return max(0, min(len(items), _GRAPH_SELECT_ROWS))
-
     def _canvas_hovered(self) -> bool:
         """Wheel zoom only while the cursor is on empty canvas.
 
         Hover lands on the inner log or list, not on the pane or node that
         owns it, so a wheel notch there used to zoom the whole graph. Those
-        surfaces keep the wheel and scroll themselves. The graph dropdown is
-        the same kind of surface, even though it is not parented under the bar.
+        surfaces keep the wheel and scroll themselves. Other panels, and what
+        they hang over the board (the graph list), come from ``pointer_elsewhere``.
         """
-        for tag in (SIDEBAR_TAG, SUPERVISOR_PANEL_TAG, "graph_bar", BOTTOM_BAR_TAG):
-            if self._pointer_inside(tag) or self._subtree_hovered(tag):
-                return False
-        popup = self._graph_select_popup_rect()
-        if popup is not None:
-            left, top, right, bottom = popup
-            x, y = self._viewport_pointer()
-            if left <= x <= right and top <= y <= bottom:
-                return False
+        pointer = self._viewport_pointer()
+        elsewhere = self.pointer_elsewhere
+        if elsewhere is not None and elsewhere(pointer):
+            return False
         for member in self.model.members.values():
-            tag = member.hosted_tag()
-            if self._pointer_inside(tag) or self._subtree_hovered(tag):
+            if hit_test.pointer_over(member.hosted_tag(), pointer):
                 return False
         for tag in (NODE_EDITOR, EDITOR_HOST_TAG):
-            if self._pointer_inside(tag) or self._is_hovered(tag):
+            if hit_test.pointer_inside(tag, pointer) or hit_test.is_hovered(tag):
                 return True
         return False
 
@@ -1040,21 +698,18 @@ class DisplayEngine:
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
 
-    def tick(self) -> None:
-        now = time.perf_counter()
-        dt = min(now - self._last_tick, 0.05)
-        self._last_tick = now
+    def tick(self, dt: float) -> None:
+        """Advance cable animation by the engine's frame time."""
         self.cables.tick(dt)
         self._clamp_scroll()
 
     def _clamp_scroll(self) -> None:
-        for tag in (GRAPH_WINDOW, EDITOR_HOST_TAG):
-            if not dpg.does_item_exist(tag):
-                continue
-            try:
-                if dpg.get_y_scroll(tag) != 0:
-                    dpg.set_y_scroll(tag, 0)
-                if dpg.get_x_scroll(tag) != 0:
-                    dpg.set_x_scroll(tag, 0)
-            except Exception:
-                pass
+        if not dpg.does_item_exist(EDITOR_HOST_TAG):
+            return
+        try:
+            if dpg.get_y_scroll(EDITOR_HOST_TAG) != 0:
+                dpg.set_y_scroll(EDITOR_HOST_TAG, 0)
+            if dpg.get_x_scroll(EDITOR_HOST_TAG) != 0:
+                dpg.set_x_scroll(EDITOR_HOST_TAG, 0)
+        except Exception:
+            pass
