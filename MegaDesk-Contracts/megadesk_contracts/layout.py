@@ -62,6 +62,8 @@ _BODY_THEME = "megadesk::layout::body_theme"
 _THEME_ZOOM: list[tuple[Any, float, Optional[float]]] = []
 _FLEX_TAGS: set[str] = set()
 _WELL_INNER: dict[str, int] = {}
+# Outer width of each well, so a row recorded on its own scope can still refit.
+_WELL_OUTER: dict[str, int] = {}
 _ACTIVE: list["LayoutScope"] = []
 
 Cell = tuple  # (kind, width | FLEX, tag, {options})
@@ -209,10 +211,11 @@ class LayoutScope:
                 dpg.configure_item(tag, height=fitted_well_height(rows, zoom, row_h))
         for flex_tag, fixed, well_tag in self._flex_rows:
             info = wells.get(well_tag)
-            if info is None or not dpg.does_item_exist(flex_tag):
+            outer = info[0] if info is not None else _WELL_OUTER.get(well_tag)
+            if outer is None or not dpg.does_item_exist(flex_tag):
                 continue
             dpg.configure_item(
-                flex_tag, width=fitted_flex_width(fixed, info[0], zoom)
+                flex_tag, width=fitted_flex_width(fixed, outer, zoom)
             )
         apply_theme_zoom(zoom)
 
@@ -460,11 +463,13 @@ def list_well(
     rows = max(1, int(rows))
     height = well_height(rows, row_h)
     dpg.add_child_window(parent=parent, tag=tag, width=width, height=height, border=True)
-    _WELL_INNER[str(tag)] = well_inner_width(width)
+    key = str(tag)
+    _WELL_INNER[key] = well_inner_width(width)
+    _WELL_OUTER[key] = int(width)
     _record(scope, tag, width, height)
     active = _scope(scope)
     if active is not None:
-        active._wells.append((str(tag), int(width), rows, int(row_h)))
+        active._wells.append((key, int(width), rows, int(row_h)))
     return tag
 
 
@@ -485,7 +490,9 @@ def list_row(
     may use ``FLEX`` as its width; it gets :func:`fit_width` of the others
     within ``total``. Inside a :func:`list_well`, the default total is that
     well's inner width so the row does not scroll sideways. ``apply_zoom``
-    refits that flex cell after pixel snapping.
+    refits that flex cell after pixel snapping, including when this row's
+    scope is not the scope that built the well. Pass ``total=`` to keep a
+    fixed width instead.
     """
     import dearpygui.dearpygui as dpg
 
