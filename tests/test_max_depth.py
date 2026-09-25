@@ -93,3 +93,42 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
     )
     assert height("live_list") == height()
     assert read_parameters(gate.tag_prefix) == {"MAX_DEPTH": "9"}
+
+
+def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
+    """A new ticket scales itself without snapping both wells back to two rows."""
+    from cloud_factory_frontend.app import OrderRow, _LIVE
+    from engine.theme import apply_theme_zoom
+
+    gate = harness.drop("cloud_factory")
+    inst = _LIVE[gate.tag_prefix]
+    inst._poll = lambda force=False: None
+    inst._max_depth = 9
+    inst._orders = [OrderRow(f"ord-{n}", f"order {n}", "") for n in range(1, 7)]
+    inst._refresh_widgets()
+
+    zoom = 1.6
+    harness.engine.zoom = zoom
+    harness.engine.cables.zoom = zoom
+    apply_theme_zoom(zoom)
+    for member in harness.model.members.values():
+        harness.engine.apply_member_view(member)
+    harness.engine.cables.apply_zoom_hooks(zoom)
+    harness.pump(1)
+
+    def height(suffix: str = "queue_list") -> int:
+        return dpg.get_item_configuration(gate.require(suffix))["height"]
+
+    assert height() == fitted_well_height(6, zoom)
+    assert height("live_list") == height()
+
+    inst._orders.append(OrderRow("ord-7", "order 7", ""))
+    inst._refresh_widgets()
+    harness.pump(1)
+
+    assert height() == fitted_well_height(7, zoom)
+    assert height("live_list") == height()
+    assert abs(
+        dpg.get_item_pos(gate.tag("abort_btn"))[1]
+        - dpg.get_item_pos(gate.tag("reject_btn"))[1]
+    ) <= 1

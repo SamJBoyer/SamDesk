@@ -587,11 +587,22 @@ class CloudFactoryFE:
     def _apply_depth(self) -> None:
         if not self._depth_enabled:
             return
-        height = layout.fitted_well_height(self._shown_slots(), self._zoom)
+        slots = self._shown_slots()
+        # list_well recorded two rows. A later apply_zoom fits that count
+        # unless the scope is told how many rows are showing now.
+        self._remember_well_rows(slots)
+        height = layout.fitted_well_height(slots, self._zoom)
         for suffix in ("queue_list", "live_list"):
             tag = self._tag(suffix)
             if dpg.does_item_exist(tag):
                 dpg.configure_item(tag, height=height)
+
+    def _remember_well_rows(self, slots: int) -> None:
+        targets = {self._tag("queue_list"), self._tag("live_list")}
+        self._layout._wells = [
+            (tag, outer, slots if tag in targets else rows, row_h)
+            for tag, outer, rows, row_h in self._layout._wells
+        ]
 
     def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
         _ = user_data
@@ -1016,7 +1027,10 @@ class CloudFactoryFE:
         )
         dpg.bind_item_theme(title_tag, self._tag("row_theme"))
         if self._zoom != 1.0:
+            # Scales the new row. That same pass fits every recorded well,
+            # so the depth height has to be put back afterwards.
             self._layout.apply_zoom(self._zoom)
+            self._apply_depth()
         self._label_ticket(kind, key, title)
         _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
         _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
