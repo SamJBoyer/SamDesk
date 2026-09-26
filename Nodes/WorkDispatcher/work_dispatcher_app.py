@@ -456,23 +456,6 @@ class WorkDispatcher:
             )
             for issue in issues
         ]
-        if label != LABEL_AGENT_FAILED:
-            ok, failed, _err = list_labeled_issues(owner, repo, LABEL_AGENT_FAILED)
-            if ok:
-                seen = {ticket.id for ticket in tickets}
-                for issue in failed:
-                    if issue.number in seen:
-                        continue
-                    tickets.append(
-                        IssueTicket(
-                            id=issue.number,
-                            name=issue.title,
-                            body=issue.body,
-                            url="",
-                            failed=True,
-                            reason=self._failure_reason(owner, repo, issue.number),
-                        )
-                    )
         return True, tickets, None
 
     def _failure_reason(self, owner: str, repo: str, number: int) -> str:
