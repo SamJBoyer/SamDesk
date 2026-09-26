@@ -11,6 +11,7 @@ Environment:
   GITHUB_REPOSITORY   owner/name
   PR_MERGED           true / false
   PR_BODY             pull request body
+  PR_MERGE_SHA        merge commit, noted on each closed issue
 """
 
 from __future__ import annotations
@@ -33,7 +34,8 @@ def main() -> int:
     owner, repo = repository.split("/", 1)
     merged = (os.environ.get("PR_MERGED") or "").strip().lower() == "true"
     body = os.environ.get("PR_BODY") or ""
-    closed = apply_pull_lifecycle(owner, repo, body, merged=merged)
+    commit = (os.environ.get("PR_MERGE_SHA") or "").strip()
+    closed = apply_pull_lifecycle(owner, repo, body, merged=merged, commit=commit)
     print(f"closed {closed} issue(s); merged={merged}")
     return 0
 

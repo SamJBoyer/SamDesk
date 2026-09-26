@@ -771,11 +771,26 @@ def close_completed_issue(
     repo: str,
     number: int,
     *,
+    commit: str = "",
     api: Optional[GitHubRequest] = None,
 ) -> tuple[bool, str]:
-    """Close an issue as completed and drop the in-flight lifecycle labels."""
+    """Close an issue as completed and drop the in-flight lifecycle labels.
+
+    ``commit`` is the merge commit. GitHub links a bare SHA in a comment, so
+    the issue shows which commit closed it even though ``dev`` is not the
+    default branch.
+    """
     client = _client(api)
     issue = str(int(number))
+    sha = (commit or "").strip()
+    if sha:
+        ok, _payload, err = client(
+            "POST",
+            _api_path("repos", owner, repo, "issues", issue, "comments"),
+            body={"body": f"Closed in {sha}"},
+        )
+        if not ok:
+            return False, err or "Failed to comment on issue"
     ok, _payload, err = client(
         "PATCH",
         _api_path("repos", owner, repo, "issues", issue),
@@ -799,13 +814,14 @@ def apply_pull_lifecycle(
     body: str,
     *,
     merged: bool,
+    commit: str = "",
     api: Optional[GitHubRequest] = None,
 ) -> int:
     """Close linked issues when a pull merges. Return how many closed.
 
     A pull that closed without merging moves those issues to ``agent-failed``
     and closes none. ``dev`` is not the default branch, so GitHub will not
-    do this itself.
+    do this itself. ``commit`` is the merge commit noted on each issue.
     """
     numbers = closing_issue_numbers(body)
     if not merged:
@@ -821,7 +837,9 @@ def apply_pull_lifecycle(
         return 0
     closed = 0
     for number in numbers:
-        ok, _err = close_completed_issue(owner, repo, number, api=api)
+        ok, _err = close_completed_issue(
+            owner, repo, number, commit=commit, api=api
+        )
         if ok:
             closed += 1
     return closed
