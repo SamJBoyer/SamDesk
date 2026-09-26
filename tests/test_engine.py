@@ -194,11 +194,16 @@ def test_a_failing_pump_callback_is_logged_once(caplog) -> None:
 
     frame_pump.register(broken)
     frame_pump.register(lambda: healthy.append(1))
-    with caplog.at_level("ERROR", logger="megadesk.frame_pump"):
+    with caplog.at_level("ERROR", logger="megadesk.canvas"):
         for _ in range(3):
             frame_pump.tick()
     assert healthy == [1, 1, 1]
-    assert caplog.text.count("frame pump callback") == 1
+    matches = [
+        record
+        for record in caplog.records
+        if "frame callback failed" in record.getMessage()
+    ]
+    assert len(matches) == 1
 
 
 def test_reset_releases_the_claim() -> None:

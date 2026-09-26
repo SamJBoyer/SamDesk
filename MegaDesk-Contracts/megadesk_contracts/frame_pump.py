@@ -11,15 +11,36 @@ It ticks one of two ways:
 
 from __future__ import annotations
 
-import logging
 from typing import Callable
 
-log = logging.getLogger("megadesk.frame_pump")
+from megadesk_contracts.node_logging import clear_fe_error, log_fe_error
 
 _callbacks: list[Callable[[], None]] = []
 _armed = False
 _claimed = False
-_failed: list[Callable[[], None]] = []
+
+
+def _callback_name(callback: Callable[[], None]) -> str:
+    """Stable label for one registered callback.
+
+    A later callback that returns must not clear a different callback's
+    failure, so the label includes the owner. Two copies of the same method
+    stay distinct.
+    """
+    func = getattr(callback, "__func__", None)
+    owner = getattr(callback, "__self__", None)
+    if func is None:
+        call = getattr(type(callback), "__call__", None)
+        if call is not None and call is not object.__call__:
+            func = call
+            owner = callback
+    qual = ""
+    if func is not None:
+        qual = str(getattr(func, "__qualname__", "") or getattr(func, "__name__", ""))
+    label = qual or "callback"
+    if owner is None:
+        return label
+    return f"{type(owner).__name__}.{label}@{id(owner):x}"
 
 
 def register(callback: Callable[[], None]) -> None:
@@ -69,13 +90,15 @@ def tick() -> None:
 
 def _run() -> None:
     for cb in list(_callbacks):
+        name = _callback_name(cb)
         try:
             cb()
-        except Exception:
-            # Once per callback: a drain that fails every frame would flood the log.
-            if cb not in _failed:
-                _failed.append(cb)
-                log.exception("frame pump callback %r failed", cb)
+        except Exception as exc:
+            # The node may already have painted a failure. The canvas log
+            # still needs the traceback; a repeat on later frames is one line.
+            log_fe_error(name, f"frame callback failed: {exc}", exc)
+        else:
+            clear_fe_error(name)
 
 
 def reset() -> None:
@@ -87,6 +110,5 @@ def reset() -> None:
     """
     global _armed, _claimed
     _callbacks.clear()
-    _failed.clear()
     _armed = False
     _claimed = False

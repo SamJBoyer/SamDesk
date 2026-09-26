@@ -10,8 +10,10 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    clear_fe_error,
     coerce_parameters,
     layout,
+    log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
@@ -509,6 +511,10 @@ class WorkDispatcher:
             dpg.set_value(status, text)
             dpg.configure_item(status, color=color)
         self._set_conn_light(color)
+        if color == STATUS_WARN:
+            log_fe_error("work_dispatcher", text)
+        else:
+            clear_fe_error("work_dispatcher")
 
     def _set_label_items(self, labels: list[str]) -> None:
         tag = self._tag("label_combo")
@@ -801,6 +807,7 @@ class WorkDispatcher:
             self._connect_redis()
 
         if self._redis is None:
+            log_fe_error("work_dispatcher", "Redis unavailable — could not dispatch")
             if dpg.does_item_exist(status):
                 self._set_status("Redis unavailable — could not dispatch", STATUS_WARN)
             return
@@ -811,14 +818,19 @@ class WorkDispatcher:
             )
             self._dispatched.add(issue_id)
         except WorkUnrouted:
+            log_fe_error("work_dispatcher", "no WORK sink")
             if dpg.does_item_exist(status):
                 self._set_status("no WORK sink", STATUS_WARN)
             return
         except ValueError as exc:
+            log_fe_error(
+                "work_dispatcher", f"Cannot dispatch #{issue_id}: {exc}", exc
+            )
             if dpg.does_item_exist(status):
                 self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_WARN)
             return
         except redis.RedisError as exc:
+            log_fe_error("work_dispatcher", f"Redis publish failed: {exc}", exc)
             if dpg.does_item_exist(status):
                 self._set_status(f"Redis publish failed: {exc}", STATUS_WARN)
             self._redis = None

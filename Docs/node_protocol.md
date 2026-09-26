@@ -327,9 +327,9 @@ Read `Logs/CURRENT`, then that folder. Older timestamp folders are previous gene
 | Half | Where diagnostics go |
 |------|----------------------|
 | **BE** | stdout/stderr → Supervisor file `Logs/{session}/{endpoint}.md` (one file per node per session, append; launch/exit banners carry `unique_id`); prefer `megadesk_contracts.configure_node_logging()` |
-| **FE / canvas** | Module logger. Canvas also appends `canvas.md` in the current session. Host reports uncaught `FeSpec.build` / BE-launch failures instead of swallowing them silently. |
+| **FE / canvas** | Module logger. Canvas appends `canvas.md`. A failure an FE handles on the graph (status line, lamp, chat) is also written with `log_fe_error` on the `megadesk.canvas` logger, and an uncaught frame callback is logged the same way. The same node and message is written once until `clear_fe_error`. Host reports uncaught `FeSpec.build` / BE-launch failures instead of swallowing them silently. |
 
-Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`Logs/` home), `MEGADESK_LOGS_DIR` (live session folder).
+Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` / `log_fe_error` / `clear_fe_error` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`Logs/` home), `MEGADESK_LOGS_DIR` (live session folder).
 
 Agent-run traces live beside the sessions, not inside them: `Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Traces are not rotated or pruned yet.
 

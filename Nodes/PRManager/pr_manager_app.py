@@ -20,7 +20,13 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import coerce_parameters, frame_pump, layout
+from megadesk_contracts import (
+    clear_fe_error,
+    coerce_parameters,
+    frame_pump,
+    layout,
+    log_fe_error,
+)
 from megadesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
@@ -139,6 +145,7 @@ def open_pr_url(url: str) -> tuple[bool, str]:
     try:
         opened = webbrowser.open(text)
     except Exception as exc:  # noqa: BLE001
+        log_fe_error("pr_manager", str(exc) or "Could not open PR", exc)
         return False, str(exc)
     if not opened:
         return False, f"Could not open {short_pr_url(text)}"
@@ -281,6 +288,10 @@ class PRManager:
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, text)
             dpg.configure_item(tag, color=color)
+        if color == COLOR_ERR:
+            log_fe_error("pr_manager", text)
+        elif color == COLOR_OK:
+            clear_fe_error("pr_manager")
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
         tag = self._tag("conn_light")
@@ -768,6 +779,7 @@ class PRManager:
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
+            log_fe_error("pr_manager", f"Pull failed: {exc}", exc)
             self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR))
             return
