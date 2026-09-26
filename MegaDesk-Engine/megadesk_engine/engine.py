@@ -4,7 +4,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
 
 * the DPG context, viewport, menu bar, and five-slot dock (``dock.py``);
 * the frame: ``step()`` drains local pub/sub, ticks ``frame_pump``, runs each
-  panel's ``on_frame``, follows the X display, then renders exactly one frame;
+  panel's ``on_frame``, follows the X display, then renders exactly one frame.
+  The real frame interval feeds an FPS monitor: the top panel shows it, the
+  log records it once a second, and a dropped frame logs an alert;
 * Supervisor startup when ``start_supervisor`` is set (``services.py``);
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
@@ -21,6 +23,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import frame_pump, hit_test
+from megadesk_contracts.chrome import GATE, MUTED
 from megadesk_contracts.panel import (
     BOTTOM,
     CENTER,
@@ -48,6 +51,7 @@ from megadesk_engine.dock import (
     dock_layout,
     ensure_rail_themes,
 )
+from megadesk_engine.fps import FPS_TAG, FpsMonitor, target_hz
 
 log = logging.getLogger("megadesk.engine")
 
@@ -106,6 +110,7 @@ class Engine:
         self._menus: dict[str, str] = {}
         self._setup_theme = setup_theme
         self._pace_ms = frame_pace_ms
+        self._fps = FpsMonitor(target_hz=target_hz(self._pace_seconds()))
         self._pointer: Optional[Pointer] = None
         self._sizes: dict[str, tuple[int, int]] = {}
         self._context = False
@@ -166,6 +171,16 @@ class Engine:
 
     def toggle(self, panel_id: str) -> None:
         self.set_expanded(panel_id, not self.expanded(panel_id))
+
+    @property
+    def fps(self) -> int:
+        """Frames in the last full second. 0 until that second completes."""
+        return self._fps.fps
+
+    @property
+    def fps_alert(self) -> bool:
+        """True after a dropped frame, until a later second completes cleanly."""
+        return self._fps.alert
 
     def pointer(self) -> Pointer:
         """Last viewport pointer the engine saw."""
@@ -239,6 +254,7 @@ class Engine:
             self._booted = True
             for panel in self._panels.values():
                 panel.build(panel.body_tag)
+            self._mount_fps()
             self.relayout()
             dpg.set_viewport_resize_callback(lambda *_args: self.relayout())
             for panel in self._panels.values():
@@ -246,6 +262,7 @@ class Engine:
         except Exception:
             self.shutdown()
             raise
+        self._fps.reset()
         self._last_tick = time.perf_counter()
         return self
 
@@ -259,8 +276,13 @@ class Engine:
         if not dpg.is_dearpygui_running():
             return False
         now = time.perf_counter()
-        dt = min(max(now - self._last_tick, 0.0), MAX_FRAME_DT)
+        # Panels see a clamped dt so a hitch does not jump the graph. The FPS
+        # monitor sees the real interval, so the same hitch is a dropped frame.
+        elapsed = max(now - self._last_tick, 0.0)
+        dt = min(elapsed, MAX_FRAME_DT)
         self._last_tick = now
+        self._fps.sample(elapsed)
+        self._paint_fps()
         self.pubsub.drain()
         frame_pump.tick()
         for panel in list(self._panels.values()):
@@ -326,6 +348,56 @@ class Engine:
                 continue
             self._sizes[panel.panel_id] = size
             panel.on_resize(*size)
+        self._place_fps()
+
+    def _mount_fps(self) -> None:
+        """Readout on the right of the top panel. No top panel, no readout."""
+        top = self._slots.get(TOP)
+        if top is None or not dpg.does_item_exist(top.tag):
+            return
+        if dpg.does_item_exist(FPS_TAG):
+            return
+        dpg.add_text("0 fps", tag=FPS_TAG, parent=top.tag, color=MUTED, pos=(0, 0))
+        with dpg.tooltip(FPS_TAG):
+            dpg.add_text("frames in the last second")
+        self._place_fps()
+
+    def _paint_fps(self) -> None:
+        if not dpg.does_item_exist(FPS_TAG):
+            return
+        dpg.set_value(FPS_TAG, f"{self._fps.fps} fps")
+        dpg.configure_item(FPS_TAG, color=GATE if self._fps.alert else MUTED)
+        self._place_fps()
+
+    def _place_fps(self) -> None:
+        top = self._slots.get(TOP)
+        if top is None or not dpg.does_item_exist(FPS_TAG):
+            return
+        width = self._fps_anchor_width(top.tag)
+        if width <= 0:
+            return
+        label = str(dpg.get_value(FPS_TAG) or "")
+        text_w = 9 * len(label) + 8
+        try:
+            measured = dpg.get_item_rect_size(FPS_TAG)
+            if measured and measured[0] > 1:
+                text_w = max(text_w, int(measured[0]))
+        except Exception:
+            pass
+        dpg.set_item_pos(FPS_TAG, [max(0, width - text_w - 12), 0])
+
+    def _fps_anchor_width(self, top_tag: str) -> int:
+        try:
+            size = dpg.get_item_rect_size(top_tag)
+        except Exception:
+            size = None
+        width = int(size[0]) if size else 0
+        if width > 0:
+            return width
+        client = int(dpg.get_viewport_client_width() or 0)
+        if client > 0:
+            return max(client - 24, 0)
+        return max(int(self.width) - 24, 0)
 
     def _side_width(self, panel: Optional[Panel]) -> Optional[int]:
         if panel is None:

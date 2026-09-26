@@ -40,6 +40,7 @@ WORK_CONTRACT_FIELDS = (
     "model",
     "instructions",
     "graphtype",
+    "graph",
     "sink_id",
 )
 
@@ -168,6 +169,7 @@ def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:
         "pictures": parse_pictures(fields.get("pictures")),
         "issue": stripped(fields.get("issue") or fields.get("ticket")),
         "graphtype": stripped(fields.get("graphtype")),
+        "graph": stripped(fields.get("graph")),
     }
     require("WORK", parsed, ("order_id", "repo_url", "title", "instructions"))
     return parsed
@@ -179,6 +181,7 @@ def dispatch_to_connected_sinks(
     """Post one WORK hash per cabled sink and publish each Redis reference."""
     from megadesk_contracts.cables import (
         connected_work_sinks,
+        current_graph_name,
         member_id_from_node,
     )
 
@@ -186,10 +189,12 @@ def dispatch_to_connected_sinks(
     if not sinks:
         raise WorkUnrouted("no WORK sink connected")
     source_id = member_id_from_node(source_node_tag)
+    graph = current_graph_name()
     order_ids: list[str] = []
     for sink in sinks:
         payload = dict(contract)
         payload.setdefault("graphtype", sink.get("graphtype") or "")
+        payload.setdefault("graph", graph)
         payload["source_id"] = source_id
         payload["order_id"] = new_order_id()
         order_ids.append(dispatch_work(redis, sink["sink_id"], payload))

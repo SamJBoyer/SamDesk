@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
+from megadesk_contracts import clear_fe_error, layout, log_fe_error
 from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
 from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_WARN, scale_rgb
 from megadesk_contracts.human_gate import (
@@ -751,9 +751,11 @@ class IssueBuilder:
         self._pending = request
         self._shown = _norm(text)
         if not url:
+            log_fe_error("git_issue_builder", "unplugged")
             self._fail("unplugged")
             return
         if not resolve_github_token():
+            log_fe_error("git_issue_builder", _TOKEN_MISSING)
             self._fail(_TOKEN_MISSING)
             return
         self._busy = True
@@ -834,11 +836,13 @@ class IssueBuilder:
             if self._stop.is_set():
                 return
             note = str(exc) or "failed"
+            log_fe_error("git_issue_builder", note, exc)
             self._ui_queue.put(("error", request, note))
             return
-        except Exception:
+        except Exception as exc:
             if self._stop.is_set():
                 return
+            log_fe_error("git_issue_builder", "model", exc)
             self._ui_queue.put(("error", request, "model"))
             return
         if self._stop.is_set():
@@ -857,6 +861,7 @@ class IssueBuilder:
             filed = item[0] == "filed"
             self._settle(item[1], ok=filed, note="" if filed else item[2])
             if item[0] == "filed":
+                clear_fe_error("git_issue_builder")
                 self._photos.clear()
                 self._refresh_photo_tip()
 

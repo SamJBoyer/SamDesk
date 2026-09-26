@@ -61,7 +61,7 @@ class DisplayEngine:
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
         self._pointer: Optional[list[float]] = None
-        self.cables = CableGraph()
+        self.cables = CableGraph(graph_path=lambda: self.model.path)
         # True while the pointer is over another panel, or a surface one hangs
         # over the board. The canvas panel wires this to the engine.
         self.pointer_elsewhere: Optional[Callable[[list[float]], bool]] = None

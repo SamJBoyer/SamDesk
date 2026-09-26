@@ -346,6 +346,17 @@ def current_graph() -> GraphBus | None:
     return _CURRENT
 
 
+def current_graph_name() -> str:
+    """Name of the open graph file (its stem), or ``""`` when the host has none."""
+    getter = getattr(current_graph(), "graph_name", None)
+    if not callable(getter):
+        return ""
+    try:
+        return str(getter() or "").strip()
+    except Exception:  # noqa: BLE001 — a name is metadata; dispatch must go on
+        return ""
+
+
 def bind_graph(bus: GraphBus | None) -> None:
     global _CURRENT
     _CURRENT = bus
