@@ -251,7 +251,7 @@ A node that takes parameters ships `parameters.yaml` next to its entry-point mod
 
 ```yaml
 - ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
-- MAX_DEPTH # how many tickets the list fits without scrolling
+- MAX_DEPTH # rows shown before the list scrolls; same default (2) and limit (20) as Merge Manager
 ```
 
 Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business. A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.

@@ -59,6 +59,8 @@ PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
 ROW_H = layout.ROW_H
+# Same cap as Merge Manager (AutoIntegrate): default 2, hard limit 20.
+# The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
 MODEL_W = layout.W_XS
@@ -232,7 +234,7 @@ class WorkDispatcher:
                 [
                     (
                         "combo",
-                        layout.W_XL,
+                        layout.FLEX,
                         self._tag("label_combo"),
                         {
                             "items": [self._label],
@@ -241,13 +243,27 @@ class WorkDispatcher:
                             "tooltip": "target label",
                         },
                     ),
+                    (
+                        "int",
+                        layout.W_XS,
+                        self._tag("max_depth"),
+                        {
+                            "default_value": self._max_depth,
+                            "min_value": 1,
+                            "max_value": MAX_DEPTH_LIMIT,
+                            "min_clamped": True,
+                            "max_clamped": True,
+                            "callback": self._on_depth_changed,
+                            "tooltip": "rows the board shows before it scrolls",
+                        },
+                    ),
                 ],
             )
 
             body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
             dpg.bind_item_theme(body, layout.node_body_theme())
             # Sized by hand in _apply_layout: as many rows as tickets, up to
-            # the saved depth, and hidden while the queue is empty.
+            # the depth field, and hidden while the queue is empty.
             layout.list_well(
                 body,
                 self._tag("ticket_scroll"),
@@ -505,7 +521,22 @@ class WorkDispatcher:
         dpg.set_value(tag, self._label)
 
     def _visible_rows(self) -> int:
+        """Rows the well shows. Never more than MAX_DEPTH; fewer tickets shrink it.
+
+        Same policy as Merge Manager: a submission larger than the cap is
+        still seated, and the list scrolls. Nothing is dropped or rejected.
+        """
         return min(self._max_depth, max(1, len(self._tickets)))
+
+    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
+        _ = user_data
+        depth = _clamp_depth(
+            app_data if app_data is not None else dpg.get_value(sender)
+        )
+        self._max_depth = depth
+        if dpg.does_item_exist(sender):
+            dpg.set_value(sender, depth)
+        self._apply_layout()
 
     def _apply_layout(self) -> None:
         scroll = self._tag("ticket_scroll")
@@ -560,6 +591,8 @@ class WorkDispatcher:
             if issue.id in self._dispatched:
                 continue
             visible.append(issue)
+        # MAX_DEPTH caps the well, not this list. Overflow scrolls, the way
+        # Merge Manager keeps every conflicting pull.
         live_ids = {issue.id for issue in visible}
         for ticket_id in list(self._tickets):
             if ticket_id not in live_ids:
@@ -828,18 +861,17 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GIT sink. List depth has no control on this node; the
-    saved ``MAX_DEPTH`` is what sized the list.
+    it arrives on the GIT sink. ``MAX_DEPTH`` is Merge Manager's cap: how many
+    rows the queue shows before it scrolls (default 2, limit 20).
     """
     label_tag = f"{tag_prefix}::label_combo"
-    if not dpg.does_item_exist(label_tag):
+    depth_tag = f"{tag_prefix}::max_depth"
+    if not dpg.does_item_exist(label_tag) or not dpg.does_item_exist(depth_tag):
         return {}
     label = (dpg.get_value(label_tag) or "").strip()
-    node = _LIVE.get(tag_prefix)
-    depth = node._max_depth if node is not None else DEFAULT_DEPTH
     return {
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
-        PARAM_MAX_DEPTH: str(depth),
+        PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag))),
     }
 
 

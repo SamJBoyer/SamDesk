@@ -28,6 +28,51 @@ def test_saved_depth_and_label_come_from_parameters() -> None:
     assert node._max_depth == 5
 
 
+def _open_context():
+    import dearpygui.dearpygui as dpg
+
+    dpg.create_context()
+    return dpg
+
+
+def test_below_capacity_submission_seats_every_ticket() -> None:
+    """Fewer tickets than MAX_DEPTH all land, and the well shrinks to them."""
+    from work_dispatcher_app import IssueTicket
+
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node._sync_tickets(
+            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
+        )
+        assert sorted(node._tickets) == [1, 2, 3]
+        assert node._visible_rows() == 3
+    finally:
+        dpg.destroy_context()
+
+
+def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
+    """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
+
+    Merge Manager does not drop, block, or reject the overflow. The visible
+    queue cannot grow past the cap, and the extra rows scroll.
+    """
+    from work_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
+
+    assert DEFAULT_DEPTH == 2
+    assert MAX_DEPTH_LIMIT == 20
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node._sync_tickets(
+            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
+        )
+        assert len(node._tickets) == 7
+        assert node._visible_rows() == 5
+    finally:
+        dpg.destroy_context()
+
+
 def test_poll_remote_wakes_the_fetch() -> None:
     node = WorkDispatcher()
     assert not node._wake.is_set()
@@ -96,7 +141,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     assert gate.exists("poll.in")
     assert gate.exists("work.out")
     assert not gate.exists("sequence_scroll")
-    assert not gate.exists("max_depth")
+    assert gate.exists("max_depth")
 
 
 @pytest.mark.canvas
