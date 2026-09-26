@@ -10,7 +10,13 @@ import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from megadesk_contracts import (
+    BeSpec,
+    FeSpec,
+    load_parameter_names,
+    load_secret_names,
+    normalize_parameters,
+)
 
 _CLOUD_FACTORY_ROOT = Path(__file__).resolve().parent
 NODE_NAME = "cloud_factory"
@@ -18,6 +24,7 @@ _ICON = str(_CLOUD_FACTORY_ROOT / "Etc" / "Artwork" / "icon.png")
 
 # Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
+SECRETS = load_secret_names(__file__)
 
 
 def get_fe_spec(
@@ -52,5 +59,6 @@ def get_be_spec() -> BeSpec | None:
         name=NODE_NAME,
         argv=[sys.executable, "-u", "-m", "CloudFactoryManager"],
         cwd=str(_CLOUD_FACTORY_ROOT),
+        secrets=SECRETS,
     )
 

@@ -44,6 +44,27 @@ Local pub/sub (`megadesk_contracts.pubsub`): Redis-shaped PUBLISH / SUBSCRIBE be
 
 Operator composition (`MegaDesk-Canvas/main.py`): `default_panels(model, *, supervisor_panel=True, graph_bar=True, save_on_shutdown=False)`, `make_engine(model, ...)` (unbooted), `build_canvas(model, ...)` (booted). The board is `engine.panel("canvas").board` (`DisplayEngine`: drop, cables, zoom / pan, BE launch, graph file ops; `track_pointer`, `tick(dt)`, `pointer_elsewhere`). Panel ids: `files`, `catalog`, `canvas`, `supervisor`, `status`.
 
+## Secrets and folder grants
+
+The policy is [`Docs/secrets.md`](secrets.md). Secrets and folders are named per computer. Values never go in git, graphs, Redis, cables, or logs.
+
+- `megadesk_contracts.secrets`:
+  - `get_secret(name, env=None) -> str` is the only reader for a credential. It tries `MEGADESK_SECRETS_DIR/<name>`, then the variable `name`, then aliases (`SECRET_ALIASES`: `GH_TOKEN` also accepts `GITHUB_TOKEN`). The value is stripped, and `""` means unset. A name that is not upper-case env shaped raises `ValueError`.
+  - `load_secret_names(anchor)` reads `secrets.yaml` beside a module or directory; the format is the same as `parameters.yaml`.
+  - `declared_secret_names(root=None)` is every name the tree declares, plus aliases.
+  - `looks_like_credential(name)` is true for `PLATFORM_SECRETS` and for names like `*_TOKEN`, `*_API_KEY`, `*_SECRET*`, `*_PASSWORD`.
+  - `scoped_env(base, declared, *, catalog=())` is `base` with every secret withheld except the declared ones, which are resolved through `get_secret` under their own names. `MEGADESK_SECRETS_DIR` is withheld too.
+  - `human_gate.resolve_github_token()` is `get_secret("GH_TOKEN")`.
+- `BeSpec.secrets` (default `()`) is what the Supervisor lets that back-end see. `launch_spec` builds the child env as `scoped_env(os.environ, spec.secrets, catalog=declared_secret_names())`. Front-ends share the canvas process, so for them the declaration is enforced by `tests/test_secret_policy.py`.
+- These nodes declare secrets:
+  - `CURSOR_API_KEY` and `GH_TOKEN`: CloudFactory, CloudRemote, GitIssueBuilder
+  - `GH_TOKEN` only: WorkDispatcher, AutoIntegrate, PRManager, Git
+- `megadesk_contracts.folders`:
+  - `folder_grants(env=None)` parses `MEGADESK_FOLDERS`, JSON of name → path or `{"path", "writable"}`. Bad names, relative paths, and junk are skipped.
+  - `resolve_folder(name)` returns a `FolderGrant(name, path, writable)`, or raises `FolderNotGranted`.
+  - `FolderGrant.within(*parts, write=False)` returns a resolved path. It raises `FolderEscape` when the path leaves the folder (`..`, absolute part, or symlink out), and `PermissionError` for a write to a read-only grant.
+- Nothing publishes `MEGADESK_FOLDERS` or `MEGADESK_SECRETS_DIR` yet; the launcher and compose work is next. Until then, `.env` → compose environment → `get_secret` still works.
+
 ## Node UI layout kit
 
 `megadesk_contracts.layout` owns every node size and spacing decision (tokens from [`Docs/STYLE.md`](STYLE.md)):
@@ -88,7 +109,7 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `megadesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
 
-- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `MEGADESK_*` env (including `MEGADESK_PARAMETERS`). Each BE type is a singleton: a second request for a `node_endpoint` that is already running keeps that process.
+- **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `MEGADESK_*` env (including `MEGADESK_PARAMETERS`). The only secrets in that env are the ones `BeSpec.secrets` names. Each BE type is a singleton: a second request for a `node_endpoint` that is already running keeps that process.
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
 - **NODEEXIT** — published on natural exit (metadata only; no log bodies)
 - **WORK:<order_id>** — work-order hash (repo, ticket, title, model, instructions, graphtype, graph, …). `graph` is the stem of the open graph file, stamped by `dispatch_to_connected_sinks` from `current_graph_name()`; CloudFactory files the agent's trace under it. Dispatch is HSET then PUBLISH the Redis key on **WORK:<sink_id>** (the graph member that owns the WORK sink). A WORK sink accepts every cabled source. Each cable is a source that can publish a contract on that sink. Dragging that same pair again does not add a second cable. Leftover hashes do not start work.

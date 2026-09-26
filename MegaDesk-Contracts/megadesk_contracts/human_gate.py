@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import html
 import json
-import os
 import re
 import urllib.error
 import urllib.parse
@@ -42,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Sequence
 from urllib.parse import urlparse
 
+from megadesk_contracts.secrets import get_secret
 from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
 
 GH_TIMEOUT_SEC = 15
@@ -188,9 +188,7 @@ class GatePullRequest:
 
 def resolve_github_token() -> str:
     """``GH_TOKEN``, else ``GITHUB_TOKEN``. Empty means the REST client cannot auth."""
-    return (
-        os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
-    ).strip()
+    return get_secret("GH_TOKEN")
 
 
 def github_request(

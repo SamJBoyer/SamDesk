@@ -10,7 +10,13 @@ import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from megadesk_contracts import (
+    BeSpec,
+    FeSpec,
+    load_parameter_names,
+    load_secret_names,
+    normalize_parameters,
+)
 
 from cloud_remote_frontend.app import (
     DEFAULT_HEIGHT,
@@ -22,6 +28,7 @@ from cloud_remote_frontend.app import (
 _ROOT = Path(__file__).resolve().parent
 NODE_NAME = "cloud_remote"
 PARAMETERS = load_parameter_names(__file__)
+SECRETS = load_secret_names(__file__)
 
 
 def get_fe_spec(
@@ -52,4 +59,5 @@ def get_be_spec() -> BeSpec | None:
         name=NODE_NAME,
         argv=[sys.executable, "-u", "-m", "CloudRemoteManager"],
         cwd=str(_ROOT),
+        secrets=SECRETS,
     )

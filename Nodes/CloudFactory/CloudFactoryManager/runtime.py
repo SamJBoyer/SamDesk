@@ -42,6 +42,7 @@ from megadesk_contracts import (
     AgentStartupError,
     RunHandle,
     RunStatus,
+    get_secret,
     repo_name_from_url,
 )
 from megadesk_contracts.factory import prompt_payload
@@ -251,7 +252,7 @@ class CursorCloudFactory:
         self, *, api_key: Optional[str] = None, model: str = DEFAULT_MODEL
     ) -> None:
         self.api_key = (
-            api_key if api_key is not None else os.environ.get("CURSOR_API_KEY")
+            api_key if api_key is not None else get_secret("CURSOR_API_KEY") or None
         )
         self.model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self._client: Any = None

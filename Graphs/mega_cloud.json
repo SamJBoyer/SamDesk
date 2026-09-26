@@ -61,8 +61,8 @@
       "nickname": "auto_integrate",
       "node_name": "auto_integrate",
       "position": [
-        654.6511874530574,
-        0.546806430496066
+        646.5663930000002,
+        -36.859047
       ],
       "parameters": {
         "MAX_DEPTH": "7"
@@ -84,7 +84,7 @@
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
-        "MAX_DEPTH": "2"
+        "MAX_DEPTH": "3"
       },
       "data": {
         "width": 340.0,
@@ -119,27 +119,33 @@
         143.77616580000176,
         -155.83775099999963
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
         "node_name": "pulse"
       }
     },
-    "bb1320b1-5d24-4fee-98db-4ca5a2636e6a": {
-      "member_id": "bb1320b1-5d24-4fee-98db-4ca5a2636e6a",
+    "467f01bb-b0ff-4576-bce6-810c91fa3d6c": {
+      "member_id": "467f01bb-b0ff-4576-bce6-810c91fa3d6c",
       "type": "megadesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
+      "nickname": "pulse",
+      "node_name": "pulse",
       "position": [
-        748.0,
-        304.0
+        -303.9483500000004,
+        -296.2112300000001
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "30.0",
+        "TIMER_ON": "1"
+      },
       "data": {
-        "width": 340.0,
-        "height": 114.0,
-        "node_name": "pr_manager"
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "pulse"
       }
     }
   },
@@ -153,6 +159,32 @@
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
         "name": "poll",
+        "role": "in"
+      },
+      "kind": "wildcard"
+    },
+    {
+      "src": {
+        "member_id": "467f01bb-b0ff-4576-bce6-810c91fa3d6c",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
+        "name": "wildcard",
+        "role": "in"
+      },
+      "kind": "wildcard"
+    },
+    {
+      "src": {
+        "member_id": "467f01bb-b0ff-4576-bce6-810c91fa3d6c",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "aa3f65d6-9920-4c43-a1d7-056f5d348dd8",
+        "name": "wildcard",
         "role": "in"
       },
       "kind": "wildcard"

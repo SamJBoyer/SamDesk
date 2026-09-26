@@ -96,8 +96,11 @@ not an install inside the image.
 
 ## Environment
 
-Compose interpolates a worktree `.env` if present (see `.env.example`). Useful
-keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE` (defaults off; set
+Compose interpolates a worktree `.env` if present (see `.env.example`). The
+secrets in it are visible to `docker inspect` and at `/workspace/.env` inside
+the container. [`Docs/secrets.md`](secrets.md) is the policy and the plan to
+replace it. Useful keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE`
+(defaults off; set
 truthy to wipe Redis on canvas boot),
 `SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080).
 

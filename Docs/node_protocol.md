@@ -35,6 +35,7 @@ Nodes/<Name>/
   pyproject.toml          # REQUIRED — registers MegaDesk.nodes
   <name>_node.py          # REQUIRED — get_fe_spec() / get_be_spec()
   parameters.yaml         # optional — declared graph parameter names
+  secrets.yaml            # optional — declared secret names (Docs/secrets.md)
   …                       # app / package code for FE and/or BE
   Etc/Artwork/…           # optional icon for the Catalog palette
 ```
@@ -153,6 +154,7 @@ Back-end launch instruction for the Canvas-owned Supervisor:
 | `name` | `str` | Managed nickname (`LAUNCHREQUEST` `node_endpoint`) |
 | `argv` | `list[str]` | Full process argv |
 | `cwd` | `str \| None` | Working directory (defaults to `None`; often the node package root) |
+| `secrets` | `tuple[str, ...]` | Secret names this process may see, usually `load_secret_names(__file__)` from its `secrets.yaml`. Empty = none. |
 
 Launch contract (Supervisor owns capture):
 
@@ -165,6 +167,10 @@ subprocess.Popen(
   env={…, PYTHONPATH, MEGADESK_UNIQUE_ID, MEGADESK_NODE, MEGADESK_LOG_PATH, MEGADESK_PARAMETERS},
 )
 ```
+
+`env` is the Supervisor's environment passed through `scoped_env`. The only
+secrets in it are the ones `BeSpec.secrets` names; see
+[`Docs/secrets.md`](secrets.md).
 
 BE processes should write diagnostics to stdout/stderr (or call
 `megadesk_contracts.configure_node_logging()` at startup) and wrap `main` in
@@ -254,7 +260,7 @@ A node that takes parameters ships `parameters.yaml` next to its entry-point mod
 - MAX_DEPTH # rows shown before the list scrolls; same default (2) and limit (20) as Merge Manager
 ```
 
-Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business. A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.
+Helpers live in `megadesk_contracts.parameters` (`load_parameter_names`, `normalize_parameters`, `parameters_to_json`, `parameters_from_env`). The graph stores a value per declared name per member. **Capture** on the graph bar reads live sub-GUI values via `FeSpec.read_parameters` and writes them into the graph. What a node does with incoming parameters is its own business, but a parameter never holds a secret or a host path: graphs are shared and move between computers. Credentials go in `secrets.yaml`, and folders are named by grant ([`Docs/secrets.md`](secrets.md)). A Git node stores `GIT_URL` and broadcasts it on a GIT source pin. WorkDispatcher, AutoIntegrate, and PRManager read that URL from their GIT sink and do not keep a URL field.
 
 **Capture** also writes the live typed cables into the graph's top-level `connections` list. Save / Save As / canvas shutdown snapshot the same list so a reopened graph reseats those cables after the members host.
 
@@ -301,7 +307,7 @@ Missing pins (uninstalled node, renamed pin) are skipped on restore rather than 
 ## How the BE uses nodes (Supervisor)
 
 1. The Supervisor BE refreshes backends with `discover_backends()`.
-2. On `SUPERVISOR:LAUNCHREQUEST`, if that BE type is already running the supervisor keeps the existing process. Otherwise it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `Logs/{session}/{endpoint}.md`, injects `MEGADESK_*` env, and writes `RUNNINGNODES:<unique_id>` (`status=running`, PID, `log_path`, …).
+2. On `SUPERVISOR:LAUNCHREQUEST`, if that BE type is already running the supervisor keeps the existing process. Otherwise it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `Logs/{session}/{endpoint}.md`, injects `MEGADESK_*` env, withholds every secret `BeSpec.secrets` does not name, and writes `RUNNINGNODES:<unique_id>` (`status=running`, PID, `log_path`, …).
 3. A reaper marks natural exits as `status=exited`, publishes `NODEEXIT`, and keeps the hash until Stop. `SUPERVISOR:KILLREQUEST` tears down (if needed) and `DEL`s the hash. See `MegaDesk-Contracts/redis/supervisor.md`.
 
 Callers outside the canvas can use `megadesk_contracts.SupervisorClient` (`launch_node`, `kill_node`, `list_running`, `get_running`, `kill_all_running`, `redis_ok`, `backend_ok`).
@@ -348,5 +354,6 @@ Typical Redis path after an FE drop that also has a BE:
 1. Create `Nodes/<Name>/` with `pyproject.toml` depending on `megadesk-contracts`.
 2. Add `<name>_node.py` with `get_fe_spec()` / `get_be_spec()` returning `FeSpec` and/or `BeSpec`. Add `get_tool_spec()` when the node exposes tools.
 3. Register `[project.entry-points."MegaDesk.nodes"]`. That row is the manifest.
-4. If the node imports something `requirements.txt` does not already install, add it there and rebuild with `python scripts/up.py` (and reinstall the host `.venv`). Otherwise restart the canvas.
-5. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive. Supervisor puts the node directory on `PYTHONPATH` before `Popen`.
+4. If the node reads a credential, list it in `secrets.yaml`, read it with `get_secret`, and pass `secrets=load_secret_names(__file__)` on its `BeSpec`. `tests/test_secret_policy.py` fails on an undeclared read.
+5. If the node imports something `requirements.txt` does not already install, add it there and rebuild with `python scripts/up.py` (and reinstall the host `.venv`). Otherwise restart the canvas.
+6. FE appears in Catalog; BE is launchable by endpoint once the Supervisor BE is alive. Supervisor puts the node directory on `PYTHONPATH` before `Popen`.
