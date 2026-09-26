@@ -331,6 +331,8 @@ Read `Logs/CURRENT`, then that folder. Older timestamp folders are previous gene
 
 Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`Logs/` home), `MEGADESK_LOGS_DIR` (live session folder).
 
+Agent-run traces live beside the sessions, not inside them: `Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Traces are not rotated or pruned yet.
+
 Do **not** put log line bodies on Redis streams.
 
 Typical Redis path after an FE drop that also has a BE:
