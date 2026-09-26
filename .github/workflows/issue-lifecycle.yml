@@ -10,6 +10,7 @@ on:
     branches: [dev]
 
 permissions:
+  contents: read
   issues: write
   pull-requests: read
 
@@ -29,4 +30,5 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_MERGED: ${{ github.event.pull_request.merged }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: python3 scripts/issue_lifecycle.py
