@@ -15,10 +15,15 @@ environment variable of that name. ``get_secret`` is the reader nodes use.
 The Supervisor gives each back-end only what its ``BeSpec.secrets`` declares
 (``scoped_env``). Front-ends share the canvas process, so for them the
 declaration is a rule ``tests/test_secret_policy.py`` checks, not a wall.
+
+Log handlers format through ``RedactingFormatter``, which replaces any secret
+value this process can read with ``[redacted:NAME]``.
 """
 
 from __future__ import annotations
 
+import functools
+import logging
 import os
 import re
 from pathlib import Path
@@ -41,9 +46,12 @@ _NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _CREDENTIAL = re.compile(
     r"(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|APIKEY|PRIVATE_KEY|CREDENTIALS?)(_|$)"
 )
+# Shorter values are left alone: redacting "1" or "true" would garble logs.
+_MIN_REDACTED_LEN = 8
 
 
-def _is_name(name: str) -> bool:
+def is_secret_name(name: str) -> bool:
+    """Upper case letter first, then upper case letters, digits or ``_``."""
     return bool(_NAME.match(str(name or "")))
 
 
@@ -65,7 +73,7 @@ def load_secret_names(anchor: str | os.PathLike[str]) -> tuple[str, ...]:
 
     A line that is not an env-var-shaped name is dropped.
     """
-    return tuple(name for name in read_name_list(secrets_path(anchor)) if _is_name(name))
+    return tuple(name for name in read_name_list(secrets_path(anchor)) if is_secret_name(name))
 
 
 def declared_secret_names(root: Optional[Path] = None) -> frozenset[str]:
@@ -94,7 +102,7 @@ def get_secret(name: str, env: Optional[Mapping[str, str]] = None) -> str:
     each alias the same way. Surrounding whitespace is stripped, so a file
     with a trailing newline reads the same as the variable.
     """
-    if not _is_name(name):
+    if not is_secret_name(name):
         raise ValueError(f"not a secret name: {name!r}")
     source = os.environ if env is None else env
     folder = (source.get(ENV_SECRETS_DIR) or "").strip()
@@ -121,7 +129,7 @@ def scoped_env(
     base)``, so one that arrived as a file or under an alias still reaches the
     child as a plain variable.
     """
-    wanted = tuple(name for name in declared if _is_name(name))
+    wanted = tuple(name for name in declared if is_secret_name(name))
     withheld = {str(name).upper() for name in catalog} | set(wanted)
     for name in wanted:
         withheld.update(SECRET_ALIASES.get(name, ()))
@@ -137,3 +145,92 @@ def scoped_env(
         if value:
             env[name] = value
     return env
+
+
+@functools.lru_cache(maxsize=1)
+def _redaction_names() -> tuple[str, ...]:
+    try:
+        catalog = declared_secret_names()
+    except Exception:  # noqa: BLE001 — redaction must never stop a log line
+        catalog = frozenset()
+    names = set(PLATFORM_SECRETS) | set(catalog)
+    for name in list(names):
+        names.update(SECRET_ALIASES.get(name, ()))
+    return tuple(sorted(names))
+
+
+def secret_values(env: Optional[Mapping[str, str]] = None) -> dict[str, str]:
+    """Every secret value this process can read, by name.
+
+    Covers the platform secrets, every name a node declares, and their
+    aliases. Values shorter than 8 characters are left out, because
+    redacting them would garble ordinary text.
+    """
+    source = os.environ if env is None else env
+    found: dict[str, str] = {}
+    for name in _redaction_names():
+        value = get_secret(name, source)
+        if len(value) >= _MIN_REDACTED_LEN:
+            found[name] = value
+    return found
+
+
+_values_cache: Optional[tuple[tuple[str, ...], dict[str, str]]] = None
+
+
+def _live_secret_values() -> dict[str, str]:
+    """``secret_values()``, recomputed only when the environment changes."""
+    global _values_cache
+    key = (os.environ.get(ENV_SECRETS_DIR, ""),) + tuple(
+        os.environ.get(name, "") for name in _redaction_names()
+    )
+    if _values_cache is None or _values_cache[0] != key:
+        _values_cache = (key, secret_values())
+    return _values_cache[1]
+
+
+def redact(text: str, values: Optional[Mapping[str, str]] = None) -> str:
+    """``text`` with each secret value replaced by ``[redacted:NAME]``.
+
+    ``values`` defaults to every secret this process can read.
+    """
+    found = _live_secret_values() if values is None else values
+    if not text or not found:
+        return text
+    for name, value in sorted(found.items(), key=lambda item: len(item[1]), reverse=True):
+        if len(value) >= _MIN_REDACTED_LEN and value in text:
+            text = text.replace(value, f"[redacted:{name}]")
+    return text
+
+
+class RedactingFormatter(logging.Formatter):
+    """A formatter whose output never holds a secret value this process can read.
+
+    Wraps ``inner`` when given, otherwise formats with its own ``fmt``.
+    Tracebacks are redacted too, since they are part of the formatted text.
+    """
+
+    def __init__(
+        self,
+        fmt: Optional[str] = None,
+        datefmt: Optional[str] = None,
+        style: str = "%",
+        *,
+        inner: Optional[logging.Formatter] = None,
+    ) -> None:
+        super().__init__(fmt, datefmt, style)  # type: ignore[arg-type]
+        self._inner = inner
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = self._inner.format(record) if self._inner else super().format(record)
+        return redact(text)
+
+
+def redact_log_handlers(logger: Optional[logging.Logger] = None) -> None:
+    """Make every handler already on ``logger`` (the root by default) redact."""
+    target = logger or logging.getLogger()
+    for handler in target.handlers:
+        if not isinstance(handler.formatter, RedactingFormatter):
+            handler.setFormatter(
+                RedactingFormatter(inner=handler.formatter or logging.Formatter())
+            )

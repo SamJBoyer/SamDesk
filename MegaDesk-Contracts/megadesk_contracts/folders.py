@@ -89,12 +89,38 @@ def _grant(name: str, entry: Any) -> Optional[FolderGrant]:
     return FolderGrant(name=name, path=path, writable=writable)
 
 
+def parse_folder_grants(decoded: Any) -> dict[str, FolderGrant]:
+    """Grants from a decoded ``MEGADESK_FOLDERS``-shaped object, by name.
+
+    A malformed entry is skipped rather than raised. Relative paths are
+    skipped: they would depend on whichever directory the reader runs in.
+    """
+    if not isinstance(decoded, Mapping):
+        return {}
+    grants: dict[str, FolderGrant] = {}
+    for name, entry in decoded.items():
+        grant = _grant(str(name), entry)
+        if grant is not None:
+            grants[grant.name] = grant
+    return grants
+
+
+def folders_to_json(grants: Mapping[str, FolderGrant]) -> str:
+    """The ``MEGADESK_FOLDERS`` value for ``grants``."""
+    return json.dumps(
+        {
+            name: {"path": grant.path.as_posix(), "writable": grant.writable}
+            for name, grant in sorted(grants.items())
+        },
+        sort_keys=True,
+    )
+
+
 def folder_grants(env: Optional[Mapping[str, str]] = None) -> dict[str, FolderGrant]:
     """This computer's grants by name.
 
-    A malformed variable or entry is skipped rather than raised, because this
-    sits on node start-up. Relative paths are skipped: they would depend on
-    whichever directory the reader happens to run in.
+    A malformed variable is read as no grants rather than raised, because
+    this sits on node start-up.
     """
     source = os.environ if env is None else env
     text = (source.get(ENV_FOLDERS) or "").strip()
@@ -104,14 +130,7 @@ def folder_grants(env: Optional[Mapping[str, str]] = None) -> dict[str, FolderGr
         decoded = json.loads(text)
     except ValueError:
         return {}
-    if not isinstance(decoded, Mapping):
-        return {}
-    grants: dict[str, FolderGrant] = {}
-    for name, entry in decoded.items():
-        grant = _grant(str(name), entry)
-        if grant is not None:
-            grants[grant.name] = grant
-    return grants
+    return parse_folder_grants(decoded)
 
 
 def resolve_folder(name: str, env: Optional[Mapping[str, str]] = None) -> FolderGrant:

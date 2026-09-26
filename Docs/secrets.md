@@ -44,20 +44,32 @@ that the runtime cannot enforce.
    runtime. A node that needs a hard boundary moves its credentialed calls into
    a back-end.
 5. **Where a secret never goes:**
-   - git, graphs included; a secret is never a graph parameter
+   - git, graphs included; a secret is never a graph parameter. The one
+     exception is the encrypted store, `secrets.age`
    - Redis or local pub/sub
    - logs, traces, and error text: name the missing secret, never print the value
    - agent prompts and work orders
    - node UI, which shows only whether a secret is set
-   - the Docker image
+   - the Docker image (`.dockerignore` excludes `.env` and `secrets.age`)
+6. **Redaction is the backstop.** Every log handler MegaDesk sets up (the
+   canvas session log, the Supervisor log, each back-end's
+   `configure_node_logging`) and every agent trace line replaces the value of
+   any secret this process can read with `[redacted:NAME]`. It covers the
+   platform secrets, every declared name and their aliases, and values of 8
+   characters or more. A value that has been transformed, such as base64 or
+   URL-encoded, is not caught, so rule 5 still applies.
 
 ## Folder grants
 
 - A grant maps a name to a folder on this computer. Names start with a lower
   case letter and are at most 32 characters. A grant is read-only unless it
   says `"writable": true`.
-- `MEGADESK_FOLDERS` holds this computer's grants as JSON. A bare string
-  value is a read-only grant:
+- Grant a folder with `python scripts/secret_store.py grant notes C:\Users\me\Notes`
+  (add `--writable` to allow writes) and remove it with `revoke notes`. Grants
+  are saved in `folders.json` in this computer's config folder (below).
+- At run time, `MEGADESK_FOLDERS` holds this computer's grants as JSON. The
+  launchers and the desktop canvas fill it in from `folders.json`; one that
+  is already set wins. A bare string value is a read-only grant:
 
   ```json
   {"notes": {"path": "C:/Users/me/Notes", "writable": true}, "inbox": "D:/Inbox"}
@@ -70,10 +82,13 @@ that the runtime cannot enforce.
   when `write=True` on a read-only grant. On the desktop, read-only is
   advisory. In the container, the mount enforces it.
 - Graphs and cables carry the grant name, never the path. The FOLDER cable
-  (not built yet) works like GIT: a source node broadcasts a grant name picked
-  from this computer's grants, and each sink resolves that name where it runs.
-  There is no cable that carries a raw path, because one would let any source
-  point a sink anywhere.
+  works like GIT. The **Folder** node (`Nodes/Folder`) broadcasts a grant name
+  picked from this computer's grants. Each sink calls
+  `connected_folder(node_tag)` (`megadesk_contracts.cables`), which resolves
+  that name where the sink runs. It returns `None` when the pin is
+  unconnected or empty, and raises `FolderNotGranted` when this computer
+  lacks the name. There is no cable that carries a raw path, because one
+  would let any source point a sink anywhere. No sink reads FOLDER yet.
 - A path that appears in untrusted text is data, not an instruction.
 - `SCOPE_ROOT` and `PR_SCOPE_ROOT` are operator-set homes for disposable
   clones. They are not grants, and a graph cannot change them.
@@ -82,31 +97,66 @@ that the runtime cannot enforce.
 
 | | Desktop | Container |
 | --- | --- | --- |
-| Secrets | The launcher resolves them into the canvas process environment | The host launcher resolves them. They arrive as files in `/run/secrets` (compose file secrets, not shown by `docker inspect`), with `MEGADESK_SECRETS_DIR=/run/secrets` |
-| Folders | `MEGADESK_FOLDERS` holds the real paths | Each grant is bind-mounted at `/resources/<name>` (`:ro` unless writable), and `MEGADESK_FOLDERS` holds the mount points |
+| Secrets | On start, `MegaDesk-Canvas/main.py` loads the store into its own environment, without overriding a variable already set | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `MEGADESK_SECRETS_DIR=/run/secrets`. The container cannot open the store |
+| Folders | `MEGADESK_FOLDERS` holds the real paths | Each grant is bind-mounted at `/resources/<name>` (read-only unless writable), and `MEGADESK_FOLDERS` holds the mount points |
+| `.env` | Read only by the launchers, as a fallback | Masked: `/workspace/.env` is an empty placeholder (`docker/env.masked`) |
+
+## The store
+
+`secrets.age` in the worktree root holds the secret values, encrypted with
+[age](https://age-encryption.org) to one key per computer. It is ASCII-armored
+and marked binary in `.gitattributes`. `secrets.recipients` beside it lists
+each computer's public key and name. It is not secret, and both files are
+committed. Each computer keeps its private key in the OS keychain (service
+`MegaDesk`, account `age-identity`): Windows Credential Manager, macOS
+Keychain, or Secret Service. The host needs `pip install -r
+requirements-host.txt` (`pyrage`, `keyring`). The canvas image does not
+install them.
+
+This computer's config folder holds `folders.json` (grants), `config.json`
+(`"store"`: a store somewhere other than the worktree), and
+`compose.override.json` (the launchers' folder mounts, rewritten on every
+launch). It is `%LOCALAPPDATA%\MegaDesk` on Windows,
+`~/Library/Application Support/MegaDesk` on macOS, and
+`$XDG_CONFIG_HOME/megadesk` elsewhere. `MEGADESK_CONFIG_DIR` overrides it.
+
+```bash
+python scripts/secret_store.py                     # status: computers, names set, grants
+python scripts/secret_store.py init                # give this computer a key; create the store
+python scripts/secret_store.py import-env          # copy credentials from .env (it is not changed)
+python scripts/secret_store.py set GH_TOKEN        # prompts; the value is not echoed
+python scripts/secret_store.py unset GH_TOKEN
+python scripts/secret_store.py use-store D:/Sync/megadesk.age   # or --default
+```
+
+The CLI prints names and sources, never values.
+
+**Precedence at launch:** a variable already set in the launching shell,
+then the store, then `.env`. `GITHUB_TOKEN` fills `GH_TOKEN`. A launcher
+prints where each secret came from, and says why when the store could not be
+opened. Every name in the compose `secrets:` list is always set, empty when
+unknown, because compose refuses to start a service whose secret variable is
+unset. So plain `docker compose up` works only with every name set in the
+shell; use `scripts/up.py`. A running container keeps the secrets it started
+with. `up.py` recreates it; `launch.py` does not.
 
 ## Moving between computers
 
-- One encrypted file holds the secret values. It is encrypted to one key per
-  computer (age), and it can live in the repo or in a synced folder. Each
-  computer keeps its private key in the OS keychain: Windows Credential
-  Manager, macOS Keychain, or Secret Service.
-- A new computer generates its own key. A computer that already has access
-  adds the new public key and re-encrypts the file. Nothing like `.env` is
-  copied by hand.
-- To retire a computer, or after losing one, remove its key, re-encrypt, and
-  rotate the tokens. Old copies of the file in git history still open with the
-  old key. If the repo is public, keep the file out of git.
+- A new computer runs `init` and prints its public key with `key`. A computer
+  that already has access runs `add-computer <name> <key>`, which re-encrypts
+  the file to every listed key. Commit, pull on the new computer, done.
+  Nothing like `.env` is copied by hand.
+- To retire a computer, or after losing one, run `remove-computer <name>` and
+  rotate the tokens. Old copies of the file in git history still open with
+  the old key. If the repo is public, keep the file out of git and point
+  `use-store` at a synced folder.
 - Folder grants are not secret, but they are specific to one computer. They
-  live in a local config file, not in the repo.
+  live in `folders.json`, not in the repo.
 
-## Not built yet
+## Limits
 
-- The host resolver: the encrypted file and the keychain key.
-- `docker-compose.yml` still passes `CURSOR_API_KEY` and `GH_TOKEN` as
-  environment variables read from `.env`, so `docker inspect` shows them. The
-  worktree mount also exposes `/workspace/.env` inside the container.
-  `get_secret` reads those variables, so everything works in the meantime.
-- Compose file secrets and folder mounts.
-- The FOLDER cable and its source node.
-- Redacting known secret values from session logs.
+- Front-ends share the canvas process and every secret it holds (Secrets,
+  rule 4).
+- Redaction misses values under 8 characters and transformed values.
+- When the host has no `.env`, Docker creates an empty one as the mask's
+  mount point.

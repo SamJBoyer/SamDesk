@@ -12,6 +12,8 @@ from pathlib import Path
 
 from megadesk_contracts import ENV_CANVAS_ROOT
 from megadesk_contracts.panel import Panel
+from megadesk_contracts.secret_store import load_desktop_environment
+from megadesk_contracts.secrets import redact_log_handlers
 from megadesk_engine import VIEW_MENU, Engine, display
 
 from engine import theme
@@ -100,8 +102,13 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    redact_log_handlers()
     log = logging.getLogger("megadesk.canvas")
     os.environ[ENV_CANVAS_ROOT] = str(Path(__file__).resolve().parent)
+    # On the desktop nothing stands between the operator and this process, so
+    # it opens the store itself. In the container the launcher already has.
+    for note in load_desktop_environment():
+        log.info(note)
     discover_megadesk_frontends()
 
     model = GraphModel()

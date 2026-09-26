@@ -13,6 +13,8 @@ htmlcov/
 .nox/
 .cache/
 
+/ignore/
+
 # Virtual environments
 .venv/
 venv/

@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / git / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / git / folder / wildcard / poll.
 
 The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
 nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
@@ -12,6 +12,11 @@ Dragging that same pair again does not add a second cable.
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
 and uses that string as its repository. Sinks do not keep a URL field.
 
+FOLDER pins carry the name of a folder grant (``notes``), never a path. A
+FOLDER source writes the name; a sink resolves it on the computer it runs on
+with ``connected_folder``. No cable carries a raw path, because one would let
+any source point a sink anywhere (Docs/secrets.md).
+
 WILDCARD and POLL pins are discrete events. Emitting on a source calls the
 API method bound to every cabled sink. A sink accepts its own kind. A
 WILDCARD source may also feed a POLL sink, so a wildcard pulse fires
@@ -23,7 +28,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
-PIN_KINDS = ("signal", "color", "gate", "work", "git", "wildcard", "poll")
+from megadesk_contracts.folders import FolderGrant, resolve_folder
+
+PIN_KINDS = ("signal", "color", "gate", "work", "git", "folder", "wildcard", "poll")
 
 # (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
 DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
@@ -40,6 +47,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "gate": None,
     "work": None,
     "git": None,
+    "folder": None,
     "wildcard": None,
     "poll": None,
 }
@@ -67,6 +75,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["poll"] = dpg.mvNode_PinShape_Circle
     return _PIN_SHAPES[kind]
@@ -75,7 +84,8 @@ def pin_shape(kind: str):
 def pin_label_color(kind: str):
     """Label color for a pin kind.
 
-    WORK is its own accent. Git reuses SIGNAL. WILDCARD and POLL reuse GATE.
+    WORK is its own accent. Git and folder reuse SIGNAL. WILDCARD and POLL
+    reuse GATE.
     """
     from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
@@ -85,6 +95,7 @@ def pin_label_color(kind: str):
         "gate": GATE,
         "work": WORK,
         "git": SIGNAL,
+        "folder": SIGNAL,
         "wildcard": WILDCARD,
         "poll": WILDCARD,
     }.get(kind, SIGNAL)
@@ -215,6 +226,15 @@ def add_git_pin(
     )
 
 
+def add_folder_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a FOLDER source (out) or sink (in) to an already-built hosted node."""
+    return _add_kind_pin(
+        node_tag, name="folder", role=role, kind="folder", node=node, caption=caption
+    )
+
+
 def add_wildcard_pin(
     node_tag: str,
     *,
@@ -307,6 +327,23 @@ def connected_git_url(sink_node_tag: str) -> str | None:
     if bus is None or not bus.connected(pin):
         return None
     return str(bus.read(pin, "") or "").strip()
+
+
+def connected_folder(sink_node_tag: str) -> FolderGrant | None:
+    """The grant a cabled FOLDER source names into ``folder.in``, resolved here.
+
+    ``None`` when the pin is unconnected or the source names no folder.
+    Raises ``FolderNotGranted`` (it carries ``.name``) when this computer does
+    not grant that name.
+    """
+    bus = current_graph()
+    pin = pin_tag(sink_node_tag, "folder", "in")
+    if bus is None or not bus.connected(pin):
+        return None
+    name = str(bus.read(pin, "") or "").strip()
+    if not name:
+        return None
+    return resolve_folder(name)
 
 
 @runtime_checkable

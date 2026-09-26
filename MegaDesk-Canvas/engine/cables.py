@@ -43,12 +43,15 @@ _KIND_COLOR = {
     "gate": GATE,
     "work": WORK,
     "git": SIGNAL,
+    "folder": SIGNAL,
     "wildcard": WILDCARD,
     "poll": WILDCARD,
 }
 
 # Discrete cables: emitting on the source calls the sink's bound method.
 _PULSE_KINDS = frozenset({"wildcard", "poll"})
+# Cables that carry a name (a repo URL, a folder grant): lit while it is set.
+_NAME_KINDS = frozenset({"git", "folder"})
 
 
 @dataclass
@@ -101,6 +104,7 @@ class CableGraph:
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(WORK)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
+        self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
         self.pin_themes["poll"] = self._pin_theme(WILDCARD)
 
@@ -517,7 +521,7 @@ class CableGraph:
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
             elif link.kind == "work":
                 color = WORK
-            elif link.kind == "git":
+            elif link.kind in _NAME_KINDS:
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
             elif link.kind in _PULSE_KINDS:

@@ -202,6 +202,12 @@ def _git(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.disc(32, 13, 3.3, accent)
 
 
+def _folder(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    icon.round_inset(10, 12, 23, 19, 2, accent)
+    icon.round_inset(10, 16, 38, 36, 3, mark)
+    icon.fill_rect(10, 20, 38, 22, accent)
+
+
 def _pulse(icon: _Icon, _mark: _Color, accent: _Color, _name: str) -> None:
     icon.polyline(
         [(9, 25), (17, 25), (21, 25), (25, 12), (29, 38), (33, 25), (39, 25)],
@@ -350,6 +356,7 @@ def _monogram(icon: _Icon, _mark: _Color, accent: _Color, name: str) -> None:
 
 _MARKS: dict[str, _Mark] = {
     "git": _git,
+    "folder": _folder,
     "pulse": _pulse,
     "cloud_factory": _cloud_factory,
     "cloud_remote": _cloud_remote,

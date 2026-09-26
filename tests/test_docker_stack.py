@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -19,7 +21,15 @@ STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
 UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
 DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
 LAUNCH = (ROOT / "scripts" / "launch.py").read_text(encoding="utf-8")
+STACK_ENV = (ROOT / "scripts" / "stack_env.py").read_text(encoding="utf-8")
 INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
+DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+
+
+def _scripts_on_path() -> None:
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
 
 
 def test_compose_runs_canvas_and_redis() -> None:
@@ -127,15 +137,78 @@ def test_redis_scripts_target_compose_redis_only() -> None:
 
 
 def test_stack_helpers_target_compose() -> None:
-    assert "docker-compose.yml" in UP
+    assert "docker-compose.yml" in STACK_ENV
+    assert "compose_files()" in UP
+    assert "compose_env()" in UP
     assert '"up", "--build", "-d"' in UP
     assert "docker-compose.yml" in DOWN
     assert '"down"' in DOWN
     assert "taskkill" not in DOWN
 
 
+def test_canvas_gets_secrets_as_files_not_variables() -> None:
+    assert "MEGADESK_SECRETS_DIR: /run/secrets" in COMPOSE
+    assert "./docker/env.masked:/workspace/.env:ro" in COMPOSE
+    for name in ("CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        assert f"{name}: ${{" not in COMPOSE
+
+
+def test_compose_delivers_every_secret_a_node_declares() -> None:
+    _scripts_on_path()
+    from stack_env import COMPOSE_SECRETS
+
+    from megadesk_contracts.secrets import SECRET_ALIASES, declared_secret_names
+
+    top = COMPOSE[COMPOSE.index("\nsecrets:\n") :]
+    declared = re.findall(r"^  ([A-Z][A-Z0-9_]*):\n    environment: \1$", top, re.M)
+    service = COMPOSE[COMPOSE.index("\n    secrets:\n") :].split("\n    volumes:")[0]
+    listed = re.findall(r"^      - ([A-Z][A-Z0-9_]*)$", service, re.M)
+    assert tuple(declared) == tuple(listed) == COMPOSE_SECRETS
+
+    aliases = {alias for names in SECRET_ALIASES.values() for alias in names}
+    assert declared_secret_names() - aliases <= set(COMPOSE_SECRETS)
+
+
+def test_images_never_copy_secrets() -> None:
+    lines = DOCKERIGNORE.splitlines()
+    assert ".env" in lines
+    assert "secrets.age" in lines
+
+
+def test_folder_grants_become_an_override_outside_the_repo(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("MEGADESK_CONFIG_DIR", str(tmp_path / "config"))
+    _scripts_on_path()
+    import stack_env
+
+    from megadesk_contracts.secret_store import grant_folder
+
+    assert stack_env.compose_files() == ["-f", str(stack_env.COMPOSE_FILE)]
+    assert not stack_env.override_path().exists()
+
+    notes = tmp_path / "Notes"
+    notes.mkdir()
+    grant_folder("notes", notes)
+    files = stack_env.compose_files()
+    override = stack_env.override_path()
+    assert files == ["-f", str(stack_env.COMPOSE_FILE), "-f", str(override)]
+    assert ROOT not in override.parents
+    canvas = json.loads(override.read_text(encoding="utf-8"))["services"]["canvas"]
+    assert canvas["volumes"] == [
+        {
+            "type": "bind",
+            "source": notes.resolve().as_posix(),
+            "target": "/resources/notes",
+            "read_only": True,
+        }
+    ]
+    assert json.loads(canvas["environment"]["MEGADESK_FOLDERS"]) == {
+        "notes": {"path": "/resources/notes", "writable": False}
+    }
+
+
 def test_launch_opens_selkies_without_forcing_rebuild() -> None:
-    assert "docker-compose.yml" in LAUNCH
+    assert "compose_files()" in LAUNCH
+    assert "compose_env()" in LAUNCH
     assert "http://127.0.0.1:8082" in LAUNCH
     assert "webbrowser.open" in LAUNCH
     assert '["up", "-d"]' in LAUNCH
@@ -148,9 +221,7 @@ def test_launch_opens_selkies_without_forcing_rebuild() -> None:
 
 
 def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
-    scripts = str(ROOT / "scripts")
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
+    _scripts_on_path()
     import install_desktop_icon  # noqa: E402
 
     ico = tmp_path / "megadesk.ico"

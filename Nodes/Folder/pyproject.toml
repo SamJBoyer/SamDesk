@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "folder-node"
+version = "0.1.0"
+description = "MegaDesk FOLDER source: a folder grant name broadcast on a FOLDER pin"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "megadesk-contracts",
+]
+
+[project.entry-points."MegaDesk.nodes"]
+folder = "folder_node"
+
+[tool.setuptools]
+py-modules = ["folder_app", "folder_node"]

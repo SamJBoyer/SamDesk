@@ -8,6 +8,7 @@ import threading
 from typing import Optional
 
 from megadesk_contracts.node_runtime import ENV_LOG_PATH, ENV_NODE, ENV_UNIQUE_ID
+from megadesk_contracts.secrets import redact_log_handlers
 
 # Last FE failure written for each node. A poll that keeps failing the same
 # way must not fill canvas.md; a different message, or the same one after
@@ -22,7 +23,7 @@ def configure_node_logging(name: Optional[str] = None) -> logging.Logger:
     When launched by Supervisor, stdout/stderr are redirected to the session
     transcript (``Logs/{session}/{node}.md``) and ``MEGADESK_*`` env vars
     identify the instance. Calling this from a BE ``__main__`` makes structured
-    logs land in that file.
+    logs land in that file, with every secret value it can read redacted.
 
     Returns a logger named after ``MEGADESK_NODE`` or ``name``.
     """
@@ -36,6 +37,7 @@ def configure_node_logging(name: Optional[str] = None) -> logging.Logger:
             level=os.environ.get("LOG_LEVEL", "INFO"),
             format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         )
+    redact_log_handlers(root)
 
     logger = logging.getLogger(node)
     if unique_id or log_path:

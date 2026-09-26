@@ -1,0 +1,5 @@
+# For the computer that launches MegaDesk: the scripts and the desktop canvas
+# open secrets.age with these. The canvas image does not install them, so the
+# container cannot open the store. See Docs/secrets.md.
+pyrage>=1.4
+keyring>=25

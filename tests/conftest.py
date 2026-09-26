@@ -33,6 +33,7 @@ sys.path[:0] = [
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/Folder",
         "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )

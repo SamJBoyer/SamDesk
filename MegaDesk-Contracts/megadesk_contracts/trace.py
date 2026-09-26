@@ -18,6 +18,7 @@ Each line is one JSON object with ``ts`` (UTC ISO-8601), ``kind``, and
 ``agent_id``. The first line of a launch is ``kind="run"`` and carries
 ``graph``, ``issue``, ``run_id``, ``order_id``, ``repo_url``, ``title``,
 ``model``, and ``prompt``. Values that are not JSON are written with ``str``.
+Secret values this process can read are written as ``[redacted:NAME]``.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from typing import Any, Mapping, Optional
 
 from megadesk_contracts.log_session import safe_log_stem
 from megadesk_contracts.paths import resolve_logs_root
+from megadesk_contracts.secrets import redact
 
 log = logging.getLogger(__name__)
 
@@ -121,7 +123,7 @@ class TraceFile:
         for key, value in fields.items():
             if key not in record:
                 record[key] = to_plain(value)
-        line = json.dumps(record, ensure_ascii=False, default=str)
+        line = redact(json.dumps(record, ensure_ascii=False, default=str))
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
