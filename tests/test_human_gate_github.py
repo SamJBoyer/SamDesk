@@ -528,7 +528,10 @@ def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
     from pathlib import Path
 
     text = Path(".github/workflows/issue-lifecycle.yml").read_text()
-    assert "pull_request_target:" in text
+    # pull_request_target would run main's copy of this file, not dev's.
+    assert "  pull_request:" in text
+    assert "pull_request_target:" not in text
+    assert "contents: read" in text
     assert "issues: write" in text
     assert "pull-requests: read" in text
     assert "github.event.pull_request.head" not in text

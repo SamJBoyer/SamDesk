@@ -665,9 +665,13 @@ class CloudFactoryManager:
     def sweep_stale_issues(self, *, force: bool = False) -> int:
         """Reset dispatched / in-progress tickets no run is still responsible for.
 
-        A crash can skip every transition above. Anything with a live run, a
-        pending order, or an open pull request is left alone. The rest become
-        ``agent-failed`` with the comment "lost track of run".
+        A crash can skip every transition above. Only tickets this manager
+        dispatched are candidates: one of its runs, a pending order, or a WORK
+        hash addressed to its sink names them. Another factory (CloudRemote
+        keeps REMOTERUN) or another canvas on its own Redis labels the same
+        repo, and its live runs are invisible here. Anything with a live run,
+        a pending order, or an open pull request is left alone. The rest
+        become ``agent-failed`` with the comment "lost track of run".
         """
         now = time.monotonic()
         if not force and now < self._next_sweep:
@@ -685,6 +689,9 @@ class CloudFactoryManager:
     def _sweep_repo(
         self, owner: str, repo: str, runs: list[tuple[str, dict[str, str]]]
     ) -> int:
+        owned = self._owned_issue_numbers(owner, repo, runs)
+        if not owned:
+            return 0
         ok, pulls, err = list_open_pr_texts(owner, repo, api=self.github)
         if not ok:
             log.warning("Sweep skipped %s/%s: %s", owner, repo, err)
@@ -703,6 +710,8 @@ class CloudFactoryManager:
                 log.warning("Sweep skipped %s on %s/%s: %s", label, owner, repo, list_err)
                 continue
             for issue in issues:
+                if issue.number not in owned:
+                    continue
                 if self._issue_is_accounted_for(issue.number, runs, closing, open_prs):
                     continue
                 wrote = self._write_status(
@@ -713,6 +722,28 @@ class CloudFactoryManager:
                 if wrote:
                     reset += 1
         return reset
+
+    def _owned_issue_numbers(
+        self, owner: str, repo: str, runs: list[tuple[str, dict[str, str]]]
+    ) -> set[int]:
+        """Tickets on ``owner/repo`` that this manager dispatched."""
+        sources: list[Mapping[str, Any]] = [run for _agent_id, run in runs]
+        sources.extend(fields for _key, fields in self._pending)
+        if self.sink_id:
+            try:
+                sources.extend(
+                    fields
+                    for fields in work_wire.list_work(self.redis, sink_id=self.sink_id)
+                    if str(fields.get("sink_id") or "").strip() == self.sink_id
+                )
+            except Exception:  # noqa: BLE001 - a bad hash must not stop the sweep
+                log.debug("Could not list WORK while sweeping", exc_info=True)
+        owned: set[int] = set()
+        for source in sources:
+            raw = str(source.get("issue") or "").strip().lstrip("#")
+            if raw.isdigit() and self._owner_repo(source) == (owner, repo):
+                owned.add(int(raw))
+        return owned
 
     def _issue_is_accounted_for(
         self,

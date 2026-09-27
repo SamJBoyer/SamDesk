@@ -165,6 +165,7 @@ def test_sweep_resets_an_untracked_issue_and_keeps_a_live_one(
     cloud_factory._pending.append(
         ("WORK:abc", {"issue": "3", "repo_url": REPO_URL, "order_id": "abc"})
     )
+    place_order(redis_client, issue="7")
 
     assert cloud_factory.sweep_stale_issues(force=True) == 1
 
@@ -195,10 +196,55 @@ def test_sweep_is_throttled_to_about_a_minute(cloud_factory, redis_client) -> No
             repo="acme/widgets",
         ),
     )
+    place_order(redis_client, issue="7")
 
     assert cloud_factory.sweep_stale_issues() == 1
     gh.add_issue(8, "later", labels=("in-progress",))
+    place_order(redis_client, issue="8")
     assert cloud_factory.sweep_stale_issues() == 0
     assert labels_of(gh, 8) == ("in-progress",)
     assert cloud_factory.sweep_stale_issues(force=True) == 1
     assert "agent-failed" in labels_of(gh, 8)
+
+
+def test_sweep_leaves_in_progress_work_it_did_not_dispatch(
+    cloud_factory, redis_client
+) -> None:
+    """A CloudRemote run or another sink's order is live, just not visible here."""
+    from megadesk_contracts.wire import remote as remote_wire
+
+    gh = FakeGh()
+    gh.add_issue(9, "remote", labels=("in-progress",))
+    gh.add_issue(12, "elsewhere", labels=("in-progress",))
+    cloud_factory.github = gh
+    redis_client.hset(
+        remote_wire.cloudrun_key("bc-remote"),
+        mapping=remote_wire.cloudrun_fields(
+            order_id="ord-remote",
+            repo_url=REPO_URL,
+            title="remote",
+            status=remote_wire.STATUS_RUNNING,
+            machine="desk",
+            issue="9",
+            repo="acme/widgets",
+        ),
+    )
+    work_wire.dispatch_work(
+        redis_client,
+        "another-factory",
+        {
+            "order_id": wire.new_order_id(),
+            "repo_url": REPO_URL,
+            "title": TITLE,
+            "instructions": INSTRUCTIONS,
+            "auto_pr": True,
+            "issue": "12",
+        },
+    )
+
+    assert cloud_factory.sweep_stale_issues(force=True) == 0
+
+    assert labels_of(gh, 9) == ("in-progress",)
+    assert labels_of(gh, 12) == ("in-progress",)
+    assert gh.comments.get(9, []) == []
+    assert gh.comments.get(12, []) == []
