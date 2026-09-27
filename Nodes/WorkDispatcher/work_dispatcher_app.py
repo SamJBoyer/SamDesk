@@ -18,11 +18,11 @@ from megadesk_contracts import (
     resolve_redis_url,
 )
 from megadesk_contracts.chrome import (
-    COLOR,
     FRAME,
     MUTED,
     SIGNAL,
-    STATUS_LIVE,
+    STATUS_FAIL,
+    STATUS_OK,
     STATUS_WARN,
 )
 from megadesk_contracts.human_gate import (
@@ -218,7 +218,7 @@ class WorkDispatcher:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     MUTED,
-                    tooltip="cyan: connected · amber: error · grey: idle",
+                    tooltip="green: connected · cherry: error · grey: idle",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -396,7 +396,7 @@ class WorkDispatcher:
                 (
                     "status",
                     "Unsupported URL (GitHub https or SSH required)",
-                    STATUS_WARN,
+                    STATUS_FAIL,
                 )
             )
             return
@@ -406,7 +406,7 @@ class WorkDispatcher:
         ok, issues, err = self._fetch_labeled(owner, repo, label)
 
         if not ok:
-            self._ui_queue.put(("status", err or "Connection failed", STATUS_WARN))
+            self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL))
             return
 
         failed = sum(1 for issue in issues if issue.failed)
@@ -414,7 +414,7 @@ class WorkDispatcher:
         note = f"Connected — {ready} {label} issue(s)"
         if failed:
             note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
-        self._ui_queue.put(("status", note, STATUS_LIVE))
+        self._ui_queue.put(("status", note, STATUS_OK))
         for issue in issues:
             issue.url = repo_url
         self._ui_queue.put(("sync", issues))
@@ -511,7 +511,7 @@ class WorkDispatcher:
             dpg.set_value(status, text)
             dpg.configure_item(status, color=color)
         self._set_conn_light(color)
-        if color == STATUS_WARN:
+        if color == STATUS_FAIL:
             log_fe_error("work_dispatcher", text)
         else:
             clear_fe_error("work_dispatcher")
@@ -632,7 +632,7 @@ class WorkDispatcher:
         lamp_tip = (
             (ticket.reason or "agent failed")
             if ticket.failed
-            else "amber: waiting · cyan: dispatched · magenta: failed · grey: idle"
+            else "amber: waiting · cyan: dispatched · cherry: failed · grey: idle"
         )
         layout.list_row(
             parent,
@@ -691,7 +691,7 @@ class WorkDispatcher:
 
     def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
         if ticket.failed:
-            return COLOR
+            return STATUS_FAIL
         if ticket.id in self._dispatched:
             return SIGNAL
         if ticket.id in self._tickets:
@@ -809,7 +809,7 @@ class WorkDispatcher:
         if self._redis is None:
             log_fe_error("work_dispatcher", "Redis unavailable — could not dispatch")
             if dpg.does_item_exist(status):
-                self._set_status("Redis unavailable — could not dispatch", STATUS_WARN)
+                self._set_status("Redis unavailable — could not dispatch", STATUS_FAIL)
             return
 
         try:
@@ -820,19 +820,19 @@ class WorkDispatcher:
         except WorkUnrouted:
             log_fe_error("work_dispatcher", "no WORK sink")
             if dpg.does_item_exist(status):
-                self._set_status("no WORK sink", STATUS_WARN)
+                self._set_status("no WORK sink", STATUS_FAIL)
             return
         except ValueError as exc:
             log_fe_error(
                 "work_dispatcher", f"Cannot dispatch #{issue_id}: {exc}", exc
             )
             if dpg.does_item_exist(status):
-                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_WARN)
+                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_FAIL)
             return
         except redis.RedisError as exc:
             log_fe_error("work_dispatcher", f"Redis publish failed: {exc}", exc)
             if dpg.does_item_exist(status):
-                self._set_status(f"Redis publish failed: {exc}", STATUS_WARN)
+                self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
             self._redis = None
             return
 
@@ -920,7 +920,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node._stop.set()
         label = node._label
         node._ui_queue.put(
-            ("status", f"Connected — {len(rows)} {label} issue(s)", STATUS_LIVE)
+            ("status", f"Connected — {len(rows)} {label} issue(s)", STATUS_OK)
         )
         node._ui_queue.put(("sync", list(rows)))
 

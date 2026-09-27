@@ -11,7 +11,7 @@ from typing import Optional
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import SupervisorClient, discover_backends, ensure_supervisor_running
-from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_OFF
+from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OFF, STATUS_OK
 from megadesk_contracts.log_session import session_log_path
 from megadesk_contracts.panel import RIGHT, Panel
 from megadesk_contracts.pubsub import CANVAS_SELECTED, Fields
@@ -78,7 +78,7 @@ class SupervisorPanel(Panel):
             dpg.set_value(tag, text)
 
     def _dot_color(self, ok: bool) -> tuple[int, int, int, int]:
-        return STATUS_LIVE if ok else STATUS_OFF
+        return STATUS_OK if ok else STATUS_FAIL
 
     def _refresh_status_widgets(self) -> None:
         if dpg.does_item_exist(self._tag("redis_dot")):

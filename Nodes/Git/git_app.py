@@ -9,7 +9,7 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import clear_fe_error, layout, log_fe_error
 from megadesk_contracts.cables import add_git_pin, current_graph, pin_tag
-from megadesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK
 from megadesk_contracts.human_gate import check_repo, parse_github_repo
 from megadesk_contracts.parameters import coerce_parameters
 
@@ -19,8 +19,8 @@ PARAM_GIT_URL = "GIT_URL"
 DEFAULT_WIDTH = 280
 DEFAULT_HEIGHT = 72
 
-COLOR_OK = STATUS_LIVE
-COLOR_ERR = STATUS_WARN
+COLOR_OK = STATUS_OK
+COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 
 _LIVE: dict[str, "GitNode"] = {}
@@ -79,7 +79,7 @@ class GitNode:
                         {
                             "dot": self._tag("conn_light"),
                             "color": COLOR_DIM,
-                            "tooltip": "cyan: repo reachable · amber: unreachable · grey: no url",
+                            "tooltip": "green: repo reachable · cherry: unreachable · grey: no url",
                         },
                     ),
                 ],

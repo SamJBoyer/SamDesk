@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import FeSpec, normalize_parameters
-from megadesk_contracts.chrome import MUTED, STATUS_WARN, costume_for
+from megadesk_contracts.chrome import MUTED, STATUS_FAIL, costume_for
 
 from engine.theme import node_theme_for
 
@@ -254,7 +254,7 @@ class MegaDeskMember:
                         f"FE build failed: {exc}",
                         parent=content,
                         wrap=max(120, width - 20),
-                        color=STATUS_WARN,
+                        color=STATUS_FAIL,
                     )
                 except Exception:
                     destroy_hosted_node(tag)

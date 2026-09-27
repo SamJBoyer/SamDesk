@@ -36,7 +36,7 @@ from megadesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_FAIL, STATUS_OK
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -60,8 +60,8 @@ DEPTH_W = layout.fit_width(layout.W_XS)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
-COLOR_LIVE = STATUS_LIVE
-COLOR_CONFLICT = STATUS_WARN
+COLOR_LIVE = STATUS_OK
+COLOR_CONFLICT = STATUS_FAIL
 COLOR_FIXING = SIGNAL
 COLOR_DIM = MUTED
 
@@ -198,7 +198,7 @@ class AutoIntegrate:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="cyan: repo read · amber: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · cherry: GitHub error · grey: no GIT cable",
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
@@ -507,7 +507,7 @@ class AutoIntegrate:
             parts.append(f"{fixing} fixing")
         waiting = total - fixing - blocked
         # Cyan means an agent is working. A board of only branchless PRs is
-        # not that — those rows are stuck, so they stay amber.
+        # not that — those rows are stuck, so they stay cherry.
         color = COLOR_FIXING if fixing and waiting == 0 else COLOR_CONFLICT
         detail = (
             f"{_plural(waiting, 'PR')} waiting for an agent · "
@@ -649,7 +649,7 @@ class AutoIntegrate:
                         {
                             "dot": self._tag(f"issue_light_{row.id}"),
                             "color": COLOR_DIM,
-                            "tooltip": "amber: conflicting · cyan: agent fixing · grey: no branch",
+                            "tooltip": "cherry: conflicting · cyan: agent fixing · grey: no branch",
                         },
                     ),
                     (

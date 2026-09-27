@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import signal_poll
 from megadesk_contracts.cables import pin_tag
-from megadesk_contracts.chrome import STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import STATUS_FAIL, STATUS_OK
 
 pytestmark = pytest.mark.canvas
 
@@ -108,12 +108,12 @@ def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
         return tuple(git.user_data("conn_light") or ())
 
     harness.wait_until(
-        lambda: color()[:3] == STATUS_LIVE[:3],
-        message="git lamp to go live on a reachable repo",
+        lambda: color()[:3] == STATUS_OK[:3],
+        message="git lamp to go green on a reachable repo",
     )
 
     fake_gh.repo_error = "Not Found"
     harness.wait_until(
-        lambda: color()[:3] == STATUS_WARN[:3],
-        message="git lamp to warn when the remote fails",
+        lambda: color()[:3] == STATUS_FAIL[:3],
+        message="git lamp to go cherry when the remote fails",
     )
