@@ -132,14 +132,30 @@
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
-        748.0,
-        304.0
+        641.1972673,
+        216.42936785999993
       ],
       "parameters": {},
       "data": {
         "width": 340.0,
-        "height": 114.0,
+        "height": 120.0,
         "node_name": "pr_manager"
+      }
+    },
+    "439085f5-9701-4323-b1de-f7bf68a9743a": {
+      "member_id": "439085f5-9701-4323-b1de-f7bf68a9743a",
+      "type": "megadesk",
+      "nickname": "cloud_remote",
+      "node_name": "cloud_remote",
+      "position": [
+        1140.0,
+        188.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_remote"
       }
     }
   },
