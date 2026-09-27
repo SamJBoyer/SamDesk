@@ -23,6 +23,7 @@ from engine.cables import CableGraph
 from engine.fonts import bind_font_tree, node_font_tag
 from engine import node_select
 from engine.graph_model import (
+    GraphError,
     GraphModel,
     available_graphs,
     read_graph_document,
@@ -36,6 +37,7 @@ from engine.megadesk_member import (
     member_id_from_hosted_tag,
 )
 from engine.megadesk_registry import parse_palette_key
+from engine.modules import next_module_name, parse_module_key, read_module, save_module
 from engine.theme import apply_theme_zoom
 from engine.zoom import (
     display_to_world,
@@ -209,14 +211,18 @@ class DisplayEngine:
     # --- Catalog drop ---
 
     def on_graph_drop(self, sender, app_data, user_data=None) -> None:
-        key = app_data
-        megadesk_name = parse_palette_key(str(key)) if key else None
-        if megadesk_name is None:
+        key = str(app_data) if app_data else ""
+        module = parse_module_key(key)
+        megadesk_name = parse_palette_key(key)
+        if module is None and megadesk_name is None:
             return
         display = self.editor_drop_pos()
         world = snap_point_to_unit(
             display_to_world(display, self.zoom, self.pan), self.zoom
         )
+        if module is not None:
+            self.drop_module(module, (float(world[0]), float(world[1])))
+            return
         member = self.model.add_megadesk_node(
             megadesk_name, position=(float(world[0]), float(world[1]))
         )
@@ -227,6 +233,45 @@ class DisplayEngine:
         apply_theme_zoom(self.zoom)
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
+        self._notify_graph_changed()
+
+    # --- modules ---
+
+    def make_module(self) -> Optional[Path]:
+        """Save the selected nodes, their live parameters, and their cables as a module."""
+        member_ids = self._selected_member_ids()
+        if not member_ids:
+            self.note("select nodes to make a module")
+            return None
+        self.sync_members()
+        self._store_connections()
+        for member_id in member_ids:
+            member = self.model.members[member_id]
+            values = member.read_live_parameters()
+            if values:
+                member.set_parameters(values)
+        path = save_module(next_module_name(), self.model.module_document(member_ids))
+        self.note(f"module {path.stem} saved")
+        return path
+
+    def drop_module(self, path: Path, origin: tuple[float, float]) -> None:
+        """Host a saved module's nodes at ``origin`` and seat its cables."""
+        try:
+            document = read_module(path)
+        except GraphError as exc:
+            self.note(str(exc))
+            return
+        members, cables = self.model.add_module(document, origin)
+        launched: set[str] = set()
+        for member in members:
+            self._maybe_launch_backend(member, launched=launched)
+            member.open_on_graph(parent=NODE_EDITOR)
+        apply_theme_zoom(self.zoom)
+        for member in members:
+            self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
+        self.cables.restore_connections(cables)
+        self._store_connections()
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[MegaDeskMember]) -> set[str]:
@@ -408,16 +453,19 @@ class DisplayEngine:
         node_select.replace_node_selection(NODE_EDITOR, hits)
 
     def _selected_node_ids(self) -> list[str]:
+        return [hosted_node_tag(mid) for mid in self._selected_member_ids()]
+
+    def _selected_member_ids(self) -> list[str]:
         try:
             selected = list(dpg.get_selected_nodes(NODE_EDITOR) or [])
         except Exception:
             return []
-        tags: list[str] = []
+        ids: list[str] = []
         for raw in selected:
             member_id = self._member_id_from_selection(raw)
             if member_id:
-                tags.append(hosted_node_tag(member_id))
-        return tags
+                ids.append(member_id)
+        return ids
 
     def _hosted_screen_rects(self) -> dict[str, node_select.Rect]:
         rects: dict[str, node_select.Rect] = {}
