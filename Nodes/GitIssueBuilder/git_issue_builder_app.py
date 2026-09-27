@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import queue
 import re
+import struct
 import subprocess
 import tempfile
 import threading
@@ -12,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from typing import Mapping, NamedTuple, Optional, Sequence
 
@@ -438,9 +441,9 @@ def _norm(text: str) -> str:
 def _next_request(text: str, shown: str, pending: str) -> str:
     """The request to send. An unchanged failure retries ``pending``.
 
-    An unchanged success has an empty ``pending``, so Enter does not open
-    a second issue. A photo-only failure leaves the chat blank and still
-    retries ``pending``.
+    An unchanged success has an empty ``pending``, so submitting again does
+    not open a second issue. A photo-only failure leaves the chat blank and
+    still retries ``pending``.
     """
     text_n = _norm(text)
     shown_n = _norm(shown)
@@ -455,7 +458,7 @@ def _next_request(text: str, shown: str, pending: str) -> str:
 
 
 def _request_to_send(text: str, shown: str, pending: str, photos: int) -> str:
-    """What Enter should file, including a photo pasted onto a settled draft."""
+    """What submit should file, including a photo pasted onto a settled draft."""
     request = _next_request(text, shown, pending)
     if request:
         return request
@@ -582,6 +585,141 @@ def _wrap(text: str) -> str:
     )
 
 
+# Dear PyGui 2.3.1 does not expose ImGuiInputTextFlags_WordWrap. The flag is
+# stored on the input widget; turning it on wraps long lines inside the field
+# without rewriting the text. Other builds fall back to inserting newlines.
+_WORD_WRAP_DPG = "2.3.1"
+_GCONTEXT_VADDR = 0x767868
+_REGISTRY_OFFSET = 0x138
+_INPUT_FLAGS_OFFSET = 0x27C
+_FLAG_ON_ENTER = 0x40
+_FLAG_NO_HSCROLL = 0x8000
+_FLAG_WORD_WRAP = 1 << 24
+_VISUAL_WRAP_OK: Optional[bool] = None
+
+
+def _readable(addr: int, size: int = 8) -> bool:
+    try:
+        maps = Path("/proc/self/maps").read_text().splitlines()
+    except OSError:
+        return False
+    end_addr = addr + size
+    for line in maps:
+        span, perms, *_rest = line.split(maxsplit=3)
+        if not perms.startswith("r"):
+            continue
+        start_s, end_s = span.split("-")
+        start, end = int(start_s, 16), int(end_s, 16)
+        if start <= addr and end_addr <= end:
+            return True
+    return False
+
+
+def _dpg_symbol(vaddr: int) -> Optional[int]:
+    """Runtime address of a Dear PyGui data symbol in this process."""
+    try:
+        import dearpygui._dearpygui as raw
+    except Exception:
+        return None
+    so_path = getattr(raw, "__file__", "") or ""
+    if not so_path:
+        return None
+    try:
+        header = Path(so_path).read_bytes()[:64]
+        phoff = struct.unpack_from("<Q", header, 32)[0]
+        phentsize = struct.unpack_from("<H", header, 54)[0]
+        phnum = struct.unpack_from("<H", header, 56)[0]
+        phdrs = Path(so_path).read_bytes()[phoff : phoff + phnum * phentsize]
+    except OSError:
+        return None
+    slide = 0
+    for index in range(phnum):
+        p_type, p_flags, p_offset, p_vaddr = struct.unpack_from(
+            "<IIQQ", phdrs, index * phentsize
+        )
+        if p_type == 1 and (p_flags & 2):
+            slide = p_vaddr - p_offset
+            break
+    try:
+        maps = Path("/proc/self/maps").read_text().splitlines()
+    except OSError:
+        return None
+    for index, line in enumerate(maps):
+        if so_path not in line or "rw-p" not in line:
+            continue
+        span, _perms, offset, *_rest = line.split()
+        start, end = (int(part, 16) for part in span.split("-"))
+        file_off = int(offset, 16)
+        vbase = file_off + slide
+        vend = vbase + (end - start)
+        if vbase <= vaddr < vend:
+            return start + (vaddr - vbase)
+        if index + 1 < len(maps) and "00:00 0" in maps[index + 1]:
+            nxt = maps[index + 1].split()[0]
+            ns, ne = (int(part, 16) for part in nxt.split("-"))
+            if ns == end and vend <= vaddr < vend + (ne - ns):
+                return ns + (vaddr - vend)
+    return None
+
+
+def _read_ptr(addr: int) -> Optional[int]:
+    if not _readable(addr):
+        return None
+    value = ctypes.cast(addr, ctypes.POINTER(ctypes.c_void_p)).contents.value
+    return int(value) if value else None
+
+
+def _enable_visual_wrap(tag: str) -> bool:
+    """Turn on Dear ImGui word wrap for one multiline field.
+
+    Returns True when long lines stay inside the widget without changing the
+    stored text. Returns False when this Dear PyGui build has to keep the
+    newline fallback.
+    """
+    global _VISUAL_WRAP_OK
+    if _VISUAL_WRAP_OK is False or not _DPG_LIVE:
+        return False
+    if not dpg.does_item_exist(tag):
+        return False
+    if _VISUAL_WRAP_OK is None:
+        try:
+            supported = _pkg_version("dearpygui") == _WORD_WRAP_DPG
+        except Exception:
+            supported = False
+        if not supported:
+            _VISUAL_WRAP_OK = False
+            return False
+    symbol = _dpg_symbol(_GCONTEXT_VADDR)
+    ctx = _read_ptr(symbol) if symbol else None
+    registry = _read_ptr(ctx + _REGISTRY_OFFSET) if ctx else None
+    if not registry:
+        return False
+    try:
+        import dearpygui._dearpygui as raw
+
+        lib = ctypes.CDLL(raw.__file__)
+        get_item = lib._Z7GetItemR14mvItemRegistryy
+        get_item.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        get_item.restype = ctypes.c_void_p
+        item = get_item(registry, int(dpg.get_alias_id(tag)))
+    except Exception:
+        _VISUAL_WRAP_OK = False
+        return False
+    item_addr = int(item or 0)
+    flags_addr = item_addr + _INPUT_FLAGS_OFFSET
+    if not item_addr or not _readable(flags_addr, 4):
+        return False
+    flags = ctypes.cast(flags_addr, ctypes.POINTER(ctypes.c_uint32))
+    current = int(flags.contents.value)
+    expected = _FLAG_ON_ENTER | _FLAG_NO_HSCROLL
+    if (current & expected) != expected or current > 0x1FFFFFF:
+        _VISUAL_WRAP_OK = False
+        return False
+    flags.contents.value = current | _FLAG_WORD_WRAP
+    _VISUAL_WRAP_OK = True
+    return True
+
+
 def _ctrl_down() -> bool:
     if not _DPG_LIVE:
         return False
@@ -611,10 +749,11 @@ class IssueBuilder:
         self._photos: list[tuple[bytes, str]] = []
         self._lamp = LAMP_IDLE
         self._note = ""
-        # A captured result keeps Enter from filing the same text again.
+        # A captured result keeps submit from filing the same text again.
         # PENDING is the request a failure retries; empty means it already filed.
         self._pending = values.get(PARAM_PENDING, "")
         self._shown = self._draft if values.get(PARAM_SETTLED, "") == "1" else ""
+        self._visual_wrap = False
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -680,15 +819,15 @@ class IssueBuilder:
                     default_value=self._draft,
                     hint="request",
                     on_enter=True,
-                    ctrl_enter_for_new_line=True,
                     no_horizontal_scroll=True,
                     callback=self._on_submit,
                 )
                 self._layout.record(self._tag("chat"), TEXT_W, TEXT_H)
                 layout.tooltip(
                     self._tag("chat"),
-                    "request. enter files a git issue. paste a photo to include it",
+                    "request. ctrl+enter files a git issue. paste a photo to include it",
                 )
+                self._visual_wrap = _enable_visual_wrap(self._tag("chat"))
                 self._bind_paste(self._tag("chat"))
 
         dpg.set_item_user_data(parent, self.attach())
@@ -729,6 +868,8 @@ class IssueBuilder:
 
     def evaluate(self, dt: float) -> None:
         _ = dt
+        if not self._visual_wrap:
+            self._visual_wrap = _enable_visual_wrap(self._tag("chat"))
         self._drain()
         self._apply_wrap()
         self._follow_text()
@@ -914,7 +1055,14 @@ class IssueBuilder:
             dpg.set_value(tag, text)
 
     def _apply_wrap(self) -> None:
-        """Break a line once it would draw past the field."""
+        """Break a line once it would draw past the field.
+
+        Visual word wrap already keeps the line on screen and leaves the
+        user's newlines alone. The newline fallback is only for builds that
+        cannot turn that wrap on.
+        """
+        if self._visual_wrap:
+            return
         text = self._read()
         wrapped = _wrap(text)
         if wrapped == text:
@@ -955,11 +1103,11 @@ class IssueBuilder:
     def _refresh_photo_tip(self) -> None:
         count = len(self._photos)
         if count == 1:
-            text = "1 photo. enter files a git issue"
+            text = "1 photo. ctrl+enter files a git issue"
         elif count:
-            text = f"{count} photos. enter files a git issue"
+            text = f"{count} photos. ctrl+enter files a git issue"
         else:
-            text = "request. enter files a git issue. paste a photo to include it"
+            text = "request. ctrl+enter files a git issue. paste a photo to include it"
         self._set_tip(f"{self._tag('chat')}::tip", text)
 
     def _set_tip(self, tip: str, text: str) -> None:
