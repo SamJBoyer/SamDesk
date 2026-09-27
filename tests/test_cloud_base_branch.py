@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import subprocess
 from pathlib import Path
@@ -125,7 +126,14 @@ def test_ls_remote_failure_is_a_startup_error_and_redacts_a_token(
     def boom(cmd, **_kwargs):
         url = next(part for part in cmd if str(part).startswith("https://"))
         assert "secret-token" not in url
-        assert any("bearer secret-token" in str(part) for part in cmd)
+        header = next(
+            part for part in cmd if str(part).startswith("http.extraheader=")
+        )
+        encoded = str(header).split("Authorization: Basic ", 1)[1]
+        assert (
+            base64.b64decode(encoded).decode() == "x-access-token:secret-token"
+        )
+        assert "secret-token" not in str(header)
 
         class Result:
             returncode = 128

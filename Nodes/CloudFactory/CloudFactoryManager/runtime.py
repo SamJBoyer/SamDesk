@@ -28,6 +28,7 @@ logic can all import this module without the SDK installed.
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import logging
 import os
@@ -197,19 +198,33 @@ def choose_base_branch(heads: Iterable[str], *, repo_url: str = "") -> str:
     )
 
 
+def _github_ls_remote_header(token: str) -> str:
+    """Basic auth that GitHub's git HTTP endpoint accepts.
+
+    ``Authorization: Bearer`` is answered with HTTP 401 and a Basic challenge.
+    Git then tries to prompt, and ``GIT_TERMINAL_PROMPT=0`` turns that into
+    ``could not read Username`` before any branch list comes back. A PAT is
+    the password; the username is ``x-access-token``.
+    """
+    blob = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    return f"Authorization: Basic {blob}"
+
+
 def fetch_remote_head_names(repo_url: str) -> set[str]:
     """Which of the base candidates exist on ``repo_url``.
 
     One ``git ls-remote --heads`` asks for those four refs. A GitHub token, when
-    set, goes in an HTTP header so a private repo can answer. The token is not
+    set, is sent as Basic auth so a private repo can answer. The token is not
     placed in the URL and is stripped if git echoes it.
     """
     url, _name = canonical_github_repo(repo_url)
     refs = [f"refs/heads/{name}" for name in BASE_BRANCH_CANDIDATES]
     cmd = ["git", "-c", "credential.helper="]
     token = resolve_github_token()
+    header = ""
     if token and url.startswith("https://github.com/"):
-        cmd += ["-c", f"http.extraheader=AUTHORIZATION: bearer {token}"]
+        header = _github_ls_remote_header(token)
+        cmd += ["-c", f"http.extraheader={header}"]
     cmd += ["ls-remote", "--heads", url, *refs]
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -234,6 +249,8 @@ def fetch_remote_head_names(repo_url: str) -> set[str]:
         detail = (result.stderr or result.stdout or "git ls-remote failed").strip()
         if token:
             detail = detail.replace(token, "***")
+        if header:
+            detail = detail.replace(header.rsplit(" ", 1)[-1], "***")
         raise AgentStartupError(f"Could not list branches on {url}: {detail}")
     return _head_names_from_ls_remote(result.stdout)
 
