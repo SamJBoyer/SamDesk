@@ -10,7 +10,9 @@ browser using selkies.
 
 Obey the doc's rules: 
 
-Docs/ROBOTS.md explains how to programatically use current functionality. Update with new functions and revisions to old functions. It is soley up to agent's discresion on how to mangage this document.
+Docs/ROBOTS.md is how to call current functionality. Read it. Do not edit it unless the issue you are working says to synthesize named board cards into it.
+When you add a function or revise one, add a new card under `Docs/board/` using `Docs/board/README.md`. Do not edit an existing card.
+A bug note or checklist that says "update `ROBOTS.md`" means "write a board card" unless that issue is a synthesis issue.
 Docs/HUMANS.md is a human-oriented explaination. Read-only for agents. 
 Docs/Bugs place bugs you notice here. 
 
