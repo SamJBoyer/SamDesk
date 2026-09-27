@@ -160,7 +160,7 @@ Launch contract (Supervisor owns capture):
 subprocess.Popen(
   BeSpec.argv,
   cwd=BeSpec.cwd,
-  stdout=log_file,          # Logs/{session}/{name}.md
+  stdout=log_file,          # metrics/{session}/{name}.md
   stderr=STDOUT,
   env={…, PYTHONPATH, MEGADESK_UNIQUE_ID, MEGADESK_NODE, MEGADESK_LOG_PATH, MEGADESK_PARAMETERS},
 )
@@ -170,7 +170,7 @@ BE processes should write diagnostics to stdout/stderr (or call
 `megadesk_contracts.configure_node_logging()` at startup) and wrap `main` in
 `NodeRuntime.from_env(...)` so they heartbeat their real `os.getpid()` every 5s
 and exit when `NODE:SHUTDOWN` is `1` or Redis is unreachable. Supervisor merges
-both streams into one `{node}.md` per node under the worktree `Logs/{session}/`
+both streams into one `{node}.md` per node under the worktree `metrics/{session}/`
 (see *Logging standard* below), not the worktree that last installed contracts.
 
 BE-only example pattern:
@@ -301,7 +301,7 @@ Missing pins (uninstalled node, renamed pin) are skipped on restore rather than 
 ## How the BE uses nodes (Supervisor)
 
 1. The Supervisor BE refreshes backends with `discover_backends()`.
-2. On `SUPERVISOR:LAUNCHREQUEST`, if that BE type is already running the supervisor keeps the existing process. Otherwise it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `Logs/{session}/{endpoint}.md`, injects `MEGADESK_*` env, and writes `RUNNINGNODES:<unique_id>` (`status=running`, PID, `log_path`, …).
+2. On `SUPERVISOR:LAUNCHREQUEST`, if that BE type is already running the supervisor keeps the existing process. Otherwise it assigns a `unique_id`, resolves `get_backend(node_endpoint)`, redirects stdout/stderr to `metrics/{session}/{endpoint}.md`, injects `MEGADESK_*` env, and writes `RUNNINGNODES:<unique_id>` (`status=running`, PID, `log_path`, …).
 3. A reaper marks natural exits as `status=exited`, publishes `NODEEXIT`, and keeps the hash until Stop. `SUPERVISOR:KILLREQUEST` tears down (if needed) and `DEL`s the hash. See `MegaDesk-Contracts/redis/supervisor.md`.
 
 Callers outside the canvas can use `megadesk_contracts.SupervisorClient` (`launch_node`, `kill_node`, `list_running`, `get_running`, `kill_all_running`, `redis_ok`, `backend_ok`).
@@ -310,28 +310,35 @@ Callers outside the canvas can use `megadesk_contracts.SupervisorClient` (`launc
 
 ## Logging standard
 
-Session transcripts live at the **worktree** `Logs/` (sibling of `Docs/` and `Nodes/`), not under `MegaDesk-Canvas/`. A session is one **Supervisor generation**, not a canvas open: `ensure_supervisor_running()` creates a new timestamp folder only when it actually spawns a Supervisor. If Supervisor is already alive, canvas reopen appends to the same session. Files are born in their session folder and are never moved (BEs hold those files open).
+Session transcripts, agent traces, and performance reports live at the **worktree** `metrics/` (sibling of `Docs/` and `Nodes/`), not under `MegaDesk-Canvas/`. A session is one **Supervisor generation**, not a canvas open: `ensure_supervisor_running()` creates a new timestamp folder only when it actually spawns a Supervisor. If Supervisor is already alive, canvas reopen appends to the same session. Files are born in their session folder and are never moved (BEs hold those files open).
 
 ```text
-Logs/
+metrics/
   CURRENT                      # JSON pointer (session, started_at, supervisor_pid)
   README.md
   2026-08-17T20-55-03Z/
     supervisor.md
     canvas.md
     cloud_factory.md
+  Traces/
+    <graph>/issue-<n>/<agent_id>.jsonl
+  perf/
+    fps.log                    # frame rate and dropped-frame lines
 ```
 
-Read `Logs/CURRENT`, then that folder. Older timestamp folders are previous generations.
+Read `metrics/CURRENT`, then that folder. Older timestamp folders are previous generations.
 
 | Half | Where diagnostics go |
 |------|----------------------|
-| **BE** | stdout/stderr → Supervisor file `Logs/{session}/{endpoint}.md` (one file per node per session, append; launch/exit banners carry `unique_id`); prefer `megadesk_contracts.configure_node_logging()` |
+| **BE** | stdout/stderr → Supervisor file `metrics/{session}/{endpoint}.md` (one file per node per session, append; launch/exit banners carry `unique_id`); prefer `megadesk_contracts.configure_node_logging()` |
 | **FE / canvas** | Module logger. Canvas appends `canvas.md`. A failure an FE handles on the graph (status line, lamp, chat) is also written with `log_fe_error` on the `megadesk.canvas` logger, and an uncaught frame callback is logged the same way. The same node and message is written once until `clear_fe_error`. Host reports uncaught `FeSpec.build` / BE-launch failures instead of swallowing them silently. |
+| **FPS** | `metrics/perf/fps.log` only. The engine does not write `fps N` or `alert: dropped N frame(s)` into `canvas.md`. |
 
-Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` / `log_fe_error` / `clear_fe_error` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`Logs/` home), `MEGADESK_LOGS_DIR` (live session folder).
+Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` / `log_fe_error` / `clear_fe_error` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`metrics/` home), `MEGADESK_LOGS_DIR` (live session folder).
 
-Agent-run traces live beside the sessions, not inside them: `Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Traces are not rotated or pruned yet.
+Agent-run traces live beside the sessions, not inside them: `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Traces are not rotated or pruned yet.
+
+Display-stack logs stay outside this tree: `/tmp/selkies.log`, `/tmp/xvfb.log`, and `/tmp/pulseaudio.log`. They belong to the container entrypoint, not a Supervisor session.
 
 Do **not** put log line bodies on Redis streams.
 

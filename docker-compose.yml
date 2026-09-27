@@ -81,7 +81,7 @@ services:
       SELKIES_WEBRTC_PUBLIC_IP: "127.0.0.1"
     volumes:
       # Contracts, Canvas, and Nodes. Discovery reads the mount; a new node
-      # does not rebuild the image. Graphs/ and Logs/ live in this tree.
+      # does not rebuild the image. Graphs/ and metrics/ live in this tree.
       - .:/workspace
     extra_hosts:
       - "host.docker.internal:host-gateway"

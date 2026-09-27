@@ -22,7 +22,7 @@ from megadesk_engine.dock import (
     dock_layout,
 )
 from megadesk_engine.engine import MAX_FRAME_DT
-from megadesk_engine.fps import FPS_TAG
+from megadesk_engine.fps import FPS_TAG, fps_report_path
 
 
 class Probe(Panel):
@@ -323,8 +323,11 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
             assert engine.fps == 60
             assert engine.fps_alert is False
             assert dpg.get_value(FPS_TAG) == "60 fps"
-            assert "fps 60" in caplog.text
+            report = fps_report_path().read_text(encoding="utf-8")
+            assert "fps 60" in report
+            assert "fps 60" not in caplog.text
             assert "alert:" not in caplog.text
+            assert "alert:" not in report
             muted = dpg.get_item_configuration(FPS_TAG)["color"]
             assert muted[0] < 0.7
 
@@ -342,7 +345,9 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
             clock["t"] += 0.04
             assert engine.step()
         assert engine.fps_alert is True
-        assert "alert: dropped 1 frame" in caplog.text
+        report = fps_report_path().read_text(encoding="utf-8")
+        assert "alert: dropped 1 frame" in report
+        assert "alert: dropped 1 frame" not in caplog.text
         assert dpg.get_item_configuration(FPS_TAG)["color"][0] > 0.9
     finally:
         engine.shutdown()

@@ -302,7 +302,7 @@ def ensure_supervisor_running(
     singleton flag so a second BE cannot start while one is alive.
 
     A new log session is created only when this function actually spawns a
-    Supervisor. If one is already alive, the existing ``Logs/CURRENT`` session
+    Supervisor. If one is already alive, the existing ``metrics/CURRENT`` session
     is reused — canvas open does not rotate logs.
     """
     from megadesk_contracts.log_session import (

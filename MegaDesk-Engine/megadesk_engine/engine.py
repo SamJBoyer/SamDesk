@@ -5,8 +5,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
 * the DPG context, viewport, menu bar, and five-slot dock (``dock.py``);
 * the frame: ``step()`` drains local pub/sub, ticks ``frame_pump``, runs each
   panel's ``on_frame``, follows the X display, then renders exactly one frame.
-  The real frame interval feeds an FPS monitor: the top panel shows it, the
-  log records it once a second, and a dropped frame logs an alert;
+  The real frame interval feeds an FPS monitor: the top panel shows it, and
+  ``metrics/perf/fps.log`` records the rate once a second plus a dropped-frame
+  alert. Those lines are not written to the session log;
 * Supervisor startup when ``start_supervisor`` is set (``services.py``);
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 

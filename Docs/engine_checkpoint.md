@@ -41,7 +41,7 @@ cables, multiple canvases or center tabs.
   `resolve_canvas_root` all depend on it) and is the composition root:
   `default_panels()` + `build_canvas()` → booted `Engine`; `main()` → `engine.run()`.
 - `python -m supervisor` stays in `MegaDesk-Canvas/supervisor/` (canvas root drives
-  worktree / Logs resolution). The engine owns *starting* it.
+  worktree / metrics resolution). The engine owns *starting* it.
 - `engine/display.py` (viewport size, fill display, chrome heights) moves to
   `megadesk_engine/display.py`.
 - Engine channels (all string values, Redis-portable): `ENGINE:STATUS`

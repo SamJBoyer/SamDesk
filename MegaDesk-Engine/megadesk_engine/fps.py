@@ -1,15 +1,19 @@
 """Frame-rate monitor for the engine loop.
 
-Samples the real gap between frames. Once that gap totals a second, logs the
-rate. A frame that runs past the refresh budget is a dropped frame and raises
-one alert for that second.
+Samples the real gap between frames. Once that gap totals a second, records
+the rate. A frame that runs past the refresh budget is a dropped frame and
+raises one alert for that second.
+
+The report is ``metrics/perf/fps.log`` (or ``$MEGADESK_LOGS_ROOT/perf/fps.log``).
+It is not written to the session log.
 """
 
 from __future__ import annotations
 
-import logging
+from datetime import datetime, timezone
+from pathlib import Path
 
-log = logging.getLogger("megadesk.engine")
+from megadesk_contracts.paths import resolve_logs_root
 
 FPS_TAG = "engine::fps"
 
@@ -19,6 +23,8 @@ DROP_MULTIPLE = 1.5
 _REPORT_S = 1.0
 # Summing 1/60 sixty times lands a hair under 1. Treat that as a full second.
 _REPORT_SLOP_S = 1e-4
+PERF_DIRNAME = "perf"
+FPS_REPORT_NAME = "fps.log"
 
 
 def target_hz(pace_seconds: float) -> float:
@@ -33,20 +39,25 @@ def target_hz(pace_seconds: float) -> float:
     return 1.0 / pace
 
 
+def fps_report_path() -> Path:
+    """``metrics/perf/fps.log`` under the metrics root."""
+    return resolve_logs_root() / PERF_DIRNAME / FPS_REPORT_NAME
+
+
 class FpsMonitor:
-    """Counts frames, logs once a second, and alerts when frames are dropped."""
+    """Counts frames, records once a second, and alerts when frames are dropped."""
 
     def __init__(
         self,
         *,
         target_hz: float = TARGET_HZ,
-        logger: logging.Logger | None = None,
+        report_path: Path | None = None,
     ) -> None:
         hz = float(target_hz)
         if hz <= 0:
             hz = TARGET_HZ
         self._budget = 1.0 / hz
-        self._log = logger if logger is not None else log
+        self._report_path = Path(report_path) if report_path is not None else None
         self.fps = 0
         self.alert = False
         self._frames = 0
@@ -73,11 +84,11 @@ class FpsMonitor:
             self.alert = True
             if not self._alerted:
                 self._alerted = True
-                self._log.warning("%s", _alert_text(missed))
+                self._write(_alert_text(missed))
         if self._elapsed + _REPORT_SLOP_S < _REPORT_S:
             return
         self.fps = int(round(self._frames / self._elapsed))
-        self._log.info("fps %d", self.fps)
+        self._write(f"fps {self.fps}")
         had_drop = self._dropped > 0
         self._frames = 0
         self._dropped = 0
@@ -85,6 +96,21 @@ class FpsMonitor:
         self._alerted = False
         if not had_drop:
             self.alert = False
+
+    def _destination(self) -> Path:
+        if self._report_path is not None:
+            return self._report_path
+        return fps_report_path()
+
+    def _write(self, message: str) -> None:
+        stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        path = self._destination()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(f"{stamp} {message}\n")
+        except OSError:
+            return
 
     def _missed(self, elapsed: float) -> int:
         if elapsed <= self._budget * DROP_MULTIPLE:

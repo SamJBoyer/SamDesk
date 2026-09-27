@@ -8,8 +8,8 @@ Supervisor (right), status strip (bottom).
 this package). The operator UI is the right panel
 (`supervisor.panel.SupervisorPanel`), docked like the Catalog and
 collapsible the same way — Nodes and Logs tabs, not a Catalog / `MegaDesk.nodes`
-entry. Managed BE logs land under worktree `Logs/{session}/{endpoint}.md`
-(read `Logs/CURRENT`).
+entry. Managed BE logs land under worktree `metrics/{session}/{endpoint}.md`
+(read `metrics/CURRENT`).
 
 The operator image installs repo `requirements.txt` into `/opt/megadesk` and
 bind-mounts the worktree. Operator run is `python scripts/up.py` from the

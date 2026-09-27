@@ -118,7 +118,7 @@ appended if Cursor still returns the branch-verification error.
 
 While a run is `running` and has no `pr_url`, short lines are written to the
 process logger `cloud_factory.runtime`. Supervisor already stores that
-process's stdout in `Logs/{session}/cloud_factory.md`. CloudRemote uses the
+process's stdout in `metrics/{session}/cloud_factory.md`. CloudRemote uses the
 same follow task, so its lines land in `cloud_remote.md`. A line is a short
 agent-id suffix, a kind (`assistant`, `tool`, `status`, `usage`, `cost`),
 and text. Tool arguments and tool results are not logged; they go to the
@@ -173,7 +173,7 @@ Every launched agent also gets a trace file. Traces are always on and do not
 replace the session lines above:
 
 ```text
-Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl
+metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl
 ```
 
 `<graph>` is the stem of the graph file that dispatched the order (the WORK
@@ -202,7 +202,7 @@ Tool I/O is whatever Cursor sends. `result` is empty while a call is still
 `running`, and `truncated` marks the fields Cursor shortened. Events that
 carry only an `interaction_update` (token and shell-output deltas) are
 skipped by the follow, so they are not traced; the finished messages they
-build up to are. Nothing rotates or prunes `Logs/Traces/` yet.
+build up to are. Nothing rotates or prunes `metrics/Traces/` yet.
 
 ## Testing
 

@@ -72,8 +72,8 @@ def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_megadesk_logs(tmp_path, monkeypatch):
-    """Keep Supervisor session transcripts out of the worktree ``Logs/``."""
-    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "Logs"))
+    """Keep Supervisor session transcripts out of the worktree ``metrics/``."""
+    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "metrics"))
     monkeypatch.delenv("MEGADESK_LOGS_DIR", raising=False)
 
 
