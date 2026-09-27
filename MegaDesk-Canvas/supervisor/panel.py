@@ -24,7 +24,12 @@ SUPERVISOR_TOGGLE_TAG = f"{SUPERVISOR_PANEL_TAG}::toggle"
 SUPERVISOR_TITLE = "supervisor"
 SUPERVISOR_WIDTH = 300
 _STATUS_POLL_S = 1.0
+# Newest lines only. A kept line is shown in full (wrapped to the pane); the
+# cut is by line count so a trailing error is not dropped for older lines.
 _PROCESS_LOG_TAIL = 200
+# Child padding plus a vertical scrollbar. Wrapped lines stay inside the pane
+# instead of running off the right edge.
+_LOG_WRAP_INSET = 36
 _LIVE: dict[str, "SupervisorPanel"] = {}
 
 
@@ -72,10 +77,36 @@ class SupervisorPanel(Panel):
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, "\n".join(self._log_lines))
 
+    def _process_log_wrap(self) -> int:
+        """Pixel width at which a log line wraps, once the pane has a size."""
+        host = self._tag("log_host")
+        width = 0
+        if dpg.does_item_exist(host):
+            try:
+                width = int(dpg.get_item_rect_size(host)[0])
+            except Exception:
+                width = 0
+        if width < 80:
+            width = SUPERVISOR_WIDTH
+        return max(80, width - _LOG_WRAP_INSET)
+
+    def _sync_process_log_wrap(self) -> None:
+        tag = self._tag("process_log")
+        if not dpg.does_item_exist(tag):
+            return
+        wrap = self._process_log_wrap()
+        try:
+            current = int(dpg.get_item_configuration(tag).get("wrap") or 0)
+        except Exception:
+            current = 0
+        if current != wrap:
+            dpg.configure_item(tag, wrap=wrap)
+
     def _set_process_log(self, text: str) -> None:
         tag = self._tag("process_log")
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, text)
+            self._sync_process_log_wrap()
 
     def _dot_color(self, ok: bool) -> tuple[int, int, int, int]:
         return STATUS_LIVE if ok else STATUS_OFF
@@ -312,20 +343,20 @@ class SupervisorPanel(Panel):
                 )
 
             with dpg.tab(label="logs", tag=self._tag("tab_logs")):
+                # A multiline input does not wrap, so a 300px pane showed only
+                # the timestamp and the start of the logger name. Wrapped text
+                # keeps the message, including errors, on the following lines.
                 with dpg.child_window(
                     tag=self._tag("log_host"),
                     width=-1,
                     height=-1,
                     border=False,
-                    no_scrollbar=True,
+                    horizontal_scrollbar=False,
                 ):
-                    dpg.add_input_text(
+                    dpg.add_text(
+                        "Select a running node to view its log.",
                         tag=self._tag("process_log"),
-                        default_value="Select a running node to view its log.",
-                        multiline=True,
-                        readonly=True,
-                        width=-1,
-                        height=-1,
+                        wrap=self._process_log_wrap(),
                     )
 
         self._poll_status(force=True)
@@ -346,9 +377,13 @@ class SupervisorPanel(Panel):
         ):
             return
         self._poll_status()
+        self._sync_process_log_wrap()
         if self._pending_logs_tab > 0:
             self._apply_logs_tab()
             self._pending_logs_tab -= 1
+
+    def on_resize(self, width: int, height: int) -> None:
+        self._sync_process_log_wrap()
 
     def shutdown(self) -> None:
         _LIVE.pop(self._root_tag, None)
