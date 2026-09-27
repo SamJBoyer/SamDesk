@@ -60,6 +60,9 @@ class SupervisorPanel(Panel):
         # one render late and the tab bar reports the old tab meanwhile, so the
         # request must survive into the frame after it was made.
         self._pending_logs_tab = 0
+        # Frames left to sit the child on the newest kept line. Wrap changes
+        # the text height one render late, so the first set_y_scroll can miss.
+        self._pending_log_stick = 0
 
     @property
     def client(self) -> SupervisorClient:
@@ -101,12 +104,37 @@ class SupervisorPanel(Panel):
             current = 0
         if current != wrap:
             dpg.configure_item(tag, wrap=wrap)
+            # Reflow changes the text height. Stay on the newest line.
+            self._pending_log_stick = max(self._pending_log_stick, 2)
+
+    def _stick_process_log(self) -> None:
+        """Sit on the newest kept line once wrap has given the text a height."""
+        host = self._tag("log_host")
+        if not dpg.does_item_exist(host):
+            return
+        try:
+            bottom = float(dpg.get_y_scroll_max(host) or 0)
+        except Exception:
+            return
+        if bottom <= 0:
+            return
+        try:
+            dpg.set_y_scroll(host, bottom)
+        except Exception:
+            return
 
     def _set_process_log(self, text: str) -> None:
         tag = self._tag("process_log")
-        if dpg.does_item_exist(tag):
-            dpg.set_value(tag, text)
+        if not dpg.does_item_exist(tag):
+            return
+        # A poll that writes the same tail used to reset the child to the top,
+        # so the newest error (the reason this pane exists) jumped out of view.
+        if str(dpg.get_value(tag) or "") == text:
             self._sync_process_log_wrap()
+            return
+        dpg.set_value(tag, text)
+        self._sync_process_log_wrap()
+        self._pending_log_stick = 2
 
     def _dot_color(self, ok: bool) -> tuple[int, int, int, int]:
         return STATUS_OK if ok else STATUS_FAIL
@@ -381,6 +409,9 @@ class SupervisorPanel(Panel):
         if self._pending_logs_tab > 0:
             self._apply_logs_tab()
             self._pending_logs_tab -= 1
+        if self._pending_log_stick > 0:
+            self._stick_process_log()
+            self._pending_log_stick -= 1
 
     def on_resize(self, width: int, height: int) -> None:
         self._sync_process_log_wrap()
