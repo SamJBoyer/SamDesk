@@ -63,7 +63,7 @@ python -m playwright install chromium
 
 The Xvfb root is true black. The canvas background is dark navy, not black. Black bars around the UI are letterboxing: the GLFW window is smaller than the display (there is no window manager, so `maximize_viewport()` does nothing).
 
-Fix that in `MegaDesk-Canvas/engine/display.py` / `MegaDesk-Canvas/main.py`:
+Fix that in `MegaDesk-Engine/megadesk_engine/display.py` / `MegaDesk-Engine/megadesk_engine/engine.py` (the engine owns the viewport):
 - Size the viewport to `xdpyinfo` / `MEGADESK_SCREEN`
 - Undecorated, position `(0, 0)`
 - Follow RandR when Selkies resizes the display

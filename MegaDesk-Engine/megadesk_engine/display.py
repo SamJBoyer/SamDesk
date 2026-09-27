@@ -96,6 +96,11 @@ def should_fill_display() -> bool:
     return read_display_size() is not None
 
 
+def viewport_decorated() -> bool:
+    """OS window chrome. Selkies / Xvfb sets MEGADESK_VIEWPORT_DECORATED=0."""
+    return _flag(DECORATED_ENV) not in {"0", "false", "no", "off"}
+
+
 # Menu + HUD above the editor, status strip below. Matches Aether fill math.
 TOP_CHROME = 80
 BOTTOM_CHROME = 40

@@ -9,13 +9,24 @@ The line is a short agent-id suffix, a kind, and text. Tool arguments and
 tool results are full logs and are not written. Token totals stay on the
 line; they are not stored on the node or on ``CLOUDRUN``.
 
+The full record goes to the run's trace (``megadesk_contracts.trace``)
+instead: every message and step, with tool ``args`` / ``result``. Stream
+``assistant`` and ``thinking`` messages arrive in fragments; consecutive
+fragments of one kind are joined and written as one block when anything
+else arrives or the stream stops.
+
 ``run.stream()`` drops the offset ``observe(after_offset=)`` needs, so a run
 that exposes ``events()`` is followed there — it is the same Send stream
 plus the resume cursor. A stream that ends or raises while ``CLOUDRUN`` is
-still ``running`` with no ``pr_url`` is resumed with ``observe``. If
-ObserveRun fails the way ``get_run`` does (``Run <id> not found``), the task
-polls ``conversation()`` and then ``list_messages()``. That path is a few
-seconds behind and says so. Nothing here writes ``CLOUDRUN`` or
+still ``running`` with no ``pr_url`` is resumed with ``observe``. Before
+that call the task runs ``list_runs(runtime="cloud")``, which registers the
+run on a cold bridge. ObserveRun on an empty registry calls ``getRun``
+without cloud runtime and misses. If ObserveRun still fails with
+``Run <id> not found`` or ``Unknown run``, the task polls ``conversation()``.
+That path is a few seconds behind and says so. In cursor-sdk 1.0.32 a cloud
+``conversation()`` waits until the stream ends and ``list_messages`` is
+unimplemented, so live lines after a restart come from ObserveRun once
+``list_runs`` has registered the run. Nothing here writes ``CLOUDRUN`` or
 ``CLOUDFINISHED``.
 """
 
@@ -24,6 +35,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any, Optional
+
+from megadesk_contracts.trace import TraceFile, to_plain
 
 log = logging.getLogger("cloud_factory.runtime")
 
@@ -127,11 +140,20 @@ class _Totals:
 
 
 def _run_not_found(exc: BaseException) -> bool:
-    """ObserveRun failed the same way ``get_run`` does for a cloud run."""
+    """The bridge registry does not have this run.
+
+    cursor-sdk 1.0.32 says ``Run <id> not found`` when ``getRun`` hits the
+    local store, and ``not_found: Unknown run: <id>`` when the bridge
+    registry itself misses. Cloud ``list_messages`` is unimplemented and is
+    not this case.
+    """
     text = str(exc).lower()
+    if "unknown run" in text:
+        return True
     if "not found" in text and "run" in text:
         return True
-    return False
+    code = str(getattr(exc, "code", "") or "").lower().replace("-", "_")
+    return code == "not_found" and "run" in text
 
 
 def _assistant_text(message: Any) -> str:
@@ -201,10 +223,20 @@ def _unpack(item: Any) -> tuple[str, Any, Any]:
 class Transcript:
     """One follow task for one agent. The resume cursor stays here."""
 
-    def __init__(self, factory: Any, agent_id: str, run_id: str) -> None:
+    def __init__(
+        self,
+        factory: Any,
+        agent_id: str,
+        run_id: str,
+        trace: Optional[TraceFile] = None,
+    ) -> None:
         self.factory = factory
         self.agent_id = agent_id
         self.run_id = run_id
+        self.trace = trace
+        self._block_kind = ""
+        self._block_parts: list[str] = []
+        self._block_extra: dict[str, Any] = {}
         self.suffix = agent_suffix(agent_id)
         self.agent: Any = None
         self.run: Any = None
@@ -227,20 +259,27 @@ class Transcript:
         if found:
             self.run_id = found
         try:
-            await self._consume(_send_source(run))
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — a dead stream is not a launch failure
+            try:
+                await self._consume(_send_source(run))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — a dead stream is not a launch failure
+                self.send_done = True
+                await self._recover(exc)
+                return
             self.send_done = True
-            await self._recover(exc)
-            return
-        self.send_done = True
-        await self._recover(None)
+            await self._recover(None)
+        finally:
+            self._flush_block()
 
     async def follow_saved(self) -> None:
         """Reattach after this process restarted. There is no Send stream left."""
         self.send_done = True
-        await self._recover(None)
+        self._trace("reattach", run_id=self.run_id)
+        try:
+            await self._recover(None)
+        finally:
+            self._flush_block()
 
     def _note_error(self, exc: BaseException) -> None:
         text = _one_line(exc)
@@ -249,12 +288,14 @@ class Transcript:
             return
         self._last_error = text
         log.warning("%s stream %s", self.suffix, text)
+        self._trace("stream_error", error=str(exc))
 
     def _mark_replay(self) -> None:
         if self.replay_marked:
             return
         self.replay_marked = True
         log.info("%s replay", self.suffix)
+        self._trace("replay")
 
     async def _recover(self, error: Optional[BaseException]) -> None:
         if error is not None:
@@ -309,8 +350,46 @@ class Transcript:
                 self._log_step(step)
             if offset:
                 self.offset = offset
+        self._flush_block()
+
+    async def _prime_cloud_runs(self) -> None:
+        """Register this agent's cloud runs before ObserveRun.
+
+        A new bridge process has an empty registry. ObserveRun then calls
+        ``Agent.getRun`` without ``runtime: "cloud"``, and the local store
+        answers ``Run <id> not found``. ``list_runs(runtime="cloud")`` is
+        the call that registers those runs. A failure here is ignored so
+        the observe error is the one ``_recover`` sees.
+        """
+        try:
+            client = await self.factory._ensure_client()
+        except Exception:  # noqa: BLE001 — observe reports the real failure
+            log.debug(
+                "%s could not open the bridge before observe",
+                self.suffix,
+                exc_info=True,
+            )
+            return
+        method = getattr(client, "list_runs", None)
+        if not callable(method):
+            return
+        try:
+            await _wait(
+                method(
+                    self.agent_id,
+                    runtime="cloud",
+                    api_key=getattr(self.factory, "api_key", None),
+                )
+            )
+        except Exception:  # noqa: BLE001 — observe reports the real failure
+            log.debug(
+                "%s could not list cloud runs before observe",
+                self.suffix,
+                exc_info=True,
+            )
 
     async def _observe_source(self) -> Any:
+        await self._prime_cloud_runs()
         run = self.run
         observe = getattr(run, "observe", None) if run is not None else None
         if callable(observe):
@@ -332,15 +411,18 @@ class Transcript:
             self.poll_announced = True
             self.via_poll = True
             log.info("%s conversation a few seconds behind", self.suffix)
+            self._trace("conversation_fallback")
         items = await self._load_items()
         if items and _attr(items[0], "uuid"):
             for item in self._fresh_messages(items):
                 self._log_any(item)
+            self._flush_block()
             return
         # One cloud run is often a single turn whose steps keep growing.
         # Counting turns would log the first snapshot and then go quiet.
         for step in self._fresh_steps(items):
             self._log_step(step)
+        self._flush_block()
 
     async def _load_items(self) -> list[Any]:
         run = self.run
@@ -435,15 +517,58 @@ class Transcript:
                 return
             kind = str(_attr(item, "type") or "")
             if kind in {"assistant", "assistantMessage", "assistant_message"}:
+                self._trace_payload("assistant", item)
                 self._emit("assistant", _assistant_text(item))
             elif "tool" in kind.lower():
+                self._trace_payload("tool_call", item)
                 self._emit_tool(item)
             elif kind == "usage":
+                self._trace_payload("usage", item)
                 self._emit_usage(_attr(item, "usage") or item)
             else:
                 self._log_step(item)
         if offset:
             self.offset = offset
+
+    def _trace(self, kind: str, /, **fields: Any) -> None:
+        if self.trace is None:
+            return
+        self._flush_block()
+        if self.via_poll:
+            fields.setdefault("source", "conversation")
+        self.trace.write(kind, **fields)
+
+    def _trace_payload(self, kind: str, value: Any) -> None:
+        """One trace line holding the whole message, minus ids every line has."""
+        fields = to_plain(value)
+        if not isinstance(fields, dict):
+            fields = {"value": fields}
+        for key in ("type", "agent_id", "agentId", "run_id", "runId"):
+            fields.pop(key, None)
+        self._trace(kind, **fields)
+
+    def _trace_fragment(self, kind: str, text: str, **extra: Any) -> None:
+        """Stream text arrives in pieces; hold them until the block ends."""
+        if self.trace is None or not text:
+            return
+        if kind != self._block_kind:
+            self._flush_block()
+            self._block_kind = kind
+        self._block_parts.append(text)
+        self._block_extra.update(
+            {key: value for key, value in extra.items() if value is not None}
+        )
+
+    def _flush_block(self) -> None:
+        if not self._block_kind:
+            return
+        kind, text, extra = self._block_kind, "".join(self._block_parts), self._block_extra
+        self._block_kind, self._block_parts, self._block_extra = "", [], {}
+        if self.trace is None:
+            return
+        if self.via_poll:
+            extra.setdefault("source", "conversation")
+        self.trace.write(kind, text=text, **extra)
 
     def _emit(self, kind: str, text: str) -> None:
         body = _one_line(text)
@@ -468,6 +593,18 @@ class Transcript:
     def _log_message(self, message: Any) -> None:
         kind = str(_attr(message, "type") or "")
         if kind == "assistant":
+            self._trace_fragment("assistant", _assistant_text(message))
+        elif kind == "thinking":
+            self._trace_fragment(
+                "thinking",
+                str(_attr(message, "text") or ""),
+                thinking_duration_ms=_attr(
+                    message, "thinking_duration_ms", "thinkingDurationMs"
+                ),
+            )
+        else:
+            self._trace_payload(kind or "message", message)
+        if kind == "assistant":
             self._emit("assistant", _assistant_text(message))
         elif kind == "tool_call":
             self._emit_tool(message)
@@ -486,9 +623,21 @@ class Transcript:
         body = _attr(step, "message")
         if kind == "assistantMessage":
             text = _attr(body, "text") if body is not None else _assistant_text(step)
+            self._trace("assistant", text=str(text or ""))
             self._emit("assistant", str(text or ""))
+        elif kind == "thinkingMessage":
+            self._trace(
+                "thinking",
+                text=str(_attr(body, "text") or ""),
+                thinking_duration_ms=_attr(
+                    body, "thinking_duration_ms", "thinkingDurationMs"
+                ),
+            )
         elif kind == "toolCall":
+            self._trace("tool_call", call=body if body is not None else step)
             self._emit_tool(body if body is not None else step)
+        else:
+            self._trace_payload(kind or "step", step)
 
     async def _log_cost(self) -> None:
         """One billed-cost read on handoff or error. A miss is a blank line."""
@@ -509,6 +658,7 @@ class Transcript:
                 charged = _attr(cost, "charged_cents", "chargedCents")
         except Exception:  # noqa: BLE001 — cost lags the run; a miss is not a failure
             raw = charged = None
+        self._trace("cost", raw_cost_cents=raw, charged_cents=charged)
         if raw is None and charged is None:
             log.info("%s cost", self.suffix)
             return

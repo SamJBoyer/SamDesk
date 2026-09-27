@@ -36,6 +36,7 @@ def get_fe_spec(
         build=build,
         parameters=PARAMETERS,
         read_parameters=read_parameters,
+        native_graph=True,
     )
 
 

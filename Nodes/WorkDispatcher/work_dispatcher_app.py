@@ -10,17 +10,19 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    clear_fe_error,
     coerce_parameters,
     layout,
+    log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
 from megadesk_contracts.chrome import (
-    COLOR,
     FRAME,
     MUTED,
     SIGNAL,
-    STATUS_LIVE,
+    STATUS_FAIL,
+    STATUS_OK,
     STATUS_WARN,
 )
 from megadesk_contracts.human_gate import (
@@ -59,12 +61,11 @@ PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
 ROW_H = layout.ROW_H
+# Same cap as Merge Manager (AutoIntegrate): default 2, hard limit 20.
+# The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-# Rows sit inside the well's window padding.
-ROW_W = layout.W_XL - 2 * layout.FRAME_PADDING[0]
 MODEL_W = layout.W_XS
-BTN_W = layout.fit_width(layout.LAMP, MODEL_W, total=ROW_W)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
@@ -183,9 +184,11 @@ class WorkDispatcher:
         self._root_tag = tag_prefix
         _ = width, height
 
-        # Git carries the connection line and work carries the label, above
-        # the list, the way Merge Manager seats its cables. The poll jack
-        # shares the title row so it does not open a blank band.
+        # The GIT sink sits on the row whose lamp reports that cable, and the
+        # WORK source on the row that picks the label. The poll jack shares
+        # the title row so it does not open a blank band. Same seating as
+        # Merge Manager: content lives on the pin attributes, not in a
+        # scrolling content window.
         poll_pin = add_poll_pin(
             tag_prefix,
             role="in",
@@ -201,13 +204,13 @@ class WorkDispatcher:
         )
         for pin in (poll_pin, git_pin, work_pin):
             _hide_pin_spacer(pin)
-        self._seat_top_pins(git_pin, poll_pin, work_pin)
+        self._seat_poll_pin(poll_pin)
         layout.tooltip(git_pin, "git sink")
         layout.tooltip(poll_pin, "poll the remote")
         layout.tooltip(work_pin, "work source")
 
         with self._layout:
-            head = dpg.add_group(parent=parent)
+            head = dpg.add_group(parent=git_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -215,7 +218,7 @@ class WorkDispatcher:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     MUTED,
-                    tooltip="cyan: connected · amber: error · grey: idle",
+                    tooltip="green: connected · cherry: error · grey: idle",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -225,7 +228,7 @@ class WorkDispatcher:
                     tooltip="labeled issues on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=head)
+            controls = dpg.add_group(parent=work_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -233,7 +236,7 @@ class WorkDispatcher:
                 [
                     (
                         "combo",
-                        layout.W_XL,
+                        layout.FLEX,
                         self._tag("label_combo"),
                         {
                             "items": [self._label],
@@ -242,13 +245,27 @@ class WorkDispatcher:
                             "tooltip": "target label",
                         },
                     ),
+                    (
+                        "int",
+                        layout.W_XS,
+                        self._tag("max_depth"),
+                        {
+                            "default_value": self._max_depth,
+                            "min_value": 1,
+                            "max_value": MAX_DEPTH_LIMIT,
+                            "min_clamped": True,
+                            "max_clamped": True,
+                            "callback": self._on_depth_changed,
+                            "tooltip": "rows the board shows before it scrolls",
+                        },
+                    ),
                 ],
             )
 
-            body = dpg.add_group(parent=head)
+            body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
             dpg.bind_item_theme(body, layout.node_body_theme())
-            # Sized in _apply_layout: as many rows as tickets, up to the saved
-            # depth, and hidden while the queue is empty.
+            # Sized by hand in _apply_layout: as many rows as tickets, up to
+            # the depth field, and hidden while the queue is empty.
             layout.list_well(
                 body,
                 self._tag("ticket_scroll"),
@@ -262,18 +279,16 @@ class WorkDispatcher:
         self._start_services()
         _LIVE[tag_prefix] = self
 
-    def _seat_top_pins(self, *pins: str) -> None:
-        """Park cable pins above the body so they sit under the title bar."""
+    def _seat_poll_pin(self, pin: str) -> None:
+        """Park the poll jack above the body so it sits under the title bar."""
         node = self._root_tag
         if not dpg.does_item_exist(node):
             return
         children = dpg.get_item_children(node, slot=1) or []
         if not children:
             return
-        anchor = children[0]
-        for pin in pins:
-            if dpg.does_item_exist(pin):
-                dpg.move_item(pin, parent=node, before=anchor)
+        if dpg.does_item_exist(pin):
+            dpg.move_item(pin, parent=node, before=children[0])
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return self._layout.zoomable_items()
@@ -381,7 +396,7 @@ class WorkDispatcher:
                 (
                     "status",
                     "Unsupported URL (GitHub https or SSH required)",
-                    STATUS_WARN,
+                    STATUS_FAIL,
                 )
             )
             return
@@ -391,7 +406,7 @@ class WorkDispatcher:
         ok, issues, err = self._fetch_labeled(owner, repo, label)
 
         if not ok:
-            self._ui_queue.put(("status", err or "Connection failed", STATUS_WARN))
+            self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL))
             return
 
         failed = sum(1 for issue in issues if issue.failed)
@@ -399,7 +414,7 @@ class WorkDispatcher:
         note = f"Connected — {ready} {label} issue(s)"
         if failed:
             note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
-        self._ui_queue.put(("status", note, STATUS_LIVE))
+        self._ui_queue.put(("status", note, STATUS_OK))
         for issue in issues:
             issue.url = repo_url
         self._ui_queue.put(("sync", issues))
@@ -496,6 +511,10 @@ class WorkDispatcher:
             dpg.set_value(status, text)
             dpg.configure_item(status, color=color)
         self._set_conn_light(color)
+        if color == STATUS_FAIL:
+            log_fe_error("work_dispatcher", text)
+        else:
+            clear_fe_error("work_dispatcher")
 
     def _set_label_items(self, labels: list[str]) -> None:
         tag = self._tag("label_combo")
@@ -507,24 +526,57 @@ class WorkDispatcher:
         dpg.configure_item(tag, items=items)
         dpg.set_value(tag, self._label)
 
-    def _list_height(self) -> int:
-        return layout.well_height(min(self._max_depth, max(1, len(self._tickets))))
+    def _visible_rows(self) -> int:
+        """Rows the well shows. Never more than MAX_DEPTH; fewer tickets shrink it.
+
+        Same policy as Merge Manager: a submission larger than the cap is
+        still seated, and the list scrolls. Nothing is dropped or rejected.
+        """
+        return min(self._max_depth, max(1, len(self._tickets)))
+
+    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
+        _ = user_data
+        depth = _clamp_depth(
+            app_data if app_data is not None else dpg.get_value(sender)
+        )
+        self._max_depth = depth
+        if dpg.does_item_exist(sender):
+            dpg.set_value(sender, depth)
+        self._apply_layout()
 
     def _apply_layout(self) -> None:
         scroll = self._tag("ticket_scroll")
         if dpg.does_item_exist(scroll):
+            # The well is not on ``self._layout`` (its visible row count
+            # changes). Fit the snapped row height or the list scrolls.
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
-                height=scaled_size(self._list_height(), self._zoom),
+                height=layout.fitted_well_height(self._visible_rows(), self._zoom),
                 show=bool(self._tickets),
             )
+
+    def _fit_row_widths(self) -> None:
+        """Match each ticket row to the well's inner width after pixel snapping.
+
+        Scaling the lamp, the label, and the model combo independently is a
+        pixel wider than the padded well at some wheel steps, which scrolls
+        the row sideways.
+        """
+        flex = layout.fitted_flex_width(
+            (layout.LAMP, MODEL_W), layout.W_XL, self._zoom
+        )
+        for ticket_id in self._tickets:
+            btn = self._tag(f"ticket_btn_{ticket_id}")
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         self._layout.apply_zoom(self._zoom)
         for scope in self._row_layouts.values():
             scope.apply_zoom(self._zoom)
+        self._fit_row_widths()
         self._apply_layout()
         for ticket in self._tickets.values():
             self._label_ticket(ticket)
@@ -545,6 +597,8 @@ class WorkDispatcher:
             if issue.id in self._dispatched:
                 continue
             visible.append(issue)
+        # MAX_DEPTH caps the well, not this list. Overflow scrolls, the way
+        # Merge Manager keeps every conflicting pull.
         live_ids = {issue.id for issue in visible}
         for ticket_id in list(self._tickets):
             if ticket_id not in live_ids:
@@ -578,7 +632,7 @@ class WorkDispatcher:
         lamp_tip = (
             (ticket.reason or "agent failed")
             if ticket.failed
-            else "amber: waiting · cyan: dispatched · magenta: failed · grey: idle"
+            else "amber: waiting · cyan: dispatched · cherry: failed · grey: idle"
         )
         layout.list_row(
             parent,
@@ -615,7 +669,6 @@ class WorkDispatcher:
                     },
                 ),
             ],
-            total=ROW_W,
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
@@ -634,10 +687,11 @@ class WorkDispatcher:
         self._row_layouts[ticket.id] = scope
         if self._zoom != 1.0:
             scope.apply_zoom(self._zoom)
+            self._fit_row_widths()
 
     def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
         if ticket.failed:
-            return COLOR
+            return STATUS_FAIL
         if ticket.id in self._dispatched:
             return SIGNAL
         if ticket.id in self._tickets:
@@ -710,8 +764,9 @@ class WorkDispatcher:
         btn = self._tag(f"ticket_btn_{ticket.id}")
         if not dpg.does_item_exist(btn):
             return
-        pad = 2 * layout.FRAME_PADDING[0] + 4
-        label = self._fit(ticket.name, btn, (BTN_W - pad) * self._zoom)
+        pad = (2 * layout.FRAME_PADDING[0] + 4) * float(self._zoom)
+        btn_w = float(dpg.get_item_configuration(btn).get("width") or 0)
+        label = self._fit(ticket.name, btn, max(1.0, btn_w - pad))
         dpg.configure_item(btn, label=label)
 
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
@@ -752,8 +807,9 @@ class WorkDispatcher:
             self._connect_redis()
 
         if self._redis is None:
+            log_fe_error("work_dispatcher", "Redis unavailable — could not dispatch")
             if dpg.does_item_exist(status):
-                self._set_status("Redis unavailable — could not dispatch", STATUS_WARN)
+                self._set_status("Redis unavailable — could not dispatch", STATUS_FAIL)
             return
 
         try:
@@ -762,16 +818,21 @@ class WorkDispatcher:
             )
             self._dispatched.add(issue_id)
         except WorkUnrouted:
+            log_fe_error("work_dispatcher", "no WORK sink")
             if dpg.does_item_exist(status):
-                self._set_status("no WORK sink", STATUS_WARN)
+                self._set_status("no WORK sink", STATUS_FAIL)
             return
         except ValueError as exc:
+            log_fe_error(
+                "work_dispatcher", f"Cannot dispatch #{issue_id}: {exc}", exc
+            )
             if dpg.does_item_exist(status):
-                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_WARN)
+                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_FAIL)
             return
         except redis.RedisError as exc:
+            log_fe_error("work_dispatcher", f"Redis publish failed: {exc}", exc)
             if dpg.does_item_exist(status):
-                self._set_status(f"Redis publish failed: {exc}", STATUS_WARN)
+                self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
             self._redis = None
             return
 
@@ -812,18 +873,17 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GIT sink. List depth has no control on this node; the
-    saved ``MAX_DEPTH`` is what sized the list.
+    it arrives on the GIT sink. ``MAX_DEPTH`` is Merge Manager's cap: how many
+    rows the queue shows before it scrolls (default 2, limit 20).
     """
     label_tag = f"{tag_prefix}::label_combo"
-    if not dpg.does_item_exist(label_tag):
+    depth_tag = f"{tag_prefix}::max_depth"
+    if not dpg.does_item_exist(label_tag) or not dpg.does_item_exist(depth_tag):
         return {}
     label = (dpg.get_value(label_tag) or "").strip()
-    node = _LIVE.get(tag_prefix)
-    depth = node._max_depth if node is not None else DEFAULT_DEPTH
     return {
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
-        PARAM_MAX_DEPTH: str(depth),
+        PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag))),
     }
 
 
@@ -860,7 +920,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node._stop.set()
         label = node._label
         node._ui_queue.put(
-            ("status", f"Connected — {len(rows)} {label} issue(s)", STATUS_LIVE)
+            ("status", f"Connected — {len(rows)} {label} issue(s)", STATUS_OK)
         )
         node._ui_queue.put(("sync", list(rows)))
 

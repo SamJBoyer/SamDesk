@@ -9,9 +9,11 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    clear_fe_error,
     coerce_parameters,
     frame_pump,
     layout,
+    log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
@@ -23,9 +25,9 @@ from megadesk_contracts.chrome import (
     NODE_BG,
     PAPER,
     SIGNAL,
-    STATUS_LIVE,
+    STATUS_FAIL,
     STATUS_OFF,
-    STATUS_WARN,
+    STATUS_OK,
     mix_rgba,
 )
 from megadesk_contracts.wire import cloud as wire
@@ -71,8 +73,8 @@ BOARD_HEIGHT = (
 # Depth row sits above the columns.
 DEFAULT_HEIGHT = BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
-COLOR_OK = STATUS_LIVE
-COLOR_ERR = STATUS_WARN
+COLOR_OK = STATUS_OK
+COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 COLOR_BLUE = SIGNAL
 COLOR_BLUE_DIM = STATUS_OFF
@@ -151,6 +153,8 @@ class CloudFactoryFE:
         self._last_poll = 0.0
         self._has_error = False
         self._link_down = False
+        self._fe_failed = False
+        self._poll_ran = False
         self._starting = False
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
@@ -226,8 +230,9 @@ class CloudFactoryFE:
             client.ping()
             self._redis = client
             return True
-        except (RedisConnectionError, RedisTimeoutError, OSError, RedisError, ValueError):
+        except (RedisConnectionError, RedisTimeoutError, OSError, RedisError, ValueError) as exc:
             self._redis = None
+            self._report_error(f"Redis unavailable: {exc}", exc)
             return False
 
     def build_ui(
@@ -298,6 +303,11 @@ class CloudFactoryFE:
 
     def _pin_node(self) -> str:
         return "cloud_factory"
+
+    def _report_error(self, message: str, exc: BaseException | None = None) -> None:
+        """Paint stays as it is. The canvas log gets the failure too."""
+        self._fe_failed = True
+        log_fe_error(self._pin_node(), message, exc)
 
     def _lamp_caption(self) -> str:
         return "factory"
@@ -501,6 +511,8 @@ class CloudFactoryFE:
         self._poll()
         if self._starting or self._live:
             self._paint_lamps()
+        if self._poll_ran and not self._fe_failed:
+            clear_fe_error(self._pin_node())
 
     def shutdown(self) -> None:
         if self._frame_registered:
@@ -562,11 +574,12 @@ class CloudFactoryFE:
                     agent_id=agent_id,
                 ),
             )
-        except RedisError:
+        except RedisError as exc:
             self._redis = None
             self._has_error = True
             self._link_down = True
             self._paint_lamps()
+            self._report_error(f"Redis publish failed: {exc}", exc)
             return False
         self._poll(force=True)
         return True
@@ -736,7 +749,10 @@ class CloudFactoryFE:
     def _poll(self, force: bool = False) -> None:
         now = time.monotonic()
         if not force and (now - self._last_poll) < POLL_INTERVAL_SEC:
+            self._poll_ran = False
             return
+        self._poll_ran = True
+        self._fe_failed = False
         self._last_poll = now
 
         if not self._connect_redis():
@@ -786,11 +802,12 @@ class CloudFactoryFE:
             )
             self._starting = any(not row.status for row in self._orders)
             self._link_down = False
-        except RedisError:
+        except RedisError as exc:
             self._redis = None
             self._has_error = True
             self._link_down = True
             self._starting = any(not row.status for row in self._orders)
+            self._report_error(f"Redis read failed: {exc}", exc)
 
         self._refresh_widgets()
 
@@ -999,7 +1016,7 @@ class CloudFactoryFE:
                     {
                         "dot": self._tag(f"{kind}_lamp_{key}"),
                         "color": COLOR_DIM,
-                        "tooltip": "cyan: live · amber: failed · grey: idle",
+                        "tooltip": "cyan: live · green: ok · cherry: failed · grey: idle",
                     },
                 ),
                 (

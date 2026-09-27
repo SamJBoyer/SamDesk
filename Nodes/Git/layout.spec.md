@@ -9,5 +9,5 @@ Tokens from `megadesk_contracts.layout`. One body row plus the GIT pin row.
 | connection lamp | `conn_light_dl` / dot `conn_light` | `LAMP` (16) | `ROW_H` (22), dot centered |
 | GIT out pin | `git.out` | label | text line |
 
-Preview states: `empty` (no url, grey lamp), `one` (reachable repo, cyan),
-`long` (long url, amber).
+Preview states: `empty` (no url, grey lamp), `one` (reachable repo, green),
+`long` (long url, cherry).

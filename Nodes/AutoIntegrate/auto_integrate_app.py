@@ -22,8 +22,10 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 import redis
 from megadesk_contracts import (
+    clear_fe_error,
     coerce_parameters,
     layout,
+    log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
@@ -34,7 +36,7 @@ from megadesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_FAIL, STATUS_OK
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -58,8 +60,8 @@ DEPTH_W = layout.fit_width(layout.W_XS)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
-COLOR_LIVE = STATUS_LIVE
-COLOR_CONFLICT = STATUS_WARN
+COLOR_LIVE = STATUS_OK
+COLOR_CONFLICT = STATUS_FAIL
 COLOR_FIXING = SIGNAL
 COLOR_DIM = MUTED
 
@@ -196,7 +198,7 @@ class AutoIntegrate:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="cyan: repo read · amber: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · cherry: GitHub error · grey: no GIT cable",
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
@@ -396,6 +398,7 @@ class AutoIntegrate:
 
         parsed = parse_github_repo(url)
         if not parsed:
+            log_fe_error("auto_integrate", "Unsupported repo URL")
             self._ui_queue.put(("conn", False, url))
             self._ui_queue.put(
                 (
@@ -411,6 +414,7 @@ class AutoIntegrate:
         owner, repo = parsed
         ok, rows, err, unscored = self._fetch_rows(owner, repo)
         if not ok:
+            log_fe_error("auto_integrate", err or "GitHub unreachable")
             self._ui_queue.put(("conn", False, url))
             self._ui_queue.put(
                 (
@@ -422,6 +426,7 @@ class AutoIntegrate:
                 )
             )
             return
+        clear_fe_error("auto_integrate")
         self._ui_queue.put(("conn", True, url))
         self._ui_queue.put(("sync", rows, unscored, url))
 
@@ -502,7 +507,7 @@ class AutoIntegrate:
             parts.append(f"{fixing} fixing")
         waiting = total - fixing - blocked
         # Cyan means an agent is working. A board of only branchless PRs is
-        # not that — those rows are stuck, so they stay amber.
+        # not that — those rows are stuck, so they stay cherry.
         color = COLOR_FIXING if fixing and waiting == 0 else COLOR_CONFLICT
         detail = (
             f"{_plural(waiting, 'PR')} waiting for an agent · "
@@ -644,7 +649,7 @@ class AutoIntegrate:
                         {
                             "dot": self._tag(f"issue_light_{row.id}"),
                             "color": COLOR_DIM,
-                            "tooltip": "amber: conflicting · cyan: agent fixing · grey: no branch",
+                            "tooltip": "cherry: conflicting · cyan: agent fixing · grey: no branch",
                         },
                     ),
                     (
@@ -710,6 +715,7 @@ class AutoIntegrate:
 
         branch = row.branch
         if not branch:
+            log_fe_error("auto_integrate", f"No PR branch on #{issue_id}")
             self._set_status(f"No PR branch on #{issue_id}", COLOR_CONFLICT)
             return
         base = row.base or DEFAULT_STARTING_REF
@@ -718,6 +724,7 @@ class AutoIntegrate:
             url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
+            log_fe_error("auto_integrate", "Unsupported repo URL")
             self._set_status("Unsupported repo URL", COLOR_CONFLICT, "GitHub https or SSH URL required")
             return
         owner, repo = parsed
@@ -750,6 +757,7 @@ class AutoIntegrate:
         if self._redis is None:
             self._connect_redis()
         if self._redis is None:
+            log_fe_error("auto_integrate", "Redis unavailable")
             self._set_status("Redis unavailable", COLOR_CONFLICT, "could not dispatch")
             return
 
@@ -758,12 +766,15 @@ class AutoIntegrate:
                 self._redis, self._root_tag, contract
             )
         except WorkUnrouted:
+            log_fe_error("auto_integrate", "no WORK sink")
             self._set_status("no WORK sink", COLOR_CONFLICT, "cable WORK out to a factory")
             return
         except ValueError as exc:
+            log_fe_error("auto_integrate", f"Cannot dispatch #{issue_id}: {exc}", exc)
             self._set_status(f"Cannot dispatch #{issue_id}", COLOR_CONFLICT, str(exc))
             return
         except redis.RedisError as exc:
+            log_fe_error("auto_integrate", f"Redis publish failed: {exc}", exc)
             self._set_status("Redis publish failed", COLOR_CONFLICT, str(exc))
             self._redis = None
             return

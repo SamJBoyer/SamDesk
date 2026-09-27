@@ -7,10 +7,16 @@ dropdown is filled from labels on that repo and saved as `ISSUE_LABEL`. A
 POLL sink (`poll_remote`) fetches the remote when a POLL or WILDCARD cable
 fires. There is no timer. Changing the target label does not fetch; the
 next poll does. Clicking a ticket publishes a WORK hash (no
-`ref`; CloudFactory starts at the default branch). The factory moves the
+`ref`; CloudFactory starts at `dev`). The factory moves the
 issue label; the click does not. Failed (`agent-failed`) tickets stay on
 the board with a magenta lamp and the failure reason on the tooltip; the
 same click dispatches them again. An issue that loses the watched label
 leaves the board on the next poll.
+
+`MAX_DEPTH` is the same setting Merge Manager uses (default 2, limit 20).
+The ticket well grows with the labeled issues up to that many rows, then
+scrolls. A poll that returns more issues than the cap still seats every
+issue; nothing is dropped, blocked, or rejected. The depth field on the
+label row is what Capture writes back.
 
 GitHub reads live in `megadesk_contracts.human_gate`.

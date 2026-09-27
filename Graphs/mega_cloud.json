@@ -9,7 +9,9 @@
         1078.191311419999,
         -269.78841670999975
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 420.0,
         "height": 160.0,
@@ -22,8 +24,8 @@
       "nickname": "git",
       "node_name": "git",
       "position": [
-        77.05042044402886,
-        -259.4143447708114
+        177.0511658000017,
+        -431.35475099999945
       ],
       "parameters": {
         "GIT_URL": "https://github.com/SamJBoyer/MegaDesk.git"
@@ -40,12 +42,12 @@
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
-        70.70879999999997,
-        -105.29650000000017
+        145.10716580000175,
+        -291.5997509999995
       ],
       "parameters": {
         "TIMER_SEC": "5.0",
-        "TIMER_ON": "1"
+        "TIMER_ON": "0"
       },
       "data": {
         "width": 268.0,
@@ -96,8 +98,8 @@
       "nickname": "git_issue_builder",
       "node_name": "git_issue_builder",
       "position": [
-        659.4343500000001,
-        175.91387999999984
+        185.0371658000017,
+        -21.40675099999975
       ],
       "parameters": {
         "DRAFT": ""
@@ -106,6 +108,38 @@
         "width": 340.0,
         "height": 316.0,
         "node_name": "git_issue_builder"
+      }
+    },
+    "aa3f65d6-9920-4c43-a1d7-056f5d348dd8": {
+      "member_id": "aa3f65d6-9920-4c43-a1d7-056f5d348dd8",
+      "type": "megadesk",
+      "nickname": "pulse",
+      "node_name": "pulse",
+      "position": [
+        143.77616580000176,
+        -155.83775099999963
+      ],
+      "parameters": {},
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "pulse"
+      }
+    },
+    "bb1320b1-5d24-4fee-98db-4ca5a2636e6a": {
+      "member_id": "bb1320b1-5d24-4fee-98db-4ca5a2636e6a",
+      "type": "megadesk",
+      "nickname": "pr_manager",
+      "node_name": "pr_manager",
+      "position": [
+        748.0,
+        304.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 114.0,
+        "node_name": "pr_manager"
       }
     }
   },
@@ -174,6 +208,19 @@
         "role": "in"
       },
       "kind": "work"
+    },
+    {
+      "src": {
+        "member_id": "aa3f65d6-9920-4c43-a1d7-056f5d348dd8",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
+        "name": "poll",
+        "role": "in"
+      },
+      "kind": "wildcard"
     },
     {
       "src": {

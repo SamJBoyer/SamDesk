@@ -1,0 +1,637 @@
+"""MegaDesk Engine: hosts every panel and owns the frame.
+
+One engine per process — Dear PyGui allows one context. The engine owns:
+
+* the DPG context, viewport, menu bar, and five-slot dock (``dock.py``);
+* the frame: ``step()`` drains local pub/sub, ticks ``frame_pump``, runs each
+  panel's ``on_frame``, follows the X display, then renders exactly one frame.
+  The real frame interval feeds an FPS monitor: the top panel shows it, the
+  log records it once a second, and a dropped frame logs an alert;
+* Supervisor startup when ``start_supervisor`` is set (``services.py``);
+* panel identity: ids, slots, and the pub/sub bus bound while it runs.
+
+It never imports a panel implementation. Whoever builds the engine hands it
+the panels (``MegaDesk-Canvas/main.py`` for the operator app).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from typing import Callable, Iterable, Optional, Sequence
+
+import dearpygui.dearpygui as dpg
+from megadesk_contracts import frame_pump, hit_test
+from megadesk_contracts.chrome import GATE, MUTED
+from megadesk_contracts.panel import (
+    BOTTOM,
+    CENTER,
+    LEFT,
+    RIGHT,
+    SIDE_SLOTS,
+    SLOTS,
+    TOP,
+    Panel,
+    Pointer,
+)
+from megadesk_contracts.pubsub import LocalPubSub, bind_pubsub, current_pubsub
+
+from megadesk_engine import display, services
+from megadesk_engine.dock import (
+    COLLAPSED_PANEL_WIDTH,
+    ENGINE_MENU_BAR,
+    ENGINE_ROW,
+    ENGINE_WINDOW,
+    PANE_HEADER_HEIGHT,
+    PANE_RAIL_THEME,
+    PANE_TOGGLE_THEME,
+    TOP_BAR_HEIGHT,
+    DockLayout,
+    dock_layout,
+    ensure_rail_themes,
+)
+from megadesk_engine.fps import FPS_TAG, FpsMonitor, target_hz
+
+log = logging.getLogger("megadesk.engine")
+
+VIEW_MENU = "View"
+FRAME_PACE_ENV = "MEGADESK_FRAME_PACE_MS"
+MAX_FRAME_DT = 0.05
+DEFAULT_SIDE_WIDTH = 200
+_DISPLAY_POLL_S = 0.5
+
+
+class Engine:
+    """Host for up to five panels, one per slot.
+
+    ``boot()`` builds everything and shows the viewport. ``step()`` is one
+    frame; tests call it directly. ``run()`` boots, steps until the viewport
+    closes, and shuts down.
+    """
+
+    def __init__(
+        self,
+        panels: Iterable[Panel],
+        *,
+        title: str = "MEGADESK",
+        width: int = 1280,
+        height: int = 800,
+        viewport_pos: Optional[tuple[int, int]] = None,
+        fill_display: Optional[bool] = None,
+        menus: Sequence[str] = (VIEW_MENU,),
+        setup_theme: Optional[Callable[[], None]] = None,
+        start_supervisor: bool = False,
+        frame_pace_ms: Optional[int] = None,
+    ) -> None:
+        """``menus`` fixes the menu bar's left-to-right order; ``View`` is
+        always present and lists the collapsible panels. ``fill_display=None``
+        fills the X display when there is one and no ``viewport_pos`` is pinned.
+        ``frame_pace_ms=None`` reads ``MEGADESK_FRAME_PACE_MS``.
+        """
+        self.title = title
+        self.width = int(width)
+        self.height = int(height)
+        self.viewport_pos = viewport_pos
+        self.fill_display = fill_display
+        self.display_size: Optional[tuple[int, int]] = None
+        self.start_supervisor = bool(start_supervisor)
+        self.pubsub = LocalPubSub()
+        self.frames = 0
+
+        self._panels: dict[str, Panel] = {}
+        self._slots: dict[str, Panel] = {}
+        for panel in panels:
+            self._add(panel)
+        self._expanded = {
+            pid: True for pid, panel in self._panels.items() if panel.collapsible
+        }
+        self._menu_labels = list(dict.fromkeys([*menus, VIEW_MENU]))
+        self._menus: dict[str, str] = {}
+        self._setup_theme = setup_theme
+        self._pace_ms = frame_pace_ms
+        self._fps = FpsMonitor(target_hz=target_hz(self._pace_seconds()))
+        self._pointer: Optional[Pointer] = None
+        self._sizes: dict[str, tuple[int, int]] = {}
+        self._context = False
+        self._booted = False
+        self._services_started = False
+        self._last_tick = 0.0
+        self._display_check_at = 0.0
+
+    def _add(self, panel: Panel) -> None:
+        pid = str(panel.panel_id or "")
+        if not pid:
+            raise ValueError(f"{type(panel).__name__} has no panel_id")
+        if pid in self._panels:
+            raise ValueError(f"two panels share the id {pid!r}")
+        if panel.slot not in SLOTS:
+            raise ValueError(f"panel {pid!r}: unknown slot {panel.slot!r}")
+        if panel.slot in self._slots:
+            other = self._slots[panel.slot].panel_id
+            raise ValueError(f"panels {other!r} and {pid!r} both want the {panel.slot} slot")
+        if not panel.tag:
+            raise ValueError(f"panel {pid!r} has no tag")
+        if panel.collapsible and panel.slot not in SIDE_SLOTS:
+            raise ValueError(f"panel {pid!r}: only side slots collapse")
+        self._panels[pid] = panel
+        self._slots[panel.slot] = panel
+
+    # --- identity ---
+
+    def panel(self, panel_id: str) -> Optional[Panel]:
+        return self._panels.get(panel_id)
+
+    def panels(self) -> list[Panel]:
+        return list(self._panels.values())
+
+    def slot(self, slot: str) -> Optional[Panel]:
+        return self._slots.get(slot)
+
+    # --- what panels call (PanelHost) ---
+
+    def menu(self, label: str) -> str:
+        """Tag of the top-level menu ``label``, appended to the bar if new."""
+        tag = self._menus.get(label)
+        if tag is not None and dpg.does_item_exist(tag):
+            return tag
+        tag = f"{ENGINE_MENU_BAR}::{label.lower()}"
+        dpg.add_menu(label=label, tag=tag, parent=ENGINE_MENU_BAR)
+        self._menus[label] = tag
+        return tag
+
+    def expanded(self, panel_id: str) -> bool:
+        return self._expanded.get(panel_id, True)
+
+    def set_expanded(self, panel_id: str, expanded: bool) -> None:
+        if panel_id not in self._expanded:
+            return
+        self._expanded[panel_id] = bool(expanded)
+        self.relayout()
+
+    def toggle(self, panel_id: str) -> None:
+        self.set_expanded(panel_id, not self.expanded(panel_id))
+
+    @property
+    def fps(self) -> int:
+        """Frames in the last full second. 0 until that second completes."""
+        return self._fps.fps
+
+    @property
+    def fps_alert(self) -> bool:
+        """True after a dropped frame, until a later second completes cleanly."""
+        return self._fps.alert
+
+    def pointer(self) -> Pointer:
+        """Last viewport pointer the engine saw."""
+        if self._pointer is not None:
+            return self._pointer
+        return self._read_pointer(None) or (0.0, 0.0)
+
+    def pointer_elsewhere(self, panel_id: str, pointer: Pointer) -> bool:
+        """True when ``pointer`` is over any other panel or a surface it owns."""
+        for other in self._panels.values():
+            if other.panel_id == panel_id:
+                continue
+            if hit_test.pointer_over(other.tag, pointer):
+                return True
+            try:
+                if other.blocks_pointer(pointer):
+                    return True
+            except Exception:
+                log.exception("panel %s blocks_pointer failed", other.panel_id)
+        return False
+
+    def stop(self) -> None:
+        dpg.stop_dearpygui()
+
+    # --- lifecycle ---
+
+    @property
+    def booted(self) -> bool:
+        return self._booted
+
+    def start_services(self) -> None:
+        """Start the Supervisor and attach ``canvas.md`` when ``start_supervisor``
+        is set. ``boot()`` calls this; call it earlier so graph-load errors land
+        in the session log. Runs once."""
+        if self._services_started or not self.start_supervisor:
+            return
+        self._services_started = True
+        services.start_supervisor()
+
+    def boot(self) -> "Engine":
+        """Start services, build the dock and every panel, show the viewport."""
+        if self._booted:
+            return self
+        self.start_services()
+        if self.fill_display is None:
+            self.fill_display = display.should_fill_display() and self.viewport_pos is None
+
+        self.pubsub.reset()
+        bind_pubsub(self.pubsub)
+        frame_pump.reset()
+        frame_pump.claim()
+        self._menus = {}
+        self._sizes = {}
+        dpg.create_context()
+        self._context = True
+        try:
+            dpg.configure_app(anti_aliased_lines=True, anti_aliased_fill=True)
+            if self._setup_theme is not None:
+                self._setup_theme()
+            ensure_rail_themes()
+            with dpg.handler_registry():
+                dpg.add_key_press_handler(callback=self._on_key)
+                dpg.add_mouse_move_handler(callback=self._on_pointer_move)
+                dpg.add_mouse_wheel_handler(callback=self._on_wheel)
+            for panel in self._panels.values():
+                panel.attach(self)
+            self._build_window()
+            self._build_menus()
+            self._show_viewport()
+            dpg.set_primary_window(ENGINE_WINDOW, True)
+            self._booted = True
+            for panel in self._panels.values():
+                panel.build(panel.body_tag)
+            self._mount_fps()
+            self.relayout()
+            dpg.set_viewport_resize_callback(lambda *_args: self.relayout())
+            for panel in self._panels.values():
+                panel.ready()
+        except Exception:
+            self.shutdown()
+            raise
+        self._fps.reset()
+        self._last_tick = time.perf_counter()
+        return self
+
+    def is_running(self) -> bool:
+        return self._booted and dpg.is_dearpygui_running()
+
+    def step(self) -> bool:
+        """Run one frame. Returns False once the viewport has closed."""
+        if not self._booted:
+            raise RuntimeError("Engine.boot() must run before step()")
+        if not dpg.is_dearpygui_running():
+            return False
+        now = time.perf_counter()
+        # Panels see a clamped dt so a hitch does not jump the graph. The FPS
+        # monitor sees the real interval, so the same hitch is a dropped frame.
+        elapsed = max(now - self._last_tick, 0.0)
+        dt = min(elapsed, MAX_FRAME_DT)
+        self._last_tick = now
+        self._fps.sample(elapsed)
+        self._paint_fps()
+        self.pubsub.drain()
+        frame_pump.tick()
+        for panel in list(self._panels.values()):
+            panel.on_frame(dt)
+        self._follow_display()
+        self._clamp_scroll()
+        dpg.render_dearpygui_frame()
+        self.frames += 1
+        return True
+
+    def run(self) -> None:
+        """Boot, step until the viewport closes, then shut down."""
+        self.boot()
+        pace = self._pace_seconds()
+        try:
+            while self.step():
+                if pace:
+                    time.sleep(pace)
+        finally:
+            self.shutdown()
+
+    def shutdown(self) -> None:
+        """Shut panels down in reverse order, then release the context."""
+        if not self._context:
+            return
+        try:
+            for panel in reversed(list(self._panels.values())):
+                try:
+                    panel.shutdown()
+                except Exception:
+                    log.exception("panel %s shutdown failed", panel.panel_id)
+                self.pubsub.unsubscribe_owner(panel.panel_id)
+        finally:
+            if current_pubsub() is self.pubsub:
+                bind_pubsub(None)
+            self.pubsub.reset()
+            frame_pump.reset()
+            try:
+                dpg.destroy_context()
+            except Exception:
+                log.exception("destroy_context failed")
+            self._context = False
+            self._booted = False
+            self._menus = {}
+            self._sizes = {}
+            self._pointer = None
+
+    # --- dock ---
+
+    def relayout(self) -> None:
+        """Size the dock to the viewport; tell each panel whose slot changed."""
+        if not self._booted:
+            return
+        vp_w = int(dpg.get_viewport_client_width() or self.width)
+        vp_h = int(dpg.get_viewport_client_height() or self.height)
+        if dpg.does_item_exist(ENGINE_WINDOW):
+            dpg.set_item_width(ENGINE_WINDOW, vp_w)
+            dpg.set_item_height(ENGINE_WINDOW, vp_h)
+        layout = self._layout(vp_w, vp_h)
+        for panel in self._panels.values():
+            size = self._place(panel, layout)
+            if self._sizes.get(panel.panel_id) == size:
+                continue
+            self._sizes[panel.panel_id] = size
+            panel.on_resize(*size)
+        self._place_fps()
+
+    def _mount_fps(self) -> None:
+        """Readout on the right of the top panel. No top panel, no readout."""
+        top = self._slots.get(TOP)
+        if top is None or not dpg.does_item_exist(top.tag):
+            return
+        if dpg.does_item_exist(FPS_TAG):
+            return
+        dpg.add_text("0 fps", tag=FPS_TAG, parent=top.tag, color=MUTED, pos=(0, 0))
+        with dpg.tooltip(FPS_TAG):
+            dpg.add_text("frames in the last second")
+        self._place_fps()
+
+    def _paint_fps(self) -> None:
+        if not dpg.does_item_exist(FPS_TAG):
+            return
+        dpg.set_value(FPS_TAG, f"{self._fps.fps} fps")
+        dpg.configure_item(FPS_TAG, color=GATE if self._fps.alert else MUTED)
+        self._place_fps()
+
+    def _place_fps(self) -> None:
+        top = self._slots.get(TOP)
+        if top is None or not dpg.does_item_exist(FPS_TAG):
+            return
+        width = self._fps_anchor_width(top.tag)
+        if width <= 0:
+            return
+        label = str(dpg.get_value(FPS_TAG) or "")
+        text_w = 9 * len(label) + 8
+        try:
+            measured = dpg.get_item_rect_size(FPS_TAG)
+            if measured and measured[0] > 1:
+                text_w = max(text_w, int(measured[0]))
+        except Exception:
+            pass
+        dpg.set_item_pos(FPS_TAG, [max(0, width - text_w - 12), 0])
+
+    def _fps_anchor_width(self, top_tag: str) -> int:
+        try:
+            size = dpg.get_item_rect_size(top_tag)
+        except Exception:
+            size = None
+        width = int(size[0]) if size else 0
+        if width > 0:
+            return width
+        client = int(dpg.get_viewport_client_width() or 0)
+        if client > 0:
+            return max(client - 24, 0)
+        return max(int(self.width) - 24, 0)
+
+    def _side_width(self, panel: Optional[Panel]) -> Optional[int]:
+        if panel is None:
+            return None
+        if panel.collapsible and not self.expanded(panel.panel_id):
+            return COLLAPSED_PANEL_WIDTH
+        return int(panel.size or DEFAULT_SIDE_WIDTH)
+
+    def _layout(self, width: int, height: int) -> DockLayout:
+        return dock_layout(
+            width,
+            height,
+            left=self._side_width(self._slots.get(LEFT)),
+            right=self._side_width(self._slots.get(RIGHT)),
+        )
+
+    def _top_height(self, panel: Panel) -> int:
+        return int(panel.size or TOP_BAR_HEIGHT)
+
+    def _place(self, panel: Panel, layout: DockLayout) -> tuple[int, int]:
+        if panel.slot in SIDE_SLOTS:
+            width = layout.left if panel.slot == LEFT else layout.right
+            if dpg.does_item_exist(panel.tag):
+                dpg.configure_item(panel.tag, width=width, height=layout.row, show=True)
+            if panel.collapsible:
+                self._place_rail(panel)
+            return width, layout.row
+        if panel.slot == CENTER:
+            if dpg.does_item_exist(panel.tag):
+                dpg.configure_item(panel.tag, width=layout.center, height=layout.row)
+            return layout.center, layout.row
+        if panel.slot == TOP:
+            return layout.width, self._top_height(panel)
+        return layout.width, display.BOTTOM_CHROME
+
+    def _place_rail(self, panel: Panel) -> None:
+        expanded = self.expanded(panel.panel_id)
+        if dpg.does_item_exist(panel.body_tag):
+            dpg.configure_item(panel.body_tag, show=expanded)
+        if dpg.does_item_exist(panel.toggle_tag):
+            dpg.configure_item(
+                panel.toggle_tag,
+                label=panel.title,
+                show=True,
+                width=-1,
+                height=PANE_HEADER_HEIGHT if expanded else -1,
+            )
+
+    def _build_window(self) -> None:
+        layout = self._layout(self.width, self.height)
+        with dpg.window(
+            label="MEGADESK",
+            tag=ENGINE_WINDOW,
+            no_title_bar=True,
+            no_move=True,
+            no_resize=True,
+            no_bring_to_front_on_focus=True,
+            no_scrollbar=True,
+            no_scroll_with_mouse=True,
+            pos=(0, 0),
+            width=self.width,
+            height=self.height,
+        ):
+            dpg.add_menu_bar(tag=ENGINE_MENU_BAR)
+            top = self._slots.get(TOP)
+            if top is not None:
+                dpg.add_child_window(
+                    tag=top.tag,
+                    height=self._top_height(top),
+                    border=False,
+                    no_scrollbar=True,
+                )
+            dpg.add_separator()
+            with dpg.group(horizontal=True, tag=ENGINE_ROW):
+                for slot in (LEFT, CENTER, RIGHT):
+                    panel = self._slots.get(slot)
+                    if panel is None:
+                        continue
+                    if slot == CENTER:
+                        dpg.add_child_window(
+                            tag=panel.tag,
+                            width=layout.center,
+                            border=False,
+                            no_scrollbar=True,
+                            no_scroll_with_mouse=True,
+                        )
+                    else:
+                        self._add_rail(panel, layout.left if slot == LEFT else layout.right)
+            dpg.add_separator()
+            bottom = self._slots.get(BOTTOM)
+            if bottom is not None:
+                dpg.add_group(horizontal=True, tag=bottom.tag)
+
+    def _add_rail(self, panel: Panel, width: int) -> None:
+        with dpg.child_window(tag=panel.tag, width=width, border=False, no_scrollbar=True):
+            if panel.collapsible:
+                dpg.add_button(
+                    tag=panel.toggle_tag,
+                    label=panel.title,
+                    width=-1,
+                    height=PANE_HEADER_HEIGHT,
+                    callback=self._toggler(panel.panel_id),
+                )
+                dpg.add_child_window(
+                    tag=panel.body_tag,
+                    width=-1,
+                    height=-1,
+                    border=False,
+                    no_scrollbar=False,
+                )
+        dpg.bind_item_theme(panel.tag, PANE_RAIL_THEME)
+        if panel.collapsible:
+            dpg.bind_item_theme(panel.toggle_tag, PANE_TOGGLE_THEME)
+
+    def _toggler(self, panel_id: str) -> Callable[[], None]:
+        return lambda: self.toggle(panel_id)
+
+    def _build_menus(self) -> None:
+        for label in self._menu_labels:
+            self.menu(label)
+        view = self.menu(VIEW_MENU)
+        for panel in self._panels.values():
+            if panel.collapsible:
+                dpg.add_menu_item(
+                    label=(panel.title or panel.panel_id).capitalize(),
+                    parent=view,
+                    callback=self._toggler(panel.panel_id),
+                )
+        for panel in self._panels.values():
+            panel.build_menus()
+        first = self.menu(self._menu_labels[0])
+        dpg.add_separator(parent=first)
+        dpg.add_menu_item(label="Quit", parent=first, callback=lambda: self.stop())
+
+    def _show_viewport(self) -> None:
+        kwargs: dict[str, object] = {}
+        if self.viewport_pos is not None:
+            kwargs = {"x_pos": int(self.viewport_pos[0]), "y_pos": int(self.viewport_pos[1])}
+        elif self.fill_display:
+            kwargs = {"x_pos": 0, "y_pos": 0}
+        dpg.create_viewport(
+            title=self.title,
+            width=self.width,
+            height=self.height,
+            decorated=not self.fill_display and display.viewport_decorated(),
+            **kwargs,
+        )
+        dpg.setup_dearpygui()
+        dpg.show_viewport()
+        if self.fill_display:
+            dpg.set_viewport_pos([0, 0])
+            self.display_size = (self.width, self.height)
+
+    # --- per frame ---
+
+    def _follow_display(self) -> None:
+        """When filling Xvfb, follow RandR (Selkies resize)."""
+        if not self.fill_display:
+            return
+        now = time.perf_counter()
+        if now - self._display_check_at < _DISPLAY_POLL_S:
+            return
+        self._display_check_at = now
+        size = display.read_display_size()
+        if not size or size == self.display_size:
+            return
+        self.display_size = size
+        dpg.set_viewport_width(size[0])
+        dpg.set_viewport_height(size[1])
+        dpg.set_viewport_pos([0, 0])
+        self.relayout()
+
+    def _clamp_scroll(self) -> None:
+        if not dpg.does_item_exist(ENGINE_WINDOW):
+            return
+        try:
+            if dpg.get_y_scroll(ENGINE_WINDOW) != 0:
+                dpg.set_y_scroll(ENGINE_WINDOW, 0)
+            if dpg.get_x_scroll(ENGINE_WINDOW) != 0:
+                dpg.set_x_scroll(ENGINE_WINDOW, 0)
+        except Exception:
+            pass
+
+    def _pace_seconds(self) -> float:
+        """Xvfb has no vsync; the container paces frames so software GL idles."""
+        ms = self._pace_ms
+        if ms is None:
+            try:
+                ms = int((os.environ.get(FRAME_PACE_ENV) or "0").strip() or "0")
+            except ValueError:
+                ms = 0
+        return max(int(ms), 0) / 1000.0
+
+    # --- input fan-out ---
+
+    def _read_pointer(self, app_data) -> Optional[Pointer]:
+        try:
+            mouse = dpg.get_mouse_pos(local=False)
+            if mouse is not None and len(mouse) >= 2:
+                return float(mouse[0]), float(mouse[1])
+        except Exception:
+            pass
+        if app_data is None:
+            return None
+        try:
+            return float(app_data[0]), float(app_data[1])
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _on_pointer_move(self, sender, app_data, user_data=None) -> None:
+        pointer = self._read_pointer(app_data)
+        if pointer is None:
+            return
+        self._pointer = pointer
+        for panel in list(self._panels.values()):
+            try:
+                panel.on_pointer_move(pointer)
+            except Exception:
+                log.exception("panel %s pointer handler failed", panel.panel_id)
+
+    def _on_key(self, sender, app_data, user_data=None) -> None:
+        for panel in list(self._panels.values()):
+            try:
+                panel.on_key(app_data)
+            except Exception:
+                log.exception("panel %s key handler failed", panel.panel_id)
+
+    def _on_wheel(self, sender, app_data, user_data=None) -> None:
+        try:
+            delta = float(app_data or 0)
+        except (TypeError, ValueError):
+            return
+        for panel in list(self._panels.values()):
+            try:
+                panel.on_wheel(delta)
+            except Exception:
+                log.exception("panel %s wheel handler failed", panel.panel_id)

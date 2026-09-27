@@ -1,6 +1,17 @@
 """Node costume tokens — no DPG required."""
 
-from megadesk_contracts.chrome import INK, SIGNAL, costume_for
+from megadesk_contracts.chrome import (
+    CHERRY,
+    COLOR,
+    GATE,
+    GREEN,
+    INK,
+    SIGNAL,
+    STATUS_FAIL,
+    STATUS_OK,
+    WORK,
+    costume_for,
+)
 
 
 def test_known_nodes_have_caps_titles_and_captions() -> None:
@@ -32,3 +43,13 @@ def test_unknown_node_still_gets_a_costume() -> None:
     assert "RALPH" in other.title
     assert other.title_color != SIGNAL
     assert INK[0] < 20
+
+
+def test_outcome_colors_are_the_success_and_failure_lamps() -> None:
+    """Cherry and green sit in the gaps between the cable accents."""
+    assert STATUS_OK is GREEN
+    assert STATUS_FAIL is CHERRY
+    assert GREEN != SIGNAL
+    assert CHERRY not in {SIGNAL, COLOR, GATE, WORK}
+    assert GREEN[1] > GREEN[0] and GREEN[1] > GREEN[2]
+    assert CHERRY[0] > CHERRY[1] and CHERRY[0] > CHERRY[2]

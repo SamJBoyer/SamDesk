@@ -2,8 +2,8 @@
 
 Supervisor is **Canvas infrastructure**, not a `MegaDesk.nodes` Catalog entry. It lives under `MegaDesk-Canvas/supervisor/`:
 
-- **BE:** `python -m supervisor` (started on canvas launch via `megadesk_contracts.ensure_supervisor_running()`)
-- **FE:** right-hand collapsible chrome pane (Nodes / Logs tabs) via `supervisor.panel.build_supervisor_panel`
+- **BE:** `python -m supervisor` (started on canvas launch by `Engine.start_services()` via `megadesk_contracts.ensure_supervisor_running()`)
+- **FE:** the MegaDesk Engine's right panel, collapsible (Nodes / Logs tabs): `supervisor.panel.SupervisorPanel`
 
 Supervisor uses Redis for:
 

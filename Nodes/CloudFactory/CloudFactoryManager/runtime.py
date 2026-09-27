@@ -46,6 +46,7 @@ from megadesk_contracts import (
 )
 from megadesk_contracts.factory import prompt_payload
 from megadesk_contracts.human_gate import resolve_issue_pictures
+from megadesk_contracts.trace import TraceFile
 from megadesk_contracts.wire._fields import parse_pictures
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire.factory import normalize_status
@@ -311,6 +312,14 @@ class CursorCloudFactory:
                     title=title,
                     repo_url=url,
                     pictures=pictures,
+                    trace_fields={
+                        "graph": str(order.get("graph") or ""),
+                        "issue": str(order.get("issue") or "").strip().lstrip("#"),
+                        "order_id": str(order.get("order_id") or ""),
+                        "repo_url": url,
+                        "title": title,
+                        "model": chosen,
+                    },
                 )
             )
         except AgentError:
@@ -327,6 +336,7 @@ class CursorCloudFactory:
         title: str,
         repo_url: str = "",
         pictures: Optional[list[Any]] = None,
+        trace_fields: Optional[Mapping[str, str]] = None,
     ) -> RunHandle:
         client = await self._ensure_client()
         if repo_url:
@@ -361,11 +371,19 @@ class CursorCloudFactory:
 
         run_id = _first_attr(run, "id", "run_id", "runId")
         log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
+        header = dict(trace_fields or {})
+        trace = TraceFile.open(
+            agent_id, graph=header.get("graph", ""), issue=header.get("issue", "")
+        )
+        trace.write(
+            "run", run_id=run_id, prompt=text, pictures=len(pictures or ()), **header
+        )
+        log.info("Cloud agent %s trace %s", agent_id, trace.path)
         # The Send stream stays open for the life of the VM. Waiting on it
         # here would hold the manager thread until the agent finished.
         self._schedule_follow(
             agent_id,
-            Transcript(self, agent_id, run_id).follow_send(agent, run),
+            Transcript(self, agent_id, run_id, trace).follow_send(agent, run),
         )
         return RunHandle(run_key=agent_id, run_id=run_id)
 
@@ -625,7 +643,9 @@ class CursorCloudFactory:
                 return
             self._schedule_follow(
                 agent_id,
-                Transcript(self, agent_id, run_id).follow_saved(),
+                Transcript(
+                    self, agent_id, run_id, TraceFile.open(agent_id)
+                ).follow_saved(),
             )
 
         self._loop.call_soon_threadsafe(_start)

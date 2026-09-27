@@ -13,7 +13,7 @@ cancel only.
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
-The column labels turn amber when Redis cannot be reached. A read that fails
+The column labels turn cherry when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.
 
 ## How a cloud agent works
@@ -57,7 +57,7 @@ Empty `ref` is `dev` at launch — MegaDesk's working branch. Repos only need th
 
 | Where | Key | Carries |
 |-------|-----|---------|
-| db 0 stream | `CLOUDORDER` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue` |
+| db 0 stream | `CLOUDORDER` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue`, `graph` |
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
 | db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo` |
 
@@ -116,7 +116,8 @@ process logger `cloud_factory.runtime`. Supervisor already stores that
 process's stdout in `Logs/{session}/cloud_factory.md`. CloudRemote uses the
 same follow task, so its lines land in `cloud_remote.md`. A line is a short
 agent-id suffix, a kind (`assistant`, `tool`, `status`, `usage`, `cost`),
-and text. Tool arguments and tool results are not logged. Token totals are
+and text. Tool arguments and tool results are not logged; they go to the
+run's trace (see Traces below). Token totals are
 log lines only — they are not written to the node or to `CLOUDRUN`.
 
 `launch` returns as soon as the `bc-` id exists. The Send stream is followed
@@ -135,23 +136,68 @@ Checked against installed `cursor-sdk` 1.0.32:
   Unary calls keep their default.
 - A stream that ends or errors while `CLOUDRUN` is still `running` with no
   `pr_url` resumes with `run.observe(after_offset=...)` (`ObserveRun`) from
-  the last offset that task saw. The cursor stays in the task. `get_run`
-  still answers `Run <id> not found` for cloud runs and is not used.
-- If ObserveRun fails with that same not-found error, the task polls
-  `run.conversation()` and then `agent.list_messages()`. It appends new
-  turns, and new steps on the turn already in progress — one cloud run is
-  often a single turn that keeps growing. That path logs
+  the last offset that task saw. The cursor stays in the task. Before every
+  ObserveRun the task calls `list_runs(agent_id, runtime="cloud")`. That is
+  what puts the cloud run in the bridge registry. ObserveRun on an empty
+  registry calls `Agent.getRun` without `runtime: "cloud"`, and the local
+  store answers `Run <id> not found`. `get_run` is still not used.
+- If ObserveRun still fails with `Run <id> not found` or
+  `not_found: Unknown run`, the task polls `run.conversation()`. It appends
+  new turns, and new steps on the turn already in progress — one cloud run
+  is often a single turn that keeps growing. That path logs
   `conversation a few seconds behind` and prefixes later lines with
-  `conversation`.
+  `conversation`. In cursor-sdk 1.0.32 a cloud `Run.conversation()` waits
+  until the stream ends, and `agent.list_messages()` raises unimplemented
+  for cloud agents, so this poll is only the fallback when ObserveRun still
+  reports the run missing. Live lines after a restart come from ObserveRun
+  once `list_runs` has registered the run.
 - A backend restart has no Send stream. The manager starts the same follow
   for each `CLOUDRUN` that is still `running`, has a `run_id`, and has no
-  `pr_url`. The first block is marked `replay` because starting ObserveRun
-  with no cursor can reprint earlier turns once.
+  `pr_url`. The first step is `list_runs(runtime="cloud")`, then ObserveRun.
+  The first block is marked `replay` because starting ObserveRun with no
+  cursor can reprint earlier turns once.
 - On handoff or error, one `agent.get_usage()` call logs `raw_cost_cents`
   and `charged_cents` when the RPC returns them. Cost is eventually
   consistent: a miss is a `cost` line with no figures, not a failed run.
   A stream error does not rewrite `CLOUDRUN` and does not emit
   `CLOUDFINISHED`.
+
+## Traces
+
+Every launched agent also gets a trace file. Traces are always on and do not
+replace the session lines above:
+
+```text
+Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl
+```
+
+`<graph>` is the stem of the graph file that dispatched the order (the WORK
+`graph` field). It is `no-graph` when the order has none. `<n>` is the
+GitHub issue number, or the folder is `no-issue`. To find one run for one
+issue on one graph, list that folder. The `bc-` id in the file name is the id
+on `CLOUDRUN` and in the session log's `Cloud agent <id> trace <path>` line.
+
+Each line is a JSON object with `ts`, `kind`, and `agent_id`:
+
+| `kind` | Carries |
+|--------|---------|
+| `run` | first line: `run_id`, `graph`, `issue`, `order_id`, `repo_url`, `title`, `model`, `prompt`, `pictures` (count) |
+| `thinking` | `text` — one whole reasoning block; stream fragments are joined; `thinking_duration_ms` when Cursor sends it |
+| `assistant` | `text` — one whole assistant block, joined the same way |
+| `tool_call` | stream: `call_id`, `name`, `status`, `args`, `result`, `truncated`, one line per status change. Conversation step: `call` (the step body as Cursor sent it) |
+| `status`, `usage`, `task`, `system`, `user`, `request` | the SDK message fields |
+| `reattach`, `replay`, `conversation_fallback`, `stream_error`, `cost` | follow events that match the session log lines |
+
+Lines read through the `conversation()` fallback carry `"source": "conversation"`.
+A restarted BE finds the launch's file by agent id and appends to it. A
+`replay` line means the lines after it may repeat earlier ones. A run launched
+before traces existed is filed under `no-graph/no-issue`.
+
+Tool I/O is whatever Cursor sends. `result` is empty while a call is still
+`running`, and `truncated` marks the fields Cursor shortened. Events that
+carry only an `interaction_update` (token and shell-output deltas) are
+skipped by the follow, so they are not traced; the finished messages they
+build up to are. Nothing rotates or prunes `Logs/Traces/` yet.
 
 ## Testing
 

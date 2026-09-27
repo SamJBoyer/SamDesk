@@ -32,12 +32,21 @@ GATE = (255, 186, 72, 255)
 WORK = (176, 96, 255, 255)
 WILDCARD = GATE
 
+# Outcome lamps, not a new cable language. Same night-studio family as the
+# accents: cool bias, moderate saturation, high value. Cherry sits between
+# COLOR and GATE; green sits between GATE and SIGNAL and rhymes with it
+# (#40DCFF → #48DC94). Cherry matches COLOR's contrast on ink navy.
+CHERRY = (248, 92, 112, 255)  # #F85C70 failure
+GREEN = (72, 220, 148, 255)  # #48DC94 success
+
 NODE_HOVER = (20, 22, 32, 255)
 NODE_SELECTED = (24, 26, 38, 255)
 
-# Typed status: live / warn / off. Never a fourth saturated UI red/green.
+# Live is in progress. Warn is caution. Ok and fail are outcomes.
 STATUS_LIVE = SIGNAL
 STATUS_WARN = GATE
+STATUS_OK = GREEN
+STATUS_FAIL = CHERRY
 STATUS_OFF = MUTED
 
 
