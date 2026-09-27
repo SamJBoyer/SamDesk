@@ -32,22 +32,36 @@ GATE = (255, 186, 72, 255)
 WORK = (176, 96, 255, 255)
 WILDCARD = GATE
 
-# Outcome lamps, not a new cable language. Same night-studio family as the
-# accents: cool bias, moderate saturation, high value. Cherry sits between
-# COLOR and GATE; green sits between GATE and SIGNAL and rhymes with it
-# (#40DCFF → #48DC94). Cherry matches COLOR's contrast on ink navy.
-CHERRY = (248, 92, 112, 255)  # #F85C70 failure
-GREEN = (72, 220, 148, 255)  # #48DC94 success
+# Semantic status. The only mapping for success, failure, pending, and
+# warning. Cable accents (SIGNAL, COLOR, GATE, WORK) stay on pins and links.
+# Same night-studio family: moderate saturation, high value, hues parked so
+# they stay readable on ink navy. Do not restate these RGB values elsewhere.
+CHERRY = (248, 92, 112, 255)  # #F85C70 failure — red
+GREEN = (72, 220, 148, 255)  # #48DC94 success — green
+BLUE = (72, 148, 250, 255)  # #4894FA pending — blue
+ORANGE = (255, 138, 46, 255)  # #FF8A2E warning — orange
 
 NODE_HOVER = (20, 22, 32, 255)
 NODE_SELECTED = (24, 26, 38, 255)
 
-# Live is in progress. Warn is caution. Ok and fail are outcomes.
-STATUS_LIVE = SIGNAL
-STATUS_WARN = GATE
-STATUS_OK = GREEN
-STATUS_FAIL = CHERRY
+STATUS_SUCCESS = GREEN
+STATUS_FAILURE = CHERRY
+STATUS_PENDING = BLUE
+STATUS_WARNING = ORANGE
+
+# Older names for the same four colors.
+STATUS_OK = STATUS_SUCCESS
+STATUS_FAIL = STATUS_FAILURE
+STATUS_LIVE = STATUS_PENDING
+STATUS_WARN = STATUS_WARNING
 STATUS_OFF = MUTED
+
+STATUS_COLORS = {
+    "success": STATUS_SUCCESS,
+    "failure": STATUS_FAILURE,
+    "pending": STATUS_PENDING,
+    "warning": STATUS_WARNING,
+}
 
 
 def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:

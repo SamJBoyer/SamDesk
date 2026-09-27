@@ -119,7 +119,7 @@ def test_lamp_blinks_while_filing_and_holds_when_open() -> None:
     on = app._lamp_color(app.LAMP_WORKING, 0.0)
     off = app._lamp_color(app.LAMP_WORKING, app.LAMP_BLINK_SEC)
     assert on != off
-    assert app.COLOR_OK in (on, off)
+    assert app.STATUS_PENDING in (on, off)
     assert app._lamp_color(app.LAMP_GOOD, 0.0) == app._lamp_color(app.LAMP_GOOD, 3.0)
     assert app._lamp_color(app.LAMP_BAD, 0.0) == app.COLOR_ERR
     assert app._lamp_color(app.LAMP_IDLE, 0.0) == app.COLOR_DIM

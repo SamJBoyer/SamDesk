@@ -133,7 +133,7 @@ def clip_name(text: str) -> str:
 
 
 def lamp_rgba(state: str, now: float) -> tuple[int, int, int, int]:
-    """Lamp color for a state. SIGNAL / GATE / MUTED only."""
+    """Lamp color for a state. Pending is blue, attention is orange, idle is muted."""
     if state == STATE_WORKING:
         wave = 0.5 + 0.5 * math.sin(now * 6.0)
         return mix_rgba(scale_rgb(STATUS_LIVE, 0.30), STATUS_LIVE, 0.45 + 0.55 * wave)

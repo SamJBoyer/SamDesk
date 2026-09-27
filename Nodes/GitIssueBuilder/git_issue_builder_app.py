@@ -21,7 +21,7 @@ from typing import Mapping, NamedTuple, Optional, Sequence
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import clear_fe_error, layout, log_fe_error
 from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
-from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, scale_rgb
+from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
 from megadesk_contracts.human_gate import (
     github_request,
     parse_github_repo,
@@ -470,10 +470,10 @@ def _request_to_send(text: str, shown: str, pending: str, photos: int) -> str:
 
 
 def _lamp_color(state: str, now: float) -> tuple[int, int, int, int]:
-    """Idle is dim, filing blinks, an open issue stays solid, a failure is cherry."""
+    """Idle is dim, filing blinks blue, an open issue stays green, a failure is red."""
     if state == LAMP_WORKING:
         on = int(now / LAMP_BLINK_SEC) % 2 == 0
-        return COLOR_OK if on else scale_rgb(COLOR_OK, 0.28)
+        return STATUS_PENDING if on else scale_rgb(STATUS_PENDING, 0.28)
     if state == LAMP_GOOD:
         return COLOR_OK
     if state == LAMP_BAD:
