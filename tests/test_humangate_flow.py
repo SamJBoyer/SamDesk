@@ -347,13 +347,13 @@ def test_h4c_native_mergeable_failure_reaches_auto_integrate(
     assert not gate.exists("issue_btn_13")
 
 
-# --- H5: the default branch stays the default -------------------------------
+# --- H5: the dispatcher leaves the ref empty --------------------------------
 
 
 def test_h5_work_dispatcher_leaves_the_ref_empty(
     fake_gh, harness, workorders
 ) -> None:
-    """An empty ``ref`` is what makes ``dev`` the fallback for every other order."""
+    """An empty ``ref`` lets CloudFactory choose the base. The dispatcher does not stamp one."""
     from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
     from megadesk_contracts.wire.work import cloud_order_from_work
 

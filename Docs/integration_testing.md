@@ -249,7 +249,7 @@ the Canvas container is up.
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
 | H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
-| H5 | WorkDispatcher leaves `ref` empty, so the factory falls back to `dev` | A default branch quietly becoming mandatory |
+| H5 | WorkDispatcher leaves `ref` empty. `DEFAULT_STARTING_REF` stays `dev`, the first candidate CloudFactory tries | A dispatcher that stamps a branch on every order |
 
 Failure artifacts: `wait_until` writes a screenshot on timeout into
 `tests/_artifacts/<test name>/`.

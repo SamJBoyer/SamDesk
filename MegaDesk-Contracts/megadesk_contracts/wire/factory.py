@@ -17,8 +17,9 @@ from __future__ import annotations
 from typing import Any
 
 DEFAULT_MODEL = "auto"
-# CloudFactory clones from this branch. Repos only need to have it; there is
-# no required ``main`` or ``agents`` alongside.
+# First name CloudFactory tries when an order leaves ``ref`` empty. The factory
+# then tries ``agents``, ``master``, and ``main``, and fails if none of them
+# exist on the remote. Callers that never ask the remote still use this name.
 DEFAULT_STARTING_REF = "dev"
 
 STATUS_QUEUED = "queued"

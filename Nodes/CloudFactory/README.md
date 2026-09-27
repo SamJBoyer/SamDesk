@@ -45,13 +45,18 @@ on Windows):
 agent = await client.agents.create(
     model=model, api_key=key,
     cloud=CloudAgentOptions(
-        repos=[{"url": url, "startingRef": ref or "dev"}],
+        repos=[{"url": url, "startingRef": ref}],
         auto_create_pr=True, skip_reviewer_request=True,
     ),
 )
 ```
 
-Empty `ref` is `dev` at launch — MegaDesk's working branch. Repos only need this branch.
+An empty `ref` is resolved at launch. CloudFactory lists remote heads and clones
+from the first of `dev`, `agents`, `master`, and `main` that exists, in that
+order. The choice is logged (`Selected base branch <name> for <url>`). If none
+of those branches exist, launch fails with a startup error that names the
+candidates — it does not assume `dev`. An order that already carries a `ref`
+(a conflict fix on the PR branch, for example) uses that ref and does not probe.
 
 ## Wire
 

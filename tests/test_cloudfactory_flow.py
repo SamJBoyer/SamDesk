@@ -35,6 +35,15 @@ INSTRUCTIONS = "Explain in the README why the frame pump needs a reset."
 TITLE = "Document the frame pump reset"
 
 
+def _remote_has(monkeypatch: pytest.MonkeyPatch, *heads: str) -> None:
+    """Keep launch-option tests off the network. Empty ``ref`` still resolves."""
+    found = frozenset(heads)
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        lambda repo_url, found=found: set(found),
+    )
+
+
 # --- helpers ---------------------------------------------------------------
 
 
@@ -389,7 +398,8 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     guards against is a missing keyword argument, not a bad response. The
     production path is async (Windows cannot ``select()`` a pipe); this test
     still inspects the ``cloud=`` options the runtime would pass. Empty ``ref``
-    sends ``startingRef=dev``, the branch factories start work from.
+    resolves ``startingRef`` from the remote. This remote lists ``dev`` and
+    ``main``; ``dev`` wins.
     """
     import asyncio
 
@@ -410,6 +420,7 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
         return RunHandle(run_key="bc-stub001", run_id="run-1")
 
     runtime = CursorCloudFactory(api_key="key")
+    _remote_has(monkeypatch, "main", "dev")
     monkeypatch.setattr(runtime, "_options_cls", lambda: _StubOptions)
     monkeypatch.setattr(runtime, "_async_launch", fake_launch)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
@@ -447,7 +458,9 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     ]
 
 
-def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
+def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Cursor prints nameWithOwner; MegaDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
     from work_dispatcher_app import normalize_repo_url, parse_github_repo
@@ -465,6 +478,7 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert "/" not in name
     assert url == "https://github.com/SamJBoyer/SMOKETESTREPO"
 
+    _remote_has(monkeypatch, "dev")
     options = cloud_launch_options(repo_url=git_url)
     assert options["repos"][0]["url"] == url
     assert options["repos"][0]["url"].rsplit("/", 1)[-1] == "SMOKETESTREPO"
@@ -474,12 +488,15 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert slug_url == url
 
 
-def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
+def test_cloud_agent_options_serialize_repo_urls_as_mappings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A bare URL in ``repos`` is what production logged as a dict() failure."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk import CloudAgentOptions
     from CloudFactoryManager.runtime import cloud_launch_options
 
+    _remote_has(monkeypatch, "dev", "main")
     payload = CloudAgentOptions(**cloud_launch_options(repo_url=REPO_URL)).to_json()
     assert payload["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
     assert payload["autoCreatePr"] is True
