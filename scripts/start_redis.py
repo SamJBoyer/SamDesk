@@ -65,7 +65,7 @@ def _compose_up() -> bool:
 def main() -> int:
     from supervisor.redis_provision import ping_redis, provision_redis
 
-    url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+    url = (os.environ.get("REDIS_URL") or "").strip() or "redis://127.0.0.1:6379/0"
     if ping_redis(url):
         print(f"Redis already reachable at {url}")
         return 0

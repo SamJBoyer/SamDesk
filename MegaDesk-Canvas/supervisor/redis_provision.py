@@ -38,16 +38,29 @@ _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def ping_redis(redis_url: Optional[str] = None, timeout: float = 1.0) -> bool:
+    """True when Redis answers. Always closes the probe client.
+
+    ``socket_timeout`` matches ``socket_connect_timeout`` so a TCP connect
+    that succeeds against a wedged server cannot hang the provision wait.
+    """
     url = resolve_redis_url(redis_url)
+    client = None
     try:
         client = redis_connect(
             url,
             decode_responses=False,
             socket_connect_timeout=timeout,
+            socket_timeout=timeout,
         )
         return bool(client.ping())
     except Exception:
         return False
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
 
 
 def redis_insight_enabled() -> bool:
