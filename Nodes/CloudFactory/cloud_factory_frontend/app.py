@@ -25,9 +25,9 @@ from megadesk_contracts.chrome import (
     NODE_BG,
     PAPER,
     SIGNAL,
-    STATUS_LIVE,
+    STATUS_FAIL,
     STATUS_OFF,
-    STATUS_WARN,
+    STATUS_OK,
     mix_rgba,
 )
 from megadesk_contracts.wire import cloud as wire
@@ -73,8 +73,8 @@ BOARD_HEIGHT = (
 # Depth row sits above the columns.
 DEFAULT_HEIGHT = BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
-COLOR_OK = STATUS_LIVE
-COLOR_ERR = STATUS_WARN
+COLOR_OK = STATUS_OK
+COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 COLOR_BLUE = SIGNAL
 COLOR_BLUE_DIM = STATUS_OFF
@@ -1016,7 +1016,7 @@ class CloudFactoryFE:
                     {
                         "dot": self._tag(f"{kind}_lamp_{key}"),
                         "color": COLOR_DIM,
-                        "tooltip": "cyan: live · amber: failed · grey: idle",
+                        "tooltip": "cyan: live · green: ok · cherry: failed · grey: idle",
                     },
                 ),
                 (

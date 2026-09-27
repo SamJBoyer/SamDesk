@@ -33,7 +33,7 @@ from megadesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_FAIL, STATUS_OK
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -72,8 +72,8 @@ LABEL_W = layout.fit_width(layout.LAMP, total=ROW_W)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 2 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 3 * layout.ITEM_SPACING[1]
 
-COLOR_OK = STATUS_LIVE
-COLOR_ERR = STATUS_WARN
+COLOR_OK = STATUS_OK
+COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 COLOR_INFO = SIGNAL
 
@@ -669,7 +669,7 @@ class PRManager:
                         {
                             "dot": self._tag(f"ticket_light::{issue.id}"),
                             "color": COLOR_DIM,
-                            "tooltip": "cyan: ready · amber: last action failed · grey: no pull request",
+                            "tooltip": "green: ready · cherry: last action failed · grey: no pull request",
                         },
                     ),
                     ("button", layout.FLEX, name, {"label": ""}),
@@ -873,7 +873,7 @@ class PRManager:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="cyan: repo read · amber: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · cherry: GitHub error · grey: no GIT cable",
                 )
                 layout.status_line(
                     self._tag("status_row"),

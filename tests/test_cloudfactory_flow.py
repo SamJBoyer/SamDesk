@@ -1056,7 +1056,7 @@ def test_a_run_leaves_the_board_after_handoff(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1088,7 +1088,7 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
     dead_fill = _rgb(
         dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
     )
-    assert dead_fill == STATUS_WARN[:3]
+    assert dead_fill == STATUS_FAIL[:3]
     assert waiting_fill != dead_fill
     heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
     assert heading == MUTED[:3]
@@ -1131,7 +1131,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     """The side lamp is gone, so a dead link has to show on the column labels."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
 
     fe = harness.drop("cloud_factory")
     board = _LIVE[fe.tag_prefix]
@@ -1143,8 +1143,8 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     board._redis = None
     board._poll(force=True)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
     assert not fe.exists("error_lamp")
@@ -1163,7 +1163,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     board.redis_url = "redis://127.0.0.1:1/0"
     board._redis = None
     assert board.remove_queued_order(order_id) is False
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert shows_ticket(fe, "queue", TITLE)
 
 
@@ -1174,7 +1174,7 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     """Ping can succeed while a later read drops. That must not look like an empty board."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_WARN
+    from megadesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:
@@ -1195,8 +1195,8 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     board._redis = _ReadDrops()
     board._poll(force=True)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
     assert shows_ticket(fe, "queue", TITLE)

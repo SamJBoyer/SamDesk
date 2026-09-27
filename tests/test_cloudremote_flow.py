@@ -576,7 +576,7 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
     """The board repaints after the machine list is read. A failed read must stay offline."""
     import dearpygui.dearpygui as dpg
     from cloud_remote_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_WARN
+    from megadesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _MachineReadFails:
@@ -603,7 +603,7 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
     board._redis = _MachineReadFails(board._redis)
     board._poll(force=True)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
     assert fe.items("remote_combo")[:1] == ["devbox"]
     assert fe.exists("error_lamp")
