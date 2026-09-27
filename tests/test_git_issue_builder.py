@@ -101,6 +101,10 @@ def test_request_to_send_files_a_photo_on_a_settled_draft() -> None:
     assert app._request_to_send("fix the flicker", "fix the flicker", "", 0) == ""
 
 
+def test_visual_wrap_stays_off_before_the_context() -> None:
+    assert app._enable_visual_wrap("missing") is False
+
+
 def test_wrap_is_stable() -> None:
     once = app._wrap("word " * 80)
     assert app._wrap(once) == once
@@ -376,7 +380,15 @@ def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
     )
     node.set("chat", long)
     harness.pump(2)
-    assert "\n" in str(node.get("chat"))
+    shown = str(node.get("chat"))
+    live = app._LIVE[node.tag_prefix]
+    if live._visual_wrap:
+        assert shown == long
+    else:
+        assert "\n" in shown
+        budget = app._line_budget()
+        for line in shown.splitlines():
+            assert line == "" or not app._too_wide(line, budget, None)
     node.set("chat", "fix the flicker")
     node.fire("chat")
     assert str(node.get("chat")) == "fix the flicker"
