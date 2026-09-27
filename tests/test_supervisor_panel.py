@@ -487,6 +487,53 @@ def test_log_text_that_looks_like_a_read_error_stays(panel_harness) -> None:
     assert marker in str(dpg.get_value(PROCESS_LOG) or "")
 
 
+def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
+    """A narrow pane used to clip each line after the timestamp.
+
+    The value keeps the error and stack text, and the widget wraps so that
+    text is inside the pane instead of running off the right edge.
+    """
+    begin_log_session()
+    error = "boom: disk quota exceeded while writing the artifact"
+    stack = (
+        'Traceback (most recent call last): File "/tmp/cloud_factory/runtime.py", '
+        "line 40, in run"
+    )
+    line = (
+        "2026-09-27 20:42:45,943 [INFO] cloud_factory: "
+        + error
+        + " | "
+        + stack
+    )
+    session_log_path("work_dispatcher").write_text(line + "\n", encoding="utf-8")
+
+    driver = panel_harness.drop("work_dispatcher")
+    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    assert isinstance(node_id, int)
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(SELECT_FRAMES + 3)
+
+    shown = str(dpg.get_value(PROCESS_LOG) or "")
+    assert error in shown
+    assert stack in shown
+    assert "cloud_factory" in shown
+    kind = str(dpg.get_item_type(PROCESS_LOG))
+    assert "Text" in kind
+    assert "Input" not in kind
+
+    host = "supervisor_panel_window::log_host"
+    host_w = int(dpg.get_item_rect_size(host)[0])
+    wrap = int(dpg.get_item_configuration(PROCESS_LOG).get("wrap") or 0)
+    assert host_w > 80
+    assert 80 <= wrap < host_w
+    raw_w = float(dpg.get_text_size(line)[0])
+    assert raw_w > host_w
+    text_w, text_h = dpg.get_item_rect_size(PROCESS_LOG)
+    assert float(text_w) <= host_w + 1
+    line_h = float(dpg.get_text_size("Ag")[1])
+    assert float(text_h) > line_h * 1.5
+
+
 def test_notify_member_clicked_uses_the_same_log_path(panel_harness) -> None:
     begin_log_session()
     marker = "notify-click-log-marker"
