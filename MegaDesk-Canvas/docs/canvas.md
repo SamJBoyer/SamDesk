@@ -9,7 +9,7 @@ MegaDesk-Canvas/
   main.py                  # composition root: default_panels(), make_engine(), build_canvas(), main()
   panels/
     canvas.py              # center: CanvasPanel wraps the board (DisplayEngine)
-    catalog.py             # left: FE palette (drag onto the board)
+    catalog.py             # left: category view — nodes, then modules (saved note groups)
     file_explorer.py       # top: brand + graph pick / save / save-as / capture / delete
     status.py              # bottom: status line (ENGINE:STATUS) + keymap
   engine/
@@ -38,7 +38,16 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `engine_row` | Horizontal row: Catalog + editor + Supervisor |
 | `catalog_sidebar` | Left panel (`catalog`); collapsible |
 | `catalog_sidebar::toggle` | `catalog` header — click to collapse / expand; stays visible as a rail |
-| `catalog_sidebar::body` | Catalog palette; drag payload type `MEGADESK_NODE`, key `megadesk:<name>` |
+| `catalog_sidebar::body` | Catalog category; drag payload type `MEGADESK_NODE`, key `megadesk:<name>` |
+| `catalog_sidebar::list` | Scrolling category body |
+| `catalog_sidebar::nodes` | Nodes section label (above modules) |
+| `catalog_sidebar::modules` | Modules section label |
+| `catalog_sidebar::module_list` | Saved module rows |
+| `catalog_sidebar::module::<stem>` | Open that module |
+| `catalog_sidebar::module_name` | Module name |
+| `catalog_sidebar::module_notes` | Notes, one per line |
+| `catalog_sidebar::module_save` | Save the module |
+| `catalog_sidebar::module_open` | Notes of the module that was just opened |
 | `graph_editor_host` | Center panel (`canvas`) wrapping the node editor |
 | `graph_editor` | `dpg.node_editor` (link / delink callbacks; wheel zoom on the host) |
 | `graph_ref_node` | Invisible probe node used to map screen mouse → editor-grid (drop / wheel zoom) |

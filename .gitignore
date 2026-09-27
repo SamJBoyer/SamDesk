@@ -59,6 +59,9 @@ Logs/*
 # Last-open graph pointer (local preference; Graphs/*.json stay tracked)
 Graphs/CURRENT
 
+# Saved catalog modules (local groupings of notes)
+Modules/
+
 # MachineFactory Floor worktrees (bare clones + checkouts)
 Nodes/Factory/MachineFactory/Floor/
 
