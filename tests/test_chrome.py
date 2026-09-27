@@ -8,7 +8,9 @@ from megadesk_contracts.chrome import (
     INK,
     SIGNAL,
     STATUS_FAIL,
+    STATUS_LIVE,
     STATUS_OK,
+    STATUS_WARN,
     WORK,
     costume_for,
 )
@@ -49,7 +51,10 @@ def test_outcome_colors_are_the_success_and_failure_lamps() -> None:
     """Cherry and green sit in the gaps between the cable accents."""
     assert STATUS_OK is GREEN
     assert STATUS_FAIL is CHERRY
+    assert STATUS_LIVE is SIGNAL
+    assert STATUS_WARN is GATE
     assert GREEN != SIGNAL
     assert CHERRY not in {SIGNAL, COLOR, GATE, WORK}
+    assert GREEN not in {SIGNAL, COLOR, GATE, WORK}
     assert GREEN[1] > GREEN[0] and GREEN[1] > GREEN[2]
     assert CHERRY[0] > CHERRY[1] and CHERRY[0] > CHERRY[2]

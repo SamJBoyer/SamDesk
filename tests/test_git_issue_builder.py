@@ -112,11 +112,15 @@ def test_chosen_model_falls_back() -> None:
 
 
 def test_lamp_blinks_while_filing_and_holds_when_open() -> None:
+    from megadesk_contracts.chrome import STATUS_LIVE, STATUS_OK
+
     on = app._lamp_color(app.LAMP_WORKING, 0.0)
     off = app._lamp_color(app.LAMP_WORKING, app.LAMP_BLINK_SEC)
     assert on != off
-    assert app.COLOR_OK in (on, off)
+    assert STATUS_LIVE in (on, off)
+    assert STATUS_OK not in (on, off)
     assert app._lamp_color(app.LAMP_GOOD, 0.0) == app._lamp_color(app.LAMP_GOOD, 3.0)
+    assert app._lamp_color(app.LAMP_GOOD, 0.0) == app.COLOR_OK == STATUS_OK
     assert app._lamp_color(app.LAMP_BAD, 0.0) == app.COLOR_ERR
     assert app._lamp_color(app.LAMP_IDLE, 0.0) == app.COLOR_DIM
 
