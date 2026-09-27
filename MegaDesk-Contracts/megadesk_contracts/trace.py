@@ -4,7 +4,7 @@ Session logs are for operating MegaDesk and keep one short line per event. A
 trace is the whole record of one agent run: the prompt, every assistant block,
 whole thinking blocks, and tool calls with their arguments and results. Layout::
 
-    Logs/
+    metrics/
       Traces/
         <graph>/              # stem of the graph file that dispatched the order
           issue-<n>/          # or no-issue/
@@ -55,7 +55,7 @@ def trace_issue_dir(issue: str) -> str:
 
 
 def trace_path(*, agent_id: str, graph: str = "", issue: str = "") -> Path:
-    """``Logs/Traces/<graph>/issue-<n>/<agent_id>.jsonl``."""
+    """``metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl``."""
     return (
         traces_root()
         / trace_graph_dir(graph)

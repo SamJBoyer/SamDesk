@@ -4,6 +4,7 @@
 # bare clone per repo, and CodeScope clones into Scope/.
 .git/
 Logs/
+metrics/
 Floor/
 Nodes/*/Floor/
 Nodes/Factory/*/Floor/

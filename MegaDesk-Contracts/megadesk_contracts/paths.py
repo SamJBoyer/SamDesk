@@ -1,7 +1,8 @@
-"""Resolve the MegaDesk-Canvas root and worktree ``Logs/`` of the *running* process.
+"""Resolve the MegaDesk-Canvas root and worktree ``metrics/`` of the *running* process.
 
-Supervisor cwd follows the canvas that launched this process. Session transcripts
-live at the worktree ``Logs/`` (``resolve_logs_root``), never another checkout.
+Supervisor cwd follows the canvas that launched this process. Session transcripts,
+traces, and performance reports live at the worktree ``metrics/``
+(``resolve_logs_root``), never another checkout.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from pathlib import Path
 ENV_CANVAS_ROOT = "MEGADESK_CANVAS_ROOT"
 ENV_LOGS_ROOT = "MEGADESK_LOGS_ROOT"
 ENV_LOGS_DIR = "MEGADESK_LOGS_DIR"
+METRICS_DIRNAME = "metrics"
 
 
 def _looks_like_canvas(path: Path) -> bool:
@@ -23,7 +25,7 @@ def resolve_canvas_root() -> Path:
 
     Order: ``MEGADESK_CANVAS_ROOT``, then cwd if it is a canvas, then the
     imported ``supervisor`` package, then the contracts-sibling fallback.
-    Session transcripts live under the worktree ``Logs/`` (see
+    Session transcripts live under the worktree ``metrics/`` (see
     ``resolve_logs_root``), not inside this directory.
     """
     env = (os.environ.get(ENV_CANVAS_ROOT) or "").strip()
@@ -50,16 +52,16 @@ def resolve_canvas_root() -> Path:
 
 
 def resolve_worktree_root() -> Path:
-    """Worktree that owns ``Logs/``, ``Nodes/``, and ``MegaDesk-Canvas/``."""
+    """Worktree that owns ``metrics/``, ``Nodes/``, and ``MegaDesk-Canvas/``."""
     return resolve_canvas_root().parent
 
 
 def resolve_logs_root() -> Path:
-    """``Logs/`` home (CURRENT + session folders), not a live session directory.
+    """``metrics/`` home (CURRENT, session logs, traces, perf), not one session.
 
-    Order: ``MEGADESK_LOGS_ROOT``, then ``<worktree>/Logs``.
+    Order: ``MEGADESK_LOGS_ROOT``, then ``<worktree>/metrics``.
     """
     env = (os.environ.get(ENV_LOGS_ROOT) or "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return (resolve_worktree_root() / "Logs").resolve()
+    return (resolve_worktree_root() / METRICS_DIRNAME).resolve()

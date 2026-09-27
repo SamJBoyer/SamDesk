@@ -80,7 +80,7 @@ def test_supervisor_has_nodes_and_logs_tabs(panel_harness) -> None:
     assert dpg.does_item_exist(PROCESS_LOG)
     assert _alias(dpg.get_item_parent(TAB_NODES)) == TABS
     assert _alias(dpg.get_item_parent(TAB_LOGS)) == TABS
-    # Process log lives under Logs, not Nodes.
+    # Process log lives under the Logs tab, not Nodes.
     parent = PROCESS_LOG
     seen: list[str] = []
     for _ in range(8):

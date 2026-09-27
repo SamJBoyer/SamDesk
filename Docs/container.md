@@ -83,9 +83,9 @@ and publishing `59000` failed with a socket-permission error, which left
 ## Volumes
 
 Compose bind-mounts the worktree at `/workspace`. That mount is the Contracts,
-Canvas, and Nodes the process imports. `Graphs/` and `Logs/` are inside it, so
+Canvas, and Nodes the process imports. `Graphs/` and `metrics/` are inside it, so
 graphs and Supervisor session transcripts survive container recreation.
-`Logs/CURRENT` is the live session pointer for a live run.
+`metrics/CURRENT` is the live session pointer for a live run.
 
 `python scripts/up.py` still passes `--build`. Docker reuses cached layers.
 Apt and the Selkies venv are installed before `requirements.txt`, so editing

@@ -20,7 +20,7 @@ def configure_node_logging(name: Optional[str] = None) -> logging.Logger:
     """Configure stderr logging for a node process.
 
     When launched by Supervisor, stdout/stderr are redirected to the session
-    transcript (``Logs/{session}/{node}.md``) and ``MEGADESK_*`` env vars
+    transcript (``metrics/{session}/{node}.md``) and ``MEGADESK_*`` env vars
     identify the instance. Calling this from a BE ``__main__`` makes structured
     logs land in that file.
 
@@ -55,7 +55,7 @@ def log_fe_error(node: str, message: str, exc: BaseException | None = None) -> N
     """Append an FE failure to the canvas log.
 
     FE nodes run inside the canvas process. The canvas attaches a file
-    handler to the root logger (``Logs/{session}/canvas.md``), so this
+    handler to the root logger (``metrics/{session}/canvas.md``), so this
     record lands there. The same node and message is written once until
     ``clear_fe_error`` or a different message.
     """

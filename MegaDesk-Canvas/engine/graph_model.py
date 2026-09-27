@@ -33,7 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 GRAPHS_DIR = PROJECT_ROOT / "Graphs"
 DEFAULT_GRAPH_PATH = GRAPHS_DIR / "default.json"
 GRAPH_SUFFIX = ".json"
-# Pointer at the last open graph (same idea as Logs/CURRENT). Not a graph file.
+# Pointer at the last open graph (same idea as metrics/CURRENT). Not a graph file.
 CURRENT_FILENAME = "CURRENT"
 ENV_GRAPHS_ROOT = "MEGADESK_GRAPHS_ROOT"
 
