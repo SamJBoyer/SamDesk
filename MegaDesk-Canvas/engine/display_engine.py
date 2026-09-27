@@ -17,9 +17,11 @@ import dearpygui.dearpygui as dpg
 
 from megadesk_contracts import hit_test, pubsub
 from megadesk_contracts.cables import bind_graph
+from megadesk_contracts.chrome import SIGNAL
 
 from engine.cables import CableGraph
 from engine.fonts import bind_font_tree, node_font_tag
+from engine import node_select
 from engine.graph_model import (
     GraphModel,
     available_graphs,
@@ -51,6 +53,9 @@ EDITOR_HOST_TAG = "graph_editor_host"
 REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "MEGADESK_NODE"
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
+SELECTION_LAYER = "graph_selection_layer"
+# A click shorter than this is not a box. ImNodes still handles the click.
+BOX_DRAG_PX = 8.0
 
 
 class DisplayEngine:
@@ -67,6 +72,8 @@ class DisplayEngine:
         self.pointer_elsewhere: Optional[Callable[[list[float]], bool]] = None
         # Last editor-grid pose per hosted node, used to detect an in-progress drag.
         self._last_node_display: dict[str, tuple[float, float]] = {}
+        self._mouse_was_down = False
+        self._drag_anchor: Optional[tuple[float, float]] = None
 
     def track_pointer(self, pointer) -> None:
         """Cache the viewport pointer so wheel zoom can follow the live cursor."""
@@ -180,7 +187,7 @@ class DisplayEngine:
             pass
 
     def on_key_press(self, sender, app_data, user_data=None) -> None:
-        if app_data != dpg.mvKey_Delete:
+        if app_data not in (dpg.mvKey_Delete, dpg.mvKey_Back):
             return
         # Don't delete nodes while typing in an input.
         try:
@@ -190,7 +197,10 @@ class DisplayEngine:
         if focused is not None:
             try:
                 itype = str(dpg.get_item_type(focused))
-                if "InputText" in itype or "InputInt" in itype or "InputFloat" in itype:
+                if any(
+                    token in itype
+                    for token in ("InputText", "InputInt", "InputFloat")
+                ):
                     return
             except Exception:
                 pass
@@ -363,12 +373,8 @@ class DisplayEngine:
             log.info("Seated %s saved cable(s)", seated)
 
     def sync_members(self) -> None:
-        """Sync node positions into the model; process close-button deletes."""
-        pending_delete: list[str] = []
+        """Sync node positions into the model and refresh selection chrome."""
         for member in list(self.model.members.values()):
-            if member.consume_pending_delete():
-                pending_delete.append(member.member_id)
-                continue
             if member.is_hosted():
                 self._sync_member_world_position(member)
             elif dpg.does_item_exist(member.hosted_tag()):
@@ -376,18 +382,106 @@ class DisplayEngine:
                 member._node_tag = member.hosted_tag()
                 self._sync_member_world_position(member)
 
-        for member_id in pending_delete:
-            if member_id == self._selected_member_id:
-                self._selected_member_id = None
-            node_tag = hosted_node_tag(member_id)
-            self._last_node_display.pop(str(node_tag), None)
-            self.cables.forget_node(node_tag)
-            self._store_connections()
-            self.model.delete_node(member_id)
-            destroy_hosted_node(node_tag)
-        if pending_delete:
-            self._notify_graph_changed()
+        self._extend_drag_selection()
+        self._draw_selection_rings()
         self._sync_canvas_selection()
+
+    def select_member(self, member_id: str) -> None:
+        """Select one hosted node the way a click on its title would, for Delete."""
+        if member_id not in self.model.members:
+            return
+        node_select.replace_node_selection(NODE_EDITOR, [hosted_node_tag(member_id)])
+
+    def select_in_rect(self, corner_a, corner_b, *, union_current: bool = False) -> None:
+        """Select every hosted node whose screen rect meets the box, and their cables.
+
+        ``union_current`` keeps nodes ImNodes already selected (its own box
+        result from the frame that just ended) and adds any the rect still
+        covers. Cables that touch a selected node are selected too.
+        """
+        rects = self._hosted_screen_rects()
+        hits = node_select.nodes_in_box(rects, node_select.normalize_box(corner_a, corner_b))
+        if union_current:
+            current = self._selected_node_ids()
+            known = set(rects)
+            hits.extend(tag for tag in current if tag in known and tag not in hits)
+        node_select.replace_node_selection(NODE_EDITOR, hits)
+
+    def _selected_node_ids(self) -> list[str]:
+        try:
+            selected = list(dpg.get_selected_nodes(NODE_EDITOR) or [])
+        except Exception:
+            return []
+        tags: list[str] = []
+        for raw in selected:
+            member_id = self._member_id_from_selection(raw)
+            if member_id:
+                tags.append(hosted_node_tag(member_id))
+        return tags
+
+    def _hosted_screen_rects(self) -> dict[str, node_select.Rect]:
+        rects: dict[str, node_select.Rect] = {}
+        for member in self.model.members.values():
+            tag = member.hosted_tag()
+            rect = hit_test.screen_rect(hit_test.item_state(tag))
+            if rect is not None:
+                rects[tag] = rect
+        return rects
+
+    def _board_press_kind(self, pointer) -> str:
+        """``node`` when the press is on a hosted node, ``board`` on empty canvas."""
+        for member in self.model.members.values():
+            if member.is_hosted() and hit_test.pointer_over(member.hosted_tag(), pointer):
+                return "node"
+        if hit_test.pointer_inside(EDITOR_HOST_TAG, pointer):
+            return "board"
+        return ""
+
+    def _extend_drag_selection(self) -> None:
+        """A box dragged on empty canvas selects every node it covers.
+
+        ImNodes already selects nodes the box overlaps. This adds any it
+        missed and, once two or more nodes are selected, every cable on them.
+        """
+        try:
+            down = bool(dpg.is_mouse_button_down(dpg.mvMouseButton_Left))
+        except Exception:
+            down = False
+        pos = tuple(self._viewport_pointer())
+        if down and not self._mouse_was_down:
+            self._drag_anchor = pos if self._board_press_kind(pos) == "board" else None
+        elif not down and self._mouse_was_down and self._drag_anchor is not None:
+            anchor = self._drag_anchor
+            self._drag_anchor = None
+            if (
+                abs(pos[0] - anchor[0]) >= BOX_DRAG_PX
+                or abs(pos[1] - anchor[1]) >= BOX_DRAG_PX
+            ):
+                self.select_in_rect(anchor, pos, union_current=True)
+        elif not down:
+            self._drag_anchor = None
+        self._mouse_was_down = down
+        node_select.select_cables_for_nodes(NODE_EDITOR)
+
+    def _draw_selection_rings(self) -> None:
+        """Signal outline around each selected node. The title tint is the theme."""
+        if not dpg.does_item_exist(SELECTION_LAYER):
+            dpg.add_viewport_drawlist(tag=SELECTION_LAYER, front=True)
+        else:
+            dpg.delete_item(SELECTION_LAYER, children_only=True)
+        for tag in self._selected_node_ids():
+            rect = hit_test.screen_rect(hit_test.item_state(tag))
+            if rect is None:
+                continue
+            left, top, right, bottom = rect
+            pad = 3.0
+            dpg.draw_rectangle(
+                (left - pad, top - pad),
+                (right + pad, bottom + pad),
+                color=(SIGNAL[0], SIGNAL[1], SIGNAL[2], 220),
+                thickness=2.0,
+                parent=SELECTION_LAYER,
+            )
 
     # --- graph file operations (driven by the file explorer) ---
 

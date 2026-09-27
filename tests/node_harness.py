@@ -312,13 +312,12 @@ class NodeStage:
         return content if dpg.does_item_exist(content) else self.member.hosted_tag()
 
     def canvas_chrome(self) -> set[int]:
-        """Item ids the canvas owns inside the node (caption row + cut button)."""
-        close = f"{self.member.hosted_tag()}::close"
-        if not dpg.does_item_exist(close):
+        """Item ids the canvas owns inside the node (the caption row)."""
+        caption = f"{self.member.hosted_tag()}::caption"
+        if not dpg.does_item_exist(caption):
             return set()
         owned: set[int] = set()
-        # The caption row group; its attribute also holds a non-native content window.
-        stack = [dpg.get_item_parent(dpg.get_alias_id(close))]
+        stack = [dpg.get_alias_id(caption)]
         while stack:
             cur = stack.pop()
             owned.add(cur)

@@ -22,6 +22,7 @@ from megadesk_contracts.chrome import (
     POPUP,
     SIGNAL,
     costume_for,
+    selected_title_color,
 )
 
 from engine import fonts
@@ -237,7 +238,7 @@ def node_theme_for(name: str):
             )
             dpg.add_theme_color(
                 dpg.mvNodeCol_TitleBarSelected,
-                costume.hover_color,
+                selected_title_color(costume.hover_color),
                 category=dpg.mvThemeCat_Nodes,
             )
             dpg.add_theme_color(
