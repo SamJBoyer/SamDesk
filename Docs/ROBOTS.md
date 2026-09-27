@@ -44,6 +44,8 @@ Local pub/sub (`megadesk_contracts.pubsub`): Redis-shaped PUBLISH / SUBSCRIBE be
 
 Operator composition (`MegaDesk-Canvas/main.py`): `default_panels(model, *, supervisor_panel=True, graph_bar=True, save_on_shutdown=False)`, `make_engine(model, ...)` (unbooted), `build_canvas(model, ...)` (booted). The board is `engine.panel("canvas").board` (`DisplayEngine`: drop, cables, zoom / pan, BE launch, graph file ops; `track_pointer`, `tick(dt)`, `pointer_elsewhere`). Panel ids: `files`, `catalog`, `canvas`, `supervisor`, `status`.
 
+Modules (`MegaDesk-Canvas/engine/modules.py`): the catalog shows a `nodes` area (machine, then cloud) above a `modules` area. A module is a group of nodes saved as a unit: `board.make_module()` (the catalog's `make module` button, tag `catalog_sidebar::make_module`) writes the selected nodes — live parameters, sizes, positions relative to the group's top-left — and the cables between them to `<graphs home>/modules/module-N.json`, a graph-shaped document plus `name`. Dragging a module entry (payload `module:<stem>`) calls `board.drop_module(path, origin)`: every member gets a fresh id, BEs launch as for a node drop, and the internal cables are seated. `GraphModel.module_document(member_ids)` / `GraphModel.add_module(document, origin)` are the model halves; `available_modules()`, `save_module(name, document)`, `read_module(path)` (raises `GraphError`) handle the files. `CatalogPanel.refresh_modules()` re-lists them.
+
 ## Node UI layout kit
 
 `megadesk_contracts.layout` owns every node size and spacing decision (tokens from [`Docs/STYLE.md`](STYLE.md)):
