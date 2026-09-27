@@ -42,7 +42,9 @@ BLUE = (72, 148, 250, 255)  # #4894FA pending — blue
 ORANGE = (255, 138, 46, 255)  # #FF8A2E warning — orange
 
 NODE_HOVER = (20, 22, 32, 255)
-NODE_SELECTED = (24, 26, 38, 255)
+# Idle body is NODE_BG. Selected lifts toward SIGNAL so a multi-select reads
+# at a glance, without turning the body into a cable accent.
+NODE_SELECTED = (25, 54, 67, 255)
 
 STATUS_SUCCESS = GREEN
 STATUS_FAILURE = CHERRY
@@ -195,6 +197,11 @@ _DEFAULT_COSTUME = NodeCostume(
     (40, 48, 64, 255),
     (70, 86, 110, 255),
 )
+
+
+def selected_title_color(hover):
+    """Title bar once the node is selected: the costume hue, pulled toward paper."""
+    return mix_rgba(hover, (255, 255, 255, 255), 0.5)
 
 
 def costume_for(name: str) -> NodeCostume:

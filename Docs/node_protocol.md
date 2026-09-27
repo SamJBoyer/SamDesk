@@ -121,7 +121,7 @@ def build_ui(parent: str, *, tag_prefix: str, width: int, height: int) -> None:
     ...
 ```
 
-**Contract:** fill the host content parent only — no `dpg.window`, no standalone viewport. MegaDesk owns the host `dpg.node` (label, close, position). Store a cleanup callable on the content parent with `dpg.set_item_user_data(parent, close_fn)` so the host can shut the FE down when deleting the member (the host may wrap that callable).
+**Contract:** fill the host content parent only — no `dpg.window`, no standalone viewport. MegaDesk owns the host `dpg.node` (label, position). Store a cleanup callable on the content parent with `dpg.set_item_user_data(parent, close_fn)` so the host can shut the FE down when deleting the member (the host may wrap that callable).
 
 FEs that need a per-frame drain should use `megadesk_contracts.frame_pump.register` / `unregister`. The pump is a single module-global shared by every node on the board, so its state outlives any one FE — and outlives the DPG context. The MegaDesk Engine claims it at boot and ticks it once per frame (`Engine.step()`), and resets it in `Engine.shutdown()`. Without an engine (node previews) the pump arms itself on DPG frame callbacks, and whoever owns that context calls `frame_pump.reset()` on teardown. Integration tests drive the same pump: see [`Docs/integration_testing.md`](integration_testing.md).
 
@@ -240,10 +240,10 @@ FEs are hosted inside native Dear PyGui `dpg.node` items in a `dpg.node_editor` 
 
 | Owner | Responsibility |
 | --- | --- |
-| **Canvas** | `dpg.node` + caption / cut, content parent **or** native pin attributes, editor-grid position, typed cables, wheel zoom, delete |
+| **Canvas** | `dpg.node` + caption, content parent **or** native pin attributes, editor-grid position, typed cables, wheel zoom, delete |
 | **FE `build()`** | Widgets inside the host content parent only — no `dpg.window`, no standalone viewport |
 
-Closing via the node **x** (or Delete) removes the member from the board and from the open graph file.
+Delete (or Backspace, when a text field is not focused) removes the selected members from the board and from the open graph file.
 
 ### Graph parameters
 

@@ -13,7 +13,7 @@ from megadesk_contracts.pubsub import STATUS, TONE_NOTE, TONE_OK, TONE_WARN, Fie
 STATUS_BAR_TAG = "bottom_bar"
 STATUS_TAG = f"{STATUS_BAR_TAG}::status"
 KEYMAP_TAG = f"{STATUS_BAR_TAG}::keymap"
-KEYMAP = "del cut  ·  wheel zoom  ·  drag catalog onto the graph  ·  middle-drag pan"
+KEYMAP = "del selected  ·  wheel zoom  ·  drag catalog onto the graph  ·  middle-drag pan"
 TONE_COLORS = {TONE_NOTE: MUTED, TONE_OK: STATUS_OK, TONE_WARN: STATUS_WARNING}
 
 

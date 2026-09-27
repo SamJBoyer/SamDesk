@@ -1,8 +1,8 @@
 """Smoke tests for piloting the real canvas.
 
 These assert the harness itself reaches production code: the chrome the
-MegaDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, the close
-button, and a readable screenshot. If any of these break, every scenario in
+MegaDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, Delete
+on the selected node, and a readable screenshot. If any of these break, every scenario in
 `test_nodeflow.py` becomes untrustworthy rather than merely failing.
 """
 
@@ -128,9 +128,11 @@ def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
         driver.get("no_such_widget")
 
 
-def test_close_button_removes_the_member_from_the_model(harness) -> None:
+def test_delete_key_removes_the_member_from_the_model(harness) -> None:
     driver = harness.drop("work_dispatcher")
     assert harness.model.members
+    assert not dpg.does_item_exist(f"{driver.tag_prefix}::close")
+    assert dpg.does_item_exist(f"{driver.tag_prefix}::caption")
 
     driver.close()
 

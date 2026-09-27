@@ -7,6 +7,8 @@ from megadesk_contracts.chrome import (
     GATE,
     GREEN,
     INK,
+    NODE_BG,
+    NODE_SELECTED,
     ORANGE,
     SIGNAL,
     STATUS_COLORS,
@@ -20,6 +22,7 @@ from megadesk_contracts.chrome import (
     STATUS_WARNING,
     WORK,
     costume_for,
+    selected_title_color,
 )
 
 
@@ -52,6 +55,14 @@ def test_unknown_node_still_gets_a_costume() -> None:
     assert "RALPH" in other.title
     assert other.title_color != SIGNAL
     assert INK[0] < 20
+
+
+def test_selected_node_reads_lighter_than_the_idle_body() -> None:
+    assert NODE_SELECTED[1] >= NODE_BG[1] + 24
+    assert NODE_SELECTED[2] >= NODE_BG[2] + 24
+    hover = costume_for("git").hover_color
+    lit = selected_title_color(hover)
+    assert lit[0] > hover[0] and lit[1] > hover[1] and lit[2] > hover[2]
 
 
 def test_outcome_colors_are_the_success_and_failure_lamps() -> None:

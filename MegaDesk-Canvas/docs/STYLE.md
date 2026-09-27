@@ -73,7 +73,8 @@ uses green for `ok` and orange for `warn`.
 | Squad | `  SQUAD` | `08   squad` | deep violet |
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
-the FE. Close is a quiet `cut` (Delete also removes the member).
+the FE. Delete removes the selected member. A selected node lifts its title
+toward paper, tints the body, and draws a signal outline.
 
 ## Layout
 
@@ -84,7 +85,7 @@ the FE. Close is a quiet `cut` (Delete also removes the member).
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │
 ├──────────┴─────────────────────────────────────┴─────────────┤
-│ status note                    del cut  ·  wheel zoom  ·  drag catalog │
+│ status note                    del selected  ·  wheel zoom  ·  drag catalog │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -95,7 +96,7 @@ black is a layout failure.
 ## Voice
 
 - `infinite canvas`
-- `del cut  ·  wheel zoom  ·  drag catalog onto the graph`
+- `del selected  ·  wheel zoom  ·  drag catalog onto the graph`
 - `N nodes seated`
 - `blocked — …` / `error — …  (see logs)`
 
