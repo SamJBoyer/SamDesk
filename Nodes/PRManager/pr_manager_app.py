@@ -33,7 +33,7 @@ from megadesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_FAIL, STATUS_OK
+from megadesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -75,7 +75,6 @@ DEFAULT_HEIGHT = 2 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 3 * layout.ITEM
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
-COLOR_INFO = SIGNAL
 
 ELLIPSIS = "…"
 
@@ -669,7 +668,7 @@ class PRManager:
                         {
                             "dot": self._tag(f"ticket_light::{issue.id}"),
                             "color": COLOR_DIM,
-                            "tooltip": "green: ready · cherry: last action failed · grey: no pull request",
+                            "tooltip": "green: ready · red: last action failed · grey: no pull request",
                         },
                     ),
                     ("button", layout.FLEX, name, {"label": ""}),
@@ -723,7 +722,7 @@ class PRManager:
     def _on_pull(self, _sender: str, _app_data: object, issue_id: int) -> None:
         if self._items.get(issue_id) is None:
             return
-        self._set_status("Pulling PR…", COLOR_INFO)
+        self._set_status("Pulling PR…", STATUS_PENDING)
         self._jobs.put((issue_id, None))
         self._wake.set()
 
@@ -738,7 +737,7 @@ class PRManager:
         if item is None:
             return
         self._rejected.add(issue_id)
-        self._set_status("Rejecting PR…", COLOR_INFO)
+        self._set_status("Rejecting PR…", STATUS_PENDING)
         self._reject_jobs.put(issue_id)
         self._wake.set()
 
@@ -751,7 +750,7 @@ class PRManager:
             self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
             self._mark_row(issue_id, ok)
             return
-        self._set_status(f"Pulling PR for {editor}…", COLOR_INFO)
+        self._set_status(f"Pulling PR for {editor}…", STATUS_PENDING)
         self._jobs.put((issue_id, editor))
         self._wake.set()
 
@@ -775,7 +774,7 @@ class PRManager:
             return
         owner, repo = parsed
         clone_url = normalize_repo_url(url, owner, repo)
-        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", COLOR_INFO))
+        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", STATUS_PENDING))
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
@@ -873,7 +872,7 @@ class PRManager:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · cherry: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · red: GitHub error · grey: no GIT cable",
                 )
                 layout.status_line(
                     self._tag("status_row"),

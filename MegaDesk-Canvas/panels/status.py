@@ -6,7 +6,7 @@ Any panel or FE sets the status line by publishing ``ENGINE:STATUS``.
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts.chrome import HINT, MUTED, STATUS_FAIL, STATUS_OK
+from megadesk_contracts.chrome import HINT, MUTED, STATUS_OK, STATUS_WARNING
 from megadesk_contracts.panel import BOTTOM, Panel
 from megadesk_contracts.pubsub import STATUS, TONE_NOTE, TONE_OK, TONE_WARN, Fields
 
@@ -14,7 +14,7 @@ STATUS_BAR_TAG = "bottom_bar"
 STATUS_TAG = f"{STATUS_BAR_TAG}::status"
 KEYMAP_TAG = f"{STATUS_BAR_TAG}::keymap"
 KEYMAP = "del cut  ·  wheel zoom  ·  drag catalog onto the graph  ·  middle-drag pan"
-TONE_COLORS = {TONE_NOTE: MUTED, TONE_OK: STATUS_OK, TONE_WARN: STATUS_FAIL}
+TONE_COLORS = {TONE_NOTE: MUTED, TONE_OK: STATUS_OK, TONE_WARN: STATUS_WARNING}
 
 
 class StatusPanel(Panel):

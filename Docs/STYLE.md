@@ -89,16 +89,18 @@ Idle (no energy) cables are the same hue at ~0.28–0.35 brightness. Live cables
 
 Selected cable: `#FFFFFF`. That is the one time a cable leaves its type color.
 
-### Outcomes
+### Status
 
-Success and failure are lamps, not a fifth cable. They use the same night-studio family (cool bias, moderate saturation, high value) with hues parked in the gaps so they do not collide with the cable tokens.
+Success, failure, pending, and warning share one palette. It lives in `megadesk_contracts.chrome` as `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_PENDING`, and `STATUS_WARNING`. `STATUS_OK`, `STATUS_FAIL`, `STATUS_LIVE`, and `STATUS_WARN` are those same four colors. Import them. Do not restate the RGB values in a node or panel.
 
-| Outcome | Token | RGB | Hex | Role |
-|---|---|---|---|---|
-| Success | `GREEN` | `72, 220, 148` | `#48DC94` | Ok lamps, connected, saved. Rhymes with `SIGNAL` (`#40DCFF`) |
-| Failure | `CHERRY` | `248, 92, 112` | `#F85C70` | Errors, failed lamps, unreachable. Contrast on ink matches `COLOR` |
+| Meaning | Color | Token | RGB | Hex | Also |
+|---|---|---|---|---|---|
+| Success | Green | `GREEN` | `72, 220, 148` | `#48DC94` | `STATUS_SUCCESS`, `STATUS_OK` |
+| Failure | Red | `CHERRY` | `248, 92, 112` | `#F85C70` | `STATUS_FAILURE`, `STATUS_FAIL` |
+| Pending | Blue | `BLUE` | `72, 148, 250` | `#4894FA` | `STATUS_PENDING`, `STATUS_LIVE` |
+| Warning | Orange | `ORANGE` | `255, 138, 46` | `#FF8A2E` | `STATUS_WARNING`, `STATUS_WARN` |
 
-Caution stays `GATE`. In progress stays `SIGNAL`. Off, before a result, stays `MUTED`. Do not use stock `#FF0000` / `#00FF00`.
+`STATUS_COLORS` maps `"success"`, `"failure"`, `"pending"`, and `"warning"` onto that table. Idle, before a result, stays `MUTED` (`STATUS_OFF`). Cable accents stay on pins and links. Do not use stock `#FF0000` / `#00FF00`.
 
 ### Node identity (costume, not grammar)
 

@@ -79,7 +79,7 @@ class GitNode:
                         {
                             "dot": self._tag("conn_light"),
                             "color": COLOR_DIM,
-                            "tooltip": "green: repo reachable · cherry: unreachable · grey: no url",
+                            "tooltip": "green: repo reachable · red: unreachable · grey: no url",
                         },
                     ),
                 ],

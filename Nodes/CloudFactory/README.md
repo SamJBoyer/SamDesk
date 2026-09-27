@@ -13,7 +13,7 @@ cancel only.
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
 | BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
-The column labels turn cherry when Redis cannot be reached. A read that fails
+The column labels turn red when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.
 
 ## How a cloud agent works
