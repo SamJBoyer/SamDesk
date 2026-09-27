@@ -32,7 +32,7 @@ def start_supervisor() -> bool:
             log.exception("DEV_FLUSH_MODE: Redis flush failed")
     ok = ensure_supervisor_running()
     if not ok:
-        log.error("Supervisor BE failed to start (see Logs/CURRENT → supervisor.md)")
+        log.error("Supervisor BE failed to start (see metrics/CURRENT → supervisor.md)")
     attach_session_log()
     return ok
 

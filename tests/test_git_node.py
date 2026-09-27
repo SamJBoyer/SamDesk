@@ -115,5 +115,5 @@ def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
     fake_gh.repo_error = "Not Found"
     harness.wait_until(
         lambda: color()[:3] == STATUS_FAIL[:3],
-        message="git lamp to go cherry when the remote fails",
+        message="git lamp to go red when the remote fails",
     )

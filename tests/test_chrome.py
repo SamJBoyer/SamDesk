@@ -1,6 +1,7 @@
 """Node costume tokens — no DPG required."""
 
 from megadesk_contracts.chrome import (
+    BLUE,
     CHERRY,
     COLOR,
     GATE,
@@ -8,9 +9,17 @@ from megadesk_contracts.chrome import (
     INK,
     NODE_BG,
     NODE_SELECTED,
+    ORANGE,
     SIGNAL,
+    STATUS_COLORS,
     STATUS_FAIL,
+    STATUS_FAILURE,
+    STATUS_LIVE,
     STATUS_OK,
+    STATUS_PENDING,
+    STATUS_SUCCESS,
+    STATUS_WARN,
+    STATUS_WARNING,
     WORK,
     costume_for,
     selected_title_color,
@@ -57,10 +66,27 @@ def test_selected_node_reads_lighter_than_the_idle_body() -> None:
 
 
 def test_outcome_colors_are_the_success_and_failure_lamps() -> None:
-    """Cherry and green sit in the gaps between the cable accents."""
-    assert STATUS_OK is GREEN
-    assert STATUS_FAIL is CHERRY
-    assert GREEN != SIGNAL
-    assert CHERRY not in {SIGNAL, COLOR, GATE, WORK}
+    """One palette: success green, failure red, pending blue, warning orange."""
+    assert STATUS_SUCCESS is GREEN
+    assert STATUS_FAILURE is CHERRY
+    assert STATUS_PENDING is BLUE
+    assert STATUS_WARNING is ORANGE
+    assert STATUS_OK is STATUS_SUCCESS
+    assert STATUS_FAIL is STATUS_FAILURE
+    assert STATUS_LIVE is STATUS_PENDING
+    assert STATUS_WARN is STATUS_WARNING
+    assert STATUS_COLORS == {
+        "success": GREEN,
+        "failure": CHERRY,
+        "pending": BLUE,
+        "warning": ORANGE,
+    }
+    cables = {SIGNAL, COLOR, GATE, WORK}
+    assert GREEN not in cables
+    assert CHERRY not in cables
+    assert BLUE not in cables
+    assert ORANGE not in cables
     assert GREEN[1] > GREEN[0] and GREEN[1] > GREEN[2]
     assert CHERRY[0] > CHERRY[1] and CHERRY[0] > CHERRY[2]
+    assert BLUE[2] > BLUE[0] and BLUE[2] > BLUE[1]
+    assert ORANGE[0] > ORANGE[1] > ORANGE[2]

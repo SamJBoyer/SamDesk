@@ -2,13 +2,15 @@
 
 A session is one Supervisor generation (not a MegaDesk-Canvas open). Layout::
 
-    Logs/
+    metrics/
       CURRENT                 # JSON pointer at the live session folder
       README.md
       2026-08-17T20-55-03Z/
         supervisor.md
         canvas.md
         cloud_factory.md
+      Traces/                 # agent-run JSONL, beside the sessions
+      perf/                   # FPS report (not written into the session logs)
 
 ``CURRENT`` is a pointer only. Timestamp folders are the archive: a new Supervisor
 process creates a sibling folder and points ``CURRENT`` at it. Files are born in
@@ -52,7 +54,7 @@ def safe_log_stem(source: str) -> str:
 
 
 def session_log_path(source: str) -> Path:
-    """``Logs/{session}/{source}.md`` for the attached session."""
+    """``metrics/{session}/{source}.md`` for the attached session."""
     return (resolve_session_log_dir() / f"{safe_log_stem(source)}{LOG_SUFFIX}").resolve()
 
 
@@ -66,7 +68,7 @@ def _write_current(payload: Mapping[str, Any]) -> None:
 
 
 def read_current_pointer() -> Optional[dict[str, Any]]:
-    """Parse ``Logs/CURRENT``. Returns None if missing or not a session id."""
+    """Parse ``metrics/CURRENT``. Returns None if missing or not a session id."""
     path = current_pointer_path()
     if not path.is_file():
         return None
@@ -107,7 +109,7 @@ def update_current_session(**fields: Any) -> Optional[dict[str, Any]]:
 def resolve_session_log_dir() -> Path:
     """Directory where the live session's ``*.md`` files are written.
 
-    Order: ``MEGADESK_LOGS_DIR``, then ``Logs/CURRENT``. Raises if neither is set.
+    Order: ``MEGADESK_LOGS_DIR``, then ``metrics/CURRENT``. Raises if neither is set.
     """
     env = (os.environ.get(ENV_LOGS_DIR) or "").strip()
     if env:
@@ -124,7 +126,7 @@ def resolve_session_log_dir() -> Path:
     try:
         path.relative_to(root)
     except ValueError as exc:
-        raise RuntimeError(f"CURRENT session path escapes Logs/: {path}") from exc
+        raise RuntimeError(f"CURRENT session path escapes metrics/: {path}") from exc
     path.mkdir(parents=True, exist_ok=True)
     os.environ[ENV_LOGS_DIR] = str(path)
     return path

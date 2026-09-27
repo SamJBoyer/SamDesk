@@ -24,10 +24,10 @@ from megadesk_contracts.chrome import (
     MUTED,
     NODE_BG,
     PAPER,
-    SIGNAL,
     STATUS_FAIL,
     STATUS_OFF,
     STATUS_OK,
+    STATUS_PENDING,
     mix_rgba,
 )
 from megadesk_contracts.wire import cloud as wire
@@ -76,8 +76,6 @@ DEFAULT_HEIGHT = BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
-COLOR_BLUE = SIGNAL
-COLOR_BLUE_DIM = STATUS_OFF
 ELLIPSIS = "…"
 
 LAMP_ERROR = True
@@ -830,10 +828,10 @@ class CloudFactoryFE:
     def _blink(self, *, fast: bool) -> tuple[int, int, int, int]:
         if fast:
             on = int(time.monotonic() / LAMP_BLINK_SEC) % 2 == 0
-            return COLOR_BLUE if on else COLOR_BLUE_DIM
+            return STATUS_PENDING if on else STATUS_OFF
         phase = (time.monotonic() / LAMP_PULSE_SEC) % 1.0
         t = 0.35 + 0.65 * abs(1.0 - 2.0 * phase)
-        return mix_rgba(COLOR_BLUE_DIM, COLOR_BLUE, t)
+        return mix_rgba(STATUS_OFF, STATUS_PENDING, t)
 
     def _ticket_lamp_color(self, status: str, *, live: bool) -> tuple[int, int, int, int]:
         if status in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR, self.wire.STATUS_CANCELLED}:
@@ -1016,7 +1014,7 @@ class CloudFactoryFE:
                     {
                         "dot": self._tag(f"{kind}_lamp_{key}"),
                         "color": COLOR_DIM,
-                        "tooltip": "cyan: live · green: ok · cherry: failed · grey: idle",
+                        "tooltip": "blue: live · green: ok · red: failed · grey: idle",
                     },
                 ),
                 (

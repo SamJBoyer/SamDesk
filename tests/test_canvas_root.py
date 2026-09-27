@@ -1,4 +1,4 @@
-"""Logs follow the running worktree, not the contracts install."""
+"""Metrics follow the running worktree, not the contracts install."""
 
 from __future__ import annotations
 
@@ -45,4 +45,4 @@ def test_logs_root_defaults_to_worktree_logs(monkeypatch, tmp_path: Path) -> Non
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
     monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
-    assert resolve_logs_root() == (tmp_path / "Logs").resolve()
+    assert resolve_logs_root() == (tmp_path / "metrics").resolve()

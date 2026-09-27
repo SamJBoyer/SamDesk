@@ -20,9 +20,9 @@ from megadesk_contracts import (
 from megadesk_contracts.chrome import (
     FRAME,
     MUTED,
-    SIGNAL,
     STATUS_FAIL,
     STATUS_OK,
+    STATUS_PENDING,
     STATUS_WARN,
 )
 from megadesk_contracts.human_gate import (
@@ -218,7 +218,7 @@ class WorkDispatcher:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     MUTED,
-                    tooltip="green: connected · cherry: error · grey: idle",
+                    tooltip="green: connected · red: error · grey: idle",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -632,7 +632,7 @@ class WorkDispatcher:
         lamp_tip = (
             (ticket.reason or "agent failed")
             if ticket.failed
-            else "amber: waiting · cyan: dispatched · cherry: failed · grey: idle"
+            else "orange: waiting · blue: dispatched · red: failed · grey: idle"
         )
         layout.list_row(
             parent,
@@ -693,7 +693,7 @@ class WorkDispatcher:
         if ticket.failed:
             return STATUS_FAIL
         if ticket.id in self._dispatched:
-            return SIGNAL
+            return STATUS_PENDING
         if ticket.id in self._tickets:
             return STATUS_WARN
         return MUTED
@@ -840,7 +840,7 @@ class WorkDispatcher:
         self._remove_ticket(issue_id)
         self._apply_layout()
         if dpg.does_item_exist(status):
-            self._set_status(note, SIGNAL)
+            self._set_status(note, STATUS_PENDING)
 
 
 def build_ui(

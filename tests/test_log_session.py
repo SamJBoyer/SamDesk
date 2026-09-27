@@ -17,7 +17,7 @@ from megadesk_contracts.paths import ENV_LOGS_DIR, ENV_LOGS_ROOT
 
 
 def test_begin_log_session_writes_current_and_folder(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "Logs"
+    home = tmp_path / "metrics"
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     session = begin_log_session(supervisor_pid=4242)
@@ -34,7 +34,7 @@ def test_begin_log_session_writes_current_and_folder(tmp_path: Path, monkeypatch
 
 
 def test_attach_reuses_current_and_does_not_move_files(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "Logs"
+    home = tmp_path / "metrics"
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     first = begin_log_session()
@@ -47,7 +47,7 @@ def test_attach_reuses_current_and_does_not_move_files(tmp_path: Path, monkeypat
 
 
 def test_begin_creates_sibling_and_leaves_old_session(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "Logs"
+    home = tmp_path / "metrics"
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     first = begin_log_session()
@@ -61,7 +61,7 @@ def test_begin_creates_sibling_and_leaves_old_session(tmp_path: Path, monkeypatc
 
 
 def test_session_log_path_is_one_md_per_node(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "Logs"
+    home = tmp_path / "metrics"
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     session = begin_log_session()
@@ -73,7 +73,7 @@ def test_session_log_path_is_one_md_per_node(tmp_path: Path, monkeypatch) -> Non
 
 
 def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "Logs"
+    home = tmp_path / "metrics"
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     begin_log_session()
