@@ -3,8 +3,11 @@
 The canvas and every FE live in one Python process — FEs are ``dpg.node`` items
 inside the canvas ``node_editor``, not separate windows — so a test drives the
 same code a click would: it addresses widgets by tag, invokes their real bound
-callbacks, and advances frames itself instead of handing control to
-``while dpg.is_dearpygui_running()``.
+callbacks, and advances frames itself with ``Engine.step()`` instead of handing
+control to ``Engine.run()``.
+
+``harness.engine`` is the MegaDesk Engine hosting every panel; ``harness.board``
+is the canvas panel's board (``DisplayEngine``): drop, cables, zoom, graph files.
 
 The viewport is shown on the framebuffer origin (Xvfb). A minimized viewport
 renders nothing and ``output_frame_buffer``
@@ -60,8 +63,8 @@ def _canvas_api() -> tuple[Any, Any, Any, Any, Any]:
     except ImportError as exc:  # pragma: no cover - environment problem
         raise RuntimeError(
             "MegaDesk-Canvas is not importable. Put the MegaDesk-Canvas directory "
-            "on sys.path (it holds engine/ and main.py) before booting "
-            f"CanvasHarness. Original error: {exc}"
+            "(engine/, panels/, main.py) and MegaDesk-Engine (megadesk_engine) "
+            f"on sys.path before booting CanvasHarness. Original error: {exc}"
         ) from exc
     return GraphModel, NODE_EDITOR, discover_megadesk_frontends, palette_key, build_canvas
 
@@ -99,6 +102,7 @@ class CanvasHarness:
 
         self.model: Any = None
         self.engine: Any = None
+        self.board: Any = None
         self.frames = 0
         self._booted = False
         self._shot_seq = 0
@@ -128,17 +132,18 @@ class CanvasHarness:
             supervisor_panel=self.supervisor_panel,
             graph_bar=self.graph_bar,
         )
+        self.board = self.engine.panel("canvas").board
         self._booted = True
         self._sync_drivers()
         self.pump(self.warmup_frames)
         return self
 
     def shutdown(self) -> None:
-        """Tear the board and the DPG context down, leaving no module state behind.
+        """Tear the board and the engine down, leaving no module state behind.
 
         Members are deleted first so each FE's cleanup callable runs and its
-        polling thread stops; ``frame_pump.reset()`` then clears the shared pump,
-        which outlives ``destroy_context()``.
+        polling thread stops. ``Engine.shutdown`` then shuts every panel down,
+        resets the shared ``frame_pump`` and pub/sub, and destroys the context.
         """
         if not self._booted:
             return
@@ -148,23 +153,14 @@ class CanvasHarness:
             self._drivers.clear()
             if self.engine is not None:
                 try:
-                    self.engine.shutdown_bus()
+                    self.engine.shutdown()
                 except Exception:
                     pass
             frame_pump.reset()
-            try:
-                from engine.theme import reset_node_themes
-
-                reset_node_themes()
-            except Exception:
-                pass
-            try:
-                dpg.destroy_context()
-            except Exception:
-                pass
             self._booted = False
             self.model = None
             self.engine = None
+            self.board = None
 
     def __enter__(self) -> "CanvasHarness":
         return self.boot()
@@ -175,15 +171,13 @@ class CanvasHarness:
     # --- time ---
 
     def pump(self, n: int = 1) -> int:
-        """Render ``n`` frames, running the engine sync the real loop runs."""
+        """Run ``n`` engine frames: the same ``Engine.step()`` the real loop runs."""
         if not self._booted:
             raise RuntimeError("CanvasHarness.boot() must run before pumping frames")
         rendered = 0
         for _ in range(max(0, int(n))):
-            if not dpg.is_dearpygui_running():
+            if not self.engine.step():
                 break
-            self.engine.sync_members()
-            dpg.render_dearpygui_frame()
             self.frames += 1
             rendered += 1
         return rendered
@@ -199,7 +193,8 @@ class CanvasHarness:
         """Pump frames until ``predicate`` holds; raise ``HarnessTimeout`` if it never does.
 
         Every FE in this workflow updates through a background thread into a
-        queue drained by the shared frame pump, so a fixed frame count is a race
+        queue drained by the shared frame pump, and panels hear each other one
+        frame late (local pub/sub drains in ``step()``), so a fixed frame count is a race
         that can read as "no bug" when the pump is in fact dead.
         """
         deadline = time.monotonic() + float(timeout)
@@ -262,7 +257,7 @@ class CanvasHarness:
         drop computed from the mouse.
         """
         before = set(self.model.members)
-        self.engine.on_graph_drop(
+        self.board.on_graph_drop(
             self._node_editor, self._palette_key(node_name), None
         )
         created = set(self.model.members) - before
@@ -285,7 +280,7 @@ class CanvasHarness:
     def load_graph(self, path: Path) -> None:
         """Open another graph through the engine's real load path."""
         self.graph_path = Path(path)
-        self.engine.load_graph(self.graph_path)
+        self.board.load_graph(self.graph_path)
         self._sync_drivers()
         self.pump(3)
 
@@ -306,12 +301,12 @@ class CanvasHarness:
         if member is None:
             return
         member.position = [x, y]
-        apply = getattr(self.engine, "apply_member_view", None)
+        apply = getattr(self.board, "apply_member_view", None)
         if callable(apply):
             apply(member)
-            hooks = getattr(getattr(self.engine, "cables", None), "apply_zoom_hooks", None)
+            hooks = getattr(getattr(self.board, "cables", None), "apply_zoom_hooks", None)
             if callable(hooks):
-                hooks(getattr(self.engine, "zoom", 1.0))
+                hooks(getattr(self.board, "zoom", 1.0))
             return
         tag = member.hosted_tag()
         if dpg.does_item_exist(tag):
@@ -340,9 +335,9 @@ class CanvasHarness:
             return
         # Drop cable widgets while the pins still exist. Deleting a node that
         # still owns a link access-violates inside Dear PyGui.
-        if self.engine is not None:
+        if self.board is not None:
             try:
-                self.engine.cables.clear_links()
+                self.board.cables.clear_links()
             except Exception:
                 pass
         try:

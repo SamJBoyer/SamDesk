@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import dearpygui.dearpygui as dpg
 from megadesk_contracts import FeSpec, normalize_parameters
-from megadesk_contracts.chrome import MUTED, STATUS_WARN, costume_for
+from megadesk_contracts.chrome import MUTED, STATUS_FAIL, costume_for
 
 from engine.theme import node_theme_for
 
@@ -100,7 +100,6 @@ class MegaDeskMember:
         self.width: float = float(self.data.get("width", spec.default_width))
         self.height: float = float(self.data.get("height", spec.default_height))
         self._node_tag: Optional[str] = None
-        self._pending_delete: bool = False
 
     def is_hosted(self) -> bool:
         return bool(self._node_tag and dpg.does_item_exist(self._node_tag))
@@ -212,16 +211,8 @@ class MegaDeskMember:
         with dpg.node(label=costume.title, pos=pos, tag=tag, parent=parent):
             dpg.bind_item_theme(tag, node_theme_for(self.name))
             with dpg.node_attribute(attribute_type=dpg.mvNode_Attr_Static):
-                with dpg.group(horizontal=True):
+                with dpg.group(horizontal=True, tag=f"{tag}::caption"):
                     dpg.add_text(costume.caption, color=MUTED)
-                    dpg.add_spacer(width=8)
-                    dpg.add_button(
-                        label="cut",
-                        width=36,
-                        height=18,
-                        callback=lambda: self._on_close_clicked(),
-                        tag=f"{tag}::close",
-                    )
                 if not native:
                     dpg.add_child_window(
                         tag=content,
@@ -254,7 +245,7 @@ class MegaDeskMember:
                         f"FE build failed: {exc}",
                         parent=content,
                         wrap=max(120, width - 20),
-                        color=STATUS_WARN,
+                        color=STATUS_FAIL,
                     )
                 except Exception:
                     destroy_hosted_node(tag)
@@ -297,18 +288,3 @@ class MegaDeskMember:
         if dpg.does_item_exist(content):
             dpg.set_item_user_data(content, _hosted_cleanup)
         dpg.set_item_user_data(tag, _hosted_cleanup)
-
-    def _on_close_clicked(self) -> None:
-        """Close button: signal pending delete via user_data flag on the node."""
-        tag = self._node_tag or self.hosted_tag()
-        if dpg.does_item_exist(tag):
-            try:
-                dpg.set_item_user_data(f"{tag}::close", True)
-            except Exception:
-                pass
-        self._pending_delete = True
-
-    def consume_pending_delete(self) -> bool:
-        pending = self._pending_delete
-        self._pending_delete = False
-        return pending

@@ -22,8 +22,9 @@ accents, and purple work cables → almost nothing else**.
 2. **Accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
    Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Purple (`WORK`)
    is a WORK cable, not a title and not decoration. Git cables stay `SIGNAL`.
-   Wildcard and poll stay `GATE`. Do not invent another accent. Identity hues
-   on node title bars are costume.
+   Wildcard and poll stay `GATE`. Status lamps use the shared palette:
+   `GREEN` success, `CHERRY` failure (red), `BLUE` pending, `ORANGE` warning.
+   Identity hues on node title bars are costume.
 3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy
    (`#0A0C12`). True black is the void around a mis-sized window — it reads as
    a bug.
@@ -40,13 +41,20 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
-| live / factory | `SIGNAL` | `#40DCFF` | factory, ok lamps, git cables |
+| live / factory | `SIGNAL` | `#40DCFF` | factory identity, git cables |
 | review | `COLOR` | `#E85CC4` | PRManager costume |
-| gate | `GATE` | `#FFBA48` | human gates, warnings, wildcard and poll |
+| gate | `GATE` | `#FFBA48` | human-gate costume, wildcard and poll |
 | work | `WORK` | `#B060FF` | WORK pins and cables |
+| success | `GREEN` | `#48DC94` | ok lamps, connected, saved |
+| failure | `CHERRY` | `#F85C70` | errors, failed lamps, unreachable |
+| pending | `BLUE` | `#4894FA` | in progress, filing, dispatched |
+| warning | `ORANGE` | `#FF8A2E` | caution, waiting on a person |
 
-Never red-for-error or green-for-success in chrome. Failures go to the status
-line in `GATE`. Off / down is `MUTED`.
+Status indicators use the success, failure, pending, and warning rows, from `megadesk_contracts.chrome`
+(`STATUS_SUCCESS` / `STATUS_FAILURE` / `STATUS_PENDING` / `STATUS_WARNING`,
+and the older names `STATUS_OK` / `STATUS_FAIL` / `STATUS_LIVE` /
+`STATUS_WARN`). Idle, before a result, is `MUTED`. The bottom status line
+uses green for `ok` and orange for `warn`.
 
 ## Node costumes
 
@@ -65,7 +73,8 @@ line in `GATE`. Off / down is `MUTED`.
 | Squad | `  SQUAD` | `08   squad` | deep violet |
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
-the FE. Close is a quiet `cut` (Delete also removes the member).
+the FE. Delete removes the selected member. A selected node lifts its title
+toward paper, tints the body, and draws a signal outline.
 
 ## Layout
 
@@ -76,7 +85,7 @@ the FE. Close is a quiet `cut` (Delete also removes the member).
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │
 ├──────────┴─────────────────────────────────────┴─────────────┤
-│ status note                    del cut  ·  wheel zoom  ·  drag catalog │
+│ status note                    del selected  ·  wheel zoom  ·  drag catalog │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -87,7 +96,7 @@ black is a layout failure.
 ## Voice
 
 - `infinite canvas`
-- `del cut  ·  wheel zoom  ·  drag catalog onto the graph`
+- `del selected  ·  wheel zoom  ·  drag catalog onto the graph`
 - `N nodes seated`
 - `blocked — …` / `error — …  (see logs)`
 

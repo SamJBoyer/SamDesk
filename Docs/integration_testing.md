@@ -74,11 +74,21 @@ dpg.setup_dearpygui()
 dpg.show_viewport()
 ```
 
-`frame_pump` is a module-global shared by every FE. Arm it relative to
-`get_frame_count() + 1`, and call `frame_pump.reset()` when destroying a DPG
-context. Coverage: [`tests/test_frame_pump.py`](../tests/test_frame_pump.py),
-plus `test_first_node_on_an_empty_board_still_updates` in
+`frame_pump` is a module-global shared by every FE. Under the MegaDesk Engine
+it is claimed at boot and ticked exactly once per `Engine.step()`; without an
+engine it arms relative to `get_frame_count() + 1`. Call `frame_pump.reset()`
+when destroying a DPG context (`Engine.shutdown()` does). Coverage:
+[`tests/test_frame_pump.py`](../tests/test_frame_pump.py),
+[`tests/test_engine.py`](../tests/test_engine.py), plus
+`test_first_node_on_an_empty_board_still_updates` in
 [`tests/test_canvas_harness.py`](../tests/test_canvas_harness.py).
+
+Panels talk over local pub/sub (`megadesk_contracts.pubsub`), drained at the
+start of each `step()`. A message published during frame N is handled in
+frame N+1, so a test pumps before it asserts on the status strip
+(`panels.status.STATUS_TAG`) or the Supervisor log. A node_editor selection
+reaches the Supervisor's Logs tab in three frames (publish, deliver, ImGui's
+one-frame tab switch). Coverage: [`tests/test_pubsub.py`](../tests/test_pubsub.py).
 
 ---
 
@@ -102,7 +112,7 @@ WORK hashes keep extra keys. Tests assert the contract names are present — see
 [`tests/test_wire_contract.py`](../tests/test_wire_contract.py).
 
 `WORK` contract names: `order_id`, `repo_url`, `issue`, `title`, `model`,
-`instructions`, `graphtype`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
+`instructions`, `graphtype`, `graph`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
 CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
 and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
 
@@ -128,6 +138,8 @@ MegaDesk-Contracts/megadesk_contracts/testing/
 tests/
   conftest.py
   test_frame_pump.py
+  test_engine.py                # dock, slot rules, step / shutdown
+  test_pubsub.py                # local pub/sub semantics
   test_canvas_harness.py
   test_git_node.py              # GIT source → cabled GIT sinks
   test_nodeflow.py              # WorkDispatcher → PRManager seams
@@ -142,15 +154,19 @@ tests/
 | Method | Behavior |
 |---|---|
 | `boot()` | `build_canvas(model)` with `GraphModel(path=<tmp>)`, viewport at `(0, 0)`, no Supervisor panel |
+| `engine` / `board` | The booted `Engine`; the canvas panel's `DisplayEngine` (`engine.panel("canvas").board`) |
 | `drop(node_name, position="auto")` | Catalog drop; returns a `NodeDriver` |
-| `pump(n)` | `engine.sync_members()` + `render_dearpygui_frame()`, n times |
+| `pump(n)` | `engine.step()`, n times (drain pub/sub, tick `frame_pump`, panels' `on_frame`, render) |
 | `wait_until(pred, timeout=10)` | Pumps until true or raises `HarnessTimeout` with a screenshot |
 | `screenshot(name)` | Into the per-test artifacts directory |
 | `clear_board()` | Deletes every member, running each FE's cleanup |
-| `shutdown()` | `clear_board()`, `frame_pump.reset()`, `destroy_context()` |
+| `shutdown()` | `clear_board()`, then `engine.shutdown()` (panels, pub/sub, `frame_pump`, context) |
 
 `wait_until` is required. Every FE in this chain updates through a background
 thread → `_ui_queue` → frame-pump drain, so a fixed frame count is a race.
+Other panels are reached by id: `harness.engine.panel("files")` is the file
+explorer, `"catalog"`, `"status"`, and `"supervisor"` (when booted with
+`supervisor_panel=True`).
 
 ### `NodeDriver`
 
@@ -160,7 +176,7 @@ from megadesk_contracts.cables import pin_tag
 d = harness.drop("work_dispatcher")
 git = harness.drop("git")
 git.type_into("git_url", "https://github.com/acme/widgets")
-harness.engine.on_link(
+harness.board.on_link(
     "graph_editor",
     (pin_tag(git.tag_prefix, "git", "out"), pin_tag(d.tag_prefix, "git", "in")),
 )
@@ -209,7 +225,8 @@ the Canvas container is up.
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
 | T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
-| T4 | Seed a mergeable PR, pump. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
+| T4 | Seed a mergeable PR, send one poll. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
+| T4p | Cable git and pump with no poll. The board stays Idle, then one poll lists the PR | PRManager fetching on its own |
 | T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
 | T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
 | T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
@@ -232,7 +249,7 @@ the Canvas container is up.
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
 | H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
 | H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
-| H5 | WorkDispatcher leaves `ref` empty, so the factory falls back to `dev` | A default branch quietly becoming mandatory |
+| H5 | WorkDispatcher leaves `ref` empty. `DEFAULT_STARTING_REF` stays `dev`, the first candidate CloudFactory tries | A dispatcher that stamps a branch on every order |
 
 Failure artifacts: `wait_until` writes a screenshot on timeout into
 `tests/_artifacts/<test name>/`.

@@ -11,7 +11,7 @@ Supervisor: Life-cycle manager that launches/terminates nodes and creates pipes 
 Graph: a file that stores which nodes go onto the Canvas, their positions, and the parameters they will
 start with on boot.
 
-Logs: Worktree-root session transcripts owned by the Supervisor (`Logs/CURRENT` points at the live folder). One `{node}.md` per node per Supervisor generation. Canvas does not rotate these.
+metrics: Worktree-root folder for session transcripts, traces, and performance reports (`metrics/CURRENT` points at the live session). One `{node}.md` per node per Supervisor generation. Canvas does not rotate these. FPS lines go to `metrics/perf/fps.log`.
 
 Factory: a Node that deploys agents — it reads orders, builds somewhere for an agent to work, starts a harness that carries instructions in and results out, and follows the run. **CloudFactory** does that on Cursor-hosted VMs. **CloudRemote** does that with the same cloud agent, on a local machine picked from a dropdown. Both implement the `AgentFactory` surface (launch / poll / cancel). See `Nodes/CloudFactory/README.md` and `Nodes/CloudRemote/README.md`.
 

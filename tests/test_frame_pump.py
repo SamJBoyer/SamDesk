@@ -17,6 +17,7 @@ Both failures were measured, not hypothesized:
 from __future__ import annotations
 
 import contextlib
+import logging
 import sys
 from typing import Iterator
 
@@ -138,7 +139,7 @@ def test_each_context_cycle_gets_its_own_live_pump() -> None:
 
     Without ``frame_pump.reset()`` the armed flag survives teardown, so cycles
     two and three tick zero times and stale callbacks from destroyed contexts
-    accumulate — silently swallowed by the pump's bare ``except``.
+    accumulate — the pump logs the exception and keeps ticking.
     """
     counters: list[Counter] = []
     for cycle in range(3):
@@ -162,6 +163,32 @@ def test_each_context_cycle_gets_its_own_live_pump() -> None:
 
 
 @pytest.mark.canvas
+def test_a_failing_callback_is_logged_and_the_pump_keeps_ticking(caplog) -> None:
+    """An FE frame callback that raises is one canvas-log line, not a dead pump."""
+
+    class Boom:
+        def __init__(self) -> None:
+            self.ticks = 0
+
+        def __call__(self) -> None:
+            self.ticks += 1
+            raise RuntimeError("lamp broke")
+
+    boom = Boom()
+    counter = Counter()
+    with dpg_session():
+        frame_pump.register(boom)
+        frame_pump.register(counter)
+        with caplog.at_level(logging.ERROR, logger="megadesk.canvas"):
+            render(8)
+    assert counter.ticks >= 4
+    assert boom.ticks >= 4
+    matches = [record for record in caplog.records if "lamp broke" in record.getMessage()]
+    assert len(matches) == 1
+    assert matches[0].exc_info is not None
+
+
+@pytest.mark.canvas
 def test_reset_clears_callbacks_and_rearms() -> None:
     dropped = Counter()
     with dpg_session():
@@ -176,3 +203,24 @@ def test_reset_clears_callbacks_and_rearms() -> None:
 
     assert dropped.ticks == before, "reset must drop previously registered callbacks"
     assert fresh.ticks >= 8, "reset must leave the pump able to arm again"
+
+
+@pytest.mark.canvas
+def test_claim_stops_the_self_armed_chain() -> None:
+    """Once the engine claims the pump, only ``tick()`` runs callbacks.
+
+    Otherwise a chain armed before the claim would tick every callback twice
+    per frame.
+    """
+    counter = Counter()
+    with dpg_session():
+        frame_pump.register(counter)
+        render(5)
+        assert counter.ticks >= 3
+        frame_pump.claim()
+        render(2)
+        at_claim = counter.ticks
+        render(10)
+        assert counter.ticks == at_claim
+        frame_pump.tick()
+        assert counter.ticks == at_claim + 1

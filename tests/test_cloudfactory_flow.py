@@ -35,6 +35,15 @@ INSTRUCTIONS = "Explain in the README why the frame pump needs a reset."
 TITLE = "Document the frame pump reset"
 
 
+def _remote_has(monkeypatch: pytest.MonkeyPatch, *heads: str) -> None:
+    """Keep launch-option tests off the network. Empty ``ref`` still resolves."""
+    found = frozenset(heads)
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        lambda repo_url, found=found: set(found),
+    )
+
+
 # --- helpers ---------------------------------------------------------------
 
 
@@ -389,7 +398,8 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     guards against is a missing keyword argument, not a bad response. The
     production path is async (Windows cannot ``select()`` a pipe); this test
     still inspects the ``cloud=`` options the runtime would pass. Empty ``ref``
-    sends ``startingRef=dev``, the branch factories start work from.
+    resolves ``startingRef`` from the remote. This remote lists ``dev`` and
+    ``main``; ``dev`` wins.
     """
     import asyncio
 
@@ -410,6 +420,7 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
         return RunHandle(run_key="bc-stub001", run_id="run-1")
 
     runtime = CursorCloudFactory(api_key="key")
+    _remote_has(monkeypatch, "main", "dev")
     monkeypatch.setattr(runtime, "_options_cls", lambda: _StubOptions)
     monkeypatch.setattr(runtime, "_async_launch", fake_launch)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
@@ -447,7 +458,9 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     ]
 
 
-def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
+def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Cursor prints nameWithOwner; MegaDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
     from work_dispatcher_app import normalize_repo_url, parse_github_repo
@@ -465,6 +478,7 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert "/" not in name
     assert url == "https://github.com/SamJBoyer/SMOKETESTREPO"
 
+    _remote_has(monkeypatch, "dev")
     options = cloud_launch_options(repo_url=git_url)
     assert options["repos"][0]["url"] == url
     assert options["repos"][0]["url"].rsplit("/", 1)[-1] == "SMOKETESTREPO"
@@ -474,12 +488,15 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert slug_url == url
 
 
-def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
+def test_cloud_agent_options_serialize_repo_urls_as_mappings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A bare URL in ``repos`` is what production logged as a dict() failure."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk import CloudAgentOptions
     from CloudFactoryManager.runtime import cloud_launch_options
 
+    _remote_has(monkeypatch, "dev", "main")
     payload = CloudAgentOptions(**cloud_launch_options(repo_url=REPO_URL)).to_json()
     assert payload["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
     assert payload["autoCreatePr"] is True
@@ -1056,7 +1073,7 @@ def test_a_run_leaves_the_board_after_handoff(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1088,7 +1105,7 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
     dead_fill = _rgb(
         dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
     )
-    assert dead_fill == STATUS_WARN[:3]
+    assert dead_fill == STATUS_FAIL[:3]
     assert waiting_fill != dead_fill
     heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
     assert heading == MUTED[:3]
@@ -1131,7 +1148,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     """The side lamp is gone, so a dead link has to show on the column labels."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import MUTED, STATUS_WARN
+    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
 
     fe = harness.drop("cloud_factory")
     board = _LIVE[fe.tag_prefix]
@@ -1143,8 +1160,8 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     board._redis = None
     board._poll(force=True)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
     assert not fe.exists("error_lamp")
@@ -1163,7 +1180,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     board.redis_url = "redis://127.0.0.1:1/0"
     board._redis = None
     assert board.remove_queued_order(order_id) is False
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert shows_ticket(fe, "queue", TITLE)
 
 
@@ -1174,7 +1191,7 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     """Ping can succeed while a later read drops. That must not look like an empty board."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_WARN
+    from megadesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:
@@ -1195,8 +1212,8 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     board._redis = _ReadDrops()
     board._poll(force=True)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_WARN[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_WARN[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
     assert shows_ticket(fe, "queue", TITLE)
@@ -1372,10 +1389,15 @@ class _ScriptedClient:
 
     def observe_run(self, run_id, after_offset=None):
         self.observed.append((run_id, after_offset))
+        # A cold bridge ObserveRun misses until list_runs(runtime="cloud")
+        # has registered the run. Capture that at call time.
+        registered = bool(self.listed)
 
         async def _gen():
             from types import SimpleNamespace
 
+            if not registered:
+                raise RuntimeError(f"Run {run_id} not found")
             if not self._replayed:
                 self._replayed = True
                 yield SimpleNamespace(offset="1", sdk_message=_assistant("replayed turn"))
@@ -1714,7 +1736,8 @@ def test_a_stream_exception_leaves_the_run_for_list_runs(
         assert manager.poll_runs(force=True) == 0
         assert finished(read_stream) == []
         assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
-        assert client.listed == [(agent_id, "cloud")]
+        # The follow lists cloud runs before ObserveRun; poll lists them again.
+        assert client.listed == [(agent_id, "cloud"), (agent_id, "cloud")]
         _wait_until(
             lambda: any("grew the turn" in line for line in logs.lines),
             detail="\n".join(logs.lines),
@@ -1805,7 +1828,8 @@ def test_a_restart_replays_an_open_run(
         assert client.observed == [("run-restart", None)]
         assert finished(read_stream) == []
         assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
-        assert client.listed == [(agent_id, "cloud")]
+        # Prime inside the follow, then the status poll's own list_runs.
+        assert client.listed == [(agent_id, "cloud"), (agent_id, "cloud")]
         # The resume cursor lives on the task. A second pass must not start another.
         assert len(runtime._follows) == 1
         manager.poll_runs(force=True)
@@ -1814,6 +1838,23 @@ def test_a_restart_replays_an_open_run(
     finally:
         runtime.close()
         logs.close()
+
+
+def test_run_not_found_matches_a_bridge_registry_miss() -> None:
+    from CloudFactoryManager.transcript import _run_not_found
+
+    class _Coded(Exception):
+        def __init__(self, code: str, message: str) -> None:
+            super().__init__(message)
+            self.code = code
+
+    assert _run_not_found(RuntimeError("Run run-1 not found"))
+    assert _run_not_found(RuntimeError("not_found: Unknown run: run-1"))
+    assert _run_not_found(_Coded("not_found", "Run run-1"))
+    assert not _run_not_found(RuntimeError("stream dropped"))
+    assert not _run_not_found(
+        RuntimeError("Cloud ListAgentMessages is not supported by @cursor/sdk yet")
+    )
 
 
 def test_installed_sdk_messages_log_without_tool_payloads() -> None:

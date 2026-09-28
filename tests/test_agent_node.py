@@ -63,11 +63,11 @@ def _keep_graph_pointer(tmp_path, monkeypatch):
 def _link_wildcard(harness, source, sink) -> None:
     src = pin_tag(source.tag_prefix, "wildcard", "out")
     dst = pin_tag(sink.tag_prefix, "wildcard", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
+    harness.board.on_link("graph_editor", (src, dst))
 
 
 def _out_value(harness, driver) -> float:
-    raw = harness.engine.cables.values.get(
+    raw = harness.board.cables.values.get(
         pin_tag(driver.tag_prefix, "wildcard", "out")
     )
     try:
@@ -86,7 +86,7 @@ def _run_to_done(harness, module, driver):
     tokens: list[int] = []
     pulses: list[float] = []
     for _ in range(WAKE_TICK_LIMIT):
-        harness.engine.cables.tick(WAKE_TICK)
+        harness.board.cables.tick(WAKE_TICK)
         report = module.status(driver.tag_prefix)
         states.append(str(report.get("state")))
         tokens.append(int(report.get("tokens") or 0))
@@ -103,11 +103,11 @@ def _set_zoom(harness, zoom: float) -> None:
     test sets the canonical zoom fields and runs the same hooks ``zoom_by``
     runs for hosted FEs.
     """
-    harness.engine.zoom = zoom
-    harness.engine.cables.zoom = zoom
+    harness.board.zoom = zoom
+    harness.board.cables.zoom = zoom
     for member in harness.model.members.values():
-        harness.engine.apply_member_view(member)
-    harness.engine.cables.apply_zoom_hooks(zoom)
+        harness.board.apply_member_view(member)
+    harness.board.cables.apply_zoom_hooks(zoom)
 
 
 def _write_graph(path: Path, members: list[dict]) -> Path:
@@ -233,7 +233,7 @@ def test_incoming_wildcard_wakes_the_agent(harness) -> None:
     pulse = harness.drop("pulse")
     agent = harness.drop("agent")
     _link_wildcard(harness, pulse, agent)
-    assert harness.engine.cables.connected(
+    assert harness.board.cables.connected(
         pin_tag(agent.tag_prefix, "wildcard", "in")
     )
 
@@ -267,11 +267,11 @@ def test_wildcard_in_refuses_a_git_source(harness) -> None:
     git_out = pin_tag(git.tag_prefix, "git", "out")
     wildcard_in = pin_tag(agent.tag_prefix, "wildcard", "in")
 
-    before = len(harness.engine.cables.links)
-    harness.engine.on_link("graph_editor", (git_out, wildcard_in))
-    assert len(harness.engine.cables.links) == before
-    assert not harness.engine.cables.connected(wildcard_in)
-    assert "blocked" in harness.engine.cables.last_note
+    before = len(harness.board.cables.links)
+    harness.board.on_link("graph_editor", (git_out, wildcard_in))
+    assert len(harness.board.cables.links) == before
+    assert not harness.board.cables.connected(wildcard_in)
+    assert "blocked" in harness.board.cables.last_note
 
 
 # --- A8 -----------------------------------------------------------------
@@ -327,7 +327,7 @@ def test_crew_graph_seats_a_legible_board(harness, tmp_path) -> None:
     unhosted = [d.node_name for d in drivers if not d.is_hosted()]
     assert not unhosted, f"members that never hosted: {unhosted}"
     assert any(d.node_name == "squad" for d in drivers)
-    assert len(harness.engine.cables.links) >= 8
+    assert len(harness.board.cables.links) >= 8
 
     shot = harness.screenshot("crew")
     assert shot.exists()
@@ -345,5 +345,5 @@ def test_closing_an_agent_cleans_up(harness) -> None:
     agent.close()
 
     assert not agent.is_hosted()
-    assert prefix not in harness.engine.cables.hooks
+    assert prefix not in harness.board.cables.hooks
     assert agent_app.status(prefix) == {}

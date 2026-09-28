@@ -1,4 +1,4 @@
-"""PRManager, AutoIntegrate, and CloudFactory size their lists from MAX_DEPTH."""
+"""PRManager, AutoIntegrate, CloudFactory, and WorkDispatcher size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
@@ -108,12 +108,12 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     inst._refresh_widgets()
 
     zoom = 1.6
-    harness.engine.zoom = zoom
-    harness.engine.cables.zoom = zoom
+    harness.board.zoom = zoom
+    harness.board.cables.zoom = zoom
     apply_theme_zoom(zoom)
     for member in harness.model.members.values():
-        harness.engine.apply_member_view(member)
-    harness.engine.cables.apply_zoom_hooks(zoom)
+        harness.board.apply_member_view(member)
+    harness.board.cables.apply_zoom_hooks(zoom)
     harness.pump(1)
 
     def height(suffix: str = "queue_list") -> int:
@@ -132,3 +132,66 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
         dpg.get_item_pos(gate.tag("abort_btn"))[1]
         - dpg.get_item_pos(gate.tag("reject_btn"))[1]
     ) <= 1
+
+
+def test_work_dispatcher_below_capacity_shrinks_to_the_tickets(harness) -> None:
+    """A submission under MAX_DEPTH seats every ticket and the well follows."""
+    from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
+
+    gate = harness.drop("work_dispatcher")
+    assert gate.exists("max_depth")
+    inst = _LIVE[gate.tag_prefix]
+    inst._stop.set()
+    gate.set("max_depth", 5)
+    gate.fire("max_depth", 5)
+    inst._sync_tickets(
+        [IssueTicket(n, f"ticket {n}", "", "") for n in range(1, 4)]
+    )
+    harness.pump(1)
+
+    def height() -> int:
+        return dpg.get_item_configuration(gate.require("ticket_scroll"))["height"]
+
+    assert height() == fitted_well_height(3, 1.0)
+    for n in range(1, 4):
+        assert gate.exists(f"ticket_btn_{n}")
+    assert len(inst._tickets) == 3
+    assert read_parameters(gate.tag_prefix)["MAX_DEPTH"] == "5"
+
+
+def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None:
+    """Past MAX_DEPTH the well stops growing and the extra tickets stay.
+
+    Merge Manager seats every row and scrolls. It does not drop, block, or
+    reject the overflow. WorkDispatcher uses that same policy. Raising the
+    cap above the submission shrinks the well back to the tickets that exist.
+    """
+    from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
+
+    gate = harness.drop("work_dispatcher")
+    inst = _LIVE[gate.tag_prefix]
+    inst._stop.set()
+    inst._sync_tickets(
+        [IssueTicket(n, f"ticket {n}", "", "") for n in range(1, 7)]
+    )
+    harness.pump(1)
+
+    def height() -> int:
+        return dpg.get_item_configuration(gate.require("ticket_scroll"))["height"]
+
+    assert height() == fitted_well_height(2, 1.0)
+    assert len(inst._tickets) == 6
+    gate.set("max_depth", 5)
+    gate.fire("max_depth", 5)
+    assert height() == fitted_well_height(5, 1.0)
+    for n in range(1, 7):
+        assert gate.exists(f"ticket_btn_{n}")
+    gate.set("max_depth", 9)
+    gate.fire("max_depth", 9)
+    assert height() == fitted_well_height(6, 1.0), (
+        "the list never reserves rows nothing fills"
+    )
+    assert read_parameters(gate.tag_prefix) == {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "9",
+    }

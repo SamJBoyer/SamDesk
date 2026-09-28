@@ -32,13 +32,38 @@ GATE = (255, 186, 72, 255)
 WORK = (176, 96, 255, 255)
 WILDCARD = GATE
 
-NODE_HOVER = (20, 22, 32, 255)
-NODE_SELECTED = (24, 26, 38, 255)
+# Semantic status. The only mapping for success, failure, pending, and
+# warning. Cable accents (SIGNAL, COLOR, GATE, WORK) stay on pins and links.
+# Same night-studio family: moderate saturation, high value, hues parked so
+# they stay readable on ink navy. Do not restate these RGB values elsewhere.
+CHERRY = (248, 92, 112, 255)  # #F85C70 failure — red
+GREEN = (72, 220, 148, 255)  # #48DC94 success — green
+BLUE = (72, 148, 250, 255)  # #4894FA pending — blue
+ORANGE = (255, 138, 46, 255)  # #FF8A2E warning — orange
 
-# Typed status: live / warn / off. Never a fourth saturated UI red/green.
-STATUS_LIVE = SIGNAL
-STATUS_WARN = GATE
+NODE_HOVER = (20, 22, 32, 255)
+# Idle body is NODE_BG. Selected lifts toward SIGNAL so a multi-select reads
+# at a glance, without turning the body into a cable accent.
+NODE_SELECTED = (25, 54, 67, 255)
+
+STATUS_SUCCESS = GREEN
+STATUS_FAILURE = CHERRY
+STATUS_PENDING = BLUE
+STATUS_WARNING = ORANGE
+
+# Older names for the same four colors.
+STATUS_OK = STATUS_SUCCESS
+STATUS_FAIL = STATUS_FAILURE
+STATUS_LIVE = STATUS_PENDING
+STATUS_WARN = STATUS_WARNING
 STATUS_OFF = MUTED
+
+STATUS_COLORS = {
+    "success": STATUS_SUCCESS,
+    "failure": STATUS_FAILURE,
+    "pending": STATUS_PENDING,
+    "warning": STATUS_WARNING,
+}
 
 
 def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -172,6 +197,11 @@ _DEFAULT_COSTUME = NodeCostume(
     (40, 48, 64, 255),
     (70, 86, 110, 255),
 )
+
+
+def selected_title_color(hover):
+    """Title bar once the node is selected: the costume hue, pulled toward paper."""
+    return mix_rgba(hover, (255, 255, 255, 255), 0.5)
 
 
 def costume_for(name: str) -> NodeCostume:

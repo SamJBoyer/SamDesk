@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
 import dearpygui.dearpygui as dpg
@@ -82,7 +84,14 @@ class CableGraph:
     pulse_handlers: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
+    graph_path: Optional[Callable[[], Any]] = None
     _emitting: set = field(default_factory=set)
+
+    def graph_name(self) -> str:
+        """Stem of the open graph file, stamped on WORK orders."""
+        if self.graph_path is None:
+            return ""
+        return Path(str(self.graph_path())).stem
 
     def ensure_themes(self) -> None:
         if self.pin_themes:

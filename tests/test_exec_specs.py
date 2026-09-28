@@ -48,6 +48,7 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     assert wd_fe().read_parameters is not None
     assert wd_fe().default_width == DEFAULT_WIDTH
     assert wd_fe().default_height == DEFAULT_HEIGHT
+    assert wd_fe().native_graph is True
     assert wd_be() is None
     assert git_fe().backends == ()
     assert git_fe().parameters == ("GIT_URL",)

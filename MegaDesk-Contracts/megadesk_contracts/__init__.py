@@ -25,8 +25,12 @@ from megadesk_contracts.exec_spec import (
     BeSpec,
     FeSpec,
 )
-from megadesk_contracts import frame_pump, wire
-from megadesk_contracts.node_logging import configure_node_logging
+from megadesk_contracts import frame_pump, pubsub, wire
+from megadesk_contracts.node_logging import (
+    clear_fe_error,
+    configure_node_logging,
+    log_fe_error,
+)
 from megadesk_contracts.node_runtime import (
     HEARTBEAT_INTERVAL_SEC,
     NODE_HEARTBEAT_PREFIX,
@@ -119,6 +123,7 @@ __all__ = [
     "allowlisted_clone_source",
     "attach_log_session",
     "begin_log_session",
+    "clear_fe_error",
     "clear_shutdown",
     "clone_path",
     "coerce_parameters",
@@ -141,6 +146,7 @@ __all__ = [
     "iter_node_manifests",
     "load_be_spec",
     "load_fe_spec",
+    "log_fe_error",
     "load_parameter_names",
     "node_should_stop",
     "nodes_root",
@@ -149,6 +155,7 @@ __all__ = [
     "parameters_to_json",
     "parse_github_clone_url",
     "pid_is_alive",
+    "pubsub",
     "refresh_clone",
     "repo_name_from_url",
     "request_shutdown",

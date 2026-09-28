@@ -28,12 +28,14 @@ logic can all import this module without the SDK installed.
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import logging
 import os
 import re
+import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Mapping, Optional
 
 from megadesk_contracts import (
@@ -45,7 +47,8 @@ from megadesk_contracts import (
     repo_name_from_url,
 )
 from megadesk_contracts.factory import prompt_payload
-from megadesk_contracts.human_gate import resolve_issue_pictures
+from megadesk_contracts.human_gate import resolve_github_token, resolve_issue_pictures
+from megadesk_contracts.trace import TraceFile
 from megadesk_contracts.wire._fields import parse_pictures
 from megadesk_contracts.wire import cloud as wire
 from megadesk_contracts.wire.factory import normalize_status
@@ -55,8 +58,10 @@ from CloudFactoryManager.transcript import Transcript
 log = logging.getLogger("cloud_factory.runtime")
 
 DEFAULT_MODEL = wire.DEFAULT_MODEL
-# Cloud PRs start from this branch. Repos only need it.
-DEFAULT_REF = wire.DEFAULT_STARTING_REF
+# First remote head that exists, in this order, is the clone base. An empty
+# order ref does not assume ``dev`` is present.
+BASE_BRANCH_CANDIDATES = ("dev", "agents", "master", "main")
+_LS_REMOTE_TIMEOUT_SEC = 30
 
 # Cloud agents run unattended, so the prompt has to carry what a person would
 # otherwise supply in review: stay small, and leave the branch in a state a
@@ -175,6 +180,115 @@ _BRANCH_VERIFY_HINT = (
 _LISTING_UNSUPPORTED = object()
 
 
+def choose_base_branch(heads: Iterable[str], *, repo_url: str = "") -> str:
+    """First of ``dev``, ``agents``, ``master``, ``main`` present in ``heads``.
+
+    Anything else is not a base. Missing all four is a startup failure: the
+    factory does not assume ``dev``.
+    """
+    present = {str(name).strip() for name in heads if str(name).strip()}
+    for name in BASE_BRANCH_CANDIDATES:
+        if name in present:
+            return name
+    where = f" on {repo_url}" if repo_url else ""
+    tried = ", ".join(BASE_BRANCH_CANDIDATES)
+    raise AgentStartupError(
+        f"No base branch found{where}. Tried {tried}; "
+        "none of those branches exist on the remote."
+    )
+
+
+def _github_ls_remote_header(token: str) -> str:
+    """Basic auth that GitHub's git HTTP endpoint accepts.
+
+    ``Authorization: Bearer`` is answered with HTTP 401 and a Basic challenge.
+    Git then tries to prompt, and ``GIT_TERMINAL_PROMPT=0`` turns that into
+    ``could not read Username`` before any branch list comes back. A PAT is
+    the password; the username is ``x-access-token``.
+    """
+    blob = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    return f"Authorization: Basic {blob}"
+
+
+def fetch_remote_head_names(repo_url: str) -> set[str]:
+    """Which of the base candidates exist on ``repo_url``.
+
+    One ``git ls-remote --heads`` asks for those four refs. A GitHub token, when
+    set, is sent as Basic auth so a private repo can answer. The token is not
+    placed in the URL and is stripped if git echoes it.
+    """
+    url, _name = canonical_github_repo(repo_url)
+    refs = [f"refs/heads/{name}" for name in BASE_BRANCH_CANDIDATES]
+    cmd = ["git", "-c", "credential.helper="]
+    token = resolve_github_token()
+    header = ""
+    if token and url.startswith("https://github.com/"):
+        header = _github_ls_remote_header(token)
+        cmd += ["-c", f"http.extraheader={header}"]
+    cmd += ["ls-remote", "--heads", url, *refs]
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=_LS_REMOTE_TIMEOUT_SEC,
+            check=False,
+            env=env,
+        )
+    except FileNotFoundError as exc:
+        raise AgentStartupError(
+            f"Could not list branches on {url}: git is not installed"
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise AgentStartupError(
+            f"Could not list branches on {url}: git ls-remote timed out"
+        ) from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "git ls-remote failed").strip()
+        if token:
+            detail = detail.replace(token, "***")
+        if header:
+            detail = detail.replace(header.rsplit(" ", 1)[-1], "***")
+        raise AgentStartupError(f"Could not list branches on {url}: {detail}")
+    return _head_names_from_ls_remote(result.stdout)
+
+
+def _head_names_from_ls_remote(stdout: str) -> set[str]:
+    names: set[str] = set()
+    prefix = "refs/heads/"
+    for line in stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        ref = parts[-1]
+        if ref.startswith(prefix):
+            names.add(ref[len(prefix) :])
+    return names
+
+
+def resolve_starting_ref(repo_url: str, ref: str = "") -> str:
+    """Branch a cloud agent clones. An explicit ``ref`` is used as given.
+
+    An empty ``ref`` is the first of ``dev``, ``agents``, ``master``, ``main``
+    that exists on the remote. The chosen name is logged. None of those heads
+    is a startup failure.
+    """
+    explicit = str(ref or "").strip()
+    if explicit:
+        return explicit
+    url, _name = canonical_github_repo(repo_url)
+    chosen = choose_base_branch(fetch_remote_head_names(url), repo_url=url)
+    log.info(
+        "Selected base branch %s for %s (priority %s)",
+        chosen,
+        url,
+        " → ".join(BASE_BRANCH_CANDIDATES),
+    )
+    return chosen
+
+
 def cloud_launch_options(
     *,
     repo_url: str,
@@ -188,7 +302,7 @@ def cloud_launch_options(
     URL string is a sequence of characters, which raises
     ``dictionary update sequence element #0 has length 1; 2 is required``.
     ``ref`` belongs on the repo as ``startingRef``, not on the options object.
-    An empty ``ref`` is ``dev``, MegaDesk's working branch.
+    An empty ``ref`` is resolved with :func:`resolve_starting_ref`.
 
     A ``[validation_error] Failed to verify existence of branch`` here is not
     about the ref: Cursor reports it for any branch, including the repository's
@@ -203,7 +317,7 @@ def cloud_launch_options(
     url, _name = canonical_github_repo(repo_url)
     repo: dict[str, Any] = {
         "url": url,
-        "startingRef": str(ref).strip() or DEFAULT_REF,
+        "startingRef": resolve_starting_ref(url, ref),
     }
     options: dict[str, Any] = {
         "repos": [repo],
@@ -311,6 +425,14 @@ class CursorCloudFactory:
                     title=title,
                     repo_url=url,
                     pictures=pictures,
+                    trace_fields={
+                        "graph": str(order.get("graph") or ""),
+                        "issue": str(order.get("issue") or "").strip().lstrip("#"),
+                        "order_id": str(order.get("order_id") or ""),
+                        "repo_url": url,
+                        "title": title,
+                        "model": chosen,
+                    },
                 )
             )
         except AgentError:
@@ -327,6 +449,7 @@ class CursorCloudFactory:
         title: str,
         repo_url: str = "",
         pictures: Optional[list[Any]] = None,
+        trace_fields: Optional[Mapping[str, str]] = None,
     ) -> RunHandle:
         client = await self._ensure_client()
         if repo_url:
@@ -361,11 +484,19 @@ class CursorCloudFactory:
 
         run_id = _first_attr(run, "id", "run_id", "runId")
         log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
+        header = dict(trace_fields or {})
+        trace = TraceFile.open(
+            agent_id, graph=header.get("graph", ""), issue=header.get("issue", "")
+        )
+        trace.write(
+            "run", run_id=run_id, prompt=text, pictures=len(pictures or ()), **header
+        )
+        log.info("Cloud agent %s trace %s", agent_id, trace.path)
         # The Send stream stays open for the life of the VM. Waiting on it
         # here would hold the manager thread until the agent finished.
         self._schedule_follow(
             agent_id,
-            Transcript(self, agent_id, run_id).follow_send(agent, run),
+            Transcript(self, agent_id, run_id, trace).follow_send(agent, run),
         )
         return RunHandle(run_key=agent_id, run_id=run_id)
 
@@ -625,7 +756,9 @@ class CursorCloudFactory:
                 return
             self._schedule_follow(
                 agent_id,
-                Transcript(self, agent_id, run_id).follow_saved(),
+                Transcript(
+                    self, agent_id, run_id, TraceFile.open(agent_id)
+                ).follow_saved(),
             )
 
         self._loop.call_soon_threadsafe(_start)

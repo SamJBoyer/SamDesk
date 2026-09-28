@@ -199,14 +199,10 @@ class NodeDriver:
         return dpg.does_item_exist(self.tag_prefix)
 
     def close(self) -> None:
-        """Press the host node's close button and let the engine process it."""
-        tag = f"{self.tag_prefix}::close"
-        if not dpg.does_item_exist(tag):
-            raise WidgetMissing(f"{self.node_name}: no close button at {tag}")
-        callback = dpg.get_item_callback(tag)
-        if callback is None:
-            raise CallbackMissing(f"{self.node_name}: close button has no callback")
-        invoke_callback(callback, tag, None, dpg.get_item_user_data(tag))
+        """Select this node and delete it, the way the Delete key does."""
+        self.harness.board.select_member(self.member_id)
+        self.harness.pump(1)
+        self.harness.board.on_key_press(None, dpg.mvKey_Delete)
         self.harness.pump(2)
 
     # --- FE instance escape hatch (avoid in assertions) ---

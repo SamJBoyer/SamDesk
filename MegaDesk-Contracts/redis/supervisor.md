@@ -2,8 +2,8 @@
 
 Supervisor is **Canvas infrastructure**, not a `MegaDesk.nodes` Catalog entry. It lives under `MegaDesk-Canvas/supervisor/`:
 
-- **BE:** `python -m supervisor` (started on canvas launch via `megadesk_contracts.ensure_supervisor_running()`)
-- **FE:** right-hand collapsible chrome pane (Nodes / Logs tabs) via `supervisor.panel.build_supervisor_panel`
+- **BE:** `python -m supervisor` (started on canvas launch by `Engine.start_services()` via `megadesk_contracts.ensure_supervisor_running()`)
+- **FE:** the MegaDesk Engine's right panel, collapsible (Nodes / Logs tabs): `supervisor.panel.SupervisorPanel`
 
 Supervisor uses Redis for:
 
@@ -11,7 +11,7 @@ Supervisor uses Redis for:
 2. **RUNNINGNODES** instance registry hashes
 3. **Singleton** lock so only one Supervisor BE can run
 4. **Alive** heartbeat key
-5. **Per-node session files** under worktree `Logs/{session}/` (not Redis)
+5. **Per-node session files** under worktree `metrics/{session}/` (not Redis)
 
 Node backends are discovered from `Nodes/**/pyproject.toml` (`MegaDesk.nodes`
 manifest) via `get_be_spec()` → `BeSpec` (argv + optional cwd). Installed
@@ -58,13 +58,14 @@ if that `node_endpoint` is already running, a later `LAUNCHREQUEST` keeps
 the existing process and does not start a second one. Session transcripts
 stay one file per node.
 
-Log path convention: `<worktree>/Logs/<session>/<node_endpoint>.md`
+Log path convention: `<worktree>/metrics/<session>/<node_endpoint>.md`
 resolved from `MEGADESK_LOGS_DIR` (the live session folder), else
-`Logs/CURRENT`, with `Logs/` itself from `MEGADESK_LOGS_ROOT` or the parent of
+`metrics/CURRENT`, with `metrics/` itself from `MEGADESK_LOGS_ROOT` or the parent of
 `MEGADESK_CANVAS_ROOT`. Session identity is a Supervisor generation — canvas
 open does not rotate or move files.
-Supervisor BE self-log: `<worktree>/Logs/<session>/supervisor.md`.
-Canvas process: `<worktree>/Logs/<session>/canvas.md`.
+Supervisor BE self-log: `<worktree>/metrics/<session>/supervisor.md`.
+Canvas process: `<worktree>/metrics/<session>/canvas.md`.
+Frame-rate lines go to `<worktree>/metrics/perf/fps.log`, not into those files.
 
 ---
 
@@ -109,7 +110,7 @@ Supervisor BE — see `MegaDesk-Canvas/supervisor/redis_provision.py`.
 1. If this `node_endpoint` already has a live process (in-memory registry, or a `RUNNINGNODES` hash that still heartbeats), keep that `unique_id` and stop. Kills in the same read are applied before launches, so a graph switch can replace the process.
 2. Assign `unique_id` (UUID4)
 3. Resolve `node_endpoint` via `discover_backends()` / `get_backend`
-4. Open `Logs/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `MEGADESK_*` env
+4. Open `metrics/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `MEGADESK_*` env
 5. `HSET RUNNINGNODES:<unique_id>` with identity, PID, `status=running`, `log_path`, `launched_at`
 
 ### Example
@@ -184,7 +185,7 @@ no `NODEHB` and outside the launch grace window.
 ```text
 HSET RUNNINGNODES:3f2a9c1e-… node_endpoint cloud_factory unique_id 3f2a9c1e-…
   parameters "" PID 12345 status running
-  log_path C:/…/Logs/2026-08-17T20-55-03Z/cloud_factory.md
+  log_path C:/…/metrics/2026-08-17T20-55-03Z/cloud_factory.md
   launched_at 2026-08-06T20:00:00+00:00 exit_code "" exited_at ""
 ```
 
@@ -215,7 +216,7 @@ Metadata only — **never** log line bodies.
 
 ```text
 XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint cloud_factory
-  exit_code 1 log_path C:/…/Logs/2026-08-17T20-55-03Z/cloud_factory.md
+  exit_code 1 log_path C:/…/metrics/2026-08-17T20-55-03Z/cloud_factory.md
   exited_at 2026-08-06T20:01:00+00:00
 ```
 

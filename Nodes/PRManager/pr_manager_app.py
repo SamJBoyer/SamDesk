@@ -2,6 +2,9 @@
 
 A local dismiss stays while GitHub is still calculating ``mergeable``. It
 drops only once that pull leaves the mergeable queue.
+
+The mergeable list refreshes only when ``poll_remote`` is called. Callers
+own the schedule; this node does not poll on a timer, at startup, or while idle.
 """
 
 from __future__ import annotations
@@ -11,16 +14,26 @@ import queue
 import re
 import subprocess
 import threading
-import time
 import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import coerce_parameters, frame_pump, layout
-from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
-from megadesk_contracts.chrome import FRAME, MUTED, SIGNAL, STATUS_LIVE, STATUS_WARN
+from megadesk_contracts import (
+    clear_fe_error,
+    coerce_parameters,
+    frame_pump,
+    layout,
+    log_fe_error,
+)
+from megadesk_contracts.cables import (
+    add_git_pin,
+    add_poll_pin,
+    connected_git_url,
+    current_graph,
+)
+from megadesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 from megadesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -31,7 +44,6 @@ from megadesk_contracts.human_gate import (
 from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
 from megadesk_contracts.zoom import scaled_size
 
-POLL_INTERVAL_SEC = 3.0
 GIT_TIMEOUT_SEC = 300
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 ENV_SCOPE_ROOT = "PR_SCOPE_ROOT"
@@ -60,10 +72,9 @@ LABEL_W = layout.fit_width(layout.LAMP, total=ROW_W)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 2 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 3 * layout.ITEM_SPACING[1]
 
-COLOR_OK = STATUS_LIVE
-COLOR_ERR = STATUS_WARN
+COLOR_OK = STATUS_OK
+COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
-COLOR_INFO = SIGNAL
 
 ELLIPSIS = "…"
 
@@ -133,6 +144,7 @@ def open_pr_url(url: str) -> tuple[bool, str]:
     try:
         opened = webbrowser.open(text)
     except Exception as exc:  # noqa: BLE001
+        log_fe_error("pr_manager", str(exc) or "Could not open PR", exc)
         return False, str(exc)
     if not opened:
         return False, f"Could not open {short_pr_url(text)}"
@@ -245,6 +257,10 @@ class PRManager:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
         self._stop = threading.Event()
+        self._wake = threading.Event()
+        # How many poll inputs are waiting for a refresh. The worker coalesces
+        # them into one fetch; nothing increments this except poll_remote.
+        self._polls = 0
         self._poll_thread: Optional[threading.Thread] = None
         self._url_lock = threading.Lock()
         values = coerce_parameters(parameters)
@@ -271,6 +287,10 @@ class PRManager:
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, text)
             dpg.configure_item(tag, color=color)
+        if color == COLOR_ERR:
+            log_fe_error("pr_manager", text)
+        elif color == COLOR_OK:
+            clear_fe_error("pr_manager")
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
         tag = self._tag("conn_light")
@@ -282,69 +302,85 @@ class PRManager:
         with self._url_lock:
             self._current_repo_url = url
 
+    def poll_remote(self) -> None:
+        """Refresh mergeable PRs once from the cabled git remote.
+
+        A POLL or WILDCARD cable calls this, and so can an orchestrator.
+        Callers own the schedule: frequency, backoff, and when to run.
+        This method performs one refresh request. Nothing here polls on a
+        timer, and startup does not fetch.
+        """
+        self._sync_url_from_connection()
+        with self._url_lock:
+            self._polls += 1
+        self._wake.set()
+
     def _poll_loop(self) -> None:
-        last_list = 0.0
+        """Wait for an external wake. A refresh runs only after poll input."""
         while not self._stop.is_set():
+            self._wake.wait()
+            if self._stop.is_set():
+                return
+            self._wake.clear()
+            self._drain_jobs()
+            with self._url_lock:
+                polls = self._polls
+                self._polls = 0
+            if polls:
+                self._fetch_once()
+
+    def _drain_jobs(self) -> None:
+        """Run queued pull and reject actions. These are clicks, not a poll."""
+        while True:
             try:
-                issue_id, then_open = self._jobs.get(timeout=0.05)
+                issue_id, then_open = self._jobs.get_nowait()
             except queue.Empty:
-                issue_id = None
-                then_open = None
-
-            if issue_id is not None:
-                self._do_pull(issue_id, then_open=then_open)
-                last_list = time.monotonic()
-                continue
-
+                break
+            self._do_pull(issue_id, then_open=then_open)
+        while True:
             try:
                 reject_id = self._reject_jobs.get_nowait()
             except queue.Empty:
-                reject_id = None
-            if reject_id is not None:
-                self._do_reject(reject_id)
-                last_list = time.monotonic()
-                continue
+                break
+            self._do_reject(reject_id)
 
-            now = time.monotonic()
-            if now - last_list < POLL_INTERVAL_SEC:
-                continue
-            last_list = now
+    def _fetch_once(self) -> None:
+        """One mergeable-PR refresh. Reachable only from poll input."""
+        with self._url_lock:
+            url = self._current_repo_url
 
-            with self._url_lock:
-                url = self._current_repo_url
+        if not url:
+            self._ui_queue.put(("conn", None))
+            self._ui_queue.put(("status", "No Git connection", MUTED))
+            return
 
-            if not url:
-                self._ui_queue.put(("conn", None))
-                self._ui_queue.put(("status", "No Git connection", MUTED))
-                continue
-
-            parsed = parse_github_repo(url)
-            if not parsed:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(
-                    (
-                        "status",
-                        "Unsupported URL (GitHub https or SSH required)",
-                        COLOR_ERR,
-                    )
+        parsed = parse_github_repo(url)
+        if not parsed:
+            self._ui_queue.put(("conn", False))
+            self._ui_queue.put(
+                (
+                    "status",
+                    "Unsupported URL (GitHub https or SSH required)",
+                    COLOR_ERR,
                 )
-                continue
+            )
+            return
 
-            owner, repo = parsed
-            ok, issues, err, unscored = self._fetch_merge_success(owner, repo)
-            if not ok:
-                self._ui_queue.put(("conn", False))
-                self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR))
-            else:
-                self._ui_queue.put(("conn", True))
-                self._ui_queue.put(
-                    (
-                        "status",
-                        f"Connected — {len(issues)} mergeable PR(s)",
-                        COLOR_OK,
-                    )
+        owner, repo = parsed
+        ok, issues, err, unscored = self._fetch_merge_success(owner, repo)
+        if not ok:
+            self._ui_queue.put(("conn", False))
+            self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR))
+        else:
+            self._ui_queue.put(("conn", True))
+            self._ui_queue.put(
+                (
+                    "status",
+                    f"Connected — {len(issues)} mergeable PR(s)",
+                    COLOR_OK,
                 )
-                self._ui_queue.put(("sync", issues, unscored))
+            )
+            self._ui_queue.put(("sync", issues, unscored))
 
     def _fetch_merge_success(
         self, owner: str, repo: str
@@ -632,7 +668,7 @@ class PRManager:
                         {
                             "dot": self._tag(f"ticket_light::{issue.id}"),
                             "color": COLOR_DIM,
-                            "tooltip": "cyan: ready · amber: last action failed · grey: no pull request",
+                            "tooltip": "green: ready · red: last action failed · grey: no pull request",
                         },
                     ),
                     ("button", layout.FLEX, name, {"label": ""}),
@@ -686,8 +722,9 @@ class PRManager:
     def _on_pull(self, _sender: str, _app_data: object, issue_id: int) -> None:
         if self._items.get(issue_id) is None:
             return
-        self._set_status("Pulling PR…", COLOR_INFO)
+        self._set_status("Pulling PR…", STATUS_PENDING)
         self._jobs.put((issue_id, None))
+        self._wake.set()
 
     def _on_vscode(self, _sender: str, _app_data: object, issue_id: int) -> None:
         self._open_or_pull(issue_id, "vscode")
@@ -700,8 +737,9 @@ class PRManager:
         if item is None:
             return
         self._rejected.add(issue_id)
-        self._set_status("Rejecting PR…", COLOR_INFO)
+        self._set_status("Rejecting PR…", STATUS_PENDING)
         self._reject_jobs.put(issue_id)
+        self._wake.set()
 
     def _open_or_pull(self, issue_id: int, editor: str) -> None:
         item = self._items.get(issue_id)
@@ -712,8 +750,9 @@ class PRManager:
             self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
             self._mark_row(issue_id, ok)
             return
-        self._set_status(f"Pulling PR for {editor}…", COLOR_INFO)
+        self._set_status(f"Pulling PR for {editor}…", STATUS_PENDING)
         self._jobs.put((issue_id, editor))
+        self._wake.set()
 
     def _do_pull(self, issue_id: int, *, then_open: Optional[str] = None) -> None:
         item = self._items.get(issue_id)
@@ -735,10 +774,11 @@ class PRManager:
             return
         owner, repo = parsed
         clone_url = normalize_repo_url(url, owner, repo)
-        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", COLOR_INFO))
+        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", STATUS_PENDING))
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
+            log_fe_error("pr_manager", f"Pull failed: {exc}", exc)
             self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR))
             return
@@ -807,9 +847,21 @@ class PRManager:
         self._root_tag = tag_prefix
         _ = width, height
 
+        # The poll jack shares the title row. It is the only clock: a pulse
+        # calls poll_remote, and nothing fetches until that happens.
+        poll_pin = add_poll_pin(
+            tag_prefix,
+            role="in",
+            node="pr_manager",
+            on_pulse=self.poll_remote,
+            caption="",
+        )
         git_pin = add_git_pin(tag_prefix, role="in", node="pr_manager", caption="")
-        for spacer in dpg.get_item_children(git_pin, 1) or ():
-            dpg.configure_item(spacer, show=False)
+        for pin in (poll_pin, git_pin):
+            for spacer in dpg.get_item_children(pin, 1) or ():
+                dpg.configure_item(spacer, show=False)
+        self._seat_poll_pin(poll_pin)
+        layout.tooltip(poll_pin, "poll the remote")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)
@@ -820,7 +872,7 @@ class PRManager:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="cyan: repo read · amber: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · red: GitHub error · grey: no GIT cable",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -862,12 +914,23 @@ class PRManager:
         self._start_services()
         _LIVE[tag_prefix] = self
 
+    def _seat_poll_pin(self, pin: str) -> None:
+        """Park the poll jack above the body so it sits under the title bar."""
+        node = self._root_tag
+        if not dpg.does_item_exist(node):
+            return
+        children = dpg.get_item_children(node, slot=1) or []
+        if not children:
+            return
+        if dpg.does_item_exist(pin):
+            dpg.move_item(pin, parent=node, before=children[0])
+
     def _start_services(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():
             return
         self._stop.clear()
         self._poll_thread = threading.Thread(
-            target=self._poll_loop, name="merge-success-poll", daemon=True
+            target=self._poll_loop, name="pr-manager-poll", daemon=True
         )
         self._poll_thread.start()
         if not self._frame_registered:
@@ -882,6 +945,7 @@ class PRManager:
 
     def shutdown(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._frame_registered:
             frame_pump.unregister(self._on_frame)
             self._frame_registered = False
@@ -906,6 +970,18 @@ def build_ui(
         width=width,
         height=height,
     )
+
+
+def poll_remote(tag_prefix: str) -> None:
+    """POLL_REMOTE. Refresh mergeable PRs on the hosted node ``tag_prefix``.
+
+    Callers own the schedule. PR Manager does not poll on its own: pass the
+    hosted tag each time a refresh should run.
+    """
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return
+    node.poll_remote()
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:

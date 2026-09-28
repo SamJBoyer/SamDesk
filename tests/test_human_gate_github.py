@@ -467,13 +467,15 @@ def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
     gh.issues[0].labels = ("in-review",)
     gh.issues[0].state = "open"
     closed = apply_pull_lifecycle(
-        "acme", "widgets", "Closes #7\n", merged=True, api=gh
+        "acme", "widgets", "Closes #7\n", merged=True, commit="abc1234", api=gh
     )
     assert closed == 1
     assert gh.issue_closes == 1
     assert gh.issues[0].state == "closed"
     assert gh.issues[0].state_reason == "completed"
     assert LABEL_AGENT_READY not in gh.issues[0].labels
+    assert "in-review" not in gh.issues[0].labels
+    assert gh.comments[7][-1] == "Closed in abc1234"
 
 
 def test_link_pr_appends_closes_once() -> None:
@@ -526,7 +528,10 @@ def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
     from pathlib import Path
 
     text = Path(".github/workflows/issue-lifecycle.yml").read_text()
-    assert "pull_request_target:" in text
+    # pull_request_target would run main's copy of this file, not dev's.
+    assert "  pull_request:" in text
+    assert "pull_request_target:" not in text
+    assert "contents: read" in text
     assert "issues: write" in text
     assert "pull-requests: read" in text
     assert "github.event.pull_request.head" not in text

@@ -52,9 +52,11 @@ ehthumbs.db
 *.tmp
 *.bak
 
-# Supervisor session transcripts (keep the README so the folder is findable)
+# Runtime metrics: session logs, traces, perf (keep the README so the folder is findable)
+metrics/*
+!metrics/README.md
+# Leftover Logs/ from before the metrics root
 Logs/*
-!Logs/README.md
 
 # Last-open graph pointer (local preference; Graphs/*.json stay tracked)
 Graphs/CURRENT

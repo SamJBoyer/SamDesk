@@ -22,6 +22,7 @@ from megadesk_contracts.chrome import (
     POPUP,
     SIGNAL,
     costume_for,
+    selected_title_color,
 )
 
 from engine import fonts
@@ -29,8 +30,6 @@ from engine.zoom import GRID_BASE, grid_spacing, snap_style
 
 log = logging.getLogger("megadesk.canvas")
 
-PANE_RAIL_THEME = "theme::pane_rail"
-PANE_TOGGLE_THEME = "theme::pane_toggle"
 _NODE_THEMES: dict[str, int | str] = {}
 _STYLE_ZOOM: list[tuple[object, float, float | None]] = []
 _GRID_SPACING_ITEM: object | None = None
@@ -220,21 +219,6 @@ def apply_global_theme() -> None:
 
     dpg.bind_theme(theme)
 
-    if not dpg.does_item_exist(PANE_RAIL_THEME):
-        with dpg.theme(tag=PANE_RAIL_THEME):
-            with dpg.theme_component(dpg.mvAll):
-                dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 4, 4)
-                dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 4, 4)
-                dpg.add_theme_color(dpg.mvThemeCol_ChildBg, CHROME)
-
-    if not dpg.does_item_exist(PANE_TOGGLE_THEME):
-        with dpg.theme(tag=PANE_TOGGLE_THEME):
-            with dpg.theme_component(dpg.mvButton):
-                dpg.add_theme_color(dpg.mvThemeCol_Button, CHROME)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (44, 62, 84, 255))
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (20, 140, 160, 255))
-                dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
-
 
 def node_theme_for(name: str):
     """Per-node identity theme (title bar + outline). Cached by node name."""
@@ -254,7 +238,7 @@ def node_theme_for(name: str):
             )
             dpg.add_theme_color(
                 dpg.mvNodeCol_TitleBarSelected,
-                costume.hover_color,
+                selected_title_color(costume.hover_color),
                 category=dpg.mvThemeCat_Nodes,
             )
             dpg.add_theme_color(

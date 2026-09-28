@@ -28,6 +28,51 @@ def test_saved_depth_and_label_come_from_parameters() -> None:
     assert node._max_depth == 5
 
 
+def _open_context():
+    import dearpygui.dearpygui as dpg
+
+    dpg.create_context()
+    return dpg
+
+
+def test_below_capacity_submission_seats_every_ticket() -> None:
+    """Fewer tickets than MAX_DEPTH all land, and the well shrinks to them."""
+    from work_dispatcher_app import IssueTicket
+
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node._sync_tickets(
+            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
+        )
+        assert sorted(node._tickets) == [1, 2, 3]
+        assert node._visible_rows() == 3
+    finally:
+        dpg.destroy_context()
+
+
+def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
+    """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
+
+    Merge Manager does not drop, block, or reject the overflow. The visible
+    queue cannot grow past the cap, and the extra rows scroll.
+    """
+    from work_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
+
+    assert DEFAULT_DEPTH == 2
+    assert MAX_DEPTH_LIMIT == 20
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node._sync_tickets(
+            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
+        )
+        assert len(node._tickets) == 7
+        assert node._visible_rows() == 5
+    finally:
+        dpg.destroy_context()
+
+
 def test_poll_remote_wakes_the_fetch() -> None:
     node = WorkDispatcher()
     assert not node._wake.is_set()
@@ -96,7 +141,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     assert gate.exists("poll.in")
     assert gate.exists("work.out")
     assert not gate.exists("sequence_scroll")
-    assert not gate.exists("max_depth")
+    assert gate.exists("max_depth")
 
 
 @pytest.mark.canvas
@@ -115,17 +160,17 @@ def test_poll_cable_fetches_the_remote_when_triggered(fake_gh, harness) -> None:
     add_poll_pin(source.tag_prefix, role="out", node="pulse", caption="")
     src = pin_tag(source.tag_prefix, "poll", "out")
     dst = pin_tag(gate.tag_prefix, "poll", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    assert "linked" in harness.board.cables.last_note
 
     git = harness.drop("git")
-    before = len(harness.engine.cables.links)
-    harness.engine.on_link(
+    before = len(harness.board.cables.links)
+    harness.board.on_link(
         "graph_editor", (pin_tag(git.tag_prefix, "git", "out"), dst)
     )
-    assert len(harness.engine.cables.links) == before
-    assert "blocked" in harness.engine.cables.last_note
+    assert len(harness.board.cables.links) == before
+    assert "blocked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
     node._sync_url_from_connection()
@@ -141,7 +186,7 @@ def test_poll_cable_fetches_the_remote_when_triggered(fake_gh, harness) -> None:
 
     assert gate.exists("ticket_btn_41")
     assert gate.get("status_text").startswith("Connected")
-    harness.engine.cables.clear_links()
+    harness.board.cables.clear_links()
 
 
 @pytest.mark.canvas
@@ -153,9 +198,9 @@ def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
     source = harness.drop("pulse")
     src = pin_tag(source.tag_prefix, "wildcard", "out")
     dst = pin_tag(gate.tag_prefix, "poll", "in")
-    harness.engine.on_link("graph_editor", (src, dst))
-    assert harness.engine.cables.connected(dst)
-    assert "linked" in harness.engine.cables.last_note
+    harness.board.on_link("graph_editor", (src, dst))
+    assert harness.board.cables.connected(dst)
+    assert "linked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
     emit_wildcard(source.tag_prefix)
@@ -166,4 +211,4 @@ def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
             break
         time.sleep(0.02)
     assert gate.get("status_text") == "No Git connection"
-    harness.engine.cables.clear_links()
+    harness.board.cables.clear_links()

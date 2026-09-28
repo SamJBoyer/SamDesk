@@ -72,7 +72,7 @@ Hover and press only *lift* the same navy. Do not jump to a different hue family
 
 ### Cable languages
 
-These are the only saturated colors in the chrome. They appear on pins, pin labels, and live cables. Slider grabs and check marks stay `SIGNAL`.
+These are the only saturated colors on pins and cables. They appear on pins, pin labels, and live cables. Slider grabs and check marks stay `SIGNAL`.
 
 | Kind | Token | RGB | Hex | Shape |
 |---|---|---|---|---|
@@ -88,6 +88,19 @@ Hover a pin or cable by scaling RGB × 1.20–1.25, not by swapping hue.
 Idle (no energy) cables are the same hue at ~0.28–0.35 brightness. Live cables mix toward the full token. Gates snap; signals interpolate. Color cables *are* the payload RGB.
 
 Selected cable: `#FFFFFF`. That is the one time a cable leaves its type color.
+
+### Status
+
+Success, failure, pending, and warning share one palette. It lives in `megadesk_contracts.chrome` as `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_PENDING`, and `STATUS_WARNING`. `STATUS_OK`, `STATUS_FAIL`, `STATUS_LIVE`, and `STATUS_WARN` are those same four colors. Import them. Do not restate the RGB values in a node or panel.
+
+| Meaning | Color | Token | RGB | Hex | Also |
+|---|---|---|---|---|---|
+| Success | Green | `GREEN` | `72, 220, 148` | `#48DC94` | `STATUS_SUCCESS`, `STATUS_OK` |
+| Failure | Red | `CHERRY` | `248, 92, 112` | `#F85C70` | `STATUS_FAILURE`, `STATUS_FAIL` |
+| Pending | Blue | `BLUE` | `72, 148, 250` | `#4894FA` | `STATUS_PENDING`, `STATUS_LIVE` |
+| Warning | Orange | `ORANGE` | `255, 138, 46` | `#FF8A2E` | `STATUS_WARNING`, `STATUS_WARN` |
+
+`STATUS_COLORS` maps `"success"`, `"failure"`, `"pending"`, and `"warning"` onto that table. Idle, before a result, stays `MUTED` (`STATUS_OFF`). Cable accents stay on pins and links. Do not use stock `#FF0000` / `#00FF00`.
 
 ### Node identity (costume, not grammar)
 
@@ -356,7 +369,7 @@ Replicate this stack in order. Skipping a layer is how ports go generic-dark.
 
 1. **Field** `#08090E` with 28px grid `#1A1E2A`.
 2. **Typography** 16/18 humanist sans, `PAPER` / `MUTED`.
-3. **Cable colors** (`SIGNAL`, `COLOR`, `GATE`, `WORK`) on pins, labels, and cables — and nowhere else in the chrome. Git reuses `SIGNAL`. Wildcard and poll reuse `GATE`.
+3. **Cable colors** (`SIGNAL`, `COLOR`, `GATE`, `WORK`) on pins, labels, and cables. Git reuses `SIGNAL`. Wildcard and poll reuse `GATE`. Success is `GREEN`, failure is `CHERRY`; those two stay off the cables.
 4. **Node bodies** `#10121A` with 7px corners and a title-colored outline.
 5. **Bézier cables** 2.6px, energy-driven brightness, white only when selected.
 6. **Flat chrome**, 4px controls, 0px app window, no shadow.
@@ -370,7 +383,7 @@ Anti-alias lines and fills. Jagged cables destroy the look.
 ## Anti-patterns (the look dies when…)
 
 - Accent colors used as backgrounds for whole panels
-- Another saturated color beyond the cable tokens (red errors, green “success,” purple used as decoration)
+- A saturated color beyond the cable tokens and the outcome lamps (`GREEN`, `CHERRY`), or purple used as decoration
 - White body text, or gray body text on gray
 - Centered dashboards, card grids, hero numbers
 - Drop shadows, gradients, glass, inner glows on windows

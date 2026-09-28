@@ -14,6 +14,3 @@ process to dodge `canvas_context_recreate_segfault.md`).
   `test_t8_full_chain_from_dispatch_to_mergeable_pr` die with
   `TypeError: argument of type 'NoneType' is not iterable` while reading a
   PRManager row.
-- `tests/test_redis_provision.py` fails at collection:
-  `DEFAULT_REDIS_PORT` is no longer exported by
-  `megadesk_contracts.supervisor_client`.

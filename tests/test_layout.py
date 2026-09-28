@@ -1,4 +1,4 @@
-from engine.display import BOTTOM_CHROME, TOP_CHROME, editor_host_height
+from megadesk_engine.display import BOTTOM_CHROME, TOP_CHROME, editor_host_height
 
 
 def test_editor_host_reserves_room_for_bottom_status_bar() -> None:

@@ -33,7 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 GRAPHS_DIR = PROJECT_ROOT / "Graphs"
 DEFAULT_GRAPH_PATH = GRAPHS_DIR / "default.json"
 GRAPH_SUFFIX = ".json"
-# Pointer at the last open graph (same idea as Logs/CURRENT). Not a graph file.
+# Pointer at the last open graph (same idea as metrics/CURRENT). Not a graph file.
 CURRENT_FILENAME = "CURRENT"
 ENV_GRAPHS_ROOT = "MEGADESK_GRAPHS_ROOT"
 
@@ -373,6 +373,66 @@ class GraphModel:
             return
         member.position[0] += float(dx)
         member.position[1] += float(dy)
+
+    # --- modules ---
+
+    def module_document(self, member_ids: list[str]) -> dict[str, Any]:
+        """Members and the cables between them, positioned from their top-left."""
+        members = [self.members[mid] for mid in member_ids if mid in self.members]
+        if not members:
+            return {"members": {}, "connections": []}
+        left = min(m.position[0] for m in members)
+        top = min(m.position[1] for m in members)
+        records: dict[str, dict[str, Any]] = {}
+        for member in members:
+            record = member.to_member_dict()
+            record["position"] = [member.position[0] - left, member.position[1] - top]
+            records[member.member_id] = record
+        connections = [
+            dict(conn)
+            for conn in self.connections
+            if conn["src"]["member_id"] in records and conn["dst"]["member_id"] in records
+        ]
+        return {"members": records, "connections": connections}
+
+    def add_module(
+        self, document: GraphDocument, origin: tuple[float, float]
+    ) -> tuple[list[MegaDeskMember], list[dict[str, Any]]]:
+        """Add a module's members at ``origin`` under fresh ids, with their cables."""
+        new_ids: dict[str, str] = {}
+        added: list[MegaDeskMember] = []
+        for old_id, record in document.members.items():
+            node_name = str(record.get("node_name"))
+            parameters = record.get("parameters")
+            spec = get_fe_spec(node_name, parameters=parameters)
+            if spec is None:
+                log.warning("Module references node %r, which is not installed — skipping", node_name)
+                continue
+            offset = record.get("position") or (0.0, 0.0)
+            member = MegaDeskMember(
+                spec,
+                position=(origin[0] + float(offset[0]), origin[1] + float(offset[1])),
+                parameters=parameters,
+                data=dict(record.get("data") or {}),
+            )
+            self.members[member.member_id] = member
+            new_ids[old_id] = member.member_id
+            added.append(member)
+        cables: list[dict[str, Any]] = []
+        for conn in document.connections:
+            src, dst = conn["src"]["member_id"], conn["dst"]["member_id"]
+            if src not in new_ids or dst not in new_ids:
+                continue
+            cables.append(
+                {
+                    "src": {**conn["src"], "member_id": new_ids[src]},
+                    "dst": {**conn["dst"], "member_id": new_ids[dst]},
+                    "kind": conn["kind"],
+                }
+            )
+        self.connections.extend(cables)
+        self.save()
+        return added, cables
 
     # --- parameters ---
 
