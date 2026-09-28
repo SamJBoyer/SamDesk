@@ -7,7 +7,8 @@ CloudRemote lines land in ``cloud_remote.md`` without a second file.
 
 The line is a short agent-id suffix, a kind, and text. Tool arguments and
 tool results are full logs and are not written. Token totals stay on the
-line; they are not stored on the node or on ``CLOUDRUN``.
+line; they are not stored on the node or on ``CLOUDRUN``. The same lines,
+without the suffix, go to the trace's ``AGENTLOG`` stream.
 
 The full record goes to the run's trace (``megadesk_contracts.trace``)
 instead: every message and step, with tool ``args`` / ``result``. Stream
@@ -287,14 +288,14 @@ class Transcript:
             log.debug("%s stream %s", self.suffix, text)
             return
         self._last_error = text
-        log.warning("%s stream %s", self.suffix, text)
+        self._say(logging.WARNING, f"stream {text}")
         self._trace("stream_error", error=str(exc))
 
     def _mark_replay(self) -> None:
         if self.replay_marked:
             return
         self.replay_marked = True
-        log.info("%s replay", self.suffix)
+        self._say(logging.INFO, "replay")
         self._trace("replay")
 
     async def _recover(self, error: Optional[BaseException]) -> None:
@@ -410,7 +411,7 @@ class Transcript:
         if not self.poll_announced:
             self.poll_announced = True
             self.via_poll = True
-            log.info("%s conversation a few seconds behind", self.suffix)
+            self._say(logging.INFO, "conversation a few seconds behind")
             self._trace("conversation_fallback")
         items = await self._load_items()
         if items and _attr(items[0], "uuid"):
@@ -575,9 +576,14 @@ class Transcript:
         if not body:
             return
         if self.via_poll:
-            log.info("%s conversation %s %s", self.suffix, kind, body)
+            self._say(logging.INFO, f"conversation {kind} {body}")
             return
-        log.info("%s %s %s", self.suffix, kind, body)
+        self._say(logging.INFO, f"{kind} {body}")
+
+    def _say(self, level: int, text: str) -> None:
+        log.log(level, "%s %s", self.suffix, text)
+        if self.trace is not None:
+            self.trace.log(text, level=logging.getLevelName(level))
 
     def _emit_tool(self, message: Any) -> None:
         name = _tool_name(message)
@@ -660,13 +666,11 @@ class Transcript:
             raw = charged = None
         self._trace("cost", raw_cost_cents=raw, charged_cents=charged)
         if raw is None and charged is None:
-            log.info("%s cost", self.suffix)
+            self._say(logging.INFO, "cost")
             return
-        log.info(
-            "%s cost raw_cost_cents=%s charged_cents=%s",
-            self.suffix,
-            _number(raw),
-            _number(charged),
+        self._say(
+            logging.INFO,
+            f"cost raw_cost_cents={_number(raw)} charged_cents={_number(charged)}",
         )
 
 

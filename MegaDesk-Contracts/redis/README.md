@@ -1,10 +1,18 @@
 # Redis conventions
 
 MegaDesk processes communicate over a shared local Redis. All clients connect via
-``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``). Streams and hashes share
-the database named by that URL.
+``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
 
-Two families share that database:
+## Databases
+
+| DB | Constant | Holds |
+|----|----------|-------|
+| 0 | `BUS_DB` | the message bus: every family below except traces. `REDIS_URL` names this DB. |
+| 1 | `TRACE_DB` | agent traces and agent logs (`AGENTTRACE`, `AGENTLOG`, `TRACEMETA:*`). Same server as `REDIS_URL`; `trace_redis_url()` rewrites the path to `/1`. |
+
+`DEV_FLUSH_MODE` and the pytest `redis_client` fixture flush the bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1.
+
+Two families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — Canvas-owned Supervisor BE and launched BE nodes
 2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<sink_id>`` pub/sub) and **CloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the sink; leftover hashes do not start work
@@ -42,6 +50,21 @@ The Canvas container on the compose network uses `REDIS_URL=redis://redis:6379/0
 | `WORK` | pub/sub | `WORK:<sink_id>` | `megadesk_contracts.wire.work` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `megadesk_contracts.wire.cloud` |
 | Cloud run | hash | `CLOUDRUN:<agent_id>` | `megadesk_contracts.wire.cloud` |
+| `AGENTTRACE` (db 1) | stream | `AGENTTRACE` | [Agent traces](#agent-traces-db-1) |
+| `AGENTLOG` (db 1) | stream | `AGENTLOG` | [Agent traces](#agent-traces-db-1) |
+| Trace meta (db 1) | hash (TTL) | `TRACEMETA:<agent_id>` | [Agent traces](#agent-traces-db-1) |
+
+## Agent traces (db 1)
+
+CloudFactory and CloudRemote write through `megadesk_contracts.trace.TraceFile`; the Engine's trace-sync thread (`megadesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
+
+| Key | Type | Fields | Retention |
+|-----|------|--------|-----------|
+| `AGENTTRACE` | stream | `agent_id`, `graph`, `issue`, `record` (one JSON trace record: `ts`, `kind`, `agent_id`, …) | `XADD MAXLEN ~ 200000` |
+| `AGENTLOG` | stream | `agent_id`, `node` (`MEGADESK_NODE`), `graph`, `issue`, `ts`, `level`, `line` (the session line without the agent suffix) | `XADD MAXLEN ~ 100000` |
+| `TRACEMETA:<agent_id>` | hash | `graph`, `issue`, `node` — read by a backend that reattaches after a restart | `EXPIRE` 7 days, refreshed on each open |
+
+`agent_id` (the `bc-` id, also on `CLOUDRUN` / `REMOTERUN`) groups one run; `run` records also carry `run_id` and `order_id`. The Engine reads both streams as group `engine-trace-sync`, consumer `engine`, and acknowledges an entry only after it is on disk (at least once). It files them under `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl` (records) and `<agent_id>.log` (`<ts> [<level>] <node>: <line>`). While Redis is unreachable a writer appends records to the `.jsonl` itself and retries Redis after 30 s.
 
 ## Encoding
 

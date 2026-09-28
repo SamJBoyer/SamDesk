@@ -169,12 +169,17 @@ Checked against installed `cursor-sdk` 1.0.32:
 
 ## Traces
 
-Every launched agent also gets a trace file. Traces are always on and do not
-replace the session lines above:
+Every launched agent also gets a trace. Traces are always on and do not
+replace the session lines above. Records and the session lines go to Redis
+db 1 (`AGENTTRACE`, `AGENTLOG`; see `MegaDesk-Contracts/redis/README.md`), and
+the Engine's trace-sync thread files them:
 
 ```text
 metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl
+metrics/Traces/<graph>/issue-<n>/<agent_id>.log
 ```
+
+With Redis unreachable the BE appends records to the `.jsonl` itself.
 
 `<graph>` is the stem of the graph file that dispatched the order (the WORK
 `graph` field). It is `no-graph` when the order has none. `<n>` is the
