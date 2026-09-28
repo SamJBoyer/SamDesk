@@ -322,6 +322,7 @@ metrics/
     cloud_factory.md
   Traces/
     <graph>/issue-<n>/<agent_id>.jsonl
+    <graph>/issue-<n>/<agent_id>.log
   perf/
     fps.log                    # frame rate and dropped-frame lines
 ```
@@ -336,7 +337,7 @@ Read `metrics/CURRENT`, then that folder. Older timestamp folders are previous g
 
 Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` / `log_fe_error` / `clear_fe_error` in `megadesk_contracts`. Env: `MEGADESK_LOGS_ROOT` (`metrics/` home), `MEGADESK_LOGS_DIR` (live session folder).
 
-Agent-run traces live beside the sessions, not inside them: `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Traces are not rotated or pruned yet.
+Agent-run traces live beside the sessions, not inside them: `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl`, one JSON object per line (`megadesk_contracts.trace`). A trace is the full record of one cloud agent run: prompt, whole assistant and thinking blocks, and tool calls with args and results. Session logs keep their short lines. Writers publish to Redis db 1 (`AGENTTRACE` records, `AGENTLOG` session lines); the Engine's trace-sync thread files them here, the lines as `<agent_id>.log`. See `MegaDesk-Contracts/redis/README.md` (Agent traces). Redis keeps a capped stream; the files are one per agent and are not rotated or pruned yet.
 
 Display-stack logs stay outside this tree: `/tmp/selkies.log`, `/tmp/xvfb.log`, and `/tmp/pulseaudio.log`. They belong to the container entrypoint, not a Supervisor session.
 

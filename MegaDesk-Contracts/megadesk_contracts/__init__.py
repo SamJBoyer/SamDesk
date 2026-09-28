@@ -81,7 +81,9 @@ from megadesk_contracts.repo import (
     validate_git_ref,
 )
 from megadesk_contracts.supervisor_client import (
+    BUS_DB,
     DEFAULT_REDIS_URL,
+    TRACE_DB,
     ENV_DEV_FLUSH_MODE,
     ENV_FACTORY_REDIS_URL,
     SUPERVISOR_ALIVE_KEY,
@@ -113,7 +115,9 @@ __all__ = [
     "FeSpec",
     "RunHandle",
     "RunStatus",
+    "BUS_DB",
     "DEFAULT_REDIS_URL",
+    "TRACE_DB",
     "ENV_DEV_FLUSH_MODE",
     "ENV_FACTORY_REDIS_URL",
     "SUPERVISOR_ALIVE_KEY",

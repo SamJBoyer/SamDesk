@@ -8,7 +8,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
   The real frame interval feeds an FPS monitor: the top panel shows it, and
   ``metrics/perf/fps.log`` records the rate once a second plus a dropped-frame
   alert. Those lines are not written to the session log;
-* Supervisor startup when ``start_supervisor`` is set (``services.py``);
+* Supervisor startup when ``start_supervisor`` is set (``services.py``),
+  and with it the trace-sync thread that files agent traces from Redis under
+  ``metrics/Traces`` (``trace_sync.py``);
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -53,6 +55,7 @@ from megadesk_engine.dock import (
     ensure_rail_themes,
 )
 from megadesk_engine.fps import FPS_TAG, FpsMonitor, target_hz
+from megadesk_engine.trace_sync import TraceSync
 
 log = logging.getLogger("megadesk.engine")
 
@@ -117,6 +120,7 @@ class Engine:
         self._context = False
         self._booted = False
         self._services_started = False
+        self.trace_sync: Optional[TraceSync] = None
         self._last_tick = 0.0
         self._display_check_at = 0.0
 
@@ -213,13 +217,15 @@ class Engine:
         return self._booted
 
     def start_services(self) -> None:
-        """Start the Supervisor and attach ``canvas.md`` when ``start_supervisor``
-        is set. ``boot()`` calls this; call it earlier so graph-load errors land
-        in the session log. Runs once."""
+        """Start the Supervisor, attach ``canvas.md``, and start trace sync when
+        ``start_supervisor`` is set. ``boot()`` calls this; call it earlier so
+        graph-load errors land in the session log. Runs once."""
         if self._services_started or not self.start_supervisor:
             return
         self._services_started = True
         services.start_supervisor()
+        self.trace_sync = TraceSync()
+        self.trace_sync.start()
 
     def boot(self) -> "Engine":
         """Start services, build the dock and every panel, show the viewport."""
@@ -307,6 +313,8 @@ class Engine:
 
     def shutdown(self) -> None:
         """Shut panels down in reverse order, then release the context."""
+        if self.trace_sync is not None:
+            self.trace_sync.stop()
         if not self._context:
             return
         try:

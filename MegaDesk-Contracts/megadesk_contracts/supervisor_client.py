@@ -20,6 +20,10 @@ import redis
 _log = logging.getLogger("megadesk.redis")
 
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
+# DB policy: the message bus lives in db 0 (what ``REDIS_URL`` names) and agent
+# traces in db 1, so ``DEV_FLUSH_MODE`` never wipes traces.
+BUS_DB = 0
+TRACE_DB = 1
 _localhost_redis_warned = False
 ENV_FACTORY_REDIS_URL = "MEGADESK_FACTORY_REDIS_URL"
 ENV_DEV_FLUSH_MODE = "DEV_FLUSH_MODE"
@@ -149,9 +153,12 @@ def flush_live_redis(redis_url: Optional[str] = None) -> None:
     """FLUSHDB the database named by ``REDIS_URL``.
 
     Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default off).
-    ``python -m supervisor`` alone does not.
+    ``python -m supervisor`` alone does not. Refuses the trace DB.
     """
-    client = redis_connect(redis_url)
+    url = resolve_redis_url(redis_url)
+    if redis_url_db(url) == TRACE_DB:
+        raise ValueError(f"refusing to flush the trace DB (db {TRACE_DB})")
+    client = redis_connect(url)
     try:
         client.flushdb()
     finally:
