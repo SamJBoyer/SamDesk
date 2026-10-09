@@ -7,11 +7,11 @@ import threading
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import clear_fe_error, layout, log_fe_error
-from megadesk_contracts.cables import add_git_pin, current_graph, pin_tag
-from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK
-from megadesk_contracts.human_gate import check_repo, parse_github_repo
-from megadesk_contracts.parameters import coerce_parameters
+from samdesk_contracts import clear_fe_error, layout, log_fe_error
+from samdesk_contracts.cables import add_git_pin, current_graph, pin_tag
+from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK
+from samdesk_contracts.human_gate import check_repo, parse_github_repo
+from samdesk_contracts.parameters import coerce_parameters
 
 POLL_INTERVAL_SEC = 3.0
 PARAM_GIT_URL = "GIT_URL"

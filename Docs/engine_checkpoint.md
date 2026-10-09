@@ -1,10 +1,10 @@
-# MegaDesk Engine — working checkpoint
+# SamDesk Engine — working checkpoint
 
 Hand-off notes for the engine refactor. Delete this file once the work is merged.
 
 ## Goal (from the operator)
 
-Make the **MegaDesk Engine** the base of the program. Everything visible becomes a
+Make the **SamDesk Engine** the base of the program. Everything visible becomes a
 **panel** the engine hosts in one of five slots:
 
 | Slot | Panel | Was |
@@ -29,7 +29,7 @@ cables, multiple canvases or center tabs.
 
 ## Decisions
 
-- New top-level `MegaDesk-Engine/megadesk_engine/` (generic; never imports the
+- New top-level `SamDesk-Engine/samdesk_engine/` (generic; never imports the
   canvas). `import_path_entries()` adds it so the baked container entrypoint picks
   it up without an image rebuild.
 - Contracts gain `pubsub.py` (LocalPubSub, current/bind, engine channels),
@@ -37,13 +37,13 @@ cables, multiple canvases or center tabs.
   (pointer-in-rect helpers shared by engine and canvas). `frame_pump` gains
   engine-driven mode (`claim()` / `tick()`); self-arming stays for contexts with no
   engine (node_harness, test_frame_pump).
-- `MegaDesk-Canvas/main.py` stays the process entry (image entrypoint, healthcheck,
+- `SamDesk-Canvas/main.py` stays the process entry (image entrypoint, healthcheck,
   `resolve_canvas_root` all depend on it) and is the composition root:
   `default_panels()` + `build_canvas()` → booted `Engine`; `main()` → `engine.run()`.
-- `python -m supervisor` stays in `MegaDesk-Canvas/supervisor/` (canvas root drives
+- `python -m supervisor` stays in `SamDesk-Canvas/supervisor/` (canvas root drives
   worktree / metrics resolution). The engine owns *starting* it.
 - `engine/display.py` (viewport size, fill display, chrome heights) moves to
-  `megadesk_engine/display.py`.
+  `samdesk_engine/display.py`.
 - Engine channels (all string values, Redis-portable): `ENGINE:STATUS`
   (text, tone), `CANVAS:SELECTED` (member_id, name, backends), `CANVAS:GRAPH`
   (path, members, connections).
@@ -51,7 +51,7 @@ cables, multiple canvases or center tabs.
   `graph_editor_host`, `supervisor_panel_window`, `bottom_bar`). Engine-owned:
   `engine_window` (was `graph_window`), `engine_row` (was `canvas_body`).
   Status text: `bottom_bar::status` (was `graph_bar::status`).
-- Test harness: `harness.engine` = MegaDesk Engine, `harness.board` =
+- Test harness: `harness.engine` = SamDesk Engine, `harness.board` =
   DisplayEngine (was `harness.engine`). `pump(n)` = `engine.step()` n times.
 - `main()` calls `engine.start_services()` before `model.load()` so graph-load
   errors land in canvas.md; `boot()` skips services already started.
@@ -62,11 +62,11 @@ cables, multiple canvases or center tabs.
 
 ## Baseline (before any change)
 
-`pytest --ignore=tests/test_redis_provision.py` in `megadesk-test-runner`:
+`pytest --ignore=tests/test_redis_provision.py` in `samdesk-test-runner`:
 493 passed, 8 failed, 1 skipped. All 8 plus the redis_provision collection error
 are pre-existing, filed in `Docs/Bugs/stale_model_and_pr_manager_tests.md`.
 
-Run: `docker exec megadesk-test-runner bash -lc "cd /workspace && xvfb-run -a -s '-screen 0 1920x1080x24' /opt/megadesk/bin/python -m pytest -q -p no:cacheprovider --ignore=tests/test_redis_provision.py"`
+Run: `docker exec samdesk-test-runner bash -lc "cd /workspace && xvfb-run -a -s '-screen 0 1920x1080x24' /opt/samdesk/bin/python -m pytest -q -p no:cacheprovider --ignore=tests/test_redis_provision.py"`
 
 ## Progress
 

@@ -1,6 +1,6 @@
 """Cursor's cloud runtime: an agent on someone else's machine.
 
-The three verbs in ``megadesk_contracts.factory`` — start this, where has it
+The three verbs in ``samdesk_contracts.factory`` — start this, where has it
 got to, stop it — answered here with the Cursor SDK. Cursor clones the
 repository onto its own VM, works there, pushes a branch, and opens a pull
 request, so the input is a URL and the output is a link. There is no worktree
@@ -38,7 +38,7 @@ import threading
 from collections.abc import Callable, Iterable
 from typing import Any, Mapping, Optional
 
-from megadesk_contracts import (
+from samdesk_contracts import (
     AgentError,
     AgentRunError,
     AgentStartupError,
@@ -46,12 +46,12 @@ from megadesk_contracts import (
     RunStatus,
     repo_name_from_url,
 )
-from megadesk_contracts.factory import prompt_payload
-from megadesk_contracts.human_gate import resolve_github_token, resolve_issue_pictures
-from megadesk_contracts.trace import TraceFile
-from megadesk_contracts.wire._fields import parse_pictures
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire.factory import normalize_status
+from samdesk_contracts.factory import prompt_payload
+from samdesk_contracts.human_gate import resolve_github_token, resolve_issue_pictures
+from samdesk_contracts.trace import TraceFile
+from samdesk_contracts.wire._fields import parse_pictures
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire.factory import normalize_status
 
 from CloudFactoryManager.transcript import Transcript
 
@@ -92,7 +92,7 @@ def canonical_github_repo(repo_url: str) -> tuple[str, str]:
     """``(clone_url, name)``. ``name`` is the repo, never ``owner/name``.
 
     Cursor's validation errors print GitHub's nameWithOwner
-    (``SamJBoyer/SMOKETESTREPO``). MegaDesk identifies the
+    (``SamJBoyer/SMOKETESTREPO``). SamDesk identifies the
     same repo as ``SMOKETESTREPO`` — the last path segment.
     """
     text = str(repo_url).strip()
@@ -560,7 +560,7 @@ class CursorCloudFactory:
         forever, so the manager never sees a PR URL and cannot hand the run off
         to GitHub. The run carries both, and the PR lives under ``git.branches``.
 
-        A PR URL is a kill switch for the VM, not a MegaDesk done flag. Some SDK
+        A PR URL is a kill switch for the VM, not a SamDesk done flag. Some SDK
         versions never go terminal; mapping that URL (or SDK ``finished`` /
         ``completed`` / ``success``) onto ``STATUS_FINISHED`` would publish a
         success ``CLOUDFINISHED`` and drop the run while Cursor kept writing.
@@ -577,7 +577,7 @@ class CursorCloudFactory:
         status = normalize_status(_first_attr(run, "status", "state"))
         pr_url = self._pr_url(run)
         if status == wire.STATUS_FINISHED:
-            # Never write MegaDesk finished from a PR URL or from SDK success.
+            # Never write SamDesk finished from a PR URL or from SDK success.
             # With a PR the manager hands off and cancels the VM; without one
             # the run is gone and produced nothing, which is an error.
             status = wire.STATUS_RUNNING if pr_url else wire.STATUS_ERROR

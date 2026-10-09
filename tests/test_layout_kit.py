@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from megadesk_contracts import layout
+from samdesk_contracts import layout
 
 STYLE = (Path(__file__).resolve().parent.parent / "Docs" / "STYLE.md").read_text(encoding="utf-8")
 
@@ -145,7 +145,7 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
 
 def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
     """Independent rounding used to make the row wider and taller than the well."""
-    from megadesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
 
     fixed = (layout.W_XS, layout.LAMP)
     base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
@@ -212,7 +212,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
         )
     zoom = 1.21
     scope.apply_zoom(zoom)
-    from megadesk_contracts.zoom import scaled_size
+    from samdesk_contracts.zoom import scaled_size
 
     assert dpg.get_item_configuration("z_flex")["width"] == layout.fitted_flex_width(
         (layout.W_XS, layout.LAMP), layout.W_XL, zoom
@@ -231,7 +231,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
 def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     """Merge Manager builds each conflict row on a scope the well is not on."""
     dpg = dpg_context
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
     layout.list_well("kit_window", "sep_well", rows=3, scope=layout.LayoutScope())
     scope = layout.LayoutScope()
@@ -256,7 +256,7 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
 def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
     from work_dispatcher_app import IssueTicket, WorkDispatcher
 
     node = WorkDispatcher.__new__(WorkDispatcher)
@@ -283,7 +283,7 @@ def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
     from auto_integrate_app import AutoIntegrate
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
     node = AutoIntegrate.__new__(AutoIntegrate)
     node._root_tag = "board"

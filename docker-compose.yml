@@ -1,4 +1,4 @@
-# MegaDesk operator stack: Redis + Canvas desktop via Selkies.
+# SamDesk operator stack: Redis + Canvas desktop via Selkies.
 #
 #   python scripts/up.py
 #   http://127.0.0.1:8082
@@ -8,12 +8,12 @@
 #
 # See Docs/container.md.
 
-name: megadesk
+name: samdesk
 
 services:
   redis:
     image: redis:7
-    container_name: megadesk-redis
+    container_name: samdesk-redis
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
@@ -28,7 +28,7 @@ services:
 
   redis-insight:
     image: redis/redisinsight:latest
-    container_name: megadesk-redis-insight
+    container_name: samdesk-redis-insight
     profiles: ["insight"]
     restart: unless-stopped
     ports:
@@ -41,8 +41,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: megadesk-canvas:local
-    container_name: megadesk-canvas
+    image: samdesk-canvas:local
+    container_name: samdesk-canvas
     restart: on-failure
     shm_size: 1gb
     depends_on:
@@ -60,10 +60,10 @@ services:
       DISPLAY: ":99"
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1920}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-1080}
-      MEGADESK_SCREEN: ${SCREEN_WIDTH:-1920}x${SCREEN_HEIGHT:-1080}x24
-      MEGADESK_FILL_DISPLAY: "1"
-      MEGADESK_VIEWPORT_DECORATED: "0"
-      MEGADESK_FRAME_PACE_MS: ${MEGADESK_FRAME_PACE_MS:-33}
+      SAMDESK_SCREEN: ${SCREEN_WIDTH:-1920}x${SCREEN_HEIGHT:-1080}x24
+      SAMDESK_FILL_DISPLAY: "1"
+      SAMDESK_VIEWPORT_DECORATED: "0"
+      SAMDESK_FRAME_PACE_MS: ${SAMDESK_FRAME_PACE_MS:-33}
       LIBGL_ALWAYS_SOFTWARE: "1"
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
       CURSOR_API_KEY: ${CURSOR_API_KEY:-}

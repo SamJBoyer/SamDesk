@@ -1,4 +1,4 @@
-"""MegaDesk.nodes entry point for CloudFactory (FE + BE).
+"""SamDesk.nodes entry point for CloudFactory (FE + BE).
 
 FE: queued orders and running agents (requires ``[canvas]``).
 BE: CloudFactoryManager, which launches Cursor cloud agents and follows them.
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 _CLOUD_FACTORY_ROOT = Path(__file__).resolve().parent
 NODE_NAME = "cloud_factory"

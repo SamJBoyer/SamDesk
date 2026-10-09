@@ -1,10 +1,10 @@
-"""MegaDesk.nodes entry point for Git Issue Builder (FE-only GIT sink)."""
+"""SamDesk.nodes entry point for Git Issue Builder (FE-only GIT sink)."""
 
 from __future__ import annotations
 
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from git_issue_builder_app import (
     DEFAULT_HEIGHT,

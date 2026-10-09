@@ -23,10 +23,10 @@ from conftest import (
     attach_git,
     signal_poll,
 )
-from megadesk_contracts import AgentStartupError
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire import work as work_wire
-from megadesk_contracts.wire.signal import publish_fields
+from samdesk_contracts import AgentStartupError
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.signal import publish_fields
 
 pytestmark = pytest.mark.redis
 
@@ -404,7 +404,7 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     import asyncio
 
     from CloudFactoryManager.runtime import CursorCloudFactory, prompt_for
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     created: dict = {}
     prompts: list[str] = []
@@ -461,7 +461,7 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
 def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cursor prints nameWithOwner; MegaDesk's name is the last path segment."""
+    """Cursor prints nameWithOwner; SamDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
     from work_dispatcher_app import normalize_repo_url, parse_github_repo
 
@@ -530,7 +530,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
     ``runtime="cloud"`` is part of the contract too — without it the SDK checks
     the local run store and raises ``AgentNotFoundError``.
 
-    SDK ``finished`` / ``completed`` / ``success`` is not MegaDesk finished.
+    SDK ``finished`` / ``completed`` / ``success`` is not SamDesk finished.
     A PR URL is only a kill switch for the VM; CLOUDFINISHED is not the
     success path.
     """
@@ -612,7 +612,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
 
 def test_an_unknown_status_is_treated_as_still_running() -> None:
     """Guessing 'finished' would close a run that is still writing to a branch."""
-    from megadesk_contracts.wire.factory import normalize_status
+    from samdesk_contracts.wire.factory import normalize_status
 
     assert normalize_status("CREATING") == wire.STATUS_RUNNING
     assert normalize_status("something new") == wire.STATUS_RUNNING
@@ -770,7 +770,7 @@ def test_launch_proceeds_when_the_repo_is_on_cursors_list(
     from types import SimpleNamespace
 
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     created: list[object] = []
 
@@ -820,7 +820,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     from types import SimpleNamespace
 
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     sent: list[object] = []
     shot = "https://example.com/cloud-shot.png"
@@ -882,8 +882,8 @@ def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
 
     import CloudFactoryManager.runtime as runtime_module
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
-    from megadesk_contracts.human_gate import IssuePicture
+    from samdesk_contracts import RunHandle
+    from samdesk_contracts.human_gate import IssuePicture
 
     sent: list[object] = []
     private = "https://github.com/user-attachments/assets/deadbeef"
@@ -1073,7 +1073,7 @@ def test_a_run_leaves_the_board_after_handoff(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
+    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1148,7 +1148,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     """The side lamp is gone, so a dead link has to show on the column labels."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
+    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
 
     fe = harness.drop("cloud_factory")
     board = _LIVE[fe.tag_prefix]
@@ -1191,7 +1191,7 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     """Ping can succeed while a later read drops. That must not look like an empty board."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_FAIL
+    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:

@@ -19,15 +19,15 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import clear_fe_error, layout, log_fe_error
-from megadesk_contracts.cables import add_git_pin, connected_git_url, current_graph
-from megadesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
-from megadesk_contracts.human_gate import (
+from samdesk_contracts import clear_fe_error, layout, log_fe_error
+from samdesk_contracts.cables import add_git_pin, connected_git_url, current_graph
+from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
+from samdesk_contracts.human_gate import (
     github_request,
     parse_github_repo,
     resolve_github_token,
 )
-from megadesk_contracts.parameters import coerce_parameters
+from samdesk_contracts.parameters import coerce_parameters
 
 # Dear PyGui segfaults if asked about items before create_context. Preview
 # fixtures run at import time, so the wrap path has to know the context
@@ -128,7 +128,7 @@ class Filed(NamedTuple):
 
 
 def _model_cwd() -> str:
-    path = Path(tempfile.gettempdir()) / "megadesk-issue-builder"
+    path = Path(tempfile.gettempdir()) / "samdesk-issue-builder"
     path.mkdir(exist_ok=True)
     return str(path)
 
@@ -334,7 +334,7 @@ def _upload_attachment(repo_id: int, data: bytes, mime: str, name: str) -> str:
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
             "Content-Type": mime or "application/octet-stream",
-            "User-Agent": "MegaDesk",
+            "User-Agent": "SamDesk",
         },
         method="POST",
     )

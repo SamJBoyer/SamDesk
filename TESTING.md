@@ -1,6 +1,6 @@
 # Testing policy
 
-Agent-facing rules for running MegaDesk's pytest suite. Scenario catalogs and
+Agent-facing rules for running SamDesk's pytest suite. Scenario catalogs and
 harness details live in
 [`Docs/integration_testing.md`](Docs/integration_testing.md) — keep them there.
 
@@ -42,7 +42,7 @@ points Cursor at that venv. Do not use a conda env for this.
 - **Redis** tests opt in through the `redis_client` fixture. Ordinary runs
   should use the intended fence default
   `REDIS_URL=redis://127.0.0.1:6390/0`. Do **not** point `REDIS_URL` at the
-  live compose Redis (`127.0.0.1:6379`) while `megadesk-canvas` is up — the
+  live compose Redis (`127.0.0.1:6379`) while `samdesk-canvas` is up — the
   fixture `flushdb`s the opted-in server. `redis_client` opts back into the
   operator URL when a test needs Redis.
 

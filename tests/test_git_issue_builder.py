@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from megadesk_contracts.cables import pin_tag
+from samdesk_contracts.cables import pin_tag
 
 import git_issue_builder_app as app
 

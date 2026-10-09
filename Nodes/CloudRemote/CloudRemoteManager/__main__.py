@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     try:
-        from megadesk_contracts import NodeRuntime, configure_node_logging
+        from samdesk_contracts import NodeRuntime, configure_node_logging
 
         configure_node_logging("cloud_remote")
     except Exception:

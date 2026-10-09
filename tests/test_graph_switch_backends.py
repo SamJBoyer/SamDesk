@@ -58,7 +58,7 @@ def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
         ]
     )
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     engine = DisplayEngine(MagicMock())
 
@@ -75,7 +75,7 @@ def test_maybe_launch_skips_alive_unless_force_relaunch(
         [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     engine = DisplayEngine(MagicMock())
     member = _member()
@@ -109,7 +109,7 @@ def test_kill_running_backends_logs_and_continues_when_redis_down(
             raise AssertionError("must not kill when Redis is down")
 
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: _Down()
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: _Down()
     )
     engine = DisplayEngine(MagicMock())
     assert engine._kill_running_backends({"cloud_factory"}) == set()
@@ -122,7 +122,7 @@ def test_force_relaunch_requests_each_endpoint_once(
         [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     engine = DisplayEngine(MagicMock())
     launched: set[str] = set()
@@ -152,7 +152,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
         ]
     )
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     monkeypatch.setattr("engine.display_engine.available_graphs", lambda: [])
     member = _member()

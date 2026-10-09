@@ -66,8 +66,8 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
 | db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo` |
 
-All defined once in `megadesk_contracts.wire.cloud`, on the shared status
-vocabulary in `megadesk_contracts.wire.factory`, and imported by both halves.
+All defined once in `samdesk_contracts.wire.cloud`, on the shared status
+vocabulary in `samdesk_contracts.wire.factory`, and imported by both halves.
 
 The registry on db 1 is the source of truth, not anything held in memory. Orders
 launch in under a second; the runs they start take minutes and outlive any process
@@ -171,7 +171,7 @@ Checked against installed `cursor-sdk` 1.0.32:
 
 Every launched agent also gets a trace. Traces are always on and do not
 replace the session lines above. Records and the session lines go to Redis
-db 1 (`AGENTTRACE`, `AGENTLOG`; see `MegaDesk-Contracts/redis/README.md`), and
+db 1 (`AGENTTRACE`, `AGENTLOG`; see `SamDesk-Contracts/redis/README.md`), and
 the Engine's trace-sync thread files them:
 
 ```text
@@ -214,6 +214,6 @@ build up to are. Nothing rotates or prunes `metrics/Traces/` yet.
 `FakeCloudFactory` returns `bc-` ids and a canned PR URL, so
 `tests/test_cloudfactory_flow.py` exercises the real consumer group, the real
 registry and the real canvas without a VM or a pull request. The completing poll
-returns `running` plus that URL — not MegaDesk `finished`. The cut for the launch
+returns `running` plus that URL — not SamDesk `finished`. The cut for the launch
 options themselves is one level higher — `cloud_launch_options` / `CloudAgentOptions.to_json()`
 — because a bare URL in `repos` never reaches the network.

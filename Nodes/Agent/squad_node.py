@@ -1,10 +1,10 @@
-"""MegaDesk.nodes entry point for Squad (FE-only crew folded into one node)."""
+"""SamDesk.nodes entry point for Squad (FE-only crew folded into one node)."""
 
 from __future__ import annotations
 
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from squad_app import (
     DEFAULT_HEIGHT,

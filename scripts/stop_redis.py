@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop MegaDesk Docker Redis containers.
+"""Stop SamDesk Docker Redis containers.
 
     python scripts/stop_redis.py
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
-CONTAINERS = ("megadesk-redis", "megadesk-redis-insight")
+CONTAINERS = ("samdesk-redis", "samdesk-redis-insight")
 
 
 def main() -> int:
@@ -40,7 +40,7 @@ def main() -> int:
     if stopped:
         return 0
 
-    print("No MegaDesk Redis containers were running.")
+    print("No SamDesk Redis containers were running.")
     return 0
 
 

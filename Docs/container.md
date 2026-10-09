@@ -1,4 +1,4 @@
-# Containerized MegaDesk
+# Containerized SamDesk
 
 The operator Canvas (Dear PyGui) and Redis pair run inside Docker. **Selkies**
 (WebRTC, with a websocket fallback) publishes the Xvfb desktop so a browser
@@ -43,11 +43,11 @@ That starts the `redis` service from the same compose file. It does **not**
 start Canvas. `python scripts/stop_redis.py` removes the Redis containers
 without `compose down` of Canvas.
 
-If `megadesk-redis` already exists from an older `docker run` (Supervisor
+If `samdesk-redis` already exists from an older `docker run` (Supervisor
 auto-provision), remove it once before the first compose up:
 
 ```bash
-docker rm -f megadesk-redis
+docker rm -f samdesk-redis
 ```
 
 Score whether the stream fills the display (after the stack is up):
@@ -78,7 +78,7 @@ Selkies listens on container port `8080`; compose maps it to host `8082`.
 The ICE mux is `15900` on both sides. That port sits below the Windows
 ephemeral range (`49152` and up). Hyper-V excludes blocks in that range,
 and publishing `59000` failed with a socket-permission error, which left
-`megadesk-canvas` in `Created` and never started it.
+`samdesk-canvas` in `Created` and never started it.
 
 ## Volumes
 
@@ -89,7 +89,7 @@ graphs and Supervisor session transcripts survive container recreation.
 
 `python scripts/up.py` still passes `--build`. Docker reuses cached layers.
 Apt and the Selkies venv are installed before `requirements.txt`, so editing
-that file reruns only the MegaDesk pip install. Apt and pip downloads stay in
+that file reruns only the SamDesk pip install. Apt and pip downloads stay in
 BuildKit cache mounts, outside the image. A new node is a folder on the mount;
 restart the canvas and discovery picks it up. Host pytest uses a repo `.venv`,
 not an install inside the image.
@@ -101,13 +101,13 @@ keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE` (defaults off; set
 truthy to wipe Redis on canvas boot),
 `SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080).
 
-The Canvas container sets `MEGADESK_FILL_DISPLAY=1` and
-`MEGADESK_VIEWPORT_DECORATED=0` so the GLFW window fills the framebuffer, and
-`MEGADESK_FRAME_PACE_MS=33` because Xvfb has no vsync. Selkies resize
+The Canvas container sets `SAMDESK_FILL_DISPLAY=1` and
+`SAMDESK_VIEWPORT_DECORATED=0` so the GLFW window fills the framebuffer, and
+`SAMDESK_FRAME_PACE_MS=33` because Xvfb has no vsync. Selkies resize
 (`SELKIES_ENABLE_RESIZE`) updates Xvfb via RandR; the canvas follows that size.
 
 Selkies runs in a Python 3.12 venv (`/opt/selkies-venv`) because its encoder
-wheels are cp312. MegaDesk itself runs from `/opt/megadesk`, a Python 3.13
+wheels are cp312. SamDesk itself runs from `/opt/samdesk`, a Python 3.13
 venv that has installed `requirements.txt`. Node code is not installed into
 that venv; `PYTHONPATH` points at the bind-mounted worktree.
 A true-black browser frame with a healthy canvas container is almost

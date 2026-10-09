@@ -7,9 +7,9 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.cables import pin_tag
-from megadesk_contracts.hit_test import item_state, screen_rect
-from megadesk_contracts.testing import invoke_callback
+from samdesk_contracts.cables import pin_tag
+from samdesk_contracts.hit_test import item_state, screen_rect
+from samdesk_contracts.testing import invoke_callback
 
 from engine.modules import (
     available_modules,
@@ -26,7 +26,7 @@ GIT_URL = "https://github.com/acme/widgets"
 def test_module_files_round_trip(tmp_path: Path) -> None:
     assert next_module_name(tmp_path) == "module-1"
     document = {
-        "members": {"m1": {"type": "megadesk", "node_name": "git", "position": [0, 0]}},
+        "members": {"m1": {"type": "samdesk", "node_name": "git", "position": [0, 0]}},
         "connections": [],
     }
     path = save_module("module-1", document, tmp_path)
@@ -40,7 +40,7 @@ def test_module_keys_do_not_collide_with_node_keys(tmp_path: Path) -> None:
     key = module_key(tmp_path / "module-3.json")
     assert key == "module:module-3"
     assert parse_module_key(key).name == "module-3.json"
-    assert parse_module_key("megadesk:git") is None
+    assert parse_module_key("samdesk:git") is None
 
 
 def _text_values(tag) -> list[str]:

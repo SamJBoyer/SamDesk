@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Start MegaDesk Redis in Docker (127.0.0.1:6379).
+"""Start SamDesk Redis in Docker (127.0.0.1:6379).
 
     python scripts/start_redis.py
 
 Uses the ``redis`` service in docker-compose.yml when Docker Compose is
 available; otherwise falls back to the same provision path the Canvas
 Supervisor uses. Does not start the Canvas / Selkies service.
-Set MEGADESK_REDIS_INSIGHT=1 to also start Redis Insight on :5540.
+Set SAMDESK_REDIS_INSIGHT=1 to also start Redis Insight on :5540.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ _INSIGHT_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
 def _insight_enabled() -> bool:
-    raw = (os.environ.get("MEGADESK_REDIS_INSIGHT") or "").strip().lower()
+    raw = (os.environ.get("SAMDESK_REDIS_INSIGHT") or "").strip().lower()
     return raw in _INSIGHT_TRUTHY
 
 

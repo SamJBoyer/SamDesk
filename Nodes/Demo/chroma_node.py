@@ -1,9 +1,9 @@
-"""MegaDesk.nodes entry point for CHROMA (FE-only demo)."""
+"""SamDesk.nodes entry point for CHROMA (FE-only demo)."""
 
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import BeSpec, FeSpec
+from samdesk_contracts import BeSpec, FeSpec
 
 from demo.chroma import ChromaRuntime
 

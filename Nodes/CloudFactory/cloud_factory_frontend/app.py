@@ -8,7 +8,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
-from megadesk_contracts import (
+from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
     frame_pump,
@@ -17,8 +17,8 @@ from megadesk_contracts import (
     redis_connect,
     resolve_redis_url,
 )
-from megadesk_contracts.cables import add_work_pin, current_graph, member_id_from_node
-from megadesk_contracts.chrome import (
+from samdesk_contracts.cables import add_work_pin, current_graph, member_id_from_node
+from samdesk_contracts.chrome import (
     BUTTON,
     FRAME,
     MUTED,
@@ -30,10 +30,10 @@ from megadesk_contracts.chrome import (
     STATUS_PENDING,
     mix_rgba,
 )
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire import work as work_wire
-from megadesk_contracts.zoom import scaled_size, snap_style
-from megadesk_contracts.wire.factory import (
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.zoom import scaled_size, snap_style
+from samdesk_contracts.wire.factory import (
     STATUS_CANCELLED,
     STATUS_ERROR,
     STATUS_STARTUP_ERROR,
@@ -1111,7 +1111,7 @@ def build_ui(
     height: int = DEFAULT_HEIGHT,
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
-    """Module-level builder for FeSpec / MegaDesk canvas hosting."""
+    """Module-level builder for FeSpec / SamDesk canvas hosting."""
     CloudFactoryFE({} if parameters is None else parameters).build_ui(
         parent, tag_prefix=tag_prefix, width=width, height=height
     )
@@ -1181,7 +1181,7 @@ def preview_fixtures(state: str):
 
 def main() -> None:
     raise SystemExit(
-        "CloudFactory FE is canvas-only. Drop it from the MegaDesk Catalog."
+        "CloudFactory FE is canvas-only. Drop it from the SamDesk Catalog."
     )
 
 

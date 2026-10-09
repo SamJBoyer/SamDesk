@@ -19,4 +19,4 @@ scrolls. A poll that returns more issues than the cap still seats every
 issue; nothing is dropped, blocked, or rejected. The depth field on the
 label row is what Capture writes back.
 
-GitHub reads live in `megadesk_contracts.human_gate`.
+GitHub reads live in `samdesk_contracts.human_gate`.

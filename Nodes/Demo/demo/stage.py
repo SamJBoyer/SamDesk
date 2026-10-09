@@ -8,10 +8,10 @@ from collections import deque
 from dataclasses import dataclass
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
-from megadesk_contracts.cables import current_graph
-from megadesk_contracts.chrome import COLOR, GATE, MUTED, SIGNAL, shift_hue
-from megadesk_contracts.zoom import scaled_size
+from samdesk_contracts import layout
+from samdesk_contracts.cables import current_graph
+from samdesk_contracts.chrome import COLOR, GATE, MUTED, SIGNAL, shift_hue
+from samdesk_contracts.zoom import scaled_size
 
 from .base import DemoRuntime
 

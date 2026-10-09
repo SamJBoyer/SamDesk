@@ -36,14 +36,14 @@ import socket
 import time
 from typing import Any, Mapping, Optional
 
-from megadesk_contracts import (
+from samdesk_contracts import (
     parameters_from_env,
     redis_connect,
     AgentError,
     AgentStartupError,
     resolve_redis_url,
 )
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.human_gate import (
     LABEL_AGENT_FAILED,
     LABEL_AGENT_READY,
     LABEL_DISPATCHED,
@@ -58,9 +58,9 @@ from megadesk_contracts.human_gate import (
     parse_github_repo,
     resolve_github_token,
 )
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire import work as work_wire
-from megadesk_contracts.wire.signal import FieldInbox
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.signal import FieldInbox
 
 log = logging.getLogger("cloud_factory.manager")
 
@@ -371,7 +371,7 @@ class CloudFactoryManager:
     def _apply_state(self, agent_id: str, run: dict[str, str], state: Any) -> bool:
         status = str(getattr(state, "status", "") or self.wire.STATUS_RUNNING)
         # ``result`` is the shared name for whatever a run produced; here it is
-        # a pull request URL — a VM kill switch, not a MegaDesk done flag.
+        # a pull request URL — a VM kill switch, not a SamDesk done flag.
         pr_url = str(getattr(state, "result", "") or "")
 
         # Already handed off. A later poll may come back cancelled because we
@@ -814,7 +814,7 @@ class CloudFactoryManager:
             type(self).__name__,
             work_wire.work_channel(self.sink_id) if self.sink_id else "(no sink)",
         )
-        from megadesk_contracts import node_should_stop
+        from samdesk_contracts import node_should_stop
 
         try:
             while not node_should_stop():
@@ -844,7 +844,7 @@ def _sink_id_from_env() -> str:
     member = str(params.get("MEMBER_ID") or "").strip()
     if member:
         return member
-    unique = str(os.environ.get("MEGADESK_UNIQUE_ID") or "").strip()
+    unique = str(os.environ.get("SAMDESK_UNIQUE_ID") or "").strip()
     return unique
 
 

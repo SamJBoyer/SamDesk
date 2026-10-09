@@ -12,7 +12,7 @@ agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
 so that row stays fixing until the score lands. The mark drops when GitHub
 scores the pull mergeable, or when the pull is gone.
 
-`list_merge_prs` in `megadesk_contracts.human_gate` reads GitHub's
+`list_merge_prs` in `samdesk_contracts.human_gate` reads GitHub's
 `mergeable` field. `false` is this queue; `true` is PRManager's. A pull
 GitHub has not scored yet stays off both queues. Callers that pass
 `unscored` can tell that gap from a pull that left. A failed read is an

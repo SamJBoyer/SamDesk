@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 from conftest import TEST_SINK_ID
-from megadesk_contracts.wire import cloud as cloud_wire
-from megadesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import remote as remote_wire
 from test_cloudfactory_flow import (
     REPO_URL,
     TITLE,
@@ -324,7 +324,7 @@ class _FailOnce:
     def launch(self, order):
         self.calls += 1
         if self.calls == 1:
-            from megadesk_contracts import AgentStartupError
+            from samdesk_contracts import AgentStartupError
 
             raise AgentStartupError("worker busy", retryable=True, retry_after=30)
         return self._inner.launch(order)
@@ -409,7 +409,7 @@ def test_a_restart_keeps_arrival_order(
     redis_client, fake_cloud_factory, monkeypatch
 ) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
-    from megadesk_contracts.wire import work as work_wire
+    from samdesk_contracts.wire import work as work_wire
 
     ids = [
         place_order(redis_client, sink_id=SINK, title=title)
@@ -576,7 +576,7 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
     """The board repaints after the machine list is read. A failed read must stay offline."""
     import dearpygui.dearpygui as dpg
     from cloud_remote_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_FAIL
+    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _MachineReadFails:

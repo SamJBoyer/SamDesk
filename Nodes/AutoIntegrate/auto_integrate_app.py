@@ -21,7 +21,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
-from megadesk_contracts import (
+from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
     layout,
@@ -29,24 +29,24 @@ from megadesk_contracts import (
     redis_connect,
     resolve_redis_url,
 )
-from megadesk_contracts.cables import (
+from samdesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
     add_work_pin,
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
 )
-from megadesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
-from megadesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
-from megadesk_contracts.zoom import scaled_size
+from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from samdesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
+from samdesk_contracts.zoom import scaled_size
 
 MODEL_OPTIONS = ("auto", "grok-4.6", "claude-opus-5")
 
@@ -796,7 +796,7 @@ def build_ui(
     height: int = DEFAULT_HEIGHT,
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
-    """Module-level builder for FeSpec / MegaDesk graph hosting."""
+    """Module-level builder for FeSpec / SamDesk graph hosting."""
     AutoIntegrate(parameters).build_ui(
         parent,
         tag_prefix=tag_prefix,
@@ -867,7 +867,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
 
 def main() -> None:
     raise SystemExit(
-        "Auto Integrate FE is graph-hosted. Drop it from the MegaDesk Catalog."
+        "Auto Integrate FE is graph-hosted. Drop it from the SamDesk Catalog."
     )
 
 

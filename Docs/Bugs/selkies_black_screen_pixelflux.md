@@ -6,7 +6,7 @@ http://127.0.0.1:8082 stayed true-black.
 ## Symptoms
 
 - Compose `canvas` is healthy (`main.py` + Selkies HTTP both up).
-- X11 has `MEGADESK  ·  infinite canvas` at the display size.
+- X11 has `SAMDESK  ·  infinite canvas` at the display size.
 - `/tmp/selkies.log` on connect:
 
   `AttributeError: module 'pixelflux' has no attribute 'SOFTWARE_ENCODERS'`

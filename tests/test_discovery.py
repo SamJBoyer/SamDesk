@@ -7,8 +7,8 @@ import textwrap
 from pathlib import Path
 from types import ModuleType
 
-from megadesk_contracts import FeSpec
-from megadesk_contracts import discovery
+from samdesk_contracts import FeSpec
+from samdesk_contracts import discovery
 
 
 def _fe(name: str, description: str) -> FeSpec:
@@ -32,7 +32,7 @@ def _write_node(root: Path, entry: str, module: str, description: str) -> None:
             name = "{entry}"
             version = "0.0.0"
 
-            [project.entry-points."MegaDesk.nodes"]
+            [project.entry-points."SamDesk.nodes"]
             {entry} = "{module}"
             """
         ).strip()
@@ -43,7 +43,7 @@ def _write_node(root: Path, entry: str, module: str, description: str) -> None:
         textwrap.dedent(
             f"""
             def get_fe_spec(parameters=None):
-                from megadesk_contracts import FeSpec
+                from samdesk_contracts import FeSpec
                 return FeSpec(
                     name={entry!r},
                     description={description!r},
@@ -86,7 +86,7 @@ def test_tree_manifest_lists_in_repo_nodes() -> None:
 def test_tree_node_is_discovered_without_an_install(tmp_path: Path, monkeypatch) -> None:
     nodes = tmp_path / "Nodes"
     _write_node(nodes, "widget", "widget_node", "from the tree")
-    monkeypatch.setenv("MEGADESK_NODES_ROOT", str(nodes))
+    monkeypatch.setenv("SAMDESK_NODES_ROOT", str(nodes))
 
     class _Empty:
         def select(self, group):
@@ -109,7 +109,7 @@ def test_tree_node_is_discovered_without_an_install(tmp_path: Path, monkeypatch)
 def test_tree_entry_wins_over_an_installed_entry_point(tmp_path: Path, monkeypatch) -> None:
     nodes = tmp_path / "Nodes"
     _write_node(nodes, "widget", "widget_node", "from the tree")
-    monkeypatch.setenv("MEGADESK_NODES_ROOT", str(nodes))
+    monkeypatch.setenv("SAMDESK_NODES_ROOT", str(nodes))
 
     installed = ModuleType("installed_widget_node")
 
@@ -145,7 +145,7 @@ def test_installed_entry_point_fills_a_name_the_tree_does_not_have(
 ) -> None:
     nodes = tmp_path / "Nodes"
     nodes.mkdir()
-    monkeypatch.setenv("MEGADESK_NODES_ROOT", str(nodes))
+    monkeypatch.setenv("SAMDESK_NODES_ROOT", str(nodes))
 
     installed = ModuleType("remote_node")
 

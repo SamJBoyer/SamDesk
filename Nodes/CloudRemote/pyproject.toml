@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cloud-remote"
 version = "0.1.0"
-description = "MegaDesk Factory node: cloud agents on a chosen local machine"
+description = "SamDesk Factory node: cloud agents on a chosen local machine"
 requires-python = ">=3.10"
 dependencies = [
     "cursor-sdk>=0.1.0",
     "redis>=5.0.0",
-    "megadesk-contracts",
+    "samdesk-contracts",
 ]
 
 [project.optional-dependencies]
@@ -18,7 +18,7 @@ canvas = [
     "dearpygui>=1.11.1",
 ]
 
-[project.entry-points."MegaDesk.nodes"]
+[project.entry-points."SamDesk.nodes"]
 cloud_remote = "cloud_remote_node"
 
 [tool.setuptools]

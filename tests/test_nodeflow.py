@@ -87,7 +87,7 @@ def test_t1_dispatch_writes_the_work_contract(
 def test_t1d_issue_pictures_travel_on_the_work_hash(
     fake_gh, harness, workorders
 ) -> None:
-    from megadesk_contracts.wire.work import cloud_order_from_work
+    from samdesk_contracts.wire.work import cloud_order_from_work
 
     shot = "https://github.com/user-attachments/assets/demo-shot"
     fake_gh.add_issue(
@@ -291,7 +291,7 @@ def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     GitHub only honors ``Closes #N`` on the default branch. The lifecycle
     helper is what actually closes the ticket, and only the one the body names.
     """
-    from megadesk_contracts.human_gate import apply_pull_lifecycle
+    from samdesk_contracts.human_gate import apply_pull_lifecycle
 
     fake_gh.add_issue(41, "landed", labels=("in-review",))
     fake_gh.add_issue(42, "still-open", labels=("in-progress",))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def test_be_nodes_declare_their_launch_endpoints() -> None:
-    from megadesk_contracts import KIND_MACHINE
+    from samdesk_contracts import KIND_MACHINE
     from cloud_factory_node import get_be_spec as cloud_be
     from cloud_factory_node import get_fe_spec as cloud_fe
 

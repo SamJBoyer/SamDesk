@@ -20,9 +20,9 @@ import time
 from typing import Any, Callable, Optional
 
 from CloudFactoryManager.manager import CloudFactoryManager
-from megadesk_contracts import parameters_from_env
-from megadesk_contracts.wire import remote as remote_wire
-from megadesk_contracts.wire import work as work_wire
+from samdesk_contracts import parameters_from_env
+from samdesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire import work as work_wire
 
 from CloudRemoteManager.machines import list_personal_machines
 

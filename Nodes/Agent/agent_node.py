@@ -1,10 +1,10 @@
-"""MegaDesk.nodes entry point for Agent (FE-only teammate on the board)."""
+"""SamDesk.nodes entry point for Agent (FE-only teammate on the board)."""
 
 from __future__ import annotations
 
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from agent_app import (
     DEFAULT_HEIGHT,

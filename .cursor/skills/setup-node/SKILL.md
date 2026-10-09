@@ -1,6 +1,6 @@
 ---
 name: setup-node
-description: Setup a new MegaDesk node under Nodes/ with AGENTS.md and API.md at the package root. Use when creating a new node, scaffolding a node package, or when the user asks to setup a node.
+description: Setup a new SamDesk node under Nodes/ with AGENTS.md and API.md at the package root. Use when creating a new node, scaffolding a node package, or when the user asks to setup a node.
 ---
 
 # Setup Node

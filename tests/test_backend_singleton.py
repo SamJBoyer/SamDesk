@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import fnmatch
 
-from megadesk_contracts import BeSpec
-from megadesk_contracts.node_runtime import heartbeat_key
-from megadesk_contracts.supervisor_client import (
+from samdesk_contracts import BeSpec
+from samdesk_contracts.node_runtime import heartbeat_key
+from samdesk_contracts.supervisor_client import (
     KILLREQUEST_STREAM,
     LAUNCHREQUEST_STREAM,
     running_nodes_key,

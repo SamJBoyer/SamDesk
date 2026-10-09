@@ -24,7 +24,7 @@ COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 CANVAS_HOST = "127.0.0.1"
 CANVAS_PORT = 8082
 CANVAS_URL = f"http://{CANVAS_HOST}:{CANVAS_PORT}"
-CANVAS_CONTAINER = "megadesk-canvas"
+CANVAS_CONTAINER = "samdesk-canvas"
 
 _DOCKER_WAIT_S = 180.0
 _CANVAS_WAIT_S = 90.0
@@ -206,7 +206,7 @@ def _ensure_stack() -> bool:
             return True
         print("Port never opened; restarting the stack...")
 
-    print("Starting MegaDesk containers...")
+    print("Starting SamDesk containers...")
     if _compose(["up", "-d"]) != 0:
         print("compose up failed; trying a rebuild...")
         if _compose(["up", "--build", "-d"]) != 0:

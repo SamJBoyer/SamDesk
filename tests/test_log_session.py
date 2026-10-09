@@ -6,14 +6,14 @@ import json
 import os
 from pathlib import Path
 
-from megadesk_contracts.log_session import (
+from samdesk_contracts.log_session import (
     CURRENT_FILENAME,
     attach_log_session,
     begin_log_session,
     read_current_pointer,
     session_log_path,
 )
-from megadesk_contracts.paths import ENV_LOGS_DIR, ENV_LOGS_ROOT
+from samdesk_contracts.paths import ENV_LOGS_DIR, ENV_LOGS_ROOT
 
 
 def test_begin_log_session_writes_current_and_folder(tmp_path: Path, monkeypatch) -> None:

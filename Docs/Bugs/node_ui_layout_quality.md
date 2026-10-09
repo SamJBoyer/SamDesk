@@ -20,10 +20,10 @@ nothing in the repo makes that achievable or checks for it.
    - the node `AGENTS.md` files never link to it;
    - it names `nodes/base.py` and `src/aether_canvas.py` as the source of
      truth, and neither file exists (the real tokens are in
-     `MegaDesk-Contracts/megadesk_contracts/chrome.py` and
-     `MegaDesk-Canvas/engine/theme.py`).
+     `SamDesk-Contracts/samdesk_contracts/chrome.py` and
+     `SamDesk-Canvas/engine/theme.py`).
 3. **Every node builds its layout from scratch with pixel arithmetic.**
-   `megadesk_contracts/chrome.py` shares colors but has nothing for layout.
+   `samdesk_contracts/chrome.py` shares colors but has nothing for layout.
    Nodes hand-compute widths from the panel width, for example
    `Nodes/WorkDispatcher/work_dispatcher_app.py`:
    - `label_pad = max(8, self._panel_w - LABEL_W - 20)`
@@ -46,7 +46,7 @@ Do the work in the order below; each part is independently useful.
 change public node API functions (anything in an `API.md`). Everything here is
 shared private helpers, tests, scripts and docs.
 
-### 1. Shared layout kit: `MegaDesk-Contracts/megadesk_contracts/layout.py`
+### 1. Shared layout kit: `SamDesk-Contracts/samdesk_contracts/layout.py`
 
 One module that owns every size and spacing decision so nodes stop doing
 arithmetic.
@@ -77,7 +77,7 @@ arithmetic.
 - **Zoom:** `LayoutScope` records every `(tag, base_w, base_h)` the builders
   create, so a node's `zoomable_items()` becomes
   `return self._layout.zoomable_items()`, and `on_zoom` scales everything with
-  `megadesk_contracts.zoom.scaled_size`.
+  `samdesk_contracts.zoom.scaled_size`.
 - **Unit tests** in `tests/test_layout_kit.py` (not canvas-marked): the tokens
   match `STYLE.md`, `fit_width` never goes negative, and `LayoutScope` records
   what the builders created.
@@ -89,8 +89,8 @@ Renders one node on its own so an agent can look at it.
 - Usage:
   `python scripts/node_preview.py <catalog-name> [--state empty|one|many|long] [--zoom 1.0 2.0]`
 - Boot a bare Dear PyGui context with the canvas theme
-  (`MegaDesk-Canvas/engine/theme.py`) and a node editor, and host the node
-  through the same `FeSpec.build` path as `engine/megadesk_member.py`, so the
+  (`SamDesk-Canvas/engine/theme.py`) and a node editor, and host the node
+  through the same `FeSpec.build` path as `engine/samdesk_member.py`, so the
   node sees exactly the parent and content tags it gets on the real canvas.
 - Fixture states come from an optional `preview_fixtures(state) -> dict`
   private helper next to each node's app, which fills the UI queue with fake
@@ -100,7 +100,7 @@ Renders one node on its own so an agent can look at it.
   `preview/nodes/<name>_<state>_<zoom>.png`. Crop to the node's rect using
   `dpg.get_item_rect_min/size` on the node tag.
 - Must run inside the container (Xvfb), e.g.
-  `docker compose exec megadesk-canvas python scripts/node_preview.py git`.
+  `docker compose exec samdesk-canvas python scripts/node_preview.py git`.
   Document both host and container invocations.
 - Add a **node mode** to `.cursor/skills/visual-qa/SKILL.md`: after changing
   any node front-end, run the node preview for all states and both zooms,
@@ -144,8 +144,8 @@ code moves.
 
 ### 5. Docs
 
-- `Docs/STYLE.md`: point "source of truth" at `megadesk_contracts/chrome.py`,
-  `megadesk_contracts/layout.py` and `MegaDesk-Canvas/engine/theme.py`
+- `Docs/STYLE.md`: point "source of truth" at `samdesk_contracts/chrome.py`,
+  `samdesk_contracts/layout.py` and `SamDesk-Canvas/engine/theme.py`
   instead of the non-existent AETHER paths. Add a short "Building a node UI"
   section: use the layout kit, never use `width=-1` or compute widths from
   the panel width, name the golden node, and run the node preview.
@@ -156,7 +156,7 @@ code moves.
   - widths come from the token set
   - the header is padded
   - everything scales cleanly at 2x
-- `Docs/ROBOTS.md`: document `megadesk_contracts.layout`,
+- `Docs/ROBOTS.md`: document `samdesk_contracts.layout`,
   `scripts/node_preview.py` and the new test.
 - Optional per node: a `layout.spec.md` next to `layout.png` listing each
   element's width token and row height.
@@ -165,14 +165,14 @@ code moves.
 
 ### Out of scope / notes
 
-- `MegaDesk-Contracts/megadesk_contracts/host.py` (a NiceGUI-backed widget
+- `SamDesk-Contracts/samdesk_contracts/host.py` (a NiceGUI-backed widget
   registry) is not imported anywhere, and its theme functions do nothing. The
   live canvas uses real Dear PyGui. Don't build on `host.py`; deleting it can
   be a separate cleanup.
 
 ## Acceptance criteria
 
-- [ ] `megadesk_contracts/layout.py` exists with the tokens, the shared theme,
+- [ ] `samdesk_contracts/layout.py` exists with the tokens, the shared theme,
       the builders, `fit_width` and `LayoutScope`, plus passing unit tests.
 - [ ] `scripts/node_preview.py <name>` writes cropped PNGs for each state and
       zoom inside the container.

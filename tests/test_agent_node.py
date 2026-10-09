@@ -13,8 +13,8 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.cables import pin_tag
-from megadesk_contracts.zoom import scaled_size
+from samdesk_contracts.cables import pin_tag
+from samdesk_contracts.zoom import scaled_size
 
 pytestmark = pytest.mark.canvas
 
@@ -118,7 +118,7 @@ def _write_graph(path: Path, members: list[dict]) -> Path:
         node_name = spec["node_name"]
         records[member_id] = {
             "member_id": member_id,
-            "type": "megadesk",
+            "type": "samdesk",
             "nickname": node_name,
             "node_name": node_name,
             "position": [float(spec.get("x", 0.0)), float(spec.get("y", 0.0))],
@@ -140,7 +140,7 @@ def _write_graph(path: Path, members: list[dict]) -> Path:
 
 
 def test_catalog_offers_agent_and_squad(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
     assert "agent" in specs

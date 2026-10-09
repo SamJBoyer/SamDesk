@@ -1,4 +1,4 @@
-# MegaDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
+# SamDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
 #
 # The image holds the shared runtime (Python 3.13 venv). Contracts, Canvas, and
 # Nodes come from the compose bind-mount of the worktree — discovery reads
@@ -7,7 +7,7 @@
 # MachineFactory's sandbox Dockerfile is a different image (agent isolation).
 #
 # Layer order is the build-time contract: apt and the Selkies venv come before
-# COPY requirements.txt. Editing that file reruns only the MegaDesk pip install.
+# COPY requirements.txt. Editing that file reruns only the SamDesk pip install.
 # Apt and pip cache mounts live outside the image, so an invalidated RUN reuses
 # downloaded debs and wheels instead of fetching them again.
 
@@ -48,9 +48,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     GALLIUM_DRIVER=llvmpipe \
     MESA_GL_VERSION_OVERRIDE=3.3 \
     REDIS_URL=redis://redis:6379/0 \
-    MEGADESK_SCREEN=1920x1080x24 \
-    MEGADESK_FILL_DISPLAY=1 \
-    MEGADESK_VIEWPORT_DECORATED=0 \
+    SAMDESK_SCREEN=1920x1080x24 \
+    SAMDESK_FILL_DISPLAY=1 \
+    SAMDESK_VIEWPORT_DECORATED=0 \
     XDG_RUNTIME_DIR=/tmp \
     PULSE_RUNTIME_PATH=/tmp/pulse \
     PULSE_SERVER=unix:/tmp/pulse/native \
@@ -84,8 +84,8 @@ RUN case "${TARGETARCH}" in \
 # dependency, so the image does not install a compiler toolchain.
 # Ubuntu's docker image does not enable universe, so skip add-apt-repository.
 # deadsnakes publishes CPython 3.13 for noble; Selkies stays on the distro 3.12.
-RUN --mount=type=cache,id=megadesk-apt,target=/var/cache/apt,sharing=locked \
-        --mount=type=cache,id=megadesk-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+RUN --mount=type=cache,id=samdesk-apt,target=/var/cache/apt,sharing=locked \
+        --mount=type=cache,id=samdesk-apt-lists,target=/var/lib/apt/lists,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache \
     && apt-get update \
@@ -167,23 +167,23 @@ RUN --mount=type=cache,id=selkies-pip,target=/root/.cache/pip \
     && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')" \
     && /opt/selkies-venv/bin/selkies --help >/dev/null
 
-COPY requirements.txt /tmp/megadesk-requirements.txt
-RUN --mount=type=cache,id=megadesk-pip,target=/root/.cache/pip \
-    python3.13 -m venv /opt/megadesk \
-    && /opt/megadesk/bin/pip install --upgrade pip \
-    && /opt/megadesk/bin/pip install -r /tmp/megadesk-requirements.txt
+COPY requirements.txt /tmp/samdesk-requirements.txt
+RUN --mount=type=cache,id=samdesk-pip,target=/root/.cache/pip \
+    python3.13 -m venv /opt/samdesk \
+    && /opt/samdesk/bin/pip install --upgrade pip \
+    && /opt/samdesk/bin/pip install -r /tmp/samdesk-requirements.txt
 
-ENV PATH="/opt/megadesk/bin:${PATH}" \
-    MEGADESK_WORKSPACE=/workspace \
-    MEGADESK_CANVAS_ROOT=/workspace/MegaDesk-Canvas \
-    MEGADESK_PYTHON=/opt/megadesk/bin/python
+ENV PATH="/opt/samdesk/bin:${PATH}" \
+    SAMDESK_WORKSPACE=/workspace \
+    SAMDESK_CANVAS_ROOT=/workspace/SamDesk-Canvas \
+    SAMDESK_PYTHON=/opt/samdesk/bin/python
 
 WORKDIR /workspace
 
-COPY docker/entrypoint.py /usr/local/bin/megadesk-entrypoint.py
+COPY docker/entrypoint.py /usr/local/bin/samdesk-entrypoint.py
 COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
 COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 
 EXPOSE 8080 15900
 
-ENTRYPOINT ["tini", "--", "/opt/megadesk/bin/python", "/usr/local/bin/megadesk-entrypoint.py"]
+ENTRYPOINT ["tini", "--", "/opt/samdesk/bin/python", "/usr/local/bin/samdesk-entrypoint.py"]

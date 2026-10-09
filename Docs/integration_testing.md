@@ -1,26 +1,26 @@
 # Integration testing
 
-MegaDesk's breakage is usually at a seam between two modules: a Redis field
+SamDesk's breakage is usually at a seam between two modules: a Redis field
 renamed on one side, a consumer group that never acks, a widget callback that
 stops firing. Unit tests on either side of that seam pass while the seam is
 broken. The suite in [`tests/`](../tests/) boots the real canvas, presses the
 real widgets, and asserts the real payloads.
 
 Related: [`Docs/node_protocol.md`](node_protocol.md),
-[`MegaDesk-Contracts/redis/README.md`](../MegaDesk-Contracts/redis/README.md).
+[`SamDesk-Contracts/redis/README.md`](../SamDesk-Contracts/redis/README.md).
 
 The harness lives in
-[`MegaDesk-Contracts/megadesk_contracts/testing/`](../MegaDesk-Contracts/megadesk_contracts/testing/).
+[`SamDesk-Contracts/samdesk_contracts/testing/`](../SamDesk-Contracts/samdesk_contracts/testing/).
 It imports nothing from any node — node-specific pieces (which wire helpers to
 build payloads with) are injected by `conftest`. GitHub REST is swapped on
-`megadesk_contracts.human_gate.github_request`.
+`samdesk_contracts.human_gate.github_request`.
 
 ---
 
 ## Running
 
 Canvas tests need a display (`DISPLAY`) and Redis, and must not share the live
-`megadesk-canvas` compose process (one DPG context per process).
+`samdesk-canvas` compose process (one DPG context per process).
 `pytest -m "not canvas"` needs no display.
 
 ```bash
@@ -59,7 +59,7 @@ code a click would — no OS-level input injection, no pixel matching.
 
 | Capability | API |
 |---|---|
-| Address any widget | `megadesk::{member_id}::{suffix}` via `hosted_node_tag()` |
+| Address any widget | `samdesk::{member_id}::{suffix}` via `hosted_node_tag()` |
 | Read / write widget state | `dpg.get_value` / `dpg.set_value` |
 | Fire the real handler | `dpg.get_item_callback(tag)` then call it |
 | Advance time | `dpg.render_dearpygui_frame()` in a controlled loop |
@@ -74,7 +74,7 @@ dpg.setup_dearpygui()
 dpg.show_viewport()
 ```
 
-`frame_pump` is a module-global shared by every FE. Under the MegaDesk Engine
+`frame_pump` is a module-global shared by every FE. Under the SamDesk Engine
 it is claimed at boot and ticked exactly once per `Engine.step()`; without an
 engine it arms relative to `get_frame_count() + 1`. Call `frame_pump.reset()`
 when destroying a DPG context (`Engine.shutdown()` does). Coverage:
@@ -83,7 +83,7 @@ when destroying a DPG context (`Engine.shutdown()` does). Coverage:
 `test_first_node_on_an_empty_board_still_updates` in
 [`tests/test_canvas_harness.py`](../tests/test_canvas_harness.py).
 
-Panels talk over local pub/sub (`megadesk_contracts.pubsub`), drained at the
+Panels talk over local pub/sub (`samdesk_contracts.pubsub`), drained at the
 start of each `step()`. A message published during frame N is handled in
 frame N+1, so a test pumps before it asserts on the status strip
 (`panels.status.STATUS_TAG`) or the Supervisor log. A node_editor selection
@@ -130,7 +130,7 @@ rows are `REMOTERUN`, not `CLOUDRUN`. See
 ## Harness
 
 ```text
-MegaDesk-Contracts/megadesk_contracts/testing/
+SamDesk-Contracts/samdesk_contracts/testing/
   __init__.py           # public surface
   harness.py            # CanvasHarness
   driver.py             # NodeDriver
@@ -171,7 +171,7 @@ explorer, `"catalog"`, `"status"`, and `"supervisor"` (when booted with
 ### `NodeDriver`
 
 ```python
-from megadesk_contracts.cables import pin_tag
+from samdesk_contracts.cables import pin_tag
 
 d = harness.drop("work_dispatcher")
 git = harness.drop("git")
@@ -190,7 +190,7 @@ with as many of `(sender, app_data, user_data)` as their signature accepts.
 
 ### Fixtures
 
-**`FakeGh`** — monkeypatches `github_request` on `megadesk_contracts.human_gate`
+**`FakeGh`** — monkeypatches `github_request` on `samdesk_contracts.human_gate`
 for the human gates and PRManager. It answers GitHub REST: repo GET, label
 list/create, `GET /issues?labels=…`, issue label add/remove, issue comments,
 pull-request body updates, and `GET /pulls`.

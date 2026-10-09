@@ -2,7 +2,7 @@
   "members": {
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
@@ -21,7 +21,7 @@
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "git",
       "node_name": "git",
       "position": [
@@ -39,7 +39,7 @@
     },
     "9e0b6bdc-457e-4932-9143-815b09d75108": {
       "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
@@ -58,7 +58,7 @@
     },
     "84ea5d87-ae14-4a27-9e97-49536a096c58": {
       "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "cloud_remote",
       "node_name": "cloud_remote",
       "position": [

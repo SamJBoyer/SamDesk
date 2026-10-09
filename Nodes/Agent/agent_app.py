@@ -13,13 +13,13 @@ import random
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
-from megadesk_contracts.cables import (
+from samdesk_contracts import layout
+from samdesk_contracts.cables import (
     add_wildcard_pin,
     current_graph,
     emit_wildcard,
 )
-from megadesk_contracts.chrome import (
+from samdesk_contracts.chrome import (
     MUTED,
     PAPER,
     STATUS_LIVE,
@@ -28,7 +28,7 @@ from megadesk_contracts.chrome import (
     mix_rgba,
     scale_rgb,
 )
-from megadesk_contracts.parameters import coerce_parameters
+from samdesk_contracts.parameters import coerce_parameters
 
 from agent_faces import (
     COLORS,

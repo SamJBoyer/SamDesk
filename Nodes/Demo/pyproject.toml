@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aether-demo"
 version = "0.1.0"
-description = "MegaDesk demo FEs ported from Aether: oscillator, chroma, stage"
+description = "SamDesk demo FEs ported from Aether: oscillator, chroma, stage"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
-    "megadesk-contracts",
+    "samdesk-contracts",
 ]
 
-[project.entry-points."MegaDesk.nodes"]
+[project.entry-points."SamDesk.nodes"]
 oscillator = "oscillator_node"
 chroma = "chroma_node"
 stage = "stage_node"

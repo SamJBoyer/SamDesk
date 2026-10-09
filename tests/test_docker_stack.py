@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 DOCKERFILE = (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
 ENTRYPOINT = (ROOT / "docker" / "entrypoint.py").read_text(encoding="utf-8")
-CANVAS_MAIN = (ROOT / "MegaDesk-Canvas" / "main.py").read_text(encoding="utf-8")
-ENGINE = (ROOT / "MegaDesk-Engine" / "megadesk_engine" / "engine.py").read_text(
+CANVAS_MAIN = (ROOT / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
+ENGINE = (ROOT / "SamDesk-Engine" / "samdesk_engine" / "engine.py").read_text(
     encoding="utf-8"
 )
 START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
@@ -23,8 +23,8 @@ INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding
 
 
 def test_compose_runs_canvas_and_redis() -> None:
-    assert "container_name: megadesk-redis" in COMPOSE
-    assert "container_name: megadesk-canvas" in COMPOSE
+    assert "container_name: samdesk-redis" in COMPOSE
+    assert "container_name: samdesk-canvas" in COMPOSE
     assert "REDIS_URL: redis://redis:6379/0" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
@@ -47,13 +47,13 @@ def test_requirements_change_does_not_rebuild_selkies() -> None:
     requirements = DOCKERFILE.index("\nCOPY requirements.txt")
     assert selkies_venv < requirements
     assert "build-essential" not in DOCKERFILE
-    assert "--mount=type=cache,id=megadesk-pip" in DOCKERFILE
+    assert "--mount=type=cache,id=samdesk-pip" in DOCKERFILE
     assert "rm -rf /src/.git" in DOCKERFILE
 
 
-def test_canvas_image_uses_megadesk_and_selkies() -> None:
+def test_canvas_image_uses_samdesk_and_selkies() -> None:
     assert "python3.13" in DOCKERFILE
-    assert "/opt/megadesk" in DOCKERFILE
+    assert "/opt/samdesk" in DOCKERFILE
     assert "requirements.txt" in DOCKERFILE
     assert "pip install -e" not in DOCKERFILE
     assert "/opt/conda" not in DOCKERFILE
@@ -93,8 +93,8 @@ def test_entrypoint_starts_display_then_canvas_then_selkies() -> None:
     assert "Xvfb" in ENTRYPOINT
     assert "selkies" in ENTRYPOINT
     assert "main.py" in ENTRYPOINT
-    assert "MEGADESK_FILL_DISPLAY" in ENTRYPOINT
-    assert "MEGADESK_VIEWPORT_DECORATED" in ENTRYPOINT
+    assert "SAMDESK_FILL_DISPLAY" in ENTRYPOINT
+    assert "SAMDESK_VIEWPORT_DECORATED" in ENTRYPOINT
     assert "wait_for_redis" in ENTRYPOINT
     assert "x11vnc" not in ENTRYPOINT
     assert "websockify" not in ENTRYPOINT
@@ -110,7 +110,7 @@ def test_selkies_webrtc_is_loopback_advertised() -> None:
 
 
 def test_undecorated_viewport_fills_xvfb() -> None:
-    """The MegaDesk Engine owns the viewport; main.py only composes panels."""
+    """The SamDesk Engine owns the viewport; main.py only composes panels."""
     assert '{"x_pos": 0, "y_pos": 0}' in ENGINE
     assert "fill_display" in ENGINE
     assert "maximize_viewport" not in ENGINE
@@ -144,7 +144,7 @@ def test_launch_opens_selkies_without_forcing_rebuild() -> None:
     assert "install_desktop_icon.py" in INSTALL_ICON
     assert "launch.py" in INSTALL_ICON
     assert "WScript.Shell" in INSTALL_ICON
-    assert "MegaDesk.lnk" in INSTALL_ICON
+    assert "SamDesk.lnk" in INSTALL_ICON
 
 
 def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
@@ -153,7 +153,7 @@ def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
         sys.path.insert(0, scripts)
     import install_desktop_icon  # noqa: E402
 
-    ico = tmp_path / "megadesk.ico"
+    ico = tmp_path / "samdesk.ico"
     install_desktop_icon.write_ico(ico, size=32)
     data = ico.read_bytes()
     reserved, kind, count = struct.unpack_from("<HHH", data)

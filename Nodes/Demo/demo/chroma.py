@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
-from megadesk_contracts.cables import current_graph
-from megadesk_contracts.chrome import COLOR, GATE, SIGNAL, as_rgb, clamp, shift_hue
+from samdesk_contracts import layout
+from samdesk_contracts.cables import current_graph
+from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, as_rgb, clamp, shift_hue
 
 from .base import DemoRuntime
 

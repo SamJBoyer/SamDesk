@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a Windows desktop shortcut that launches MegaDesk in the browser.
+"""Create a Windows desktop shortcut that launches SamDesk in the browser.
 
     python scripts/install_desktop_icon.py
 
@@ -17,8 +17,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAUNCH_PY = REPO_ROOT / "scripts" / "launch.py"
-ICON_PATH = REPO_ROOT / "scripts" / "megadesk.ico"
-SHORTCUT_NAME = "MegaDesk.lnk"
+ICON_PATH = REPO_ROOT / "scripts" / "samdesk.ico"
+SHORTCUT_NAME = "SamDesk.lnk"
 
 INK = (10, 12, 18, 255)
 SIGNAL = (64, 220, 255, 255)
@@ -178,20 +178,20 @@ def _create_windows_shortcut(desktop: Path, python_exe: Path) -> Path:
     lnk = desktop / SHORTCUT_NAME
     write_ico(ICON_PATH)
     env = os.environ.copy()
-    env["MEGADESK_LNK"] = str(lnk)
-    env["MEGADESK_PY"] = str(python_exe)
-    env["MEGADESK_LAUNCH"] = str(LAUNCH_PY)
-    env["MEGADESK_ROOT"] = str(REPO_ROOT)
-    env["MEGADESK_ICO"] = str(ICON_PATH)
+    env["SAMDESK_LNK"] = str(lnk)
+    env["SAMDESK_PY"] = str(python_exe)
+    env["SAMDESK_LAUNCH"] = str(LAUNCH_PY)
+    env["SAMDESK_ROOT"] = str(REPO_ROOT)
+    env["SAMDESK_ICO"] = str(ICON_PATH)
     script = r"""
 $ws = New-Object -ComObject WScript.Shell
-$sc = $ws.CreateShortcut($env:MEGADESK_LNK)
-$sc.TargetPath = $env:MEGADESK_PY
-$sc.Arguments = '"' + $env:MEGADESK_LAUNCH + '"'
-$sc.WorkingDirectory = $env:MEGADESK_ROOT
+$sc = $ws.CreateShortcut($env:SAMDESK_LNK)
+$sc.TargetPath = $env:SAMDESK_PY
+$sc.Arguments = '"' + $env:SAMDESK_LAUNCH + '"'
+$sc.WorkingDirectory = $env:SAMDESK_ROOT
 $sc.WindowStyle = 1
-$sc.Description = "Start MegaDesk and open the Selkies canvas"
-$sc.IconLocation = $env:MEGADESK_ICO
+$sc.Description = "Start SamDesk and open the Selkies canvas"
+$sc.IconLocation = $env:SAMDESK_ICO
 $sc.Save()
 """
     result = subprocess.run(

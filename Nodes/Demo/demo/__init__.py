@@ -1,1 +1,1 @@
-"""Aether demo nodes hosted on MegaDesk."""
+"""Aether demo nodes hosted on SamDesk."""

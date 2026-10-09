@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cloud-factory"
 version = "0.1.0"
-description = "MegaDesk Factory node: run agents on Cursor-hosted VMs (BE) + run monitor (FE)"
+description = "SamDesk Factory node: run agents on Cursor-hosted VMs (BE) + run monitor (FE)"
 requires-python = ">=3.10"
 dependencies = [
     "cursor-sdk>=0.1.0",
     "redis>=5.0.0",
-    "megadesk-contracts",
+    "samdesk-contracts",
 ]
 
 [project.optional-dependencies]
@@ -20,7 +20,7 @@ canvas = [
     "dearpygui>=1.11.1",
 ]
 
-[project.entry-points."MegaDesk.nodes"]
+[project.entry-points."SamDesk.nodes"]
 cloud_factory = "cloud_factory_node"
 
 [tool.setuptools]

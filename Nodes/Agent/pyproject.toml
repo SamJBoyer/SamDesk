@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-node"
 version = "0.1.0"
-description = "MegaDesk Agent: a persistent teammate on the board, and a squad of them"
+description = "SamDesk Agent: a persistent teammate on the board, and a squad of them"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
-    "megadesk-contracts",
+    "samdesk-contracts",
 ]
 
-[project.entry-points."MegaDesk.nodes"]
+[project.entry-points."SamDesk.nodes"]
 agent = "agent_node"
 squad = "squad_node"
 

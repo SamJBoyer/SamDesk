@@ -1,4 +1,4 @@
-"""MegaDesk Engine: dock layout, slot rules, and the frame it owns.
+"""SamDesk Engine: dock layout, slot rules, and the frame it owns.
 
 The unit tests need no display. The ``canvas`` tests boot a real engine with
 probe panels in every slot and drive it with ``step()``.
@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts import frame_pump, pubsub
-from megadesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
-from megadesk_contracts.testing import invoke_callback
-from megadesk_engine import VIEW_MENU, Engine
-from megadesk_engine.display import editor_host_height
-from megadesk_engine.dock import (
+from samdesk_contracts import frame_pump, pubsub
+from samdesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
+from samdesk_contracts.testing import invoke_callback
+from samdesk_engine import VIEW_MENU, Engine
+from samdesk_engine.display import editor_host_height
+from samdesk_engine.dock import (
     COLLAPSED_PANEL_WIDTH,
     ENGINE_MENU_BAR,
     MIN_CENTER_WIDTH,
@@ -21,8 +21,8 @@ from megadesk_engine.dock import (
     WINDOW_PAD,
     dock_layout,
 )
-from megadesk_engine.engine import MAX_FRAME_DT
-from megadesk_engine.fps import FPS_TAG, fps_report_path
+from samdesk_engine.engine import MAX_FRAME_DT
+from samdesk_engine.fps import FPS_TAG, fps_report_path
 
 
 class Probe(Panel):
@@ -194,7 +194,7 @@ def test_a_failing_pump_callback_is_logged_once(caplog) -> None:
 
     frame_pump.register(broken)
     frame_pump.register(lambda: healthy.append(1))
-    with caplog.at_level("ERROR", logger="megadesk.canvas"):
+    with caplog.at_level("ERROR", logger="samdesk.canvas"):
         for _ in range(3):
             frame_pump.tick()
     assert healthy == [1, 1, 1]
@@ -308,7 +308,7 @@ def test_a_side_panel_collapses_to_a_rail_and_the_view_menu_lists_it() -> None:
 @pytest.mark.canvas
 def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog) -> None:
     clock = {"t": 1000.0}
-    monkeypatch.setattr("megadesk_engine.engine.time.perf_counter", lambda: clock["t"])
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", lambda: clock["t"])
     top = Probe("top", TOP)
     engine = _engine([top, Probe("center", CENTER)])
     engine.boot()
@@ -316,7 +316,7 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
         assert dpg.get_item_parent(FPS_TAG) == top.tag
         assert dpg.get_value(FPS_TAG) == "0 fps"
         assert engine.fps == 0
-        with caplog.at_level("INFO", logger="megadesk.engine"):
+        with caplog.at_level("INFO", logger="samdesk.engine"):
             for _ in range(60):
                 clock["t"] += 1 / 60
                 assert engine.step()

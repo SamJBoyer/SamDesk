@@ -1,4 +1,4 @@
-"""Shared pin helpers for Aether demo nodes hosted on MegaDesk."""
+"""Shared pin helpers for Aether demo nodes hosted on SamDesk."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import Callable
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts.cables import current_graph, pin_meta, pin_shape, pin_tag
+from samdesk_contracts.cables import current_graph, pin_meta, pin_shape, pin_tag
 
 
 class DemoRuntime:

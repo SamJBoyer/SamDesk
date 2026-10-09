@@ -5,14 +5,14 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
-from megadesk_contracts.cables import (
+from samdesk_contracts import layout
+from samdesk_contracts.cables import (
     add_wildcard_pin,
     current_graph,
     emit_wildcard,
 )
-from megadesk_contracts.chrome import BUTTON, GATE, MUTED
-from megadesk_contracts.parameters import coerce_parameters
+from samdesk_contracts.chrome import BUTTON, GATE, MUTED
+from samdesk_contracts.parameters import coerce_parameters
 
 PARAM_TIMER_SEC = "TIMER_SEC"
 PARAM_TIMER_ON = "TIMER_ON"

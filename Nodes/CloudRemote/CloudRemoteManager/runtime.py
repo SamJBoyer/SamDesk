@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from CloudFactoryManager.runtime import CursorCloudFactory
-from megadesk_contracts import AgentStartupError, RunHandle
+from samdesk_contracts import AgentStartupError, RunHandle
 
 
 class CursorRemoteFactory(CursorCloudFactory):

@@ -6,9 +6,9 @@ Previously: harness shutdown emptied tracked graph files via `delete_node` →
 
 ## Fix that landed
 
-- `MEGADESK_GRAPHS_ROOT` — `graphs_dir()` / pointer / listing / boot helpers
+- `SAMDESK_GRAPHS_ROOT` — `graphs_dir()` / pointer / listing / boot helpers
   honor it at call time. The `harness` fixture sets it to a tmp `Graphs/`
-  (same idea as `MEGADESK_LOGS_ROOT`). Unset → existing `GRAPHS_DIR`
+  (same idea as `SAMDESK_LOGS_ROOT`). Unset → existing `GRAPHS_DIR`
   monkeypatches still work.
 - `CanvasHarness.clear_board` / shutdown use `GraphModel.close_all()` (FE
   teardown, no save) so an emptied members map is not persisted.

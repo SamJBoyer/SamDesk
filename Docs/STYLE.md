@@ -4,7 +4,7 @@ How to make something feel like this canvas: a night studio instrument, not a da
 
 The graph is the product. Chrome is quiet. Color is typed. Motion is the signal itself.
 
-Source of truth for tokens: colors and node costumes in `MegaDesk-Contracts/megadesk_contracts/chrome.py`, node sizes and spacing in `MegaDesk-Contracts/megadesk_contracts/layout.py`, and the canvas theme in `MegaDesk-Canvas/engine/theme.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
+Source of truth for tokens: colors and node costumes in `SamDesk-Contracts/samdesk_contracts/chrome.py`, node sizes and spacing in `SamDesk-Contracts/samdesk_contracts/layout.py`, and the canvas theme in `SamDesk-Canvas/engine/theme.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
 
 ---
 
@@ -91,7 +91,7 @@ Selected cable: `#FFFFFF`. That is the one time a cable leaves its type color.
 
 ### Status
 
-Success, failure, pending, and warning share one palette. It lives in `megadesk_contracts.chrome` as `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_PENDING`, and `STATUS_WARNING`. `STATUS_OK`, `STATUS_FAIL`, `STATUS_LIVE`, and `STATUS_WARN` are those same four colors. Import them. Do not restate the RGB values in a node or panel.
+Success, failure, pending, and warning share one palette. It lives in `samdesk_contracts.chrome` as `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_PENDING`, and `STATUS_WARNING`. `STATUS_OK`, `STATUS_FAIL`, `STATUS_LIVE`, and `STATUS_WARN` are those same four colors. Import them. Do not restate the RGB values in a node or panel.
 
 | Meaning | Color | Token | RGB | Hex | Also |
 |---|---|---|---|---|---|
@@ -325,7 +325,7 @@ Unconnected color inputs fall back to a dead slate `(90, 100, 120)` — obviousl
 
 ## Building a node UI
 
-Build every node front-end with `megadesk_contracts.layout`. The golden node is `Nodes/Git/git_app.py`; copy it, not an older node.
+Build every node front-end with `samdesk_contracts.layout`. The golden node is `Nodes/Git/git_app.py`; copy it, not an older node.
 
 - Widths come from the tokens (`W_XS` … `W_XL`). The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens.
 - Never use `width=-1`, and never compute a width from the panel or node width.

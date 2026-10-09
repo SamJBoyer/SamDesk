@@ -52,7 +52,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
             {
                 "members": {
                     "m1": {
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "work_dispatcher",
                         "position": [1, 2],
                         "parameters": {"GIT_URL": "https://github.com/acme/widgets"},
@@ -94,7 +94,7 @@ def test_graph_choice_label_follows_the_fenced_home(
     inside.write_text("{}", encoding="utf-8")
     outside = tmp_path / "elsewhere.json"
     outside.write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(home))
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(home))
 
     assert gm.graphs_dir() != gm.GRAPHS_DIR
     assert graph_choice_label(inside) == "studio"
@@ -103,15 +103,15 @@ def test_graph_choice_label_follows_the_fenced_home(
     assert graph_choice_label(home / "later.json") == "later"
 
 
-def test_megadesk_graphs_root_overrides_module_constant(
+def test_samdesk_graphs_root_overrides_module_constant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``MEGADESK_GRAPHS_ROOT`` wins at call time over the ``GRAPHS_DIR`` constant."""
+    """``SAMDESK_GRAPHS_ROOT`` wins at call time over the ``GRAPHS_DIR`` constant."""
     import engine.graph_model as gm
 
     isolated = tmp_path / "isolated"
     isolated.mkdir()
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(isolated))
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(isolated))
     # Leave GRAPHS_DIR at the repo path; the env must still win.
     graph = isolated / "core.json"
     graph.write_text(json.dumps({"members": {}}), encoding="utf-8")
@@ -161,11 +161,11 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
             {
                 "members": {
                     "git-1": {
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "git",
                     },
                     "td-1": {
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "work_dispatcher",
                     },
                 },
@@ -204,7 +204,7 @@ def test_read_graph_document_rejects_a_bad_connection(tmp_path: Path) -> None:
         json.dumps(
             {
                 "members": {
-                    "m1": {"type": "megadesk", "node_name": "git"},
+                    "m1": {"type": "samdesk", "node_name": "git"},
                 },
                 "connections": [{"src": "git-1", "dst": "td-1", "kind": "git"}],
             }

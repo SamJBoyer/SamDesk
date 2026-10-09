@@ -2,7 +2,7 @@
   "members": {
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
       "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
@@ -20,7 +20,7 @@
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "git",
       "node_name": "git",
       "position": [
@@ -28,7 +28,7 @@
         -431.35475099999945
       ],
       "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/MegaDesk.git"
+        "GIT_URL": "https://github.com/SamJBoyer/SamDesk.git"
       },
       "data": {
         "width": 280.0,
@@ -38,7 +38,7 @@
     },
     "41053e5e-dec1-423b-a345-7a3659607ada": {
       "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
@@ -57,7 +57,7 @@
     },
     "74050296-0b46-45b3-8717-dea0107ff55f": {
       "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "auto_integrate",
       "node_name": "auto_integrate",
       "position": [
@@ -75,7 +75,7 @@
     },
     "e0f25675-a99a-4bbb-837d-8f16b9b5523d": {
       "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
@@ -94,7 +94,7 @@
     },
     "3698e899-ebc1-48da-b646-4a4b67056a1d": {
       "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "git_issue_builder",
       "node_name": "git_issue_builder",
       "position": [
@@ -112,7 +112,7 @@
     },
     "aa3f65d6-9920-4c43-a1d7-056f5d348dd8": {
       "member_id": "aa3f65d6-9920-4c43-a1d7-056f5d348dd8",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
@@ -128,7 +128,7 @@
     },
     "bb1320b1-5d24-4fee-98db-4ca5a2636e6a": {
       "member_id": "bb1320b1-5d24-4fee-98db-4ca5a2636e6a",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
@@ -144,7 +144,7 @@
     },
     "439085f5-9701-4323-b1de-f7bf68a9743a": {
       "member_id": "439085f5-9701-4323-b1de-f7bf68a9743a",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "cloud_remote",
       "node_name": "cloud_remote",
       "position": [

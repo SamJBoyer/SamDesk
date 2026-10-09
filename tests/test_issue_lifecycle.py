@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import pytest
 from conftest import TEST_SINK_ID
-from megadesk_contracts.testing import FakeGh
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire import work as work_wire
+from samdesk_contracts.testing import FakeGh
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import work as work_wire
 
 pytestmark = pytest.mark.redis
 
@@ -211,7 +211,7 @@ def test_sweep_leaves_in_progress_work_it_did_not_dispatch(
     cloud_factory, redis_client
 ) -> None:
     """A CloudRemote run or another sink's order is live, just not visible here."""
-    from megadesk_contracts.wire import remote as remote_wire
+    from samdesk_contracts.wire import remote as remote_wire
 
     gh = FakeGh()
     gh.add_issue(9, "remote", labels=("in-progress",))

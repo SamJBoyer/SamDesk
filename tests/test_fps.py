@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from megadesk_engine.fps import FpsMonitor, fps_report_path, target_hz
+from samdesk_engine.fps import FpsMonitor, fps_report_path, target_hz
 
 
 def _messages(path: Path) -> list[str]:
@@ -123,7 +123,7 @@ def test_the_report_stays_out_of_the_log(caplog, tmp_path: Path) -> None:
 
 
 def test_the_default_report_is_metrics_perf(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "metrics"))
+    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "metrics"))
     mon = FpsMonitor()
     mon.sample(1.0)
     path = fps_report_path()

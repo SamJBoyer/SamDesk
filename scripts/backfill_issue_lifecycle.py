@@ -20,9 +20,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "MegaDesk-Contracts"))
+sys.path.insert(0, str(ROOT / "SamDesk-Contracts"))
 
-from megadesk_contracts.human_gate import (  # noqa: E402
+from samdesk_contracts.human_gate import (  # noqa: E402
     LABEL_IN_PROGRESS,
     check_repo,
     list_labeled_issues,
@@ -32,7 +32,7 @@ from megadesk_contracts.human_gate import (  # noqa: E402
 
 # The open in-progress tickets whose pull requests already merged.
 CLOSE_COMPLETED = (155, 148, 150, 144)
-DEFAULT_REPO = "SamJBoyer/MegaDesk"
+DEFAULT_REPO = "SamJBoyer/SamDesk"
 
 
 def apply(

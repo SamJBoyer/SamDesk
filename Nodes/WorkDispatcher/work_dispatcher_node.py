@@ -1,11 +1,11 @@
-"""MegaDesk.nodes entry point for WorkDispatcher (FE-only)."""
+"""SamDesk.nodes entry point for WorkDispatcher (FE-only)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
 

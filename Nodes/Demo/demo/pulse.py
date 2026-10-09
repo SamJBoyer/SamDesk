@@ -7,9 +7,9 @@ import random
 from collections import deque
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import layout
-from megadesk_contracts.cables import current_graph
-from megadesk_contracts.chrome import CHROME, GATE, HAIRLINE, MUTED, SIGNAL
+from samdesk_contracts import layout
+from samdesk_contracts.cables import current_graph
+from samdesk_contracts.chrome import CHROME, GATE, HAIRLINE, MUTED, SIGNAL
 
 from .base import DemoRuntime
 

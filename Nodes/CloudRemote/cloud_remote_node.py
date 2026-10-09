@@ -1,4 +1,4 @@
-"""MegaDesk.nodes entry point for CloudRemote (FE + BE).
+"""SamDesk.nodes entry point for CloudRemote (FE + BE).
 
 FE: machine dropdown, queued orders, running agents.
 BE: CloudRemoteManager, which launches Cursor cloud agents onto that machine.
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from cloud_remote_frontend.app import (
     DEFAULT_HEIGHT,

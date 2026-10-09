@@ -2,7 +2,7 @@
   "members": {
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
@@ -21,7 +21,7 @@
     },
     "c4e5aa14-af24-4b6a-a436-d1e08524929b": {
       "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pr_manager",
       "node_name": "pr_manager",
       "position": [
@@ -39,7 +39,7 @@
     },
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
       "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
@@ -55,7 +55,7 @@
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "git",
       "node_name": "git",
       "position": [

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 from conftest import signal_poll
-from megadesk_contracts.cables import pin_tag
-from megadesk_contracts.chrome import STATUS_FAIL, STATUS_OK
+from samdesk_contracts.cables import pin_tag
+from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
 
 pytestmark = pytest.mark.canvas
 
@@ -19,7 +19,7 @@ def _link_git(harness, source, sink) -> None:
 
 
 def test_catalog_offers_git(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
     assert "git" in specs
@@ -87,8 +87,8 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
 def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     """A node built after the wheel zoom still uses layout scale, not 1x."""
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.layout import LAMP, LAMP_RADIUS, fit_width
-    from megadesk_contracts.zoom import scaled_size
+    from samdesk_contracts.layout import LAMP, LAMP_RADIUS, fit_width
+    from samdesk_contracts.zoom import scaled_size
 
     harness.board.zoom_by(1, origin=(800.0, 600.0))
     zoom = harness.board.zoom

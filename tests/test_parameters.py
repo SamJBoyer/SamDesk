@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from megadesk_contracts.parameters import (
+from samdesk_contracts.parameters import (
     ENV_PARAMETERS,
     coerce_parameters,
     load_parameter_names,

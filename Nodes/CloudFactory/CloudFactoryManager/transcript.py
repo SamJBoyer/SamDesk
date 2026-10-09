@@ -10,7 +10,7 @@ tool results are full logs and are not written. Token totals stay on the
 line; they are not stored on the node or on ``CLOUDRUN``. The same lines,
 without the suffix, go to the trace's ``AGENTLOG`` stream.
 
-The full record goes to the run's trace (``megadesk_contracts.trace``)
+The full record goes to the run's trace (``samdesk_contracts.trace``)
 instead: every message and step, with tool ``args`` / ``result``. Stream
 ``assistant`` and ``thinking`` messages arrive in fragments; consecutive
 fragments of one kind are joined and written as one block when anything
@@ -37,7 +37,7 @@ import asyncio
 import logging
 from typing import Any, Optional
 
-from megadesk_contracts.trace import TraceFile, to_plain
+from samdesk_contracts.trace import TraceFile, to_plain
 
 log = logging.getLogger("cloud_factory.runtime")
 

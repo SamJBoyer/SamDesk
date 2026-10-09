@@ -15,9 +15,9 @@ def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
         [
             "git",
             "-c",
-            "user.name=MegaDesk Test",
+            "user.name=SamDesk Test",
             "-c",
-            "user.email=test@megadesk.invalid",
+            "user.email=test@samdesk.invalid",
             "-c",
             "commit.gpgsign=false",
             *args,
@@ -156,7 +156,7 @@ def test_open_in_editor_reports_a_missing_cli(monkeypatch, tmp_path: Path) -> No
 
 
 def test_close_pr_closes_the_github_pr(monkeypatch) -> None:
-    from megadesk_contracts.testing import FakeGh
+    from samdesk_contracts.testing import FakeGh
     import pr_manager_app
 
     gh = FakeGh()
@@ -214,7 +214,7 @@ def test_refresh_runs_only_after_poll_input(monkeypatch) -> None:
 
 
 def test_close_pr_reports_a_missing_pr(monkeypatch) -> None:
-    from megadesk_contracts.testing import FakeGh
+    from samdesk_contracts.testing import FakeGh
     import pr_manager_app
 
     monkeypatch.setattr(pr_manager_app, "run_gh", FakeGh())

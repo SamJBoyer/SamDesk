@@ -1,4 +1,4 @@
-"""Start a virtual X display, stream it with Selkies WebRTC, then MegaDesk-Canvas."""
+"""Start a virtual X display, stream it with Selkies WebRTC, then SamDesk-Canvas."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-WORKSPACE = Path(os.environ.get("MEGADESK_WORKSPACE", "/workspace"))
-CANVAS = Path(os.environ.get("MEGADESK_CANVAS_ROOT", str(WORKSPACE / "MegaDesk-Canvas")))
-PYTHON = os.environ.get("MEGADESK_PYTHON", "/opt/megadesk/bin/python")
+WORKSPACE = Path(os.environ.get("SAMDESK_WORKSPACE", "/workspace"))
+CANVAS = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(WORKSPACE / "SamDesk-Canvas")))
+PYTHON = os.environ.get("SAMDESK_PYTHON", "/opt/samdesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
 
 
@@ -84,7 +84,7 @@ def wait_port(host: str, port: int, timeout: float = 8.0) -> None:
 
 
 def screen_size() -> str:
-    spec = (os.environ.get("MEGADESK_SCREEN") or "").strip()
+    spec = (os.environ.get("SAMDESK_SCREEN") or "").strip()
     if spec:
         return spec
     width = os.environ.get("SCREEN_WIDTH", "1920")
@@ -246,40 +246,40 @@ def start_selkies() -> subprocess.Popen:
 def canvas_pythonpath(workspace: Path | None = None) -> str:
     """Import path for Contracts, Canvas, and every node manifest in the worktree."""
     root = workspace or WORKSPACE
-    canvas = Path(os.environ.get("MEGADESK_CANVAS_ROOT", str(root / "MegaDesk-Canvas")))
-    os.environ["MEGADESK_CANVAS_ROOT"] = str(canvas)
-    contracts = root / "MegaDesk-Contracts"
+    canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "SamDesk-Canvas")))
+    os.environ["SAMDESK_CANVAS_ROOT"] = str(canvas)
+    contracts = root / "SamDesk-Contracts"
     if str(contracts) not in sys.path:
         sys.path.insert(0, str(contracts))
-    from megadesk_contracts.discovery import apply_import_path
+    from samdesk_contracts.discovery import apply_import_path
 
     return apply_import_path()
 
 
 def start_canvas() -> subprocess.Popen:
-    workspace = Path(os.environ.get("MEGADESK_WORKSPACE", str(WORKSPACE)))
+    workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
     pythonpath = canvas_pythonpath(workspace)
     env = os.environ.copy()
     env["PYTHONPATH"] = pythonpath
     env["DISPLAY"] = current_display()
     env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     env.setdefault("GLFW_PLATFORM", "X11")
-    env.setdefault("MEGADESK_FILL_DISPLAY", "1")
-    env.setdefault("MEGADESK_VIEWPORT_DECORATED", "0")
+    env.setdefault("SAMDESK_FILL_DISPLAY", "1")
+    env.setdefault("SAMDESK_VIEWPORT_DECORATED", "0")
     size = screen_size()
     try:
         width, height = size.lower().split("x")[0], size.lower().split("x")[1]
-        env.setdefault("MEGADESK_VIEWPORT_WIDTH", width)
-        env.setdefault("MEGADESK_VIEWPORT_HEIGHT", height)
+        env.setdefault("SAMDESK_VIEWPORT_WIDTH", width)
+        env.setdefault("SAMDESK_VIEWPORT_HEIGHT", height)
     except (IndexError, ValueError):
         pass
-    python = env.get("MEGADESK_PYTHON", PYTHON)
-    canvas = Path(env.get("MEGADESK_CANVAS_ROOT", str(CANVAS)))
+    python = env.get("SAMDESK_PYTHON", PYTHON)
+    canvas = Path(env.get("SAMDESK_CANVAS_ROOT", str(CANVAS)))
     main = canvas / "main.py"
     if not main.is_file():
         raise RuntimeError(f"canvas main.py not found at {main}")
     if not Path(python).is_file():
-        raise RuntimeError(f"MEGADESK python not found at {python}")
+        raise RuntimeError(f"SAMDESK python not found at {python}")
     return subprocess.Popen([python, str(main)], env=env, cwd=str(canvas))
 
 
@@ -289,7 +289,7 @@ def main() -> int:
     os.environ.setdefault("GLFW_PLATFORM", "X11")
     os.environ.setdefault("GALLIUM_DRIVER", "llvmpipe")
     os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "3.3")
-    workspace = Path(os.environ.get("MEGADESK_WORKSPACE", str(WORKSPACE)))
+    workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
     (workspace / "Graphs").mkdir(parents=True, exist_ok=True)
     (workspace / "metrics").mkdir(parents=True, exist_ok=True)
     os.chdir(workspace)
@@ -302,7 +302,7 @@ def main() -> int:
     deadline = time.time() + 5
     while time.time() < deadline:
         if canvas.poll() is not None:
-            raise RuntimeError(f"MegaDesk exited before Selkies started (code {canvas.returncode})")
+            raise RuntimeError(f"SamDesk exited before Selkies started (code {canvas.returncode})")
         time.sleep(0.05)
     start_selkies()
     return canvas.wait()

@@ -1,9 +1,9 @@
-"""REDIS_URL names the database MegaDesk occupies."""
+"""REDIS_URL names the database SamDesk occupies."""
 
 import logging
 
 import pytest
-from megadesk_contracts import (
+from samdesk_contracts import (
     DEFAULT_REDIS_URL,
     dev_flush_mode_enabled,
     flush_live_redis,
@@ -19,30 +19,30 @@ def test_default_redis_url_uses_ipv4_loopback() -> None:
 
 
 def test_warns_on_localhost_redis_on_windows(monkeypatch, caplog) -> None:
-    import megadesk_contracts.supervisor_client as sc
+    import samdesk_contracts.supervisor_client as sc
 
     monkeypatch.setattr(sc, "_localhost_redis_warned", False)
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(sc.sys, "platform", "win32")
 
-    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+    with caplog.at_level(logging.WARNING, logger="samdesk.redis"):
         assert resolve_redis_url() == "redis://localhost:6379/0"
     assert "127.0.0.1" in caplog.text
 
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+    with caplog.at_level(logging.WARNING, logger="samdesk.redis"):
         resolve_redis_url()
     assert "127.0.0.1" not in caplog.text
 
 
 def test_no_localhost_warning_off_windows(monkeypatch, caplog) -> None:
-    import megadesk_contracts.supervisor_client as sc
+    import samdesk_contracts.supervisor_client as sc
 
     monkeypatch.setattr(sc, "_localhost_redis_warned", False)
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(sc.sys, "platform", "linux")
 
-    with caplog.at_level(logging.WARNING, logger="megadesk.redis"):
+    with caplog.at_level(logging.WARNING, logger="samdesk.redis"):
         resolve_redis_url()
     assert "127.0.0.1" not in caplog.text
 
@@ -53,26 +53,26 @@ def test_url_helpers_round_trip() -> None:
 
 
 def test_redis_url_with_auth_preserves_host_and_db() -> None:
-    from megadesk_contracts import redis_url_with_auth
+    from samdesk_contracts import redis_url_with_auth
 
     url = redis_url_with_auth(
-        "redis://host.docker.internal:6379/0", "megadesk", "s3cret"
+        "redis://host.docker.internal:6379/0", "samdesk", "s3cret"
     )
-    assert url == "redis://megadesk:s3cret@host.docker.internal:6379/0"
+    assert url == "redis://samdesk:s3cret@host.docker.internal:6379/0"
 
 
 def test_factory_url_prefers_the_dedicated_env(monkeypatch) -> None:
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setenv(
-        "MEGADESK_FACTORY_REDIS_URL", "redis://host.docker.internal:6379/0"
+        "SAMDESK_FACTORY_REDIS_URL", "redis://host.docker.internal:6379/0"
     )
     assert resolve_factory_redis_url() == "redis://host.docker.internal:6379/0"
-    monkeypatch.delenv("MEGADESK_FACTORY_REDIS_URL")
+    monkeypatch.delenv("SAMDESK_FACTORY_REDIS_URL")
     assert resolve_factory_redis_url().endswith("/0")
 
 
 def test_supervisor_on_wire_key_names() -> None:
-    from megadesk_contracts.supervisor_client import (
+    from samdesk_contracts.supervisor_client import (
         KILLREQUEST_STREAM,
         LAUNCHREQUEST_STREAM,
         SUPERVISOR_ALIVE_KEY,
@@ -86,7 +86,7 @@ def test_supervisor_on_wire_key_names() -> None:
 
 
 def test_redis_connect_uses_the_url_db() -> None:
-    from megadesk_contracts import redis_connect
+    from samdesk_contracts import redis_connect
 
     client = redis_connect("redis://localhost:6379/3")
     assert client.connection_pool.connection_kwargs.get("db") == 3
@@ -138,10 +138,10 @@ def test_flush_live_redis_flushes_once(monkeypatch) -> None:
         raise AssertionError("test must not open a real Redis client")
 
     monkeypatch.setattr(
-        "megadesk_contracts.supervisor_client.redis_connect", _fake_connect
+        "samdesk_contracts.supervisor_client.redis_connect", _fake_connect
     )
     monkeypatch.setattr(
-        "megadesk_contracts.supervisor_client.redis.Redis.from_url",
+        "samdesk_contracts.supervisor_client.redis.Redis.from_url",
         _forbid_real_redis,
     )
     flush_live_redis("redis://localhost:6379/0")

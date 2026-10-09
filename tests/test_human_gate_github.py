@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from io import BytesIO
 
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.human_gate import (
     GITHUB_API_URL,
     LABEL_AGENT_READY,
     LABEL_IN_PROGRESS,
@@ -20,7 +20,7 @@ from megadesk_contracts.human_gate import (
     list_repo_labels,
     relabel_issue,
 )
-from megadesk_contracts.testing import FakeGh
+from samdesk_contracts.testing import FakeGh
 
 
 class _HttpResponse:
@@ -287,7 +287,7 @@ _SIGNED = (
 
 
 def test_resolve_issue_pictures_inlines_private_attachment() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     html = (
         '<p><img src="https://private-user-images.githubusercontent.com/1/'
@@ -323,7 +323,7 @@ def test_resolve_issue_pictures_inlines_private_attachment() -> None:
 
 
 def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     html = f'<img src="{_ATTACHMENT}">'
 
@@ -346,7 +346,7 @@ def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
 
 
 def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     def api(method, path, **kwargs):
         return False, None, "HTTP 404: Not Found"
@@ -366,14 +366,14 @@ def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
 
 def test_download_image_refuses_the_web_attachment_url() -> None:
     import pytest
-    from megadesk_contracts.human_gate import download_image
+    from samdesk_contracts.human_gate import download_image
 
     with pytest.raises(ValueError, match="refusing"):
         download_image(_ATTACHMENT)
 
 
 def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
-    from megadesk_contracts.human_gate import download_image
+    from samdesk_contracts.human_gate import download_image
 
     monkeypatch.setenv("GH_TOKEN", "s3cret")
     captured: dict[str, str] = {}
@@ -405,7 +405,7 @@ def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
 
 
 def test_closing_keywords_match_case_and_ignore_urls() -> None:
-    from megadesk_contracts.human_gate import closing_issue_numbers
+    from samdesk_contracts.human_gate import closing_issue_numbers
 
     body = "\n".join(
         [
@@ -424,7 +424,7 @@ def test_closing_keywords_match_case_and_ignore_urls() -> None:
 
 
 def test_a_failed_status_comments_once_without_ids() -> None:
-    from megadesk_contracts.human_gate import LABEL_AGENT_FAILED, issue_status
+    from samdesk_contracts.human_gate import LABEL_AGENT_FAILED, issue_status
 
     gh = FakeGh()
     gh.add_issue(41, "ticket")
@@ -447,7 +447,7 @@ def test_a_failed_status_comments_once_without_ids() -> None:
 
 
 def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
-    from megadesk_contracts.human_gate import (
+    from samdesk_contracts.human_gate import (
         LABEL_AGENT_FAILED,
         LABEL_AGENT_READY,
         apply_pull_lifecycle,
@@ -479,7 +479,7 @@ def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
 
 
 def test_link_pr_appends_closes_once() -> None:
-    from megadesk_contracts.human_gate import link_pr_to_issue
+    from samdesk_contracts.human_gate import link_pr_to_issue
 
     gh = FakeGh()
     gh.add_pull_request(3, body="Did the work.")
@@ -493,7 +493,7 @@ def test_link_pr_appends_closes_once() -> None:
 
 
 def test_reconcile_closes_named_issues_and_fails_other_in_progress() -> None:
-    from megadesk_contracts.human_gate import (
+    from samdesk_contracts.human_gate import (
         LABEL_AGENT_FAILED,
         LABEL_AGENT_READY,
         reconcile_stuck_issues,

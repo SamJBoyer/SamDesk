@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(
-    "megadesk_docker_entrypoint", ROOT / "docker" / "entrypoint.py"
+    "samdesk_docker_entrypoint", ROOT / "docker" / "entrypoint.py"
 )
 entrypoint = importlib.util.module_from_spec(_SPEC)
 assert _SPEC.loader is not None

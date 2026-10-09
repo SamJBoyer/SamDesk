@@ -1,6 +1,6 @@
 # Git layout spec
 
-Tokens from `megadesk_contracts.layout`. One body row plus the GIT pin row.
+Tokens from `samdesk_contracts.layout`. One body row plus the GIT pin row.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|

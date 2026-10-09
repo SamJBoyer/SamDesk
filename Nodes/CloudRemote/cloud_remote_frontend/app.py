@@ -10,10 +10,10 @@ from cloud_factory_frontend.app import (
     DEFAULT_WIDTH,
     CloudFactoryFE,
 )
-from megadesk_contracts import layout
-from megadesk_contracts.cables import member_id_from_node
-from megadesk_contracts.wire import remote as remote_wire
-from megadesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
+from samdesk_contracts import layout
+from samdesk_contracts.cables import member_id_from_node
+from samdesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
 # Factory columns, plus the machine row and the gap above them.
@@ -252,7 +252,7 @@ def build_ui(
     height: int = DEFAULT_HEIGHT,
     parameters: Optional[dict[str, str]] = None,
 ) -> None:
-    """Module-level builder for FeSpec / MegaDesk canvas hosting."""
+    """Module-level builder for FeSpec / SamDesk canvas hosting."""
     machine = ""
     if parameters:
         machine = str(parameters.get("MACHINE") or "")
@@ -263,7 +263,7 @@ def build_ui(
 
 def main() -> None:
     raise SystemExit(
-        "CloudRemote FE is canvas-only. Drop it from the MegaDesk Catalog."
+        "CloudRemote FE is canvas-only. Drop it from the SamDesk Catalog."
     )
 
 

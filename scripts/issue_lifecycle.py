@@ -21,9 +21,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "MegaDesk-Contracts"))
+sys.path.insert(0, str(ROOT / "SamDesk-Contracts"))
 
-from megadesk_contracts.human_gate import apply_pull_lifecycle  # noqa: E402
+from samdesk_contracts.human_gate import apply_pull_lifecycle  # noqa: E402
 
 
 def main() -> int:

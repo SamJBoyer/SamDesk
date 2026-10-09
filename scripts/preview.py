@@ -1,4 +1,4 @@
-"""Capture the Selkies stream and score whether MegaDesk fills the frame.
+"""Capture the Selkies stream and score whether SamDesk fills the frame.
 
 Run:  python scripts/preview.py
 """
@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_URL = os.environ.get("MEGADESK_PREVIEW_URL", "http://127.0.0.1:8082")
+DEFAULT_URL = os.environ.get("SAMDESK_PREVIEW_URL", "http://127.0.0.1:8082")
 DEFAULT_PNG = ROOT / "preview" / "preview.png"
 NEAR_BLACK = 8
 BAR_RATIO = 0.98
@@ -418,7 +418,7 @@ def _xwd_dump_local() -> bytes:
 
 
 def _x11_png_docker() -> bytes:
-    dest = "/tmp/megadesk-preview.png"
+    dest = "/tmp/samdesk-preview.png"
     proc = subprocess.run(
         ["docker", "compose", "exec", "-T", "canvas", "python", "/workspace/scripts/preview.py", "--source", "x11", "--out", dest],
         cwd=ROOT,
@@ -541,7 +541,7 @@ def save_report(report: AestheticReport, png_path: Path, json_path: Path | None 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Capture the MegaDesk/Selkies stream and score layout.")
+    parser = argparse.ArgumentParser(description="Capture the SamDesk/Selkies stream and score layout.")
     parser.add_argument("--source", choices=("auto", "browser", "x11"), default="auto")
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--out", type=Path, default=DEFAULT_PNG)

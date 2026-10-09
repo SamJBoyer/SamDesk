@@ -6,13 +6,13 @@ import time
 
 import pytest
 from conftest import attach_git, signal_poll
-from megadesk_contracts.cables import add_poll_pin, emit_poll, emit_wildcard, pin_tag
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.cables import add_poll_pin, emit_poll, emit_wildcard, pin_tag
+from samdesk_contracts.human_gate import (
     LABEL_AGENT_READY,
     LABEL_IN_PROGRESS,
     relabel_issue,
 )
-from megadesk_contracts.testing import FakeGh
+from samdesk_contracts.testing import FakeGh
 from work_dispatcher_app import (
     WorkDispatcher,
     poll_remote,
@@ -107,7 +107,7 @@ def test_agent_failed_row_shows_a_failure_dot(fake_gh, harness) -> None:
 
 
 def test_agent_failed_tickets_join_the_list_with_the_reason() -> None:
-    import megadesk_contracts.human_gate as human_gate
+    import samdesk_contracts.human_gate as human_gate
 
     gh = FakeGh()
     gh.add_issue(41, "ready-one", "Do it.")

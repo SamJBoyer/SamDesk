@@ -12,7 +12,7 @@ from conftest import (
     CLOUDRUN_CANONICAL_FIELDS,
     WORK_CONTRACT_FIELDS,
 )
-from megadesk_contracts.wire import cloud, factory as factory_wire, remote, work
+from samdesk_contracts.wire import cloud, factory as factory_wire, remote, work
 
 
 WORK_SAMPLE = {
@@ -117,7 +117,7 @@ def test_every_writer_shares_one_definition() -> None:
 
 
 def test_work_reference_round_trips_through_json() -> None:
-    from megadesk_contracts.wire.signal import decode_fields, encode_fields
+    from samdesk_contracts.wire.signal import decode_fields, encode_fields
 
     ref = work.work_ref_fields(key=work.work_key("order-1"))
     assert decode_fields(encode_fields(ref)) == ref
@@ -138,14 +138,14 @@ def test_cloud_order_from_work_accepts_repo_alias() -> None:
 
 
 def test_prompt_payload_stays_a_string_without_pictures() -> None:
-    from megadesk_contracts.factory import prompt_payload
+    from samdesk_contracts.factory import prompt_payload
 
     assert prompt_payload("do the work") == "do the work"
 
 
 def test_prompt_payload_inlines_picture_bytes() -> None:
-    from megadesk_contracts.factory import prompt_payload
-    from megadesk_contracts.human_gate import IssuePicture
+    from samdesk_contracts.factory import prompt_payload
+    from samdesk_contracts.human_gate import IssuePicture
 
     payload = prompt_payload(
         "look",
@@ -164,7 +164,7 @@ def test_prompt_payload_inlines_picture_bytes() -> None:
 
 
 def test_pictures_round_trip_on_a_work_hash() -> None:
-    from megadesk_contracts.human_gate import extract_issue_pictures
+    from samdesk_contracts.human_gate import extract_issue_pictures
 
     urls = [
         "https://github.com/user-attachments/assets/aaaa",

@@ -20,29 +20,29 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from megadesk_contracts import (
+from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
     frame_pump,
     layout,
     log_fe_error,
 )
-from megadesk_contracts.cables import (
+from samdesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
     connected_git_url,
     current_graph,
 )
-from megadesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
 )
-from megadesk_contracts.repo import CloneError, is_clone, safe_repo_name
-from megadesk_contracts.zoom import scaled_size
+from samdesk_contracts.repo import CloneError, is_clone, safe_repo_name
+from samdesk_contracts.zoom import scaled_size
 
 GIT_TIMEOUT_SEC = 300
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -963,7 +963,7 @@ def build_ui(
     height: int = DEFAULT_HEIGHT,
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
-    """Module-level builder for FeSpec / MegaDesk canvas hosting."""
+    """Module-level builder for FeSpec / SamDesk canvas hosting."""
     PRManager(parameters).build_ui(
         parent,
         tag_prefix=tag_prefix,
@@ -1037,7 +1037,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
 
 def main() -> None:
     raise SystemExit(
-        "PRManager FE is canvas-only. Drop it from the MegaDesk Catalog."
+        "PRManager FE is canvas-only. Drop it from the SamDesk Catalog."
     )
 
 

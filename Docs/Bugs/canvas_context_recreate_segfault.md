@@ -1,7 +1,7 @@
 # Canvas tests segfault when a process boots a second DPG context
 
 Seen 2026-09-24 in a cloud VM (Ubuntu 24.04, Python 3.12, Xvfb, Mesa
-llvmpipe) and reproduced the same day inside the `megadesk-canvas` container
+llvmpipe) and reproduced the same day inside the `samdesk-canvas` container
 (Python 3.13, Dear PyGui 2.3.1, Mesa 25.2 llvmpipe).
 
 ## Symptom
@@ -29,7 +29,7 @@ so the damage happens earlier and the new context trips over it.
   frames, `stop_dearpygui()`, sleeping between boots, and softpipe instead of
   llvmpipe all still crashed.
 
-Not fixable in MegaDesk code; it is an upstream Dear PyGui issue.
+Not fixable in SamDesk code; it is an upstream Dear PyGui issue.
 
 ## Mitigation (in place)
 

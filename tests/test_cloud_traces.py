@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
-from megadesk_contracts.trace import (
+from samdesk_contracts.trace import (
     TraceFile,
     find_trace,
     trace_path,
@@ -209,8 +209,8 @@ def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch) -> None
 
 
 def test_work_dispatch_stamps_the_open_graph() -> None:
-    from megadesk_contracts import cables
-    from megadesk_contracts.wire import work
+    from samdesk_contracts import cables
+    from samdesk_contracts.wire import work
 
     class _Bus:
         def work_sinks(self, pin):

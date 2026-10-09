@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from megadesk_contracts import TRACE_DB, flush_live_redis
-from megadesk_contracts.trace import (
+from samdesk_contracts import TRACE_DB, flush_live_redis
+from samdesk_contracts.trace import (
     LOG_STREAM,
     TRACE_STREAM,
     TraceFile,
@@ -16,7 +16,7 @@ from megadesk_contracts.trace import (
     trace_path,
     trace_redis_url,
 )
-from megadesk_engine.trace_sync import TraceSync
+from samdesk_engine.trace_sync import TraceSync
 
 
 def _records(path: Path) -> list[dict]:
@@ -93,8 +93,8 @@ def test_flushing_the_bus_keeps_traces(trace_db, redis_client) -> None:
 
 
 def test_engine_services_run_trace_sync(monkeypatch) -> None:
-    from megadesk_engine import services
-    from megadesk_engine.engine import Engine
+    from samdesk_engine import services
+    from samdesk_engine.engine import Engine
 
     monkeypatch.setattr(services, "start_supervisor", lambda: True)
     engine = Engine([], start_supervisor=True)

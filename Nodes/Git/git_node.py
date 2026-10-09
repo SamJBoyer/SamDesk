@@ -1,10 +1,10 @@
-"""MegaDesk.nodes entry point for Git (FE-only GIT source)."""
+"""SamDesk.nodes entry point for Git (FE-only GIT source)."""
 
 from __future__ import annotations
 
 from typing import Mapping, Optional
 
-from megadesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
+from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
 from git_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
 

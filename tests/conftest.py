@@ -22,9 +22,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [
     str(ROOT / part)
     for part in (
-        "MegaDesk-Contracts",
-        "MegaDesk-Engine",
-        "MegaDesk-Canvas",
+        "SamDesk-Contracts",
+        "SamDesk-Engine",
+        "SamDesk-Canvas",
         "Nodes/WorkDispatcher",
         "Nodes/AutoIntegrate",
         "Nodes/PRManager",
@@ -38,7 +38,7 @@ sys.path[:0] = [
     )
 ]
 
-from megadesk_contracts.supervisor_client import DEFAULT_REDIS_URL
+from samdesk_contracts.supervisor_client import DEFAULT_REDIS_URL
 
 # Unreachable by default so ordinary tests cannot flush or XADD live compose Redis.
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
@@ -71,10 +71,10 @@ def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_megadesk_logs(tmp_path, monkeypatch):
+def _isolate_samdesk_logs(tmp_path, monkeypatch):
     """Keep Supervisor session transcripts out of the worktree ``metrics/``."""
-    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "metrics"))
-    monkeypatch.delenv("MEGADESK_LOGS_DIR", raising=False)
+    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "metrics"))
+    monkeypatch.delenv("SAMDESK_LOGS_DIR", raising=False)
 
 
 WORK_CONTRACT_FIELDS = frozenset(
@@ -192,12 +192,12 @@ def harness(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A booted canvas on an isolated graph, torn down completely afterwards."""
-    from megadesk_contracts import frame_pump
-    from megadesk_contracts.testing import CanvasHarness
+    from samdesk_contracts import frame_pump
+    from samdesk_contracts.testing import CanvasHarness
 
     graphs_root = tmp_path / "Graphs"
     graphs_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(graphs_root))
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",
@@ -215,8 +215,8 @@ def harness(
 @pytest.fixture
 def fake_gh(monkeypatch: pytest.MonkeyPatch):
     """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
-    import megadesk_contracts.human_gate as human_gate
-    from megadesk_contracts.testing import FakeGh
+    import samdesk_contracts.human_gate as human_gate
+    from samdesk_contracts.testing import FakeGh
 
     gh = FakeGh()
     monkeypatch.setattr(human_gate, "github_request", gh)
@@ -234,7 +234,7 @@ def pr_scope_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def fake_cloud_factory():
     """``bc-`` ids and a canned PR URL instead of a Cursor-hosted VM."""
-    from megadesk_contracts.testing import FakeCloudFactory
+    from samdesk_contracts.testing import FakeCloudFactory
 
     return FakeCloudFactory()
 
@@ -260,7 +260,7 @@ def _published_orders(redis_client, channel: str):
     """Subscribe before the test body, then collect published field maps."""
     import time
 
-    from megadesk_contracts.wire.signal import FieldInbox
+    from samdesk_contracts.wire.signal import FieldInbox
 
     inbox = FieldInbox(redis_client, channel)
     inbox.listen()
@@ -279,7 +279,7 @@ def _published_orders(redis_client, channel: str):
 @pytest.fixture
 def workorders(redis_client):
     """WORK hashes posted by a dispatch, as (order_id, fields)."""
-    from megadesk_contracts.wire import work as work_wire
+    from samdesk_contracts.wire import work as work_wire
 
     def _read() -> list[tuple[str, dict[str, str]]]:
         rows = work_wire.list_work(redis_client)
@@ -290,7 +290,7 @@ def workorders(redis_client):
 
 def wire_work(harness, source, sink, manager=None):
     """Cable WORK out → WORK in. Optionally retarget a test factory manager."""
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     src = pin_tag(source.tag_prefix, "work", "out")
     dst = pin_tag(sink.tag_prefix, "work", "in")
@@ -322,7 +322,7 @@ def signal_poll(driver) -> None:
 
 def attach_git(harness, sink, url: str):
     """Drop a Git node, set its URL, and cable GIT out into ``sink``."""
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     git = harness.drop("git")
     git.type_into("git_url", url)

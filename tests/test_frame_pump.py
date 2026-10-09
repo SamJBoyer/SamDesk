@@ -23,7 +23,7 @@ from typing import Iterator
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts import frame_pump
+from samdesk_contracts import frame_pump
 
 FRAMES = 30
 
@@ -179,7 +179,7 @@ def test_a_failing_callback_is_logged_and_the_pump_keeps_ticking(caplog) -> None
     with dpg_session():
         frame_pump.register(boom)
         frame_pump.register(counter)
-        with caplog.at_level(logging.ERROR, logger="megadesk.canvas"):
+        with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
             render(8)
     assert counter.ticks >= 4
     assert boom.ticks >= 4

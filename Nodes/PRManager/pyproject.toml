@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pr-manager"
 version = "0.1.0"
-description = "MegaDesk FE node: show, pull, and open merge_success PRs"
+description = "SamDesk FE node: show, pull, and open merge_success PRs"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
-    "megadesk-contracts",
+    "samdesk-contracts",
 ]
 
-[project.entry-points."MegaDesk.nodes"]
+[project.entry-points."SamDesk.nodes"]
 pr_manager = "pr_manager_node"
 
 [tool.setuptools]
