@@ -1318,6 +1318,12 @@ def _assistant(text: str):
     )
 
 
+def _status(status: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(type="status", status=status, message="")
+
+
 def _wait_until(predicate, timeout: float = 3.0, detail: str = "") -> None:
     import time
 
@@ -1345,6 +1351,52 @@ class _LogLines:
     def close(self) -> None:
         self._logger.removeHandler(self._handler)
         self._logger.setLevel(self._level)
+
+    def kinds(self) -> set[str]:
+        """The kind word of each ``<suffix> <kind> <text>`` session line."""
+        return {line.split()[1] for line in self.lines if len(line.split()) > 1}
+
+
+class _TraceRecorder:
+    """Stands in for ``TraceFile``: keeps each run's records and AGENTLOG lines."""
+
+    def __init__(self) -> None:
+        self.records: list[dict] = []
+        self.lines: list[str] = []
+
+    def open(self, agent_id: str, *, graph: str = "", issue: str = "", client=None):
+        return _RecordedTrace(self, agent_id)
+
+    def texts(self, kind: str, agent_id: str | None = None) -> list[str]:
+        return [
+            str(record.get("text") or "")
+            for record in list(self.records)
+            if record["kind"] == kind
+            and (agent_id is None or record["agent_id"] == agent_id)
+        ]
+
+
+class _RecordedTrace:
+    def __init__(self, recorder: _TraceRecorder, agent_id: str) -> None:
+        from pathlib import Path
+
+        self._recorder = recorder
+        self.agent_id = agent_id
+        self.path = Path(f"{agent_id}.jsonl")
+
+    def write(self, kind: str, /, **fields) -> None:
+        self._recorder.records.append({**fields, "kind": kind, "agent_id": self.agent_id})
+
+    def log(self, line: str, *, level: str = "INFO") -> None:
+        self._recorder.lines.append(line)
+
+
+def _record_traces(monkeypatch: pytest.MonkeyPatch) -> _TraceRecorder:
+    from CloudFactoryManager import runtime as runtime_module
+
+    recorder = _TraceRecorder()
+    monkeypatch.setattr(runtime_module, "TraceFile", recorder)
+    return recorder
 
 
 class _Opts:
@@ -1401,6 +1453,7 @@ class _ScriptedClient:
             if not self._replayed:
                 self._replayed = True
                 yield SimpleNamespace(offset="1", sdk_message=_assistant("replayed turn"))
+                yield SimpleNamespace(offset="2", sdk_message=_status("RUNNING"))
             import asyncio
 
             while True:
@@ -1469,7 +1522,11 @@ def _order() -> dict:
 def test_launch_returns_while_the_send_stream_is_still_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Assistant, tool, and usage lines are logged without waiting out the run."""
+    """Status and usage lines are logged without waiting out the run.
+
+    Assistant text, thinking, and tool calls are dialogue: they reach the
+    trace, not the session log or ``AGENTLOG``.
+    """
     import threading
     from types import SimpleNamespace
 
@@ -1532,6 +1589,7 @@ def test_launch_returns_while_the_send_stream_is_still_open(
         return _Run()
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     _install_runtime(monkeypatch, runtime, run_for)
     try:
@@ -1541,21 +1599,28 @@ def test_launch_returns_while_the_send_stream_is_still_open(
         assert second.run_key == "bc-stream02"
         assert first.run_id == "run-open"
 
+        usage = "usage input=5 output=3 cache_read=1 cache_write=1 total=10"
+
         def _logged() -> bool:
             text = "\n".join(logs.lines)
-            return (
-                "bc-stream01 assistant line one line two" in text
-                and "bc-stream02 assistant line one line two" in text
-                and "usage input=5 output=3 cache_read=1 cache_write=1 total=10" in text
-            )
+            return f"bc-stream01 {usage}" in text and f"bc-stream02 {usage}" in text
 
         _wait_until(_logged, detail="\n".join(logs.lines))
         joined = "\n".join(logs.lines)
-        assert "bc-stream01 tool Shell completed" in joined
         assert "bc-stream01 status running working" in joined
-        assert "SECRET_ARGS" not in joined
-        assert "SECRET_RESULT" not in joined
-        assert "SECRET_THOUGHT" not in joined
+        assert {"assistant", "tool", "thinking"}.isdisjoint(logs.kinds())
+        assert {line.split()[0] for line in traces.lines} == {"status", "usage"}
+        for secret in ("line one", "SECRET_ARGS", "SECRET_RESULT", "SECRET_THOUGHT"):
+            assert secret not in joined
+            assert not any(secret in line for line in traces.lines)
+        for agent_id in ("bc-stream01", "bc-stream02"):
+            assert traces.texts("assistant", agent_id) == ["line one\nline two"]
+            assert traces.texts("thinking", agent_id) == ["SECRET_THOUGHT"]
+            assert [
+                record["kind"]
+                for record in traces.records
+                if record["agent_id"] == agent_id
+            ].count("tool_call") == 1
         assert not runtime._follows[first.run_key].done()
         assert not runtime._follows[second.run_key].done()
         assert set(runtime._follows) == {"bc-stream01", "bc-stream02"}
@@ -1595,6 +1660,7 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
     def run_for(_agent_id: str):
         async def _gen():
             yield SimpleNamespace(offset="3", sdk_message=_assistant("pushed the branch"))
+            yield SimpleNamespace(offset="4", sdk_message=_status("RUNNING"))
             while not hold.is_set():
                 import asyncio
 
@@ -1611,6 +1677,7 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
         return run_box["run"]
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_poll_sec = 0.02
     runtime.transcript_retry_sec = 0.02
@@ -1624,9 +1691,11 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("assistant pushed the branch" in line for line in logs.lines),
+            lambda: f"{agent_id} status RUNNING" in logs.lines,
             detail="\n".join(logs.lines),
         )
+        assert traces.texts("assistant", agent_id) == ["pushed the branch"]
+        assert not any("pushed the branch" in line for line in logs.lines)
         redis_client.hset(wire.cloudrun_key(agent_id), "pr_url", "https://github.com/acme/widgets/pull/9")
         hold.set()
         task = runtime._follows[agent_id]
@@ -1706,28 +1775,38 @@ def test_a_stream_exception_leaves_the_run_for_list_runs(
         return run_box["run"]
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_poll_sec = 0.02
     runtime.transcript_retry_sec = 0.02
     client = _install_runtime(monkeypatch, runtime, run_for)
     client.usage_error = True
     manager = _manager_for(redis_client, runtime)
+
+    def _polled() -> list[str]:
+        return [
+            str(record.get("text"))
+            for record in list(traces.records)
+            if record["agent_id"] == agent_id
+            and record["kind"] == "assistant"
+            and record.get("source") == "conversation"
+        ]
+
     try:
         place_order(redis_client)
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("a few seconds behind" in line for line in logs.lines),
+            lambda: "from the poll" in _polled(),
             detail="\n".join(logs.lines),
         )
         joined = "\n".join(logs.lines)
+        assert f"{agent_id} conversation a few seconds behind" in logs.lines
         assert "stream dropped" in joined
         assert "replay" not in joined
         assert run_box["run"].observed == ["9"]
-        assert any(
-            line.startswith(f"{agent_id} conversation assistant from the poll")
-            for line in logs.lines
-        )
+        assert traces.texts("assistant", agent_id)[0] == "partial"
+        assert "assistant" not in logs.kinds()
         assert client.usage_calls == []
         stored = runs_on(redis_client)[agent_id]
         assert stored["status"] == wire.STATUS_RUNNING
@@ -1739,11 +1818,12 @@ def test_a_stream_exception_leaves_the_run_for_list_runs(
         # The follow lists cloud runs before ObserveRun; poll lists them again.
         assert client.listed == [(agent_id, "cloud"), (agent_id, "cloud")]
         _wait_until(
-            lambda: any("grew the turn" in line for line in logs.lines),
+            lambda: "grew the turn" in _polled(),
             detail="\n".join(logs.lines),
         )
-        assert sum("from the poll" in line for line in logs.lines) == 1
-        assert sum("grew the turn" in line for line in logs.lines) == 1
+        assert _polled().count("from the poll") == 1
+        assert _polled().count("grew the turn") == 1
+        assert not any("from the poll" in line for line in logs.lines + traces.lines)
     finally:
         runtime.close()
         logs.close()
@@ -1762,6 +1842,7 @@ def test_a_missing_cost_on_handoff_is_a_blank_line(
     def run_for(_agent_id: str):
         async def _gen():
             yield SimpleNamespace(offset="1", sdk_message=_assistant("done enough"))
+            yield SimpleNamespace(offset="2", sdk_message=_status("RUNNING"))
             while not hold.is_set():
                 import asyncio
 
@@ -1786,7 +1867,7 @@ def test_a_missing_cost_on_handoff_is_a_blank_line(
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("done enough" in line for line in logs.lines),
+            lambda: f"{agent_id} status RUNNING" in logs.lines,
             detail="\n".join(logs.lines),
         )
         redis_client.hset(
@@ -1813,6 +1894,7 @@ def test_a_restart_replays_an_open_run(
     from CloudFactoryManager.runtime import CursorCloudFactory
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_retry_sec = 0.02
     client = _install_runtime(monkeypatch, runtime, lambda _agent_id: None)
@@ -1821,10 +1903,11 @@ def test_a_restart_replays_an_open_run(
     try:
         assert manager.poll_runs(force=True) == 0
         _wait_until(
-            lambda: any(line == f"{agent_id} replay" for line in logs.lines)
-            and any("assistant replayed turn" in line for line in logs.lines),
+            lambda: f"{agent_id} replay" in logs.lines
+            and traces.texts("assistant", agent_id) == ["replayed turn"],
             detail="\n".join(logs.lines),
         )
+        assert not any("replayed turn" in line for line in logs.lines)
         assert client.observed == [("run-restart", None)]
         assert finished(read_stream) == []
         assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
@@ -1857,7 +1940,7 @@ def test_run_not_found_matches_a_bridge_registry_miss() -> None:
     )
 
 
-def test_installed_sdk_messages_log_without_tool_payloads() -> None:
+def test_installed_sdk_messages_keep_dialogue_out_of_the_session_log() -> None:
     """The shapes ``cursor_sdk`` 1.0.32 actually yields, not a lookalike."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
@@ -1872,8 +1955,9 @@ def test_installed_sdk_messages_log_without_tool_payloads() -> None:
     from CloudFactoryManager.transcript import Transcript
 
     logs = _LogLines()
+    traces = _TraceRecorder()
     try:
-        follower = Transcript(object(), "bc-stream01", "run-1")
+        follower = Transcript(object(), "bc-stream01", "run-1", traces.open("bc-stream01"))
         follower._log_message(
             SDKAssistantMessage(
                 type="assistant",
@@ -1910,12 +1994,20 @@ def test_installed_sdk_messages_log_without_tool_payloads() -> None:
                 ),
             )
         )
-        joined = "\n".join(logs.lines)
-        assert "bc-stream01 assistant sdk hello" in joined
-        assert "bc-stream01 tool Shell completed" in joined
+        follower._flush_block()
+        joined = "\n".join(logs.lines + traces.lines)
+        assert logs.lines == [
+            "bc-stream01 usage input=1 output=2 cache_read=3 cache_write=4 total=10"
+        ]
+        assert traces.lines == ["usage input=1 output=2 cache_read=3 cache_write=4 total=10"]
+        assert "sdk hello" not in joined
         assert "SECRET_ARGS" not in joined
         assert "SECRET_RESULT" not in joined
-        assert "usage input=1 output=2 cache_read=3 cache_write=4 total=10" in joined
+        assert traces.texts("assistant") == ["sdk hello"]
+        (tool,) = [record for record in traces.records if record["kind"] == "tool_call"]
+        assert tool["name"] == "Shell"
+        assert tool["args"] == {"command": "SECRET_ARGS"}
+        assert tool["result"] == {"stdout": "SECRET_RESULT"}
     finally:
         logs.close()
 

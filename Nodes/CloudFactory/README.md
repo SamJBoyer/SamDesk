@@ -120,10 +120,11 @@ While a run is `running` and has no `pr_url`, short lines are written to the
 process logger `cloud_factory.runtime`. Supervisor already stores that
 process's stdout in `metrics/{session}/cloud_factory.md`. CloudRemote uses the
 same follow task, so its lines land in `cloud_remote.md`. A line is a short
-agent-id suffix, a kind (`assistant`, `tool`, `status`, `usage`, `cost`),
-and text. Tool arguments and tool results are not logged; they go to the
-run's trace (see Traces below). Token totals are
-log lines only — they are not written to the node or to `CLOUDRUN`.
+agent-id suffix, a kind (`status`, `usage`, `cost`, or a follow event such
+as `replay` or a stream error), and text. Agent dialogue — assistant text,
+thinking, and tool calls — is not logged; it goes only to the run's trace
+(see Traces below). Token totals are log lines only — they are not written
+to the node or to `CLOUDRUN`.
 
 `launch` returns as soon as the `bc-` id exists. The Send stream is followed
 on the SDK loop and does not block the manager thread. `run.events()` is

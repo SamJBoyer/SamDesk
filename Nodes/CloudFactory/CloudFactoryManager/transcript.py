@@ -1,20 +1,21 @@
-"""Live transcript lines for one cloud agent.
+"""Live transcript for one cloud agent.
 
 ``launch`` returns as soon as Cursor mints an id. The Send stream keeps
-running on the SDK loop and writes short lines to ``cloud_factory.runtime``.
-Supervisor already files that process's stdout into the session log, so
-CloudRemote lines land in ``cloud_remote.md`` without a second file.
+running on the SDK loop. Agent dialogue (assistant text, thinking, and tool
+calls) goes only to the run's trace (``samdesk_contracts.trace``): every
+message and step, with tool ``args`` / ``result``. Stream ``assistant`` and
+``thinking`` messages arrive in fragments, often one token each;
+consecutive fragments of one kind are joined and written as one block when
+anything else arrives or the stream stops.
 
-The line is a short agent-id suffix, a kind, and text. Tool arguments and
-tool results are full logs and are not written. Token totals stay on the
-line; they are not stored on the node or on ``CLOUDRUN``. The same lines,
-without the suffix, go to the trace's ``AGENTLOG`` stream.
-
-The full record goes to the run's trace (``samdesk_contracts.trace``)
-instead: every message and step, with tool ``args`` / ``result``. Stream
-``assistant`` and ``thinking`` messages arrive in fragments; consecutive
-fragments of one kind are joined and written as one block when anything
-else arrives or the stream stops.
+Session lines are for operating the run: ``status``, ``usage`` totals,
+stream errors, the ``replay`` and conversation-fallback marks, and
+``cost``. They go to ``cloud_factory.runtime``; Supervisor files that
+process's stdout into the session log, so CloudRemote lines land in
+``cloud_remote.md`` without a second file. A line is a short agent-id
+suffix, a kind, and text. The same lines, without the suffix, go to the
+trace's ``AGENTLOG`` stream. Token totals stay on the line; they are not
+stored on the node or on ``CLOUDRUN``.
 
 ``run.stream()`` drops the offset ``observe(after_offset=)`` needs, so a run
 that exposes ``events()`` is followed there — it is the same Send stream
@@ -173,26 +174,6 @@ def _assistant_text(message: Any) -> str:
         if text:
             parts.append(str(text))
     return "".join(parts)
-
-
-def _tool_name(message: Any) -> str:
-    named = _attr(message, "name", "toolName", "tool_name")
-    if named and not isinstance(named, (dict, list)):
-        return str(named)
-    if isinstance(message, dict):
-        for key, value in message.items():
-            if key in {"args", "result", "status", "description", "type"}:
-                continue
-            if isinstance(value, dict):
-                return str(key)
-    return "tool"
-
-
-def _tool_status(message: Any) -> str:
-    status = _attr(message, "status")
-    if status is None or isinstance(status, (dict, list)):
-        return ""
-    return str(status)
 
 
 def _steps_of(turn: Any) -> list[Any]:
@@ -519,10 +500,8 @@ class Transcript:
             kind = str(_attr(item, "type") or "")
             if kind in {"assistant", "assistantMessage", "assistant_message"}:
                 self._trace_payload("assistant", item)
-                self._emit("assistant", _assistant_text(item))
             elif "tool" in kind.lower():
                 self._trace_payload("tool_call", item)
-                self._emit_tool(item)
             elif kind == "usage":
                 self._trace_payload("usage", item)
                 self._emit_usage(_attr(item, "usage") or item)
@@ -585,11 +564,6 @@ class Transcript:
         if self.trace is not None:
             self.trace.log(text, level=logging.getLevelName(level))
 
-    def _emit_tool(self, message: Any) -> None:
-        name = _tool_name(message)
-        status = _tool_status(message)
-        self._emit("tool", f"{name} {status}".strip())
-
     def _emit_usage(self, usage: Any) -> None:
         if usage is None:
             return
@@ -610,11 +584,7 @@ class Transcript:
             )
         else:
             self._trace_payload(kind or "message", message)
-        if kind == "assistant":
-            self._emit("assistant", _assistant_text(message))
-        elif kind == "tool_call":
-            self._emit_tool(message)
-        elif kind == "status":
+        if kind == "status":
             status = str(_attr(message, "status") or "")
             detail = _attr(message, "message")
             text = status
@@ -630,7 +600,6 @@ class Transcript:
         if kind == "assistantMessage":
             text = _attr(body, "text") if body is not None else _assistant_text(step)
             self._trace("assistant", text=str(text or ""))
-            self._emit("assistant", str(text or ""))
         elif kind == "thinkingMessage":
             self._trace(
                 "thinking",
@@ -641,7 +610,6 @@ class Transcript:
             )
         elif kind == "toolCall":
             self._trace("tool_call", call=body if body is not None else step)
-            self._emit_tool(body if body is not None else step)
         else:
             self._trace_payload(kind or "step", step)
 
