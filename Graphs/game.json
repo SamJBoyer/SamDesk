@@ -24,8 +24,8 @@
       "nickname": "cloud_remote",
       "node_name": "cloud_remote",
       "position": [
-        1262.1679666362813,
-        -40.011890261900795
+        1147.6912601899996,
+        -212.46132455942126
       ],
       "parameters": {
         "MACHINE": "GPU-Dev#C:\\Users\\ReMOTE2\\Desktop\\Spear"
@@ -61,8 +61,8 @@
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
-        748.4019666362814,
-        -57.31489026190079
+        637.47826019,
+        -210.49232455942123
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
@@ -73,22 +73,25 @@
         "height": 141.0,
         "node_name": "work_dispatcher"
       }
+    },
+    "88fd5d26-56b6-48f5-9a2b-f4927cf5672f": {
+      "member_id": "88fd5d26-56b6-48f5-9a2b-f4927cf5672f",
+      "type": "samdesk",
+      "nickname": "cloud_factory",
+      "node_name": "cloud_factory",
+      "position": [
+        1118.0,
+        116.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_factory"
+      }
     }
   },
   "connections": [
-    {
-      "src": {
-        "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
-        "name": "work",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "b5ee8b48-da76-47ce-bd93-a56f5a5d124b",
-        "name": "work",
-        "role": "in"
-      },
-      "kind": "work"
-    },
     {
       "src": {
         "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
