@@ -126,6 +126,21 @@ def test_redis_scripts_target_compose_redis_only() -> None:
     assert '["docker", "compose", "-f", str(COMPOSE_FILE), "down"]' not in STOP_REDIS
 
 
+def test_start_redis_imports_canvas_supervisor_on_ipv4_loopback() -> None:
+    """supervisor is not installed; the script must put its folder on sys.path.
+
+    The default URL is DEFAULT_REDIS_URL (127.0.0.1). localhost on Windows
+    resolves to ::1 first, and Docker Redis is published on IPv4 only.
+    """
+    assert START_REDIS.index("SamDesk-Canvas") < START_REDIS.index(
+        "from supervisor.redis_provision import"
+    )
+    assert "SamDesk-Contracts" in START_REDIS
+    assert "sys.path" in START_REDIS
+    assert "resolve_redis_url()" in START_REDIS
+    assert "redis://localhost:6379/0" not in START_REDIS
+
+
 def test_stack_helpers_target_compose() -> None:
     assert "docker-compose.yml" in UP
     assert '"up", "--build", "-d"' in UP

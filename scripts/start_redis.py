@@ -19,6 +19,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+# `supervisor` lives in SamDesk-Canvas and imports `samdesk_contracts` from
+# SamDesk-Contracts. Neither is installed; both have to be importable first.
+sys.path[:0] = [
+    str(REPO_ROOT / "SamDesk-Canvas"),
+    str(REPO_ROOT / "SamDesk-Contracts"),
+]
 _INSIGHT_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
@@ -63,9 +69,9 @@ def _compose_up() -> bool:
 
 
 def main() -> int:
-    from supervisor.redis_provision import ping_redis, provision_redis
+    from supervisor.redis_provision import ping_redis, provision_redis, resolve_redis_url
 
-    url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+    url = resolve_redis_url()
     if ping_redis(url):
         print(f"Redis already reachable at {url}")
         return 0
