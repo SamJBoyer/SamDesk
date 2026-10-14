@@ -32,7 +32,8 @@ python -m venv .venv
 On Linux or macOS the interpreter is `.venv/bin/python`. Canvas tests need
 `DISPLAY` and Redis. Run pytest from the repo root.
 
-Redis is whatever `REDIS_URL` names. Roughly 30 seconds.
+Redis tests flush `redis://127.0.0.1:6390/0` unless `REDIS_URL` names another
+server that is not the compose bus. Roughly 30 seconds.
 Selecting subsets:
 
 ```bash
@@ -200,9 +201,10 @@ mergeable or conflicting.
 
 ### Redis
 
-Pytest uses `REDIS_URL` (default `redis://127.0.0.1:6379/0`) and flushes that
-database around every test. Do not run the suite against compose Redis while
-the Canvas container is up.
+`redis_client` flushes `redis://127.0.0.1:6390/0` around every Redis test,
+unless `REDIS_URL` names a different server that is not the compose bus.
+A plain pytest run does not flush `redis://127.0.0.1:6379/0` or the canvas
+container's `redis://redis:6379/0`.
 
 ---
 
@@ -263,5 +265,5 @@ Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 
 - Needs a display (Xvfb). A shown viewport at `(0, 0)` renders; minimized does not.
 - One DPG context at a time per process. Do not `docker exec` pytest into the live canvas container.
-- Requires Redis at `REDIS_URL`.
+- Requires Redis on `redis://127.0.0.1:6390/0`, or at an explicit `REDIS_URL` that is not the compose bus.
 - Do not fire `_on_vscode` / `_on_cursor` (they launch the real editor CLIs).

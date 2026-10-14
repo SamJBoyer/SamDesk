@@ -39,12 +39,13 @@ points Cursor at that venv. Do not use a conda env for this.
   process segfaults there — see
   [`Docs/Bugs/canvas_context_recreate_segfault.md`](Docs/Bugs/canvas_context_recreate_segfault.md).
   A new canvas test must not create more than one viewport context itself.
-- **Redis** tests opt in through the `redis_client` fixture. Ordinary runs
-  should use the intended fence default
-  `REDIS_URL=redis://127.0.0.1:6390/0`. Do **not** point `REDIS_URL` at the
-  live compose Redis (`127.0.0.1:6379`) while `samdesk-canvas` is up — the
-  fixture `flushdb`s the opted-in server. `redis_client` opts back into the
-  operator URL when a test needs Redis.
+- **Redis** tests opt in through the `redis_client` fixture. The fixture
+  flushes `redis://127.0.0.1:6390/0` unless `REDIS_URL` names a different
+  server that is not the live compose bus (`127.0.0.1:6379`, `localhost:6379`,
+  or `redis:6379`, any database). Unset `REDIS_URL` does not fall back to
+  `DEFAULT_REDIS_URL`, and the canvas container's `redis://redis:6379/0` is
+  not flushed either. Start a Redis on port `6390`, or point `REDIS_URL` at
+  a throwaway server, when the Redis tests should run.
 
 ## Preview
 

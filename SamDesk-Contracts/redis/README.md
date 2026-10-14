@@ -10,7 +10,7 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 | 0 | `BUS_DB` | the message bus: every family below except traces. `REDIS_URL` names this DB. |
 | 1 | `TRACE_DB` | agent traces and agent logs (`AGENTTRACE`, `AGENTLOG`, `TRACEMETA:*`). Same server as `REDIS_URL`; `trace_redis_url()` rewrites the path to `/1`. |
 
-`DEV_FLUSH_MODE` and the pytest `redis_client` fixture flush the bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1.
+`DEV_FLUSH_MODE` flushes the live bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1. Pytest's `redis_client` fixture flushes a separate server (fenced port `6390`, or an explicit `REDIS_URL` that is not the compose bus) and does not FLUSHDB the live compose Redis.
 
 Two families share the bus database:
 
@@ -28,7 +28,7 @@ Two families share the bus database:
 
 Do **not** hardcode host/port.
 
-**`DEV_FLUSH_MODE`** — debug convenience, default off. SamDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to an unreachable port; `redis_client` may flush the operator URL.
+**`DEV_FLUSH_MODE`** — debug convenience, default off. SamDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to `redis://127.0.0.1:6390/0`. `redis_client` flushes that URL, or an explicit `REDIS_URL` that is not the compose bus (`127.0.0.1:6379` / `redis:6379`). It does not fall back to `DEFAULT_REDIS_URL`.
 
 CloudFactory, WorkDispatcher, `SupervisorClient`, and Supervisor provision all read **`REDIS_URL`**. They **do not** start Redis. The Canvas-owned Supervisor BE may attach to an existing Redis at `REDIS_URL` or (when the URL host is loopback) provision Docker Redis if none is reachable.
 

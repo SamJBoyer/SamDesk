@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 from types import ModuleType
+from urllib.parse import urlparse
 
 import pytest
 
@@ -38,14 +39,14 @@ sys.path[:0] = [
     )
 ]
 
-from samdesk_contracts.supervisor_client import DEFAULT_REDIS_URL
-
-# Unreachable by default so ordinary tests cannot flush or XADD live compose Redis.
+# Nothing in compose publishes this port, so flushing it cannot reach samdesk-redis.
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
-# Captured before the fence; redis_client opts back into this DB and may flush it.
-_OPERATOR_REDIS_URL = (
-    (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
-)
+# Captured before the autouse fence. Empty means "unset", not the operator default.
+_EXPLICIT_REDIS_URL = (os.environ.get("REDIS_URL") or "").strip()
+# Hosts that name the compose bus. ``redis`` is the service DNS inside the
+# canvas container; the others are how a host process reaches the published port.
+_LIVE_COMPOSE_REDIS_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "redis"})
+_LIVE_COMPOSE_REDIS_PORT = 6379
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
 
@@ -62,6 +63,37 @@ def pytest_collection_modifyitems(config, items) -> None:
     for item in items:
         if item.get_closest_marker("canvas") is not None:
             item.add_marker(pytest.mark.forked)
+
+
+def _is_live_compose_redis(url: str) -> bool:
+    """True when ``url`` addresses the compose bus pytest must not FLUSHDB.
+
+    Any database index counts. Trace keys live on db 1 of that same server,
+    so a different path on the compose host is still the live instance.
+    """
+    text = (url or "").strip()
+    if not text:
+        return False
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    port = parsed.port or _LIVE_COMPOSE_REDIS_PORT
+    return host in _LIVE_COMPOSE_REDIS_HOSTS and port == _LIVE_COMPOSE_REDIS_PORT
+
+
+def redis_url_for_tests(explicit: str | None = None) -> str:
+    """Redis ``redis_client`` may flush.
+
+    An explicit ``REDIS_URL`` that is not the compose bus is used as-is so a
+    throwaway server still works. Unset, empty, and the live compose URL
+    (``127.0.0.1:6379`` or ``redis:6379``) stay on the fenced port.
+    """
+    raw = _EXPLICIT_REDIS_URL if explicit is None else explicit
+    text = (raw or "").strip()
+    if text and not _is_live_compose_redis(text):
+        return text
+    return FENCED_REDIS_URL
 
 
 @pytest.fixture(autouse=True)
@@ -142,17 +174,26 @@ def pr_manager_module() -> ModuleType:
 
 @pytest.fixture
 def redis_client(monkeypatch: pytest.MonkeyPatch):
-    """Opt back into the operator REDIS_URL and flush that DB. Skip if unreachable."""
+    """Flush a test Redis. Never the live compose bus. Skip if unreachable."""
     import redis as redis_lib
 
-    monkeypatch.setenv("REDIS_URL", _OPERATOR_REDIS_URL)
+    url = redis_url_for_tests()
+    if _is_live_compose_redis(url):
+        pytest.skip(f"refusing to flush the live compose Redis at {url}")
+
+    monkeypatch.setenv("REDIS_URL", url)
     client = redis_lib.Redis.from_url(
-        _OPERATOR_REDIS_URL, decode_responses=True, socket_connect_timeout=2
+        url, decode_responses=True, socket_connect_timeout=2
     )
     try:
         client.ping()
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Redis not reachable at {_OPERATOR_REDIS_URL}: {exc}")
+        reason = f"Redis not reachable at {url}: {exc}"
+        if _EXPLICIT_REDIS_URL and _is_live_compose_redis(_EXPLICIT_REDIS_URL):
+            reason += (
+                f"; refused to flush the live compose Redis at {_EXPLICIT_REDIS_URL}"
+            )
+        pytest.skip(reason)
 
     client.flushdb()
     try:
