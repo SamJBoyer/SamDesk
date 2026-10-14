@@ -41,11 +41,10 @@ Individual modules:
 
 - Nodes (`Nodes/`): productivity nodes installed via `pip install -e Nodes/<name>` (or `.[canvas]` where noted).
   - Git (`Nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
-  - CloudFactory (`Nodes/Factory/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`Nodes/Factory/README.md`](Nodes/Factory/README.md).
+  - CloudFactory (`Nodes/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`Nodes/CloudFactory/README.md`](Nodes/CloudFactory/README.md).
   - PRManager: FE-only Dear PyGui tool that lists open PRs whose merge-check `mergeable` status succeeded, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
-  - Human gates (`Nodes/HumanGates/`): the nodes where a person approves a step. See [`Nodes/HumanGates/README.md`](Nodes/HumanGates/README.md).
-    - WorkDispatcher: FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER.
-    - AutoIntegrate: FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch.
+  - WorkDispatcher (`Nodes/WorkDispatcher`): FE-only tool that lists `agent-ready` GitHub issues and publishes a CLOUDORDER. See [`Nodes/WorkDispatcher/README.md`](Nodes/WorkDispatcher/README.md).
+  - AutoIntegrate (`Nodes/AutoIntegrate`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch. See [`Nodes/AutoIntegrate/README.md`](Nodes/AutoIntegrate/README.md).
 
 Shared contract: installable `samdesk-contracts` package in `SamDesk-Contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it.
 

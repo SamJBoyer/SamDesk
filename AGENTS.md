@@ -22,7 +22,7 @@ TESTING.md contains policy on testing read this document before testing.
 
 Overview of code implementation: 
 - SamDesk-Canvas: SamDesk-Canvas is the folder that contains the code for running the canvas that integrates the Nodes. 
-- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Factory/` holds CloudFactory, `Nodes/HumanGates/` holds WorkDispatcher and AutoIntegrate, `Nodes/Demo/` is one package (`aether-demo`) with three catalog entries (pulse, chroma, stage) — but productivity nodes stay separate packages with their own entry points. Read `Nodes/Factory/README.md` before touching the factory.
+- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Demo/` is one package (`aether-demo`) with three catalog entries (pulse, chroma, stage) — but productivity nodes stay separate packages with their own entry points (`Nodes/CloudFactory`, `Nodes/CloudRemote`, `Nodes/WorkDispatcher`, `Nodes/AutoIntegrate`). Read `Nodes/CloudFactory/README.md` and `Nodes/CloudRemote/README.md` before touching the factory.
 - SamDesk-Contracts: contains shared contracts between modules to ensure standardization. If a contract is modified or added make sure it is reflected in SamDesk-Contracts
 - tests: contains unit tests for all implementations 
 - scripts: helper scripts 
