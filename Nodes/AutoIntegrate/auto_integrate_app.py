@@ -210,7 +210,7 @@ class AutoIntegrate:
                 [
                     (
                         "combo",
-                        layout.W_XS,
+                        layout.FLEX,
                         self._tag("model"),
                         {
                             "items": MODEL_OPTIONS,
@@ -220,7 +220,7 @@ class AutoIntegrate:
                     ),
                     (
                         "int",
-                        layout.FLEX,
+                        layout.W_XS,
                         self._tag("max_depth"),
                         {
                             "default_value": self._max_depth,

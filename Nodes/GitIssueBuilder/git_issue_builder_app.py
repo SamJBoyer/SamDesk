@@ -76,7 +76,8 @@ COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 
 TEXT_W = layout.W_XL
-TEXT_H = 300
+# Four text rows. The old 300px well was a blank slab beside the other nodes.
+TEXT_H = layout.well_height(4)
 DEFAULT_WIDTH = TEXT_W + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = (
     layout.ROW_H + layout.ITEM_SPACING[1] + TEXT_H + 2 * layout.NODE_PADDING[1]
@@ -772,7 +773,9 @@ class IssueBuilder:
         git_pin = add_git_pin(tag_prefix, role="in", node="git_issue_builder", caption="")
         for spacer in dpg.get_item_children(git_pin, 1) or ():
             dpg.configure_item(spacer, show=False)
-        self._seat_pin(git_pin)
+        # Leave the sink where it was added: after the host caption, before the
+        # chat attribute created below. Moving it to the front puts the model
+        # row above the caption.
         layout.tooltip(git_pin, "git sink")
 
         with self._layout:
@@ -833,16 +836,6 @@ class IssueBuilder:
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
         self._paint_lamp()
-
-    def _seat_pin(self, pin: str) -> None:
-        """Park the GIT sink on the top edge, above the chat."""
-        node = self._root_tag
-        if not dpg.does_item_exist(node) or not dpg.does_item_exist(pin):
-            return
-        children = dpg.get_item_children(node, slot=1) or []
-        if not children:
-            return
-        dpg.move_item(pin, parent=node, before=children[0])
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return self._layout.zoomable_items()

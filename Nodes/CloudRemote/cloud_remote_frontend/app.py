@@ -7,6 +7,7 @@ from typing import Optional
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
     BOARD_HEIGHT as _BOARD_HEIGHT,
+    BOARD_W,
     DEFAULT_WIDTH,
     CloudFactoryFE,
 )
@@ -45,7 +46,9 @@ class CloudRemoteFE(CloudFactoryFE):
         return layout.fitted_row_height(self._zoom) + self._px(layout.ITEM_SPACING[1])
 
     def _build_top(self) -> None:
-        parent = self._tag("board")
+        parent = self._top_parent
+        if not parent or not dpg.does_item_exist(parent):
+            parent = self._tag("board")
         if not dpg.does_item_exist(parent):
             parent = self._content_parent
         layout.list_row(
@@ -54,7 +57,7 @@ class CloudRemoteFE(CloudFactoryFE):
             [
                 (
                     "combo",
-                    layout.W_XL,
+                    layout.FLEX,
                     self._tag("remote_combo"),
                     {
                         "items": self._combo_items(),
@@ -73,6 +76,7 @@ class CloudRemoteFE(CloudFactoryFE):
                     },
                 ),
             ],
+            total=BOARD_W,
             scope=self._layout,
         )
         dpg.bind_item_theme(self._tag("remote_row"), layout.node_body_theme())
