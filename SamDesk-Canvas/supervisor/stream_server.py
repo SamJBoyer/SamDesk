@@ -10,7 +10,7 @@ from typing import Optional
 import redis
 
 from supervisor.engine import ExecutionEngine, NodeKillError, NodeLaunchError
-from supervisor.redis_provision import (
+from supervisor.redis_bus import (
     ALIVE_TTL_SECONDS,
     CONSUMER_GROUP,
     KILLREQUEST_STREAM,

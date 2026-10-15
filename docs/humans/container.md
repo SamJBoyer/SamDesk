@@ -1,8 +1,8 @@
 # Containerized SamDesk
 
-The operator Canvas (Dear PyGui) and Redis pair run inside Docker. **Selkies**
-(WebRTC, with a websocket fallback) publishes the Xvfb desktop so a browser
-can drive it.
+The operator Canvas (Dear PyGui) runs in one Docker container. That container
+starts its own `redis-server`. **Selkies** (WebRTC, with a websocket fallback)
+publishes the Xvfb desktop so a browser can drive it.
 
 MachineFactory sandboxes (`Nodes/Factory/MachineFactory/Dockerfile`)
 are a separate image. Do not mix their build context or users with this one.
@@ -33,23 +33,6 @@ python scripts/install_desktop_icon.py
 
 The icon runs `launch.py`. Use `up.py` when you need a rebuild.
 
-Redis-only (no Canvas / Selkies):
-
-```bash
-python scripts/start_redis.py
-```
-
-That starts the `redis` service from the same compose file. It does **not**
-start Canvas. `python scripts/stop_redis.py` removes the Redis containers
-without `compose down` of Canvas.
-
-If `samdesk-redis` already exists from an older `docker run` (Supervisor
-auto-provision), remove it once before the first compose up:
-
-```bash
-docker rm -f samdesk-redis
-```
-
 Score whether the stream fills the display (after the stack is up):
 
 ```bash
@@ -61,18 +44,19 @@ aligned (no true-black letterbox).
 
 ## Ports
 
-All publishes bind **loopback only**, same rule as Supervisor auto-provision.
+All publishes bind **loopback only**.
 
 | Port | Service |
 |------|---------|
 | `127.0.0.1:8082` | Selkies (browser) |
 | `127.0.0.1:15900` | Selkies WebRTC ICE mux (UDP + TCP) |
-| `127.0.0.1:6379` | Redis (host clients: `REDIS_URL=redis://127.0.0.1:6379/0`) |
-| `127.0.0.1:5540` | Redis Insight, opt-in: `docker compose --profile insight up` |
+| `127.0.0.1:6379` | Redis inside the canvas container (`REDIS_URL=redis://127.0.0.1:6379/0`) |
 
-Inside the Canvas container, `REDIS_URL` is `redis://redis:6379/0` (compose
-DNS). Do not point that container at `127.0.0.1` — that is its own loopback,
-not the Redis service.
+The entrypoint starts `redis-server` and sets `REDIS_URL` before Canvas.
+Processes in the container and clients on the host use that same URL. The
+server listens on every container interface so Docker can forward the
+published port; the publish itself is loopback-only. Snapshotting is off.
+A new container starts a new Redis.
 
 Selkies listens on container port `8080`; compose maps it to host `8082`.
 The ICE mux is `15900` on both sides. That port sits below the Windows

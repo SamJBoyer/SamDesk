@@ -82,9 +82,11 @@ supervisor recreates consumer groups, `SUPERVISOR:ALIVE`, and
 flush. The BE is **not** launched via `SUPERVISOR:LAUNCHREQUEST` and is
 **not** a Catalog / FeSpec drop.
 
-Redis provision (prefer existing server at `REDIS_URL`, else Docker `samdesk-redis` +
-optional Insight on `5540` when the URL host is loopback) happens inside the
-Supervisor BE — see `SamDesk-Canvas/supervisor/redis_provision.py`.
+The Canvas container starts `redis-server` before the Canvas process
+(`docker/entrypoint.py`, `start_redis`) and sets `REDIS_URL` to
+`redis://127.0.0.1:6379/0`. The Supervisor BE only connects
+(`SamDesk-Canvas/supervisor/redis_bus.py`, `connect_handles`). It does not
+start Redis, and there is no second server to fall back to.
 
 ---
 
@@ -250,14 +252,13 @@ this key.
 
 ---
 
-## Connection / provision
+## Connection
 
 | Setting | Convention |
 |---------|------------|
 | Connection | **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`) |
-| Prefer | Attach to existing Redis at that URL |
-| Else (loopback host only) | Docker container `samdesk-redis` (`redis:7`, host port from URL) + optional `samdesk-redis-insight` on port `5540` |
+| Server | Canvas entrypoint starts `redis-server` in the same container and sets `REDIS_URL` |
 
-See `SamDesk-Canvas/supervisor/redis_provision.py`. `SupervisorClient` and
-`ensure_supervisor_running()` also honor `REDIS_URL`.
+See `docker/entrypoint.py` and `SamDesk-Canvas/supervisor/redis_bus.py`.
+`SupervisorClient` and `ensure_supervisor_running()` also honor `REDIS_URL`.
 

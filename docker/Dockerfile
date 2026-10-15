@@ -47,7 +47,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
     MESA_GL_VERSION_OVERRIDE=3.3 \
-    REDIS_URL=redis://redis:6379/0 \
+    REDIS_URL=redis://127.0.0.1:6379/0 \
     SAMDESK_SCREEN=1920x1080x24 \
     SAMDESK_FILL_DISPLAY=1 \
     SAMDESK_VIEWPORT_DECORATED=0 \
@@ -102,6 +102,7 @@ RUN --mount=type=cache,id=samdesk-apt,target=/var/cache/apt,sharing=locked \
         python3 \
         python3-venv \
         pulseaudio \
+        redis-server \
         libgl1 \
         libgl1-mesa-dri \
         libglib2.0-0 \

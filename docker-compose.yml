@@ -1,42 +1,14 @@
-# SamDesk operator stack: Redis + Canvas desktop via Selkies.
+# SamDesk operator stack: Canvas desktop via Selkies.
+# Redis is redis-server inside the canvas container (docker/entrypoint.py).
 #
 #   python scripts/up.py
 #   http://127.0.0.1:8082
 #
-# Redis-only (no Canvas / Selkies):
-#   python scripts/start_redis.py
-#
-# See Docs/container.md.
+# See docs/humans/container.md.
 
 name: samdesk
 
 services:
-  redis:
-    image: redis:7
-    container_name: samdesk-redis
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-      start_period: 2s
-
-  redis-insight:
-    image: redis/redisinsight:latest
-    container_name: samdesk-redis-insight
-    profiles: ["insight"]
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:5540:5540"
-    depends_on:
-      redis:
-        condition: service_healthy
-
   canvas:
     build:
       context: .
@@ -45,18 +17,18 @@ services:
     container_name: samdesk-canvas
     restart: on-failure
     shm_size: 1gb
-    depends_on:
-      redis:
-        condition: service_healthy
     ports:
       - "127.0.0.1:8082:8080"
+      # Host clients (and pytest, when it opts into the live bus) use this.
+      # Docker forwards it to the redis-server the entrypoint started.
+      - "127.0.0.1:6379:6379"
       # Below the Windows ephemeral range. Hyper-V excludes blocks from
       # 49152 up; 59000 sat inside one of those and Docker could not bind
       # it, so the container stayed Created and never started.
       - "127.0.0.1:15900:15900/udp"
       - "127.0.0.1:15900:15900/tcp"
     environment:
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://127.0.0.1:6379/0
       DISPLAY: ":99"
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1920}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-1080}
@@ -97,6 +69,3 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
-
-volumes:
-  redis-data:

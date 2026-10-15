@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Build and start the operator stack (Canvas + Redis + Selkies).
+"""Build and start the operator stack (Canvas + Selkies).
+
+Redis is ``redis-server`` inside the canvas container, not a compose service.
 
     python scripts/up.py
 

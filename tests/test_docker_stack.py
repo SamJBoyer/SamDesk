@@ -14,18 +14,18 @@ CANVAS_MAIN = (ROOT / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
 ENGINE = (ROOT / "SamDesk-Engine" / "samdesk_engine" / "engine.py").read_text(
     encoding="utf-8"
 )
-START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
-STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
 UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
 DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
 LAUNCH = (ROOT / "scripts" / "launch.py").read_text(encoding="utf-8")
 INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
 
 
-def test_compose_runs_canvas_and_redis() -> None:
-    assert "container_name: samdesk-redis" in COMPOSE
+def test_compose_runs_canvas_with_its_own_redis() -> None:
     assert "container_name: samdesk-canvas" in COMPOSE
-    assert "REDIS_URL: redis://redis:6379/0" in COMPOSE
+    assert "container_name: samdesk-redis" not in COMPOSE
+    assert "redis-insight" not in COMPOSE
+    assert "image: redis" not in COMPOSE
+    assert "REDIS_URL: redis://127.0.0.1:6379/0" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
     assert "127.0.0.1:15900:15900/udp" in COMPOSE
@@ -62,6 +62,7 @@ def test_canvas_image_uses_samdesk_and_selkies() -> None:
     assert "pixelflux" in DOCKERFILE
     assert "/opt/selkies-venv" in DOCKERFILE
     assert "xvfb" in DOCKERFILE
+    assert "redis-server" in DOCKERFILE
     assert "tini" in DOCKERFILE
     assert "novnc" not in DOCKERFILE.lower()
     assert "x11vnc" not in DOCKERFILE
@@ -95,7 +96,10 @@ def test_entrypoint_starts_display_then_canvas_then_selkies() -> None:
     assert "main.py" in ENTRYPOINT
     assert "SAMDESK_FILL_DISPLAY" in ENTRYPOINT
     assert "SAMDESK_VIEWPORT_DECORATED" in ENTRYPOINT
-    assert "wait_for_redis" in ENTRYPOINT
+    assert "start_redis" in ENTRYPOINT
+    assert "redis-server" in ENTRYPOINT
+    assert "redis://127.0.0.1:6379/0" in ENTRYPOINT
+    assert "wait_for_redis" not in ENTRYPOINT
     assert "x11vnc" not in ENTRYPOINT
     assert "websockify" not in ENTRYPOINT
     assert "openbox" not in ENTRYPOINT
@@ -117,13 +121,20 @@ def test_undecorated_viewport_fills_xvfb() -> None:
     assert "maximize_viewport" not in CANVAS_MAIN
 
 
-def test_redis_scripts_target_compose_redis_only() -> None:
-    assert "docker-compose.yml" in START_REDIS
-    assert '"up", "-d", "redis"' in START_REDIS
-    assert "docker-compose.redis.yml" not in START_REDIS
-    assert "docker-compose.yml" in STOP_REDIS
-    assert '"rm", "-sf", "redis"' in STOP_REDIS
-    assert '["docker", "compose", "-f", str(COMPOSE_FILE), "down"]' not in STOP_REDIS
+def test_supervisor_only_connects_to_redis() -> None:
+    bus = (ROOT / "SamDesk-Canvas" / "supervisor" / "redis_bus.py").read_text(
+        encoding="utf-8"
+    )
+    main = (ROOT / "SamDesk-Canvas" / "supervisor" / "__main__.py").read_text(
+        encoding="utf-8"
+    )
+    assert not (ROOT / "SamDesk-Canvas" / "supervisor" / "redis_provision.py").exists()
+    assert not (ROOT / "scripts" / "start_redis.py").exists()
+    assert not (ROOT / "scripts" / "stop_redis.py").exists()
+    assert "docker" not in bus.lower()
+    assert "provision_redis" not in bus
+    assert "connect_handles" in main
+    assert "provision_redis" not in main
 
 
 def test_stack_helpers_target_compose() -> None:

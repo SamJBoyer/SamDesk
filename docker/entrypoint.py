@@ -8,7 +8,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlparse
 
 WORKSPACE = Path(os.environ.get("SAMDESK_WORKSPACE", "/workspace"))
 CANVAS = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(WORKSPACE / "SamDesk-Canvas")))
@@ -216,19 +215,61 @@ def start_pulseaudio() -> subprocess.Popen | None:
     return proc
 
 
-def redis_endpoint(url: str) -> tuple[str, int]:
-    parsed = urlparse(url)
-    host = parsed.hostname or "redis"
-    port = int(parsed.port or 6379)
-    return host, port
+LOCAL_REDIS_URL = "redis://127.0.0.1:6379/0"
 
 
-def wait_for_redis(url: str, timeout: float = 30.0) -> None:
-    host, port = redis_endpoint(url)
-    try:
-        wait_port(host, port, timeout=timeout)
-    except RuntimeError as exc:
-        raise RuntimeError(f"Redis not reachable at {url}: {exc}") from exc
+def redis_server_command() -> list[str]:
+    """``redis-server`` for this container.
+
+    Bind every interface so the compose publish (``127.0.0.1:6379`` on the
+    host) can reach it. Docker's proxy does not arrive on container loopback.
+    The host publish is what keeps Redis off other host interfaces.
+    Persistence is off: the bus is recreated with the container.
+    """
+    return [
+        "redis-server",
+        "--bind",
+        "0.0.0.0",
+        "--port",
+        "6379",
+        "--protected-mode",
+        "no",
+        "--daemonize",
+        "no",
+        "--appendonly",
+        "no",
+        "--save",
+        "",
+        "--dir",
+        "/tmp",
+    ]
+
+
+def _redis_log(log_path: Path) -> str:
+    return log_path.read_text(errors="replace")[-2000:] if log_path.exists() else ""
+
+
+def start_redis() -> subprocess.Popen:
+    """Start this container's Redis. There is no external server to attach to."""
+    log_path = Path("/tmp/redis.log")
+    proc = _spawn(redis_server_command(), log_path)
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(
+                "redis-server exited before accepting connections\n"
+                + _redis_log(log_path)
+            )
+        try:
+            with socket.create_connection(("127.0.0.1", 6379), timeout=0.2):
+                return proc
+        except OSError:
+            time.sleep(0.05)
+    if proc.poll() is None:
+        proc.kill()
+    raise RuntimeError(
+        "redis-server failed to listen on 127.0.0.1:6379\n" + _redis_log(log_path)
+    )
 
 
 def start_selkies() -> subprocess.Popen:
@@ -296,8 +337,8 @@ def main() -> int:
 
     start_xvfb()
     start_pulseaudio()
-    redis_url = os.environ.get("REDIS_URL", "redis://redis:6379/0")
-    wait_for_redis(redis_url)
+    os.environ["REDIS_URL"] = LOCAL_REDIS_URL
+    start_redis()
     canvas = start_canvas()
     deadline = time.time() + 5
     while time.time() < deadline:

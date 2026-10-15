@@ -42,7 +42,7 @@ points Cursor at that venv. Do not use a conda env for this.
 - **Redis** tests opt in through the `redis_client` fixture. Ordinary runs
   should use the intended fence default
   `REDIS_URL=redis://127.0.0.1:6390/0`. Do **not** point `REDIS_URL` at the
-  live compose Redis (`127.0.0.1:6379`) while `samdesk-canvas` is up — the
+  live Redis inside `samdesk-canvas` (`127.0.0.1:6379`) while that container is up — the
   fixture `flushdb`s the opted-in server. `redis_client` opts back into the
   operator URL when a test needs Redis.
 

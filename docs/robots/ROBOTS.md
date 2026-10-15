@@ -74,22 +74,20 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 ## Containers
 
-`python scripts/up.py` runs Redis and SamDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md). A true-black Selkies tab with a healthy `samdesk-canvas` is the pixelflux `SOFTWARE_ENCODERS` mismatch — `docker compose exec canvas tail /tmp/selkies.log`.
+`python scripts/up.py` starts the canvas container. That container starts `redis-server` and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Host clients use `redis://127.0.0.1:6379/0`. See [`docs/humans/container.md`](docs/humans/container.md). A true-black Selkies tab with a healthy `samdesk-canvas` is the pixelflux `SOFTWARE_ENCODERS` mismatch — `docker compose exec canvas tail /tmp/selkies.log`.
 
 ## Scripts (`scripts/`)
 
-- `up.py` — `docker compose up --build -d` (Canvas + Redis + Selkies).
+- `up.py` — `docker compose up --build -d`. The canvas container starts `redis-server`; Selkies publishes the desktop.
 - `down.py` — `docker compose down`.
 - `launch.py` — start Docker Desktop if needed, `compose up -d` (rebuild only if that fails), wait for Selkies, open http://127.0.0.1:8082.
 - `install_desktop_icon.py` — Windows `.lnk` on the desktop that runs `launch.py`.
-- `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
-- `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `preview.py` — capture/score the Selkies framebuffer.
 - `node_preview.py` — render one node per state and zoom to `preview/nodes/*.png` (see Node UI layout kit).
 - `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.
 
 
-All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `samdesk_contracts`). Do not hardcode host/port. On Windows, avoid `localhost` in `REDIS_URL` — Docker Redis binds IPv4 only and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
+All clients connect via **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`; see `DEFAULT_REDIS_URL` / `resolve_redis_url()` / `redis_connect()` in `samdesk_contracts`). Do not hardcode host/port. The canvas entrypoint (`docker/entrypoint.py`, `start_redis`) starts `redis-server` and sets that URL. `connect_handles` (`SamDesk-Canvas/supervisor/redis_bus.py`) only connects. `python -m supervisor` does not start Redis. On Windows, avoid `localhost` in `REDIS_URL` — the published port is IPv4 `127.0.0.1` and `localhost` often hits a ~2s `::1` timeout per client. Streams and hashes share the database named by `REDIS_URL`.
 
 - **SUPERVISOR:LAUNCHREQUEST** — consume `node_endpoint` + `parameters` (JSON object of graph kvps, or `""`); discover BE via the node manifest → `BeSpec`; `Popen` with `PYTHONPATH` (from `apply_import_path()`) and `SAMDESK_*` env (including `SAMDESK_PARAMETERS`). Each BE type is a singleton: a second request for a `node_endpoint` that is already running keeps that process.
 - **SUPERVISOR:KILLREQUEST** — match `node_endpoint` + `unique_id`, graceful→force shutdown, `DEL` the RUNNINGNODES hash
