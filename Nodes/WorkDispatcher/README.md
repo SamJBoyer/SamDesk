@@ -7,11 +7,24 @@ dropdown is filled from labels on that repo and saved as `ISSUE_LABEL`. A
 POLL sink (`poll_remote`) fetches the remote when a POLL or WILDCARD cable
 fires. There is no timer. Changing the target label does not fetch; the
 next poll does. Clicking a ticket publishes a WORK hash (no
-`ref`; CloudFactory starts at `dev`). The factory moves the
-issue label; the click does not. Failed (`agent-failed`) tickets stay on
-the board with a red lamp and the failure reason on the tooltip; the
-same click dispatches them again. An issue that loses the watched label
+`ref`; CloudFactory starts at `dev`).
+
+Nothing writes to the issue. The label is the only thing GitHub holds,
+and a person applies it. Which tickets are taken comes from Redis, the
+registry the factories already keep: a ticket is hidden while it has a live
+`CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an
+order held in a `CLOUDQUEUE`, or an order this node sent since it started.
+A ticket whose newest order ended in `startup_error` or `error` stays on
+the board with a red lamp and the reason (`could not start` or `run failed`)
+on the tooltip; the same click dispatches it again. A cancelled or rejected
+order returns the ticket unmarked. If Redis cannot be read the poll reports
+that on the status line and lists nothing, because a guess could start a
+second agent on a taken ticket. An issue that loses the watched label
 leaves the board on the next poll.
+
+A ticket whose pull request is closed without merging stays hidden: the run
+holds it until its hash is gone. Merging closes the issue through
+`.github/workflows/issue-lifecycle.yml`.
 
 `MAX_DEPTH` is the same setting Merge Manager uses (default 2, limit 20).
 The ticket well grows with the labeled issues up to that many rows, then

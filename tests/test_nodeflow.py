@@ -77,11 +77,10 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["instructions"] == "Cover the widget module with tests."
     assert fields["model"] == "grok-4.7-xhigh"
     assert fields["issue"] == "41"
-    # The click does not claim the ticket. CloudFactory moves the label when
-    # it accepts the order, so a launch that never starts can still be retried.
+    # Nothing is written to the issue. The WORK hash is the claim.
     issued = next(item for item in fake_gh.issues if item.number == 41)
-    assert "agent-ready" in issued.labels
-    assert "in-progress" not in issued.labels
+    assert issued.labels == ("agent-ready",)
+    assert all(method == "GET" for method, _path, _query, _body in fake_gh.calls)
 
 
 def test_t1d_issue_pictures_travel_on_the_work_hash(
@@ -293,8 +292,8 @@ def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     """
     from samdesk_contracts.human_gate import apply_pull_lifecycle
 
-    fake_gh.add_issue(41, "landed", labels=("in-review",))
-    fake_gh.add_issue(42, "still-open", labels=("in-progress",))
+    fake_gh.add_issue(41, "landed")
+    fake_gh.add_issue(42, "still-open")
     body = (
         "Shipped.\n\nCloses #41\n"
         "See https://github.com/acme/widgets/issues/42 and https://example.com/a#42\n"
@@ -306,9 +305,7 @@ def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     other = next(item for item in fake_gh.issues if item.number == 42)
     assert landed.state == "closed"
     assert landed.state_reason == "completed"
-    assert "in-review" not in landed.labels
     assert other.state == "open"
-    assert "in-progress" in other.labels
 
 
 def test_t8_full_chain_from_dispatch_to_mergeable_pr(

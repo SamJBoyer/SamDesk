@@ -21,10 +21,9 @@ WorkDispatcher poll needs. ``api`` is injected so a caller (or the integration
 suite) can swap ``github_request`` for a stand-in; looking it up at call time
 means patching ``samdesk_contracts.human_gate.github_request`` is enough.
 
-Issue labels are one state machine, updated from the factory (which is still
-running when the canvas is closed), not from the dispatcher click.
-``issue_status`` moves a ticket between ``agent-ready``, ``dispatched``,
-``in-progress``, ``in-review``, and ``agent-failed``. Merges into ``dev`` do
+The only label this repo reads is ``agent-ready``, and only a person writes
+it. Nothing here writes labels: where a run stands lives in Redis (``WORK``,
+``CLOUDRUN``, ``CLOUDFINISHED``), not on the issue. Merges into ``dev`` do
 not close issues by themselves — GitHub only honors ``Closes #N`` on the
 default branch — so ``apply_pull_lifecycle`` does that from the workflow.
 """
@@ -49,30 +48,9 @@ ISSUE_LIST_LIMIT = 100
 GITHUB_API_URL = "https://api.github.com"
 GITHUB_API_VERSION = "2022-11-28"
 GITHUB_PER_PAGE = 100
-LABEL_CREATE_COLOR = "D93F0B"
 
+# Applied by a person. It is the dispatcher's default queue.
 LABEL_AGENT_READY = "agent-ready"
-LABEL_DISPATCHED = "dispatched"
-LABEL_IN_PROGRESS = "in-progress"
-LABEL_IN_REVIEW = "in-review"
-LABEL_AGENT_FAILED = "agent-failed"
-
-# Every label the lifecycle writes. Moving to one drops the others.
-LIFECYCLE_LABELS = (
-    LABEL_AGENT_READY,
-    LABEL_DISPATCHED,
-    LABEL_IN_PROGRESS,
-    LABEL_IN_REVIEW,
-    LABEL_AGENT_FAILED,
-)
-
-_LABEL_COLORS = {
-    LABEL_AGENT_READY: "0E8A16",
-    LABEL_DISPATCHED: "1D76DB",
-    LABEL_IN_PROGRESS: "FBCA04",
-    LABEL_IN_REVIEW: "5319E7",
-    LABEL_AGENT_FAILED: "B60205",
-}
 
 # ``Closes #N`` and the other GitHub closing keywords. ``dev`` is not the
 # default branch, so this pattern is what the workflow acts on. A ``#N``
@@ -82,12 +60,6 @@ _CLOSING_REF = re.compile(
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s)>\]]+")
-_BARE_ID = re.compile(
-    r"\b(?:bc-[A-Za-z0-9-]+|"
-    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|"
-    r"[0-9a-fA-F]{16,})\b"
-)
-_COMMENT_LIMIT = 160
 
 # Verdicts ``list_merge_prs`` filters on. They mirror GitHub's ``mergeable``
 # boolean: ``true`` is success, ``false`` is failure.
@@ -121,12 +93,7 @@ __all__ = [
     "GateIssue",
     "GatePullRequest",
     "ISSUE_LIST_LIMIT",
-    "LABEL_AGENT_FAILED",
     "LABEL_AGENT_READY",
-    "LABEL_DISPATCHED",
-    "LABEL_IN_PROGRESS",
-    "LABEL_IN_REVIEW",
-    "LIFECYCLE_LABELS",
     "MERGE_CHECK_FAILURE",
     "MERGE_CHECK_SUCCESS",
     "apply_pull_lifecycle",
@@ -137,17 +104,12 @@ __all__ = [
     "extract_issue_pictures",
     "github_issue_kind",
     "github_request",
-    "issue_status",
-    "latest_issue_comment",
     "link_pr_to_issue",
     "list_labeled_issues",
     "list_merge_prs",
-    "list_open_pr_texts",
     "list_repo_labels",
     "normalize_repo_url",
     "parse_github_repo",
-    "reconcile_stuck_issues",
-    "relabel_issue",
     "resolve_github_token",
     "resolve_issue_pictures",
 ]
@@ -546,46 +508,6 @@ def list_labeled_issues(
     return True, issues, ""
 
 
-def relabel_issue(
-    owner: str,
-    repo: str,
-    number: int,
-    *,
-    add: str = LABEL_IN_PROGRESS,
-    remove: str = LABEL_AGENT_READY,
-    api: Optional[GitHubRequest] = None,
-) -> tuple[bool, str]:
-    """Move an issue from one label onto another. ``(ok, error)``.
-
-    ``add`` is created on the repo if missing; a create that fails because
-    the label already exists is ignored. The factory lifecycle uses
-    ``issue_status``, which moves among every lifecycle label at once.
-    """
-    client = _client(api)
-    issue = str(int(number))
-    if add:
-        client(
-            "POST",
-            _api_path("repos", owner, repo, "labels"),
-            body={"name": add, "color": LABEL_CREATE_COLOR},
-        )
-        ok, _payload, err = client(
-            "POST",
-            _api_path("repos", owner, repo, "issues", issue, "labels"),
-            body={"labels": [add]},
-        )
-        if not ok:
-            return False, err or "Failed to update issue labels"
-    if remove and remove != add:
-        ok, _payload, err = client(
-            "DELETE",
-            _api_path("repos", owner, repo, "issues", issue, "labels", remove),
-        )
-        if not ok and not _is_http_not_found(err):
-            return False, err or "Failed to update issue labels"
-    return True, ""
-
-
 def closing_issue_numbers(body: str) -> list[int]:
     """Issue numbers a pull request body asks GitHub to close.
 
@@ -634,82 +556,6 @@ def github_issue_kind(
     return "issue"
 
 
-def issue_status(
-    owner: str,
-    repo: str,
-    number: int,
-    status: str,
-    *,
-    reason: str = "",
-    api: Optional[GitHubRequest] = None,
-) -> tuple[bool, str]:
-    """Move a ticket onto one lifecycle label and drop the others.
-
-    ``status`` is one of ``LIFECYCLE_LABELS``. ``agent-failed`` also posts
-    ``reason`` as a short comment (no run ids, no logs) when a reason is
-    given. ``(ok, error)``.
-    """
-    target = (status or "").strip()
-    if target not in LIFECYCLE_LABELS:
-        return False, f"Unknown issue status {status!r}"
-    client = _client(api)
-    issue = str(int(number))
-    color = _LABEL_COLORS.get(target, LABEL_CREATE_COLOR)
-    client(
-        "POST",
-        _api_path("repos", owner, repo, "labels"),
-        body={"name": target, "color": color},
-    )
-    ok, _payload, err = client(
-        "POST",
-        _api_path("repos", owner, repo, "issues", issue, "labels"),
-        body={"labels": [target]},
-    )
-    if not ok:
-        return False, err or "Failed to update issue labels"
-    for label in LIFECYCLE_LABELS:
-        if label == target:
-            continue
-        ok, _payload, err = client(
-            "DELETE",
-            _api_path("repos", owner, repo, "issues", issue, "labels", label),
-        )
-        if not ok and not _is_http_not_found(err):
-            return False, err or "Failed to update issue labels"
-    if target == LABEL_AGENT_FAILED and (reason or "").strip():
-        ok, _payload, err = client(
-            "POST",
-            _api_path("repos", owner, repo, "issues", issue, "comments"),
-            body={"body": _failure_comment(reason)},
-        )
-        if not ok:
-            return False, err or "Failed to comment on issue"
-    return True, ""
-
-
-def latest_issue_comment(
-    owner: str,
-    repo: str,
-    number: int,
-    *,
-    api: Optional[GitHubRequest] = None,
-) -> tuple[bool, str, str]:
-    """``(ok, body, error)`` for the newest comment, or ``""`` when there is none."""
-    ok, payload, err = _client(api)(
-        "GET",
-        _api_path("repos", owner, repo, "issues", str(int(number)), "comments"),
-        query={"per_page": GITHUB_PER_PAGE},
-    )
-    if not ok:
-        return False, "", err or "Failed to list issue comments"
-    if not isinstance(payload, list) or not payload:
-        return True, "", ""
-    last = payload[-1]
-    if not isinstance(last, dict):
-        return True, "", ""
-    return True, str(last.get("body") or "").strip(), ""
-
-
 def link_pr_to_issue(
     owner: str,
     repo: str,
@@ -740,32 +586,6 @@ def link_pr_to_issue(
     return True, ""
 
 
-def list_open_pr_texts(
-    owner: str,
-    repo: str,
-    *,
-    api: Optional[GitHubRequest] = None,
-    limit: int = ISSUE_LIST_LIMIT,
-) -> tuple[bool, list[tuple[int, str]], str]:
-    """``(number, title + body)`` for each open pull."""
-    ok, payload, err = _get_pages(
-        _client(api),
-        _api_path("repos", owner, repo, "pulls"),
-        {"state": "open", "sort": "created", "direction": "desc"},
-        limit,
-    )
-    if not ok:
-        return False, [], err or "Failed to list pull requests"
-    texts: list[tuple[int, str]] = []
-    for item in payload:
-        if not isinstance(item, dict) or item.get("number") is None:
-            continue
-        title = str(item.get("title") or "")
-        body = str(item.get("body") or "")
-        texts.append((int(item["number"]), f"{title}\n{body}"))
-    return True, texts, ""
-
-
 def close_completed_issue(
     owner: str,
     repo: str,
@@ -774,7 +594,7 @@ def close_completed_issue(
     commit: str = "",
     api: Optional[GitHubRequest] = None,
 ) -> tuple[bool, str]:
-    """Close an issue as completed and drop the in-flight lifecycle labels.
+    """Close an issue as completed. ``(ok, error)``.
 
     ``commit`` is the merge commit. GitHub links a bare SHA in a comment, so
     the issue shows which commit closed it even though ``dev`` is not the
@@ -798,13 +618,6 @@ def close_completed_issue(
     )
     if not ok:
         return False, err or "Failed to close issue"
-    for label in (LABEL_DISPATCHED, LABEL_IN_PROGRESS, LABEL_IN_REVIEW):
-        ok, _payload, err = client(
-            "DELETE",
-            _api_path("repos", owner, repo, "issues", issue, "labels", label),
-        )
-        if not ok and not _is_http_not_found(err):
-            return False, err or "Failed to update issue labels"
     return True, ""
 
 
@@ -819,22 +632,13 @@ def apply_pull_lifecycle(
 ) -> int:
     """Close linked issues when a pull merges. Return how many closed.
 
-    A pull that closed without merging moves those issues to ``agent-failed``
-    and closes none. ``dev`` is not the default branch, so GitHub will not
-    do this itself. ``commit`` is the merge commit noted on each issue.
+    A pull that closed without merging touches nothing; the issue stays open.
+    ``dev`` is not the default branch, so GitHub will not do this itself.
+    ``commit`` is the merge commit noted on each issue.
     """
-    numbers = closing_issue_numbers(body)
     if not merged:
-        for number in numbers:
-            issue_status(
-                owner,
-                repo,
-                number,
-                LABEL_AGENT_FAILED,
-                reason="PR closed without merge",
-                api=api,
-            )
         return 0
+    numbers = closing_issue_numbers(body)
     closed = 0
     for number in numbers:
         ok, _err = close_completed_issue(
@@ -843,61 +647,6 @@ def apply_pull_lifecycle(
         if ok:
             closed += 1
     return closed
-
-
-def reconcile_stuck_issues(
-    owner: str,
-    repo: str,
-    close_completed: Sequence[int],
-    *,
-    api: Optional[GitHubRequest] = None,
-) -> tuple[int, int]:
-    """Close known-merged tickets, then fail every other open ``in-progress`` issue.
-
-    Returns ``(closed, failed)``. Numbers in ``close_completed`` are not also
-    marked failed when the close did not stick; a person can retry the script.
-    """
-    closed = 0
-    skip = {int(number) for number in close_completed}
-    for number in skip:
-        ok, _err = close_completed_issue(owner, repo, number, api=api)
-        if ok:
-            closed += 1
-    ok, issues, _err = list_labeled_issues(
-        owner, repo, LABEL_IN_PROGRESS, api=api
-    )
-    if not ok:
-        return closed, 0
-    failed = 0
-    for issue in issues:
-        if issue.number in skip:
-            continue
-        marked, _err = issue_status(
-            owner,
-            repo,
-            issue.number,
-            LABEL_AGENT_FAILED,
-            reason="lost track of run",
-            api=api,
-        )
-        if marked:
-            failed += 1
-    return closed, failed
-
-
-def _failure_comment(reason: str) -> str:
-    """One short sentence. Run ids and log dumps stay off the issue."""
-    text = " ".join((reason or "").split())
-    text = _BARE_ID.sub("", text)
-    text = " ".join(text.split())
-    if len(text) > _COMMENT_LIMIT:
-        text = text[: _COMMENT_LIMIT - 3].rstrip() + "..."
-    if not text:
-        text = "run failed"
-    prefix = f"{LABEL_AGENT_FAILED}:"
-    if text.lower().startswith(prefix):
-        return text
-    return f"{prefix} {text}"
 
 
 def list_merge_prs(

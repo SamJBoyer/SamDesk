@@ -9,8 +9,6 @@ from io import BytesIO
 
 from samdesk_contracts.human_gate import (
     GITHUB_API_URL,
-    LABEL_AGENT_READY,
-    LABEL_IN_PROGRESS,
     MERGE_CHECK_FAILURE,
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -18,7 +16,6 @@ from samdesk_contracts.human_gate import (
     list_labeled_issues,
     list_merge_prs,
     list_repo_labels,
-    relabel_issue,
 )
 from samdesk_contracts.testing import FakeGh
 
@@ -149,22 +146,6 @@ def test_list_labeled_issues_walks_pages() -> None:
     assert len(issues) == 101
     assert issues[-1].number == 101
     assert issues[-1].body == "last"
-
-
-def test_relabel_issue_uses_rest_label_routes() -> None:
-    gh = FakeGh()
-    gh.add_issue(41, "x")
-    ok, err = relabel_issue("acme", "widgets", 41, api=gh)
-    assert ok and not err
-    assert LABEL_IN_PROGRESS in gh.issues[0].labels
-    assert LABEL_AGENT_READY not in gh.issues[0].labels
-    methods_paths = [(method, path) for method, path, _query, _body in gh.calls]
-    assert ("POST", "/repos/acme/widgets/labels") in methods_paths
-    assert ("POST", "/repos/acme/widgets/issues/41/labels") in methods_paths
-    assert (
-        "DELETE",
-        "/repos/acme/widgets/issues/41/labels/agent-ready",
-    ) in methods_paths
 
 
 def test_check_repo_and_labels_are_rest_gets() -> None:
@@ -423,49 +404,20 @@ def test_closing_keywords_match_case_and_ignore_urls() -> None:
     assert closing_issue_numbers(body) == [41, 42, 43, 44]
 
 
-def test_a_failed_status_comments_once_without_ids() -> None:
-    from samdesk_contracts.human_gate import LABEL_AGENT_FAILED, issue_status
+def test_an_unmerged_pull_touches_nothing_and_a_merge_closes_the_issue() -> None:
+    from samdesk_contracts.human_gate import apply_pull_lifecycle
 
     gh = FakeGh()
-    gh.add_issue(41, "ticket")
-    ok, err = issue_status(
-        "acme",
-        "widgets",
-        41,
-        LABEL_AGENT_FAILED,
-        reason="could not start bc-abc123def order 0123456789abcdef0123456789abcdef",
-        api=gh,
-    )
-    assert ok and not err
-    assert gh.issues[0].labels == (LABEL_AGENT_FAILED,)
-    assert len(gh.comments[41]) == 1
-    note = gh.comments[41][0]
-    assert note.startswith("agent-failed:")
-    assert "could not start" in note
-    assert "bc-" not in note
-    assert "0123456789abcdef" not in note
-
-
-def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
-    from samdesk_contracts.human_gate import (
-        LABEL_AGENT_FAILED,
-        LABEL_AGENT_READY,
-        apply_pull_lifecycle,
-    )
-
-    gh = FakeGh()
-    gh.add_issue(7, "ticket", labels=("in-review",))
+    gh.add_issue(7, "ticket")
     closed = apply_pull_lifecycle(
         "acme", "widgets", "Needs another pass.\n\nCloses #7\n", merged=False, api=gh
     )
     assert closed == 0
-    assert gh.issue_closes == 0
-    assert LABEL_AGENT_FAILED in gh.issues[0].labels
-    assert "in-review" not in gh.issues[0].labels
-    assert gh.comments[7] == ["agent-failed: PR closed without merge"]
+    assert gh.calls == []
+    assert gh.issues[0].state == "open"
+    assert gh.issues[0].labels == ("agent-ready",)
+    assert gh.comments == {}
 
-    gh.issues[0].labels = ("in-review",)
-    gh.issues[0].state = "open"
     closed = apply_pull_lifecycle(
         "acme", "widgets", "Closes #7\n", merged=True, commit="abc1234", api=gh
     )
@@ -473,9 +425,9 @@ def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
     assert gh.issue_closes == 1
     assert gh.issues[0].state == "closed"
     assert gh.issues[0].state_reason == "completed"
-    assert LABEL_AGENT_READY not in gh.issues[0].labels
-    assert "in-review" not in gh.issues[0].labels
     assert gh.comments[7][-1] == "Closed in abc1234"
+    # Closing is the only write. Labels are a person's.
+    assert not any("/labels" in path for _method, path, _query, _body in gh.calls)
 
 
 def test_link_pr_appends_closes_once() -> None:
@@ -492,36 +444,31 @@ def test_link_pr_appends_closes_once() -> None:
     assert gh.pull_requests[0].body.count("Closes #41") == 1
 
 
-def test_reconcile_closes_named_issues_and_fails_other_in_progress() -> None:
-    from samdesk_contracts.human_gate import (
-        LABEL_AGENT_FAILED,
-        LABEL_AGENT_READY,
-        reconcile_stuck_issues,
-    )
+def test_the_lifecycle_script_fails_loudly_when_an_issue_cannot_be_closed(
+    monkeypatch, capsys
+) -> None:
+    import importlib.util
+    from pathlib import Path
 
-    gh = FakeGh()
-    for number in (155, 148, 150, 144):
-        gh.add_issue(number, f"done-{number}", labels=("in-progress",))
-    gh.add_issue(160, "stuck", labels=("in-progress",))
-    gh.add_issue(161, "ready", labels=(LABEL_AGENT_READY,))
-    closed, failed = reconcile_stuck_issues(
-        "acme", "widgets", (155, 148, 150, 144), api=gh
+    spec = importlib.util.spec_from_file_location(
+        "issue_lifecycle_script", Path("scripts/issue_lifecycle.py")
     )
-    assert closed == 4
-    assert failed == 1
-    assert gh.issue_closes == 4
-    for number in (155, 148, 150, 144):
-        issue = next(item for item in gh.issues if item.number == number)
-        assert issue.state == "closed"
-        assert issue.state_reason == "completed"
-        assert "in-progress" not in issue.labels
-    stuck = next(item for item in gh.issues if item.number == 160)
-    assert stuck.state == "open"
-    assert LABEL_AGENT_FAILED in stuck.labels
-    assert "lost track of run" in gh.comments[160][0]
-    ready = next(item for item in gh.issues if item.number == 161)
-    assert ready.labels == (LABEL_AGENT_READY,)
-    assert ready.state == "open"
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/widgets")
+    monkeypatch.setenv("PR_MERGED", "true")
+    monkeypatch.setenv("PR_BODY", "Closes #7")
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 0)
+    assert script.main() == 1
+    assert "could not be closed" in capsys.readouterr().err
+
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 1)
+    assert script.main() == 0
+
+    monkeypatch.setenv("PR_MERGED", "false")
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 0)
+    assert script.main() == 0
 
 
 def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:

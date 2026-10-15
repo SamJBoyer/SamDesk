@@ -62,7 +62,7 @@ def test_h1_the_gate_offers_the_labels_the_repo_actually_has(
 
 
 def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
-    fake_gh, harness
+    fake_gh, harness, redis_client
 ) -> None:
     fake_gh.labels = ["agent-ready", "docs"]
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
@@ -81,7 +81,7 @@ def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
 
 
 def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
-    fake_gh, harness
+    fake_gh, harness, redis_client
 ) -> None:
     """Each pull is a snapshot; unlabeled issues are dead and must drop."""
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
@@ -92,7 +92,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
     harness.wait_for_widget(gate, "ticket_btn_50")
 
     dead = next(issue for issue in fake_gh.issues if issue.number == 50)
-    dead.labels = ("in-progress",)
+    dead.labels = ("some-other-label",)
     signal_poll(gate)
 
     harness.wait_until(
