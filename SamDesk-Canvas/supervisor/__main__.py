@@ -20,6 +20,7 @@ from samdesk_contracts.log_session import (
     update_current_session,
 )
 from samdesk_contracts.paths import ENV_LOGS_DIR
+from samdesk_contracts.secrets import RedactingFormatter
 
 from supervisor.engine import ExecutionEngine
 from supervisor.redis_bus import (
@@ -36,7 +37,7 @@ def _tee_supervisor_file_log() -> None:
     path = session_log_path("supervisor")
     handler = logging.FileHandler(path, encoding="utf-8", errors="replace")
     handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+        RedactingFormatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     )
     logging.getLogger().addHandler(handler)
 

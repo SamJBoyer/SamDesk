@@ -80,10 +80,19 @@ not an install inside the image.
 
 ## Environment
 
-Compose interpolates a worktree `.env` if present (see `.env.example`). Useful
-keys: `CURSOR_API_KEY`, `GH_TOKEN`, `DEV_FLUSH_MODE` (defaults off; set
-truthy to wipe Redis on canvas boot),
-`SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport; default 1920×1080).
+`CURSOR_API_KEY` and `GH_TOKEN` reach the canvas as compose file secrets in
+`/run/secrets` (`SAMDESK_SECRETS_DIR`), not as environment variables, so
+`docker inspect` does not show them. `scripts/up.py` and `scripts/launch.py`
+resolve them on the host: from the launching shell, then the encrypted
+`secrets.age`, then a legacy `.env`. They also bind-mount this computer's
+folder grants at `/resources/<name>`. `/workspace/.env` is masked by an empty
+placeholder. Plain `docker compose up` fails unless both names are set in the
+shell. [`secrets.md`](secrets.md) is the policy and the store's how-to.
+
+Compose still interpolates a worktree `.env` for the non-secret keys (see
+`.env.example`): `DEV_FLUSH_MODE` (defaults off; set truthy to wipe Redis on
+canvas boot), and `SCREEN_WIDTH` / `SCREEN_HEIGHT` (Xvfb + Canvas viewport;
+default 1920×1080).
 
 The Canvas container sets `SAMDESK_FILL_DISPLAY=1` and
 `SAMDESK_VIEWPORT_DECORATED=0` so the GLFW window fills the framebuffer, and

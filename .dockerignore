@@ -18,6 +18,13 @@ Graphs/**
 !Graphs/
 !Graphs/default.json
 
+# Secrets never enter a build context (Docs/secrets.md).
+.env
+.env.*
+!.env.example
+secrets.age
+*.age.tmp
+
 __pycache__/
 *.py[cod]
 *.egg-info/

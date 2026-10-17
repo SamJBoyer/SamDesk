@@ -14,3 +14,8 @@ process to dodge `canvas_context_recreate_segfault.md`).
   `test_t8_full_chain_from_dispatch_to_mergeable_pr` die with
   `TypeError: argument of type 'NoneType' is not iterable` while reading a
   PRManager row.
+- `tests/test_pr_manager_scope.py::test_close_pr_closes_the_github_pr` and
+  `test_close_pr_reports_a_missing_pr` (seen 2026-09-26): `close_pr` in
+  `Nodes/PRManager/pr_manager_app.py` calls `run_gh`, which that module never
+  imports. The tests cannot patch it, and a real close raises `NameError`
+  despite the "never raises" docstring. Present since `b8e1692`.

@@ -36,7 +36,15 @@ def parameters_path(anchor: str | os.PathLike[str]) -> Path:
 
 def load_parameter_names(anchor: str | os.PathLike[str]) -> tuple[str, ...]:
     """Declared parameter names in file order; empty when there is no file."""
-    path = parameters_path(anchor)
+    return read_name_list(parameters_path(anchor))
+
+
+def read_name_list(path: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Names from a flat declaration list, in file order; empty when unreadable.
+
+    ``parameters.yaml`` and ``secrets.yaml`` share this format.
+    """
+    path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):

@@ -36,6 +36,8 @@ Each record is one JSON object with ``ts`` (UTC ISO-8601), ``kind``, and
 ``agent_id``. The first record of a launch is ``kind="run"`` and carries
 ``graph``, ``issue``, ``run_id``, ``order_id``, ``repo_url``, ``title``,
 ``model``, and ``prompt``. Values that are not JSON are written with ``str``.
+Secret values this process can read are replaced with ``[redacted:NAME]``
+before the record is published to Redis or appended to the file.
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ import redis
 from samdesk_contracts.log_session import safe_log_stem
 from samdesk_contracts.node_runtime import ENV_NODE
 from samdesk_contracts.paths import resolve_logs_root
+from samdesk_contracts.secrets import redact
 from samdesk_contracts.supervisor_client import (
     TRACE_DB,
     redis_url_with_db,
@@ -231,7 +234,7 @@ class TraceFile:
         for key, value in fields.items():
             if key not in record:
                 record[key] = to_plain(value)
-        line = json.dumps(record, ensure_ascii=False, default=str)
+        line = redact(json.dumps(record, ensure_ascii=False, default=str))
         entry = {
             "agent_id": self.agent_id,
             "graph": self.graph,

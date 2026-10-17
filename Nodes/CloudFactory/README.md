@@ -88,7 +88,7 @@ a second pull request.
 
 ## Requirements
 
-- `CURSOR_API_KEY`, and a GitHub repo with Cursor's GitHub app connected
+- `CURSOR_API_KEY` and `GH_TOKEN` (declared in `secrets.yaml`; the BE sees no other secret), and a GitHub repo with Cursor's GitHub app connected
 - `cursor-sdk` from the repo `requirements.txt` (the node itself is discovered from its manifest, not installed)
 
 `python -m CloudFactoryManager models` lists the models the account can use — the

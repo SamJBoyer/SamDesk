@@ -16,6 +16,7 @@ from samdesk_contracts.log_session import attach_log_session, session_log_path
 from samdesk_contracts.node_runtime import ENV_LOG_PATH, ENV_NODE, ENV_UNIQUE_ID
 from samdesk_contracts.parameters import ENV_PARAMETERS
 from samdesk_contracts.paths import resolve_canvas_root, resolve_logs_root
+from samdesk_contracts.secrets import declared_secret_names, scoped_env
 
 
 def canvas_root() -> Path:
@@ -223,7 +224,7 @@ def launch_spec(
     from samdesk_contracts.discovery import apply_import_path
 
     apply_import_path()
-    env = os.environ.copy()
+    env = scoped_env(os.environ, spec.secrets, catalog=declared_secret_names())
     env[ENV_UNIQUE_ID] = unique_id
     env[ENV_NODE] = spec.name
     env[ENV_LOG_PATH] = str(log_path)

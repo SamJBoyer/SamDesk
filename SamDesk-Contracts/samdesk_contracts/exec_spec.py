@@ -62,8 +62,14 @@ class FeSpec:
 
 @dataclass(frozen=True)
 class BeSpec:
-    """Back-end launch instruction for Supervisor subprocess management."""
+    """Back-end launch instruction for Supervisor subprocess management.
+
+    ``secrets`` names the credentials this process may see, usually straight
+    from the node's ``secrets.yaml`` (see ``samdesk_contracts.secrets``). The
+    Supervisor withholds every other secret from its environment.
+    """
 
     name: str
     argv: list[str]
     cwd: str | None = None
+    secrets: tuple[str, ...] = ()

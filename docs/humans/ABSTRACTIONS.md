@@ -30,3 +30,11 @@ If Redis cannot be read the board shows an error and lists nothing, rather than 
 When a run hands off a pull request, CloudFactory appends `Closes #<issue>` to the pull request body (`link_pr_to_issue`). That is the whole write. `dev` is not the default branch, so GitHub ignores the keyword on its own; `.github/workflows/issue-lifecycle.yml` runs when a pull request into `dev` closes and, if it merged, closes each linked issue as completed with a `Closed in <sha>` comment. A pull request closed without merging changes nothing. The workflow fails (red run) if a linked issue cannot be closed.
 
 Known edge: a ticket whose pull request is closed without merging stays hidden from the board, because its run still holds it. There is no GitHub signal for that case any more.
+
+## Secrets and folder grants
+
+A credential is a name (`GH_TOKEN`, `CURSOR_API_KEY`), never a value in a graph or in git. A node lists the names it reads in `secrets.yaml`. `get_secret(name)` reads a file in `SAMDESK_SECRETS_DIR` first, then the environment. The Supervisor passes a back-end only the names on its `BeSpec.secrets`. Front-ends share the canvas process, so their declarations are enforced by `tests/test_secret_policy.py`.
+
+The encrypted store (`secrets.age`) and its recipient list stay on the computer and are gitignored. The private key is in the OS keychain. Launchers resolve values on the host. In the container they arrive as files under `/run/secrets`, and `/workspace/.env` is an empty mask.
+
+A folder grant is a short name for a directory on this computer. Graphs and the FOLDER cable carry the name. `resolve_folder` and `connected_folder` turn that name into a path where the code runs, and refuse a path that climbs out of the grant. The policy is `docs/humans/secrets.md`.

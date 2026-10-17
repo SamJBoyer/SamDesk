@@ -157,6 +157,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (20, 96, 74, 255),
         (34, 150, 116, 255),
     ),
+    "folder": NodeCostume(
+        "  FOLDER",
+        "11   local",
+        (58, 60, 34, 255),
+        (96, 100, 58, 255),
+    ),
     "git_issue_builder": NodeCostume(
         "  ISSUEBUILDER",
         "10   issue",

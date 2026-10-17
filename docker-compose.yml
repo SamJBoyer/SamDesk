@@ -4,7 +4,12 @@
 #   python scripts/up.py
 #   http://127.0.0.1:8082
 #
-# See docs/humans/container.md.
+# Secrets reach the canvas as files in /run/secrets, never as environment
+# variables. scripts/up.py resolves them from the local encrypted store (or a
+# legacy .env) and adds this computer's folder mounts. Plain `docker compose up`
+# needs every name under `secrets:` set, even to an empty value.
+#
+# See docs/humans/container.md and docs/humans/secrets.md.
 
 name: samdesk
 
@@ -38,9 +43,7 @@ services:
       SAMDESK_FRAME_PACE_MS: ${SAMDESK_FRAME_PACE_MS:-33}
       LIBGL_ALWAYS_SOFTWARE: "1"
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
-      CURSOR_API_KEY: ${CURSOR_API_KEY:-}
-      GH_TOKEN: ${GH_TOKEN:-}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SAMDESK_SECRETS_DIR: /run/secrets
       SELKIES_PORT: "8080"
       SELKIES_MODE: "webrtc"
       SELKIES_ENABLE_DUAL_MODE: "true"
@@ -51,10 +54,16 @@ services:
       SELKIES_WEBRTC_TCP_MUX_PORT: "15900"
       SELKIES_WEBRTC_ICE_LITE: "true"
       SELKIES_WEBRTC_PUBLIC_IP: "127.0.0.1"
+    secrets:
+      - CURSOR_API_KEY
+      - GH_TOKEN
     volumes:
       # Contracts, Canvas, and Nodes. Discovery reads the mount; a new node
       # does not rebuild the image. Graphs/ and metrics/ live in this tree.
       - .:/workspace
+      # Hide the worktree's .env. When the host has none, Docker leaves an
+      # empty one behind as the mount point.
+      - ./docker/env.masked:/workspace/.env:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stdin_open: true
@@ -69,3 +78,9 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
+
+secrets:
+  CURSOR_API_KEY:
+    environment: CURSOR_API_KEY
+  GH_TOKEN:
+    environment: GH_TOKEN
