@@ -396,8 +396,9 @@ def _file_request(
 ) -> Filed:
     """Define ``request`` and open it on ``repo_url``.
 
-    ``closed`` is checked before the model runs and again before the issue
-    is opened, so a node that shut down during the wait does not open it.
+    ``closed`` is checked before the model runs, again before pictures are
+    uploaded, and again before the issue is opened. A node that shut down
+    during any of those waits does not open the issue.
     Pasted photos are uploaded and appended to the body. The model reply is
     not shown to the user.
     """
@@ -418,9 +419,15 @@ def _file_request(
     if closed is not None and closed():
         raise _Closed()
     owner, repo = parsed
+    if closed is not None and closed():
+        raise _Closed()
     attached = _attach_pictures(owner, repo, pictures)
+    if closed is not None and closed():
+        raise _Closed()
     if attached:
         body = f"{body.rstrip()}\n\n{attached}"
+    if closed is not None and closed():
+        raise _Closed()
     ok, payload, err = github_request(
         "POST",
         f"/repos/{owner}/{repo}/issues",

@@ -292,7 +292,11 @@ def test_a_run_that_ran_and_failed_is_not_a_startup_error(
     assert reports[0]["agent_id"].startswith(wire.CLOUD_AGENT_ID_PREFIX)
     assert reports[0]["pr_url"] == ""
     agent_id = reports[0]["agent_id"]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_ERROR
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(reports[0]["order_id"]), "status")
+        == wire.STATUS_ERROR
+    )
 
 
 # --- following a run to its pull request -----------------------------------
@@ -302,7 +306,7 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """A PR URL hands the run to GitHub: cancel the VM, do not declare finished."""
-    place_order(redis_client)
+    order_id = place_order(redis_client)
     cloud_factory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
@@ -314,12 +318,13 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     cloud_factory.poll_runs()
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    stored = runs_on(redis_client)[agent_id]
-    assert stored["status"] == wire.STATUS_RUNNING
+    assert agent_id not in runs_on(redis_client)
+    stored = redis_client.hgetall(wire.cloudsettled_key(order_id))
+    assert stored["status"] == wire.STATUS_FINISHED
     assert "/pull/" in stored["pr_url"]
     assert finished(read_stream) == [], "handoff must not publish success CLOUDFINISHED"
 
-    # Handed off: not polled again, even though the hash is still running.
+    # Handed off: the live hash is gone, so it is not polled again.
     assert cloud_factory.poll_runs() == 0
     assert len(finished(read_stream)) == 0
     assert fake_cloud_factory.cancelled == [agent_id]
@@ -343,14 +348,18 @@ def test_only_unfinished_runs_are_polled(
 def test_cancelling_a_run_stops_it_and_says_so(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
-    place_order(redis_client)
+    order_id = place_order(redis_client)
     cloud_factory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
     assert cloud_factory.cancel(agent_id) is True
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_CANCELLED
+    )
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
     assert cloud_factory.poll_runs() == 0, "a cancelled run is already accounted for"
 
@@ -382,7 +391,11 @@ def test_rejecting_a_live_run_cancels_the_agent(
 
     assert cloud_factory.reject(order_id) is True
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_CANCELLED
+    )
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
 
 

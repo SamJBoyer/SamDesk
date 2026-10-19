@@ -325,3 +325,43 @@ def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     btn = dpg.get_item_configuration("fit_btn")["width"]
     assert flex + btn + layout.ITEM_SPACING[0] == layout.well_inner_width()
     assert dpg.get_item_configuration("full_flex")["width"] == layout.W_XL
+
+
+def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
+    dpg = dpg_context
+    _ = dpg
+    scope = layout.LayoutScope()
+    with scope:
+        layout.list_well("kit_window", "node::well", rows=1)
+        layout.list_row(
+            "node::well",
+            "node::row",
+            [("input", layout.FLEX, "node::flex")],
+        )
+    assert layout.is_flex("node::flex")
+    assert "node::well" in layout._WELL_INNER
+    assert "node::well" in layout._WELL_OUTER
+    scope.release()
+    assert not layout.is_flex("node::flex")
+    assert "node::well" not in layout._WELL_INNER
+    assert "node::well" not in layout._WELL_OUTER
+
+    with layout.LayoutScope():
+        layout.list_well("kit_window", "kept::well", rows=1)
+        layout.list_row(
+            "kept::well",
+            "kept::row",
+            [("input", layout.FLEX, "kept::flex")],
+        )
+        layout.list_well("kit_window", "gone::well", rows=1)
+        layout.list_row(
+            "gone::well",
+            "gone::row",
+            [("input", layout.FLEX, "gone::flex")],
+        )
+    layout.forget_prefix("gone")
+    assert layout.is_flex("kept::flex")
+    assert "kept::well" in layout._WELL_OUTER
+    assert not layout.is_flex("gone::flex")
+    assert "gone::well" not in layout._WELL_INNER
+    layout.forget_prefix("kept")

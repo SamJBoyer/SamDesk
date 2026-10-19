@@ -23,8 +23,11 @@ is remembered across a backend restart.
 | BE (`CloudRemoteManager/`) | Publish the machine list, launch onto the selected name, follow the run |
 
 Launch options are CloudFactory's, plus `env.type = machine` and `env.name`
-set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry.
-`CLOUDFINISHED` is still failure and cancel only, shared with CloudFactory.
+set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:
+`queued` from the moment Cursor mints the id until the run id exists, then
+`running`. Handoff, error, and cancel delete that hash. The durable outcome
+is the shared `CLOUDSETTLED:<order_id>` row. `CLOUDFINISHED` is still failure
+and cancel only, shared with CloudFactory.
 The two boards do not list each other's running agents.
 
 ## Requirements

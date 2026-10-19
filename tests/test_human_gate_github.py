@@ -129,6 +129,56 @@ def test_list_labeled_issues_drops_pull_requests() -> None:
     assert [issue.number for issue in issues] == [8]
 
 
+def test_parse_github_repo_matches_the_clone_parser() -> None:
+    from samdesk_contracts.human_gate import parse_github_repo
+    from samdesk_contracts.repo import parse_github_clone_url
+
+    https = "https://github.com/acme/widgets.git"
+    ssh = "git@github.com:acme/widgets.git"
+    assert parse_github_repo(https) == parse_github_clone_url(https) == ("acme", "widgets")
+    assert parse_github_repo(ssh) == parse_github_clone_url(ssh) == ("acme", "widgets")
+    for text in ("http://github.com/acme/widgets", "github.com/acme/widgets", ""):
+        assert parse_github_repo(text) is None
+        assert parse_github_clone_url(text) is None
+
+
+def test_a_full_page_past_the_limit_is_not_success() -> None:
+    def api(method, path, *, query=None, body=None):
+        _ = method, path, body
+        page = int((query or {}).get("page") or 1)
+        if page == 1:
+            return True, [{"number": n, "title": str(n), "body": ""} for n in range(1, 101)], ""
+        return True, [{"number": 101, "title": "101", "body": "more"}], ""
+
+    ok, issues, err = list_labeled_issues(
+        "acme", "widgets", "agent-ready", api=api, limit=100
+    )
+    assert not ok
+    assert issues == []
+    assert "100" in err
+
+
+def test_a_list_that_ends_on_the_limit_is_complete() -> None:
+    def api(method, path, *, query=None, body=None):
+        _ = method, path, body
+        page = int((query or {}).get("page") or 1)
+        per_page = int((query or {}).get("per_page") or 100)
+        start = (page - 1) * per_page
+        rows = [
+            {"number": n, "title": str(n), "body": ""}
+            for n in range(start + 1, start + per_page + 1)
+            if n <= 100
+        ]
+        return True, rows, ""
+
+    ok, issues, err = list_labeled_issues(
+        "acme", "widgets", "agent-ready", api=api, limit=100
+    )
+    assert ok and not err
+    assert len(issues) == 100
+    assert issues[-1].number == 100
+
+
 def test_list_labeled_issues_walks_pages() -> None:
     def api(method, path, *, query=None, body=None):
         _ = method, path, body

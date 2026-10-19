@@ -35,6 +35,8 @@ SUPERVISOR_NODE_NAME = "supervisor"
 LAUNCHREQUEST_STREAM = "SUPERVISOR:LAUNCHREQUEST"
 KILLREQUEST_STREAM = "SUPERVISOR:KILLREQUEST"
 NODEEXIT_STREAM = "NODEEXIT"
+# Approximate cap, same idea as the trace streams' ``MAXLEN ~``.
+CONTROL_STREAM_MAXLEN = 10_000
 RUNNINGNODES_PREFIX = "RUNNINGNODES:"
 
 
@@ -205,6 +207,8 @@ class SupervisorClient:
                 "node_endpoint": node_endpoint,
                 "parameters": payload,
             },
+            maxlen=CONTROL_STREAM_MAXLEN,
+            approximate=True,
         )
 
     def kill_node(self, node_endpoint: str, unique_id: str) -> str:
@@ -215,6 +219,8 @@ class SupervisorClient:
                 "node_endpoint": node_endpoint,
                 "unique_id": unique_id,
             },
+            maxlen=CONTROL_STREAM_MAXLEN,
+            approximate=True,
         )
 
     def list_running(self) -> list[dict[str, str]]:
@@ -367,6 +373,7 @@ def ensure_supervisor_running(
         log_fh.write(f"--- supervisor pid={proc.pid} ---\n")
         log_fh.flush()
     except Exception:
+        _log.exception("Supervisor spawn failed")
         return False
     finally:
         # Child inherits the fd; close our copy so we do not leak handles.

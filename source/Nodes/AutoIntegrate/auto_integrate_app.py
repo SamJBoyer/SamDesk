@@ -348,7 +348,9 @@ class AutoIntegrate:
         if dpg.does_item_exist(tag):
             dpg.delete_item(tag)
         self._rows.pop(rid, None)
-        self._row_layouts.pop(rid, None)
+        scope = self._row_layouts.pop(rid, None)
+        if scope is not None:
+            scope.release()
 
     def _sync_rows(
         self, rows: list[GateRow], unscored: Optional[list[int]] = None
