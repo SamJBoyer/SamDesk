@@ -4,9 +4,6 @@ The operator Canvas (Dear PyGui) runs in one Docker container. That container
 starts its own `redis-server`. **Selkies** (WebRTC, with a websocket fallback)
 publishes the Xvfb desktop so a browser can drive it.
 
-MachineFactory sandboxes (`Nodes/Factory/MachineFactory/Dockerfile`)
-are a separate image. Do not mix their build context or users with this one.
-
 ## Run
 
 From the worktree root, with Docker Desktop running:
@@ -109,5 +106,4 @@ pinned pixelflux wheel); see `Docs/Bugs/selkies_black_screen_pixelflux.md`.
 
 ## What this does not do
 
-- **MachineFactory sandboxes** need the host Docker engine. This compose file
-  does not mount `docker.sock`.
+- This compose file does not mount `docker.sock`.

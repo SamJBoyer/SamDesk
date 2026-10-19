@@ -1,19 +1,17 @@
-# The MachineFactory sandbox image builds from this directory so it can install
-# SamDesk-Contracts. Everything below would otherwise be shipped into the build
-# context for nothing, and the first three hold whole repositories: Floor/ has a
-# bare clone per repo, and CodeScope clones into Scope/.
+# The operator image builds from this directory. Everything below would
+# otherwise be shipped into the build context for nothing. Floor/ holds a
+# bare clone per repo, and Scope/ holds disposable clones.
 .git/
 Logs/
 metrics/
 Floor/
 Nodes/*/Floor/
-Nodes/Factory/*/Floor/
 Nodes/*/Scope/
 tests/
 Prompts/
 .cursor/
 # Graphs/CURRENT is local; keep default.json so the canvas image can boot
-# without a bind-mount. MachineFactory's sandbox context stays small.
+# without a bind-mount.
 Graphs/**
 !Graphs/
 !Graphs/default.json

@@ -63,9 +63,6 @@ Logs/*
 # Last-open graph pointer (local preference; graphs/*.json stay tracked)
 graphs/CURRENT
 
-# MachineFactory Floor worktrees (bare clones + checkouts)
-source/Nodes/Factory/MachineFactory/Floor/
-
 # CodeScope disposable clones (never share with a writing agent)
 source/Nodes/Cloud/CodeScope/Scope/
 
