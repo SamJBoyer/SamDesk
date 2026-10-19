@@ -36,6 +36,27 @@ def test_module_files_round_trip(tmp_path: Path) -> None:
     assert read_module(path).members["m1"]["node_name"] == "git"
 
 
+def test_save_module_leaves_the_previous_file_when_the_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = save_module("module-1", {"members": {}, "connections": []}, tmp_path)
+    original = path.read_text(encoding="utf-8")
+    real_write = Path.write_text
+
+    def fail_mid_write(self: Path, data: str, *args, **kwargs):
+        if self.name.endswith(".tmp"):
+            real_write(self, "{", encoding="utf-8")
+            raise OSError("no space left on device")
+        return real_write(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_mid_write)
+    with pytest.raises(OSError, match="no space"):
+        save_module("module-1", {"members": {"m": 1}, "connections": []}, tmp_path)
+
+    assert path.read_text(encoding="utf-8") == original
+    assert not path.with_name(path.name + ".tmp").exists()
+
+
 def test_module_keys_do_not_collide_with_node_keys(tmp_path: Path) -> None:
     key = module_key(tmp_path / "module-3.json")
     assert key == "module:module-3"

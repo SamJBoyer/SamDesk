@@ -9,6 +9,8 @@ a bare ``json.load``.
 
 Persistence is ``{"members": {member_id: {...}}, "connections": [...]}``.
 Older files without ``connections`` still load (as an empty cable list).
+A save writes a temp file in the same directory and replaces the graph, so a
+crash or a failed dump leaves the previous file intact.
 """
 
 from __future__ import annotations
@@ -249,6 +251,26 @@ def _read_connection_end(
     return {"member_id": member_id, "name": name, "role": role}
 
 
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    """Replace ``path`` with ``payload`` as JSON.
+
+    ``open(path, "w")`` truncates before the dump finishes, so a crash, a full
+    disk, or a ``TypeError`` leaves the file empty or cut off. Write the whole
+    document aside, then ``replace`` — the same pattern as ``remember_last_graph``.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def is_graph_file(path: Any) -> bool:
     """Whether ``path`` reads as a graph. For filtering, not for reporting."""
     try:
@@ -290,7 +312,6 @@ class GraphModel:
 
     def _populate(self, document: GraphDocument) -> None:
         self.members.clear()
-        self.connections = [dict(conn) for conn in document.connections]
         for record in document.members.values():
             node_name = str(record.get("node_name"))
             spec = get_fe_spec(node_name, parameters=record.get("parameters"))
@@ -303,6 +324,22 @@ class GraphModel:
                 continue
             member = SamDeskMember.from_member_dict(record, spec)
             self.members[member.member_id] = member
+        # Cables to a skipped member would be written back on the next save
+        # and warned about on every later load. Drop them with the member.
+        seated = [
+            dict(conn)
+            for conn in document.connections
+            if conn["src"]["member_id"] in self.members
+            and conn["dst"]["member_id"] in self.members
+        ]
+        dropped = len(document.connections) - len(seated)
+        if dropped:
+            log.warning(
+                "Graph %s dropped %d cable(s) whose ends are not on the board",
+                self.path.name,
+                dropped,
+            )
+        self.connections = seated
 
     def save(self) -> None:
         payload = {
@@ -312,9 +349,7 @@ class GraphModel:
             },
             "connections": [dict(conn) for conn in self.connections],
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
+        _atomic_write_json(self.path, payload)
 
     def save_as(self, path: Any) -> None:
         self.path = Path(path)
