@@ -23,7 +23,7 @@ from conftest import (
     attach_git,
     signal_poll,
 )
-from samdesk_contracts import AgentStartupError
+from samdesk_contracts import AgentRunError, AgentStartupError
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import publish_fields
@@ -608,6 +608,288 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
     )
     assert newest.status == wire.STATUS_RUNNING
     assert newest.result == ""
+
+
+def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``AsyncAgent.close`` sends CloseAgent. The VM stops on CancelRun.
+
+    cursor-sdk's agent has ``close()`` and no ``cancel`` or ``stop``. Walking
+    that list logs ``via close()`` and leaves the run spending. Cancel has to
+    hit ``client.cancel_run(run_id, agent_id=...)`` for the newest cloud run.
+    """
+    import asyncio
+    import logging
+    from types import SimpleNamespace
+
+    cursor_sdk = pytest.importorskip("cursor_sdk")
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    closed: list[object] = []
+    cancelled: list[tuple[str, str | None]] = []
+    listed: list[tuple[str, str | None]] = []
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            listed.append((agent_id, runtime))
+            assert api_key == "key"
+            return [
+                SimpleNamespace(id="run-old", created_at="01", status="running"),
+                SimpleNamespace(id="run-new", created_at="02", status="running"),
+            ]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+
+        def _unregister_custom_tools(self, agent_id):
+            closed.append(("unregister", agent_id))
+
+        async def _agent_unary(self, method, payload, **_kwargs):
+            closed.append((method, payload.get("agentId")))
+
+    client = _Client()
+    agent = cursor_sdk.AsyncAgent(client=client, agent_id="bc-03fd7060", model=None)
+    assert callable(agent.close)
+    assert not callable(getattr(agent, "cancel", None))
+    assert not callable(getattr(agent, "stop", None))
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return agent
+
+    client.agents = _Agents()
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return client
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+
+    with caplog.at_level(logging.INFO, logger="cloud_factory.runtime"):
+        runtime.cancel("bc-03fd7060")
+
+    assert cancelled == [("run-new", "bc-03fd7060")]
+    assert listed == [("bc-03fd7060", "cloud")]
+    assert closed == [], "close() must not stand in for stopping the run"
+    assert "via cancel_run()" in caplog.text
+    assert "via close()" not in caplog.text
+
+
+def test_cancel_uses_run_cancel_when_the_client_cannot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``AsyncRun.cancel`` is the stop when the client has no ``cancel_run``."""
+    import asyncio
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Run:
+        id = "run-9"
+        created_at = "02"
+
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        async def cancel(self) -> None:
+            self.cancelled = True
+
+    run = _Run()
+
+    class _Agent:
+        async def close(self) -> None:
+            raise AssertionError("close() does not stop the run")
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return _Agent()
+
+    class _Client:
+        agents = _Agents()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return [run]
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    runtime.cancel("bc-abc")
+    assert run.cancelled is True
+
+
+def test_cancel_with_no_run_does_not_pretend_close_stopped_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No run means CancelRun has nothing to target. ``close()`` is not success."""
+    import asyncio
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Agent:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return agent
+
+    class _Client:
+        agents = _Agents()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return []
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    with pytest.raises(AgentRunError, match="cannot be cancelled"):
+        runtime.cancel("bc-norun")
+    assert agent.closed is False
+
+
+def test_a_send_failure_cancels_the_run_instead_of_closing_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A half-started agent is the same trap: ``close()`` leaves the VM up."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+
+    class _Agent:
+        agent_id = "bc-half"
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def send(self, _prompt):
+            raise RuntimeError("send failed after the agent existed")
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def create(self, **_kwargs):
+            return agent
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            assert agent_id == "bc-half"
+            assert runtime == "cloud"
+            return [SimpleNamespace(id="run-half", created_at="01", status="running")]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        lambda repo_url: {"dev"},
+    )
+
+    with pytest.raises(AgentStartupError, match="would not accept work"):
+        runtime.launch(
+            {
+                "repo_url": REPO_URL,
+                "instructions": INSTRUCTIONS,
+                "title": TITLE,
+            }
+        )
+    assert cancelled == [("run-half", "bc-half")]
+    assert agent.closed is False
+
+
+def test_a_send_failure_with_no_run_does_not_close_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing to CancelRun yet. Closing the handle must not count as cleanup."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Agent:
+        agent_id = "bc-idle"
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def send(self, _prompt):
+            raise RuntimeError("send failed before a run existed")
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def create(self, **_kwargs):
+            return agent
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return []
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+
+    with pytest.raises(AgentStartupError, match="would not accept work"):
+        runtime.launch(
+            {
+                "repo_url": REPO_URL,
+                "instructions": INSTRUCTIONS,
+                "title": TITLE,
+                "ref": "dev",
+            }
+        )
+    assert agent.closed is False
 
 
 def test_an_unknown_status_is_treated_as_still_running() -> None:
