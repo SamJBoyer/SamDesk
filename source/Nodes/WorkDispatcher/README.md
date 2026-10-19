@@ -6,7 +6,9 @@ The repo URL comes from a GIT sink cabled to a Git node. The target-label
 dropdown is filled from labels on that repo and saved as `ISSUE_LABEL`. A
 POLL sink (`poll_remote`) fetches the remote when a POLL or WILDCARD cable
 fires. There is no timer. Changing the target label does not fetch; the
-next poll does. Clicking a ticket publishes a WORK hash (no
+next poll does. Changing the GIT cable clears the board. A poll result is
+applied only for the URL it was fetched for, so a listing still in flight
+for the previous repo cannot repaint the new one. Clicking a ticket publishes a WORK hash (no
 `ref`; CloudFactory starts at `dev`).
 
 Nothing writes to the issue. The label is the only thing GitHub holds,

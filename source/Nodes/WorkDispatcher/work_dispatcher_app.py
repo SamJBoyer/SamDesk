@@ -1,4 +1,9 @@
-"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory."""
+"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory.
+
+Changing the GIT cable clears the board. A poll result is applied only for
+the URL it was fetched for, so a listing still in flight for the previous
+repo cannot repaint the new one.
+"""
 
 from __future__ import annotations
 
@@ -445,7 +450,29 @@ class WorkDispatcher:
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
         with self._state_lock:
+            previous = self._current_repo_url
             self._current_repo_url = url
+        if previous == url:
+            return
+        # First attach only records the URL. Cabling git does not fetch, and
+        # the board stays Idle until a poll. Moving or dropping the cable
+        # clears tickets that belonged to the previous URL.
+        if not previous:
+            return
+        self._clear_board()
+
+    def _clear_board(self) -> None:
+        self._clear_rows()
+        if self._current_repo_url:
+            self._set_status("Idle", MUTED)
+        else:
+            self._set_status("No Git connection", MUTED)
+
+    def _accepts_repo(self, fetched_for: object) -> bool:
+        """Poll messages carry the URL they were fetched for. Fixtures omit it."""
+        if fetched_for is None:
+            return True
+        return str(fetched_for) == self._current_repo_url
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Remember the label. The next poll input fetches that queue."""
@@ -491,7 +518,7 @@ class WorkDispatcher:
             label = self._label
 
         if not url:
-            self._ui_queue.put(("status", "No Git connection", MUTED))
+            self._ui_queue.put(("status", "No Git connection", MUTED, ""))
             return
 
         parsed = parse_github_repo(url)
@@ -501,16 +528,17 @@ class WorkDispatcher:
                     "status",
                     "Unsupported URL (GitHub https or SSH required)",
                     STATUS_FAIL,
+                    url,
                 )
             )
             return
 
         owner, repo = parsed
         repo_url = normalize_repo_url(url, owner, repo)
-        ok, issues, err = self._fetch_labeled(owner, repo, label)
+        ok, issues, err = self._fetch_labeled(owner, repo, label, url)
 
         if not ok:
-            self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL))
+            self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL, url))
             return
 
         failed = sum(1 for issue in issues if issue.failed)
@@ -518,12 +546,14 @@ class WorkDispatcher:
         note = f"Connected — {ready} {label} issue(s)"
         if failed:
             note = f"{note}, {failed} failed"
-        self._ui_queue.put(("status", note, STATUS_OK))
+        self._ui_queue.put(("status", note, STATUS_OK, url))
         for issue in issues:
             issue.url = repo_url
-        self._ui_queue.put(("sync", issues))
+        self._ui_queue.put(("sync", issues, url))
 
-    def _refresh_labels(self, owner: str, repo: str) -> None:
+    def _refresh_labels(
+        self, owner: str, repo: str, fetched_for: Optional[str] = None
+    ) -> None:
         """Offer the repo's own labels once per repo, so the target is real."""
         slug = f"{owner}/{repo}"
         if self._labels_for == slug:
@@ -532,16 +562,20 @@ class WorkDispatcher:
         if not ok:
             return
         self._labels_for = slug
-        self._ui_queue.put(("labels", labels))
+        self._ui_queue.put(("labels", labels, fetched_for))
 
     def _fetch_labeled(
-        self, owner: str, repo: str, label: str
+        self,
+        owner: str,
+        repo: str,
+        label: str,
+        fetched_for: Optional[str] = None,
     ) -> tuple[bool, list[IssueTicket], Optional[str]]:
         ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
-        self._refresh_labels(owner, repo)
+        self._refresh_labels(owner, repo, fetched_for)
 
         ok, issues, err = list_labeled_issues(owner, repo, label)
         if not ok:
@@ -587,11 +621,19 @@ class WorkDispatcher:
 
             kind = msg[0]
             if kind == "status":
-                _, text, color = msg
-                self._set_status(text, color)
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
+                self._set_status(msg[1], msg[2])
             elif kind == "labels":
+                fetched_for = msg[2] if len(msg) > 2 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._set_label_items(msg[1])
             elif kind == "sync":
+                fetched_for = msg[2] if len(msg) > 2 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._sync_tickets(msg[1])
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:

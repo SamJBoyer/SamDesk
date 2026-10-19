@@ -5,6 +5,10 @@ drops only once that pull leaves the mergeable queue.
 
 The mergeable list refreshes only when ``poll_remote`` is called. Callers
 own the schedule; this node does not poll on a timer, at startup, or while idle.
+Changing the GIT cable clears the board. A poll result is applied only for
+the URL it was fetched for, so a listing still in flight for the previous
+repo cannot repaint the new one. Reject closes the pull request on the repo
+the row was listed for.
 """
 
 from __future__ import annotations
@@ -108,6 +112,7 @@ class MergeIssue:
     pr_url: str
     row_tag: str = field(default="")
     clone_path: Optional[Path] = None
+    repo_url: str = ""
 
 
 def _clamp_depth(value: object) -> int:
@@ -276,7 +281,7 @@ class PRManager:
         self._dismissed: set[int] = set()
         self._rejected: set[int] = set()
         self._jobs: queue.Queue[tuple[int, Optional[str]]] = queue.Queue()
-        self._reject_jobs: queue.Queue[int] = queue.Queue()
+        self._reject_jobs: queue.Queue[tuple[int, str]] = queue.Queue()
         self._root_tag = "primary"
         self._layout = layout.LayoutScope()
         self._row_layouts: dict[int, layout.LayoutScope] = {}
@@ -305,7 +310,34 @@ class PRManager:
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
         with self._url_lock:
+            previous = self._current_repo_url
             self._current_repo_url = url
+        if previous == url:
+            return
+        # First attach only records the URL. Cabling git does not fetch, and
+        # the board stays Idle until a poll. Moving or dropping the cable
+        # clears rows that belonged to the previous URL.
+        if not previous:
+            return
+        self._clear_board()
+
+    def _clear_board(self) -> None:
+        for rid in list(self._items):
+            dropped = self._items.pop(rid)
+            self._forget_row(rid, dropped.row_tag)
+        self._dismissed.clear()
+        self._rejected.clear()
+        self._apply_layout()
+        if self._current_repo_url:
+            self._set_status("Idle", COLOR_DIM)
+        else:
+            self._set_status("No Git connection", COLOR_DIM)
+
+    def _accepts_repo(self, fetched_for: object) -> bool:
+        """Poll messages carry the URL they were fetched for. Fixtures omit it."""
+        if fetched_for is None:
+            return True
+        return str(fetched_for) == self._current_repo_url
 
     def poll_remote(self) -> None:
         """Refresh mergeable PRs once from the cabled git remote.
@@ -344,10 +376,10 @@ class PRManager:
             self._do_pull(issue_id, then_open=then_open)
         while True:
             try:
-                reject_id = self._reject_jobs.get_nowait()
+                reject_id, repo_url = self._reject_jobs.get_nowait()
             except queue.Empty:
                 break
-            self._do_reject(reject_id)
+            self._do_reject(reject_id, repo_url)
 
     def _fetch_once(self) -> None:
         """One mergeable-PR refresh. Reachable only from poll input."""
@@ -355,18 +387,19 @@ class PRManager:
             url = self._current_repo_url
 
         if not url:
-            self._ui_queue.put(("conn", None))
-            self._ui_queue.put(("status", "No Git connection", MUTED))
+            self._ui_queue.put(("conn", None, ""))
+            self._ui_queue.put(("status", "No Git connection", MUTED, ""))
             return
 
         parsed = parse_github_repo(url)
         if not parsed:
-            self._ui_queue.put(("conn", False))
+            self._ui_queue.put(("conn", False, url))
             self._ui_queue.put(
                 (
                     "status",
                     "Unsupported URL (GitHub https or SSH required)",
                     COLOR_ERR,
+                    url,
                 )
             )
             return
@@ -374,18 +407,19 @@ class PRManager:
         owner, repo = parsed
         ok, issues, err, unscored = self._fetch_merge_success(owner, repo)
         if not ok:
-            self._ui_queue.put(("conn", False))
-            self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR))
+            self._ui_queue.put(("conn", False, url))
+            self._ui_queue.put(("status", err or "Connection failed", COLOR_ERR, url))
         else:
-            self._ui_queue.put(("conn", True))
+            self._ui_queue.put(("conn", True, url))
             self._ui_queue.put(
                 (
                     "status",
                     f"Connected — {len(issues)} mergeable PR(s)",
                     COLOR_OK,
+                    url,
                 )
             )
-            self._ui_queue.put(("sync", issues, unscored))
+            self._ui_queue.put(("sync", issues, unscored, url))
 
     def _fetch_merge_success(
         self, owner: str, repo: str
@@ -419,24 +453,48 @@ class PRManager:
                 break
             kind = msg[0]
             if kind == "conn":
+                fetched_for = msg[2] if len(msg) > 2 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 if msg[1] is None:
                     self._set_conn_light(COLOR_DIM)
                 else:
                     self._set_conn_light(COLOR_OK if msg[1] else COLOR_ERR)
             elif kind == "status":
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._set_status(msg[1], msg[2])
             elif kind == "sync":
                 pending = msg[2] if len(msg) > 2 else None
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
+                if isinstance(fetched_for, str) and fetched_for:
+                    for issue in msg[1]:
+                        issue.repo_url = fetched_for
                 self._sync_rows(msg[1], pending)
             elif kind == "pulled":
+                fetched_for = msg[4] if len(msg) > 4 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._on_pulled(msg[1], msg[2], msg[3])
             elif kind == "rejected":
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._hide_row(msg[1], f"Rejected {msg[2]}", COLOR_OK)
             elif kind == "reject_failed":
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._rejected.discard(msg[1])
                 self._mark_row(msg[1], False)
                 self._set_status(msg[2], COLOR_ERR)
             elif kind == "row":
+                fetched_for = msg[3] if len(msg) > 3 else None
+                if not self._accepts_repo(fetched_for):
+                    continue
                 self._mark_row(msg[1], bool(msg[2]))
 
     def _sync_rows(
@@ -523,12 +581,18 @@ class PRManager:
     def _has_pr(self, issue: MergeIssue) -> bool:
         return bool(issue.pr_url) and pr_number_from_url(issue.pr_url) is not None
 
+    def _repo_of(self, item: Optional[MergeIssue]) -> str:
+        """Repo a row was listed for. A row with none uses the cable."""
+        if item is not None and item.repo_url:
+            return item.repo_url
+        with self._url_lock:
+            return self._current_repo_url
+
     def _existing_checkout(self, issue: MergeIssue) -> Optional[Path]:
         number = pr_number_from_url(issue.pr_url)
         if number is None:
             return None
-        with self._url_lock:
-            url = self._current_repo_url
+        url = self._repo_of(issue)
         parsed = parse_github_repo(url)
         if not parsed:
             return None
@@ -741,9 +805,10 @@ class PRManager:
         item = self._items.get(issue_id)
         if item is None:
             return
+        repo_url = self._repo_of(item)
         self._rejected.add(issue_id)
         self._set_status("Rejecting PR…", STATUS_PENDING)
-        self._reject_jobs.put(issue_id)
+        self._reject_jobs.put((issue_id, repo_url))
         self._wake.set()
 
     def _open_or_pull(self, issue_id: int, editor: str) -> None:
@@ -764,54 +829,59 @@ class PRManager:
         if item is None:
             return
         pr_number = pr_number_from_url(item.pr_url)
+        url = self._repo_of(item)
         if pr_number is None:
-            self._ui_queue.put(("row", issue_id, False))
-            self._ui_queue.put(("status", "No PR URL", COLOR_ERR))
+            self._ui_queue.put(("row", issue_id, False, url))
+            self._ui_queue.put(("status", "No PR URL", COLOR_ERR, url))
             return
-        with self._url_lock:
-            url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
-            self._ui_queue.put(("row", issue_id, False))
+            self._ui_queue.put(("row", issue_id, False, url))
             self._ui_queue.put(
-                ("status", "Unsupported URL (GitHub https or SSH required)", COLOR_ERR)
+                (
+                    "status",
+                    "Unsupported URL (GitHub https or SSH required)",
+                    COLOR_ERR,
+                    url,
+                )
             )
             return
         owner, repo = parsed
         clone_url = normalize_repo_url(url, owner, repo)
-        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", STATUS_PENDING))
+        self._ui_queue.put(("status", f"Pulling PR #{pr_number}…", STATUS_PENDING, url))
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
             log_fe_error(
                 "pr_manager", f"Pull failed: {exc}", exc, instance=self._root_tag
             )
-            self._ui_queue.put(("row", issue_id, False))
-            self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR))
+            self._ui_queue.put(("row", issue_id, False, url))
+            self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR, url))
             return
-        self._ui_queue.put(("pulled", issue_id, path, then_open))
+        self._ui_queue.put(("pulled", issue_id, path, then_open, url))
 
-    def _do_reject(self, issue_id: int) -> None:
+    def _do_reject(self, issue_id: int, repo_url: str = "") -> None:
         item = self._items.get(issue_id)
         name = item.name if item else f"PR #{issue_id}"
-        with self._url_lock:
-            url = self._current_repo_url
-        parsed = parse_github_repo(url)
+        if not repo_url:
+            repo_url = self._repo_of(item)
+        parsed = parse_github_repo(repo_url)
         if not parsed:
             self._ui_queue.put(
                 (
                     "reject_failed",
                     issue_id,
                     "Unsupported URL (GitHub https or SSH required)",
+                    repo_url,
                 )
             )
             return
         owner, repo = parsed
         ok, msg = close_pr(owner, repo, issue_id)
         if not ok:
-            self._ui_queue.put(("reject_failed", issue_id, msg))
+            self._ui_queue.put(("reject_failed", issue_id, msg, repo_url))
             return
-        self._ui_queue.put(("rejected", issue_id, name))
+        self._ui_queue.put(("rejected", issue_id, name, repo_url))
 
     def _on_pulled(
         self, issue_id: int, path: Path, then_open: Optional[str]

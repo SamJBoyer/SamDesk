@@ -233,6 +233,36 @@ def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
     assert manager.enabled("open_pr::176")
 
 
+def test_switching_repos_clears_pull_requests_before_the_next_poll(
+    fake_gh, harness
+) -> None:
+    """The old repo's rows leave when the cable moves, and a late poll cannot restore them."""
+    from pr_manager_app import MergeIssue, _LIVE
+
+    fake_gh.add_merge_success(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")
+    manager = harness.drop("pr_manager")
+    git = attach_git(harness, manager, REPO_URL)
+    signal_poll(manager)
+    harness.wait_for_widget(manager, "name::4")
+
+    other = "https://github.com/acme/other"
+    git.type_into("git_url", other)
+    inst = _LIVE[manager.tag_prefix]
+    inst._ui_queue.put(
+        (
+            "sync",
+            [MergeIssue(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")],
+            [],
+            REPO_URL,
+        )
+    )
+    harness.pump(3)
+
+    assert inst._current_repo_url == other
+    assert not manager.exists("name::4")
+    assert manager.get("status_text") == "Idle"
+
+
 def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
     """Dismiss is local: the PR stays open, the row stays gone while it is mergeable."""
     fake_gh.add_merge_success(7, "t7-ticket", "https://github.com/acme/widgets/pull/7")

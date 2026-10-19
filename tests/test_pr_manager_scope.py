@@ -213,6 +213,115 @@ def test_refresh_runs_only_after_poll_input(monkeypatch) -> None:
         node.shutdown()
 
 
+def _open_context():
+    import dearpygui.dearpygui as dpg
+
+    dpg.create_context()
+    return dpg
+
+
+def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
+    """Cabling git records the URL. It does not wipe rows or fetch."""
+    import pr_manager_app
+    from pr_manager_app import MergeIssue
+
+    dpg = _open_context()
+    try:
+        node = pr_manager_app.PRManager()
+        node._items[4] = MergeIssue(4, "listed", "https://github.com/acme/widgets/pull/4")
+        monkeypatch.setattr(
+            pr_manager_app, "connected_git_url", lambda _tag: "https://github.com/acme/widgets"
+        )
+        node._sync_url_from_connection()
+        assert node._current_repo_url == "https://github.com/acme/widgets"
+        assert 4 in node._items
+    finally:
+        dpg.destroy_context()
+
+
+def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
+    """Moving the GIT cable clears the board and drops a late result for the old URL."""
+    import pr_manager_app
+    from pr_manager_app import COLOR_OK, MergeIssue
+
+    repo = "https://github.com/acme/widgets"
+    other = "https://github.com/acme/other"
+    dpg = _open_context()
+    try:
+        node = pr_manager_app.PRManager()
+        node._current_repo_url = repo
+        node._items[4] = MergeIssue(4, "old", f"{repo}/pull/4", repo_url=repo)
+        node._dismissed.add(4)
+        node._rejected.add(9)
+        monkeypatch.setattr(pr_manager_app, "connected_git_url", lambda _tag: other)
+        node._sync_url_from_connection()
+        assert node._current_repo_url == other
+        assert node._items == {}
+        assert node._dismissed == set()
+        assert node._rejected == set()
+
+        applied: list[list[int]] = []
+        node._sync_rows = lambda issues, unscored=None: applied.append(
+            [issue.id for issue in issues]
+        )
+        stale = MergeIssue(4, "old", f"{repo}/pull/4")
+        node._ui_queue.put(("sync", [stale], [], repo))
+        node._ui_queue.put(("status", "Connected — 1 mergeable PR(s)", COLOR_OK, repo))
+        node._ui_queue.put(("conn", True, repo))
+        node._drain_ui_queue()
+        assert applied == []
+        assert stale.repo_url == ""
+
+        fresh = MergeIssue(8, "new", f"{other}/pull/8")
+        node._ui_queue.put(("sync", [fresh], [], other))
+        node._ui_queue.put(("sync", [MergeIssue(3, "preview", "")], []))
+        node._drain_ui_queue()
+        assert applied == [[8], [3]]
+        assert fresh.repo_url == other
+    finally:
+        dpg.destroy_context()
+
+
+def test_reject_closes_the_repo_the_row_was_listed_for(monkeypatch) -> None:
+    """Reject uses the URL stamped on the row, then ignores a completion for another repo."""
+    import pr_manager_app
+    from pr_manager_app import MergeIssue
+
+    repo = "https://github.com/acme/widgets"
+    other = "https://github.com/acme/other"
+    closed: list[tuple[str, str, int]] = []
+
+    def fake_close(owner: str, repo_name: str, number: int):
+        closed.append((owner, repo_name, number))
+        return True, f"Rejected PR #{number}"
+
+    monkeypatch.setattr(pr_manager_app, "close_pr", fake_close)
+    dpg = _open_context()
+    try:
+        node = pr_manager_app.PRManager()
+        node._current_repo_url = other
+        node._items[4] = MergeIssue(4, "ticket", f"{repo}/pull/4", repo_url=repo)
+        node._on_reject("", None, 4)
+        issue_id, queued_url = node._reject_jobs.get_nowait()
+        assert (issue_id, queued_url) == (4, repo)
+
+        node._do_reject(issue_id, queued_url)
+        assert closed == [("acme", "widgets", 4)]
+
+        hidden: list[int] = []
+        node._hide_row = lambda issue_id, status, color: hidden.append(issue_id)
+        node._drain_ui_queue()
+        assert hidden == []
+        assert 4 in node._items
+
+        node._current_repo_url = repo
+        node._ui_queue.put(("rejected", 4, "ticket", repo))
+        node._drain_ui_queue()
+        assert hidden == [4]
+    finally:
+        dpg.destroy_context()
+
+
 def test_close_pr_reports_a_missing_pr(monkeypatch) -> None:
     from samdesk_contracts.testing import FakeGh
     import pr_manager_app
