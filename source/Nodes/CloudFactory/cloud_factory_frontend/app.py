@@ -314,7 +314,7 @@ class CloudFactoryFE:
     def _report_error(self, message: str, exc: BaseException | None = None) -> None:
         """Paint stays as it is. The canvas log gets the failure too."""
         self._fe_failed = True
-        log_fe_error(self._pin_node(), message, exc)
+        log_fe_error(self._pin_node(), message, exc, instance=self._root_tag)
 
     def _lamp_caption(self) -> str:
         return "factory"
@@ -521,7 +521,7 @@ class CloudFactoryFE:
         if self._starting or self._live:
             self._paint_lamps()
         if self._poll_ran and not self._fe_failed:
-            clear_fe_error(self._pin_node())
+            clear_fe_error(self._pin_node(), instance=self._root_tag)
 
     def shutdown(self) -> None:
         if self._frame_registered:

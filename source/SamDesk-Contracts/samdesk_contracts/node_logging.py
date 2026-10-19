@@ -10,10 +10,12 @@ from typing import Optional
 from samdesk_contracts.node_runtime import ENV_LOG_PATH, ENV_NODE, ENV_UNIQUE_ID
 from samdesk_contracts.secrets import redact_log_handlers
 
-# Last FE failure written for each node. A poll that keeps failing the same
-# way must not fill canvas.md; a different message, or the same one after
-# clear_fe_error, is written again.
-_last_fe_error: dict[str, str] = {}
+# Last FE failure written for each hosted node. The key is the type label
+# plus that node's tag, so two Git nodes do not share one memory. A poll
+# that keeps failing the same way must not fill canvas.md; a different
+# message, or the same one after clear_fe_error for that tag, is written
+# again. A healthy sibling's clear does not re-arm the failing node.
+_last_fe_error: dict[tuple[str, str], str] = {}
 _fe_error_lock = threading.Lock()
 
 
@@ -53,24 +55,44 @@ def _fe_node_name(node: str) -> str:
     return (node or "fe").strip() or "fe"
 
 
-def log_fe_error(node: str, message: str, exc: BaseException | None = None) -> None:
+def _fe_error_key(node: str, instance: str | None) -> tuple[str, str]:
+    """Dedupe key: type label, then the hosted tag.
+
+    An empty instance keeps the old single-key behavior for a caller that
+    has no tag (frame-pump names already include the owner id).
+    """
+    name = _fe_node_name(node)
+    ident = (instance or "").strip()
+    return (name, ident)
+
+
+def log_fe_error(
+    node: str,
+    message: str,
+    exc: BaseException | None = None,
+    *,
+    instance: str | None = None,
+) -> None:
     """Append an FE failure to the canvas log.
 
     FE nodes run inside the canvas process. The canvas attaches a file
     handler to the root logger (``metrics/{session}/canvas.md``), so this
-    record lands there. The same node and message is written once until
-    ``clear_fe_error`` or a different message.
+    record lands there. The line is ``{node}: {message}``. The same instance
+    and message is written once until ``clear_fe_error`` for that instance,
+    or a different message. ``instance`` is the hosted tag (the canvas
+    ``tag_prefix``). Two nodes of one type each pass their own tag, so a
+    healthy poll cannot re-arm the other.
     """
-    name = _fe_node_name(node)
+    name, ident = _fe_error_key(node, instance)
     text = " ".join(str(message or "").split())
     if not text and exc is not None:
         text = str(exc) or type(exc).__name__
     if not text:
         return
     with _fe_error_lock:
-        if _last_fe_error.get(name) == text:
+        if _last_fe_error.get((name, ident)) == text:
             return
-        _last_fe_error[name] = text
+        _last_fe_error[(name, ident)] = text
     logger = logging.getLogger("samdesk.canvas")
     if exc is not None:
         logger.error("%s: %s", name, text, exc_info=exc)
@@ -78,8 +100,12 @@ def log_fe_error(node: str, message: str, exc: BaseException | None = None) -> N
         logger.error("%s: %s", name, text)
 
 
-def clear_fe_error(node: str) -> None:
-    """Allow the next identical ``log_fe_error`` for ``node`` to be written."""
-    name = _fe_node_name(node)
+def clear_fe_error(node: str, *, instance: str | None = None) -> None:
+    """Allow the next identical ``log_fe_error`` for this instance to be written.
+
+    ``instance`` is the same hosted tag passed to ``log_fe_error``. Clearing
+    one node does not re-arm another node of the same type.
+    """
+    key = _fe_error_key(node, instance)
     with _fe_error_lock:
-        _last_fe_error.pop(name, None)
+        _last_fe_error.pop(key, None)

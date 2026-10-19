@@ -885,11 +885,13 @@ class IssueBuilder:
         self._pending = request
         self._shown = _norm(text)
         if not url:
-            log_fe_error("git_issue_builder", "unplugged")
+            log_fe_error("git_issue_builder", "unplugged", instance=self._root_tag)
             self._fail("unplugged")
             return
         if not resolve_github_token():
-            log_fe_error("git_issue_builder", _TOKEN_MISSING)
+            log_fe_error(
+                "git_issue_builder", _TOKEN_MISSING, instance=self._root_tag
+            )
             self._fail(_TOKEN_MISSING)
             return
         self._busy = True
@@ -970,13 +972,13 @@ class IssueBuilder:
             if self._stop.is_set():
                 return
             note = str(exc) or "failed"
-            log_fe_error("git_issue_builder", note, exc)
+            log_fe_error("git_issue_builder", note, exc, instance=self._root_tag)
             self._ui_queue.put(("error", request, note))
             return
         except Exception as exc:
             if self._stop.is_set():
                 return
-            log_fe_error("git_issue_builder", "model", exc)
+            log_fe_error("git_issue_builder", "model", exc, instance=self._root_tag)
             self._ui_queue.put(("error", request, "model"))
             return
         if self._stop.is_set():
@@ -995,7 +997,7 @@ class IssueBuilder:
             filed = item[0] == "filed"
             self._settle(item[1], ok=filed, note="" if filed else item[2])
             if item[0] == "filed":
-                clear_fe_error("git_issue_builder")
+                clear_fe_error("git_issue_builder", instance=self._root_tag)
                 self._photos.clear()
                 self._refresh_photo_tip()
 

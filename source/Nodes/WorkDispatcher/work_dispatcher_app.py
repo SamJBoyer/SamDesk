@@ -606,9 +606,9 @@ class WorkDispatcher:
             dpg.configure_item(status, color=color)
         self._set_conn_light(color)
         if color == STATUS_FAIL:
-            log_fe_error("work_dispatcher", text)
+            log_fe_error("work_dispatcher", text, instance=self._root_tag)
         else:
-            clear_fe_error("work_dispatcher")
+            clear_fe_error("work_dispatcher", instance=self._root_tag)
 
     def _set_label_items(self, labels: list[str]) -> None:
         tag = self._tag("label_combo")
@@ -890,7 +890,11 @@ class WorkDispatcher:
             self._connect_redis()
 
         if self._redis is None:
-            log_fe_error("work_dispatcher", "Redis unavailable — could not dispatch")
+            log_fe_error(
+                "work_dispatcher",
+                "Redis unavailable — could not dispatch",
+                instance=self._root_tag,
+            )
             if dpg.does_item_exist(status):
                 self._set_status("Redis unavailable — could not dispatch", STATUS_FAIL)
             return
@@ -902,19 +906,27 @@ class WorkDispatcher:
             with self._state_lock:
                 self._session_orders.update(order_ids)
         except WorkUnrouted:
-            log_fe_error("work_dispatcher", "no WORK sink")
+            log_fe_error("work_dispatcher", "no WORK sink", instance=self._root_tag)
             if dpg.does_item_exist(status):
                 self._set_status("no WORK sink", STATUS_FAIL)
             return
         except ValueError as exc:
             log_fe_error(
-                "work_dispatcher", f"Cannot dispatch #{issue_id}: {exc}", exc
+                "work_dispatcher",
+                f"Cannot dispatch #{issue_id}: {exc}",
+                exc,
+                instance=self._root_tag,
             )
             if dpg.does_item_exist(status):
                 self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_FAIL)
             return
         except redis.RedisError as exc:
-            log_fe_error("work_dispatcher", f"Redis publish failed: {exc}", exc)
+            log_fe_error(
+                "work_dispatcher",
+                f"Redis publish failed: {exc}",
+                exc,
+                instance=self._root_tag,
+            )
             if dpg.does_item_exist(status):
                 self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
             self._redis = None

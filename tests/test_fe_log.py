@@ -63,3 +63,30 @@ def test_a_different_message_is_logged(caplog) -> None:
         "pr_manager: Connection failed",
         "pr_manager: Pull failed: missing ref",
     ]
+
+
+def test_a_healthy_sibling_does_not_rearm_the_failing_node(caplog) -> None:
+    """Two nodes of one type. The healthy poll must not re-arm the other.
+
+    Session 2026-10-10T19-36-34Z wrote ``git: HTTP 404: Not Found`` every Git
+    poll (3 seconds) because the healthy node called ``clear_fe_error("git")``.
+    """
+    failing = "samdesk::git-failing"
+    healthy = "samdesk::git-healthy"
+    clear_fe_error("git", instance=failing)
+    clear_fe_error("git", instance=healthy)
+    with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
+        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
+        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
+        clear_fe_error("git", instance=healthy)
+        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
+        log_fe_error("git", "HTTP 404: Not Found", instance=healthy)
+        log_fe_error("git", "HTTP 404: Not Found", instance=healthy)
+        clear_fe_error("git", instance=failing)
+        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
+    assert [record.getMessage() for record in caplog.records] == [
+        "git: HTTP 404: Not Found",
+        "git: HTTP 404: Not Found",
+        "git: HTTP 404: Not Found",
+    ]
+    assert all("samdesk::" not in record.getMessage() for record in caplog.records)
