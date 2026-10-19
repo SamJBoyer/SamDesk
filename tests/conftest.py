@@ -135,6 +135,7 @@ CLOUDRUN_CANONICAL_FIELDS = frozenset(
         "run_id",
         "issue",
         "repo",
+        "ref",
     }
 )
 

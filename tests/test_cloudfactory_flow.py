@@ -23,7 +23,7 @@ from conftest import (
     attach_git,
     signal_poll,
 )
-from samdesk_contracts import AgentStartupError
+from samdesk_contracts import AgentStartupError, RunHandle, RunStatus
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import publish_fields
@@ -56,19 +56,22 @@ def place_order(
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
     sink_id: str = TEST_SINK_ID,
+    ref: str = "",
+    issue: str = "",
 ) -> str:
     order_id = order_id or wire.new_order_id()
-    work_wire.dispatch_work(
-        redis_client,
-        sink_id,
-        {
-            "order_id": order_id,
-            "repo_url": repo_url,
-            "title": title,
-            "instructions": instructions,
-            "auto_pr": auto_pr,
-        },
-    )
+    contract: dict[str, Any] = {
+        "order_id": order_id,
+        "repo_url": repo_url,
+        "title": title,
+        "instructions": instructions,
+        "auto_pr": auto_pr,
+    }
+    if ref:
+        contract["ref"] = ref
+    if issue:
+        contract["issue"] = issue
+    work_wire.dispatch_work(redis_client, sink_id, contract)
     return order_id
 
 
@@ -323,6 +326,212 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     assert cloud_factory.poll_runs() == 0
     assert len(finished(read_stream)) == 0
     assert fake_cloud_factory.cancelled == [agent_id]
+
+
+class _ScriptedRuntime:
+    """Poll answers in order, so a test can separate 'URL visible' from 'finished'."""
+
+    def __init__(self, polls: list[RunStatus]) -> None:
+        self._polls = list(polls)
+        self.cancelled: list[str] = []
+
+    def launch(self, order: dict[str, Any]) -> RunHandle:
+        _ = order
+        return RunHandle(run_key="bc-fix0001", run_id="run-fix")
+
+    def poll(self, run_key: str) -> RunStatus:
+        _ = run_key
+        if self._polls:
+            return self._polls.pop(0)
+        return RunStatus(status=wire.STATUS_RUNNING)
+
+    def cancel(self, run_key: str) -> None:
+        self.cancelled.append(run_key)
+
+
+def _manager_for(redis_client, runtime: _ScriptedRuntime):
+    from CloudFactoryManager.manager import CloudFactoryManager
+
+    manager = CloudFactoryManager(
+        redis=redis_client,
+        runtime=runtime,
+        sink_id=TEST_SINK_ID,
+        consumer="test-fix-orders",
+        run_poll_interval=0.0,
+        retry_delay=0.0,
+    )
+    manager.ensure_group()
+    return manager
+
+
+def test_a_fix_on_an_existing_pr_ignores_that_url_until_the_agent_finishes(
+    redis_client, read_stream
+) -> None:
+    """The branch already has a pull request. Its URL is not a handoff.
+
+    AutoIntegrate sets ``ref`` to the PR head. Cursor reports that URL as
+    soon as the run exists, which used to cancel the fixer before it pushed.
+    """
+    branch = "cursor/weaponworkshop-formation-flight-ed2e"
+    pr_url = "https://github.com/acme/widgets/pull/27"
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(status=wire.STATUS_RUNNING, result=pr_url),
+            RunStatus(
+                status=wire.STATUS_RUNNING,
+                result=pr_url,
+                provider_finished=True,
+            ),
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref=branch, issue="27", title="merge-fix-pr-27")
+
+    assert manager.poll_orders() == 1
+    stored = runs_on(redis_client)["bc-fix0001"]
+    assert stored["ref"] == branch
+    assert stored["issue"] == "27"
+
+    assert manager.poll_runs() == 0
+    assert runtime.cancelled == []
+    assert runs_on(redis_client)["bc-fix0001"]["pr_url"] == ""
+    assert runs_on(redis_client)["bc-fix0001"]["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert [agent_id for agent_id, _run in manager.live_runs()] == ["bc-fix0001"]
+
+    assert manager.poll_runs() == 1
+    assert runtime.cancelled == ["bc-fix0001"]
+    handed = runs_on(redis_client)["bc-fix0001"]
+    assert handed["pr_url"] == pr_url
+    assert handed["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert manager.live_runs() == []
+
+
+def test_a_finished_fix_with_no_new_pr_is_not_an_error(
+    redis_client, read_stream
+) -> None:
+    """Pushing onto the existing branch opens nothing. Finished is the pull.
+
+    Poll rewrites SDK finished-with-no-URL into ``error``. For a merge-fix
+    that rewrite is the existing pull, named by the order's issue number.
+    """
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(
+                status=wire.STATUS_ERROR,
+                result="",
+                provider_finished=True,
+                detail="PR #12 is mergeable and nothing else is needed",
+            )
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(
+        redis_client,
+        ref="cursor/add-widget-tests-ed2e",
+        issue="12",
+        title="merge-fix-pr-12",
+    )
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert runtime.cancelled == ["bc-fix0001"]
+    handed = runs_on(redis_client)["bc-fix0001"]
+    assert handed["pr_url"] == "https://github.com/acme/widgets/pull/12"
+    assert handed["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert manager.live_runs() == []
+
+
+def test_a_failed_fix_stays_a_failure_when_the_branch_already_has_a_pr(
+    redis_client, read_stream
+) -> None:
+    """The existing URL must not turn a real error into a handoff."""
+    pr_url = "https://github.com/acme/widgets/pull/12"
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(
+                status=wire.STATUS_ERROR,
+                result=pr_url,
+                detail="the agent could not find the file",
+            )
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref="cursor/add-widget-tests-ed2e", issue="12")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    reports = finished(read_stream)
+    assert len(reports) == 1
+    assert reports[0]["status"] == wire.STATUS_ERROR
+    assert reports[0]["pr_url"] == ""
+    stored = runs_on(redis_client)["bc-fix0001"]
+    assert stored["pr_url"] == ""
+    assert stored["status"] == wire.STATUS_ERROR
+    assert runtime.cancelled == ["bc-fix0001"]
+
+
+def test_a_normal_order_that_finishes_without_a_pr_is_still_an_error(
+    redis_client, read_stream
+) -> None:
+    """``provider_finished`` does not make a branch with no pull a success."""
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_ERROR, provider_finished=True)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client)
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    reports = finished(read_stream)
+    assert len(reports) == 1
+    assert reports[0]["status"] == wire.STATUS_ERROR
+    assert runs_on(redis_client)["bc-fix0001"]["pr_url"] == ""
+
+
+def test_an_explicit_base_ref_still_hands_off_on_the_first_pr_url(
+    redis_client, read_stream
+) -> None:
+    """``ref=dev`` is a clone base, not a pull that already exists."""
+    pr_url = "https://github.com/acme/widgets/pull/4"
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_RUNNING, result=pr_url)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref="dev")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert runtime.cancelled == ["bc-fix0001"]
+    assert runs_on(redis_client)["bc-fix0001"]["pr_url"] == pr_url
+    assert finished(read_stream) == []
+
+
+def test_a_finished_fix_with_no_pull_number_is_not_an_error(
+    redis_client, read_stream
+) -> None:
+    """No URL and no issue number still must not publish ``CLOUDFINISHED`` error."""
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_ERROR, provider_finished=True)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref="cursor/orphan-branch-ed2e")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert finished(read_stream) == []
+    stored = runs_on(redis_client)["bc-fix0001"]
+    assert stored["status"] == wire.STATUS_FINISHED
+    assert stored["pr_url"] == ""
+    assert runtime.cancelled == ["bc-fix0001"]
+    assert manager.live_runs() == []
 
 
 def test_only_unfinished_runs_are_polled(
@@ -583,6 +792,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
     state = poll_against([_run("finished", created_at="01", branches=(branch,))])
     assert state.status == wire.STATUS_RUNNING
     assert state.status != wire.STATUS_FINISHED
+    assert state.provider_finished is True
     assert state.result == pr_url, "the PR lives at run.git.branches[*].pr_url"
     assert asked == [("bc-abc123", "cloud")]
 
@@ -590,14 +800,17 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
         [_run("running", created_at="01", branches=(branch,))]
     )
     assert still_running.status == wire.STATUS_RUNNING
+    assert still_running.provider_finished is False
     assert still_running.result == pr_url
 
     gone = poll_against([_run("finished", created_at="01")])
     assert gone.status == wire.STATUS_ERROR
+    assert gone.provider_finished is True
     assert gone.result == ""
 
     # An agent Cursor has not opened a run for yet is still running, not finished.
     assert poll_against([]).status == wire.STATUS_RUNNING
+    assert poll_against([]).provider_finished is False
 
     # Several runs on one agent: the newest is the one that says where it got to.
     newest = poll_against(
@@ -607,6 +820,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
         ]
     )
     assert newest.status == wire.STATUS_RUNNING
+    assert newest.provider_finished is False
     assert newest.result == ""
 
 

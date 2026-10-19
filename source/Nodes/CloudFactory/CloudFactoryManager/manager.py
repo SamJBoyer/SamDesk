@@ -11,9 +11,11 @@ is the source of truth rather than anything held in memory:
   Leftover hashes do not start work.
 * ``poll_runs`` walks that registry, asks Cursor where each run got to, and
   either hands off (first PR URL: store it, cancel the VM, no stream entry) or
-  publishes CLOUDFINISHED for a real failure. Success for a cloud order lives
-  on GitHub — the pull's ``mergeable`` field — not on
-  ``CLOUDFINISHED``.
+  publishes CLOUDFINISHED for a real failure. A fix whose ``ref`` is the head
+  of a pull that already exists does not treat that URL as the handoff. The
+  run is done when Cursor says it finished, and finished with no new URL is
+  that same pull, not an error. Success for a cloud order lives on GitHub —
+  the pull's ``mergeable`` field — not on ``CLOUDFINISHED``.
 
 The order of the first loop is set by Cursor: it mints the agent id, so the
 registry entry can only be written after the launch.
@@ -204,6 +206,7 @@ class CloudFactoryManager:
             title=order["title"],
             status=self.wire.STATUS_RUNNING,
             run_id=handle.run_id,
+            ref=str(order.get("ref") or ""),
             **self._ticket_wire(order),
         )
 
@@ -364,6 +367,18 @@ class CloudFactoryManager:
         if run["pr_url"]:
             return False
 
+        fixing = self._fixes_existing_branch(run)
+        if fixing:
+            # The branch already has a pull request, so its URL is on the run
+            # from the first poll — including when the run has failed. It is
+            # a handoff only once Cursor itself says the fix finished.
+            if getattr(state, "provider_finished", False):
+                pr_url = pr_url or self._existing_pull_url(run)
+                if not pr_url:
+                    return self._record_finished_fix(agent_id, run)
+            else:
+                pr_url = ""
+
         if pr_url:
             # First PR URL: leave status running, store the URL, cancel the VM
             # so a later commit cannot open a second PR. Do not XADD
@@ -374,12 +389,16 @@ class CloudFactoryManager:
                 self.wire.cloudrun_key(agent_id),
                 mapping={"pr_url": pr_url},
             )
-            self._link_pull_request(run, pr_url)
+            if not fixing:
+                self._link_pull_request(run, pr_url)
             try:
                 self.runtime.cancel(agent_id)
             except AgentError as exc:
                 log.warning("Could not cancel handed-off agent %s: %s", agent_id, exc)
-            log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
+            if fixing:
+                log.info("Agent %s finished its fix on %s", agent_id, pr_url)
+            else:
+                log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
             return True
 
         if status == self.wire.STATUS_FINISHED:
@@ -422,6 +441,59 @@ class CloudFactoryManager:
                 status,
                 str(getattr(state, "detail", "") or "") or "no detail",
             )
+        return True
+
+    def _fixes_existing_branch(self, run: Mapping[str, Any]) -> bool:
+        """True when this order was sent to fix a branch that already has a PR.
+
+        AutoIntegrate sets ``ref`` to that pull's head. An empty ref, or one
+        of the base heads the runtime clones from, still opens a new pull
+        request, and the first URL is the handoff.
+        """
+        ref = str(run.get("ref") or "").strip()
+        if not ref:
+            return False
+        from CloudFactoryManager.runtime import BASE_BRANCH_CANDIDATES
+
+        return ref not in BASE_BRANCH_CANDIDATES
+
+    def _existing_pull_url(self, run: Mapping[str, Any]) -> str:
+        """The pull this fix was ordered against, when the run did not open one.
+
+        AutoIntegrate stores the pull number in ``issue``. Cursor often omits
+        ``pr_url`` for a branch it did not open, and a finish with no URL
+        would otherwise be reported as an error.
+        """
+        number = str(run.get("issue") or "").strip().lstrip("#")
+        if not number.isdigit():
+            return ""
+        repo = str(run.get("repo") or "").strip()
+        if repo.count("/") != 1:
+            parsed = parse_github_repo(str(run.get("repo_url") or ""))
+            if not parsed:
+                return ""
+            repo = f"{parsed[0]}/{parsed[1]}"
+        return f"https://github.com/{repo}/pull/{number}"
+
+    def _record_finished_fix(self, agent_id: str, run: Mapping[str, Any]) -> bool:
+        """Cursor finished a fix and neither side could name the pull.
+
+        That is not an error and not a new pull request. Stop watching the
+        run. ``CLOUDFINISHED`` stays failure and cancel only.
+        """
+        try:
+            self.runtime.cancel(agent_id)
+        except AgentError as exc:
+            log.warning("Could not cancel finished fix %s: %s", agent_id, exc)
+        self.redis.hset(
+            self.wire.cloudrun_key(agent_id),
+            mapping={"status": self.wire.STATUS_FINISHED},
+        )
+        log.info(
+            "Agent %s finished its fix on %s",
+            agent_id,
+            str(run.get("ref") or "") or "its branch",
+        )
         return True
 
     def _bind_transcripts(self) -> None:

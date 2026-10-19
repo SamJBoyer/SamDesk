@@ -3,15 +3,18 @@
 Sends Cursor cloud agents to work on a repo and open a pull request. One order
 in, a GitHub PR out via Cursor `auto_create_pr`. CloudFactory does **not**
 publish success `CLOUDFINISHED`; it cancels the VM on the first PR URL so a
-later commit cannot open a second PR. `CLOUDFINISHED` is failures and operator
-cancel only.
+later commit cannot open a second PR. A fix ordered onto a branch that already
+has a pull request is the exception: that URL is already there, so the run
+stays up until Cursor reports finished, and finished is a handoff onto the
+existing pull even when no new URL appears. `CLOUDFINISHED` is failures and
+operator cancel only.
 
 ## Halves
 
 | Half | What it does |
 |------|--------------|
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
-| BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL, cancel the VM; `CLOUDFINISHED` only on failure / cancel |
+| BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 The column labels turn red when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.
@@ -64,7 +67,7 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 |-------|-----|---------|
 | db 0 stream | `CLOUDORDER` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue`, `graph` |
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
-| db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo` |
+| db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`, `ref` |
 
 All defined once in `samdesk_contracts.wire.cloud`, on the shared status
 vocabulary in `samdesk_contracts.wire.factory`, and imported by both halves.
@@ -73,7 +76,10 @@ The registry on db 1 is the source of truth, not anything held in memory. Orders
 launch in under a second; the runs they start take minutes and outlive any process
 here, so `CLOUDRUN:<agent_id>` is written **before** the order is acked. The first
 PR URL is stored on that hash (`status` stays `running`) and the VM is cancelled;
-that is the handoff. `CLOUDFINISHED` fires for `startup_error`, `error`, and
+that is the handoff. An order whose `ref` is not `dev`, `agents`, `master`, or
+`main` is a fix on an existing branch: the URL is stored only once Cursor
+reports finished, and a missing URL is filled from the order's issue number.
+`CLOUDFINISHED` fires for `startup_error`, `error`, and
 operator `cancel` only — never `status=finished`.
 
 ## The two failure modes, kept apart

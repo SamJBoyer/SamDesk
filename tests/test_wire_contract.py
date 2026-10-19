@@ -57,6 +57,7 @@ def test_cloudrun_writer_emits_only_canonical_fields() -> None:
     assert set(fields) == set(CLOUDRUN_CANONICAL_FIELDS)
     assert fields["issue"] == ""
     assert fields["repo"] == ""
+    assert fields["ref"] == ""
     assert all(isinstance(v, str) for v in fields.values())
     traced = cloud.cloudrun_fields(
         order_id="order-1",
@@ -212,9 +213,11 @@ def test_cloudrun_parse_tolerates_a_hash_from_before_issue_tracking() -> None:
     )
     fields.pop("issue")
     fields.pop("repo")
+    fields.pop("ref")
     parsed = cloud.parse_cloudrun(fields)
     assert parsed["issue"] == ""
     assert parsed["repo"] == ""
+    assert parsed["ref"] == ""
 
 
 def test_cloudrun_rejects_a_status_outside_the_shared_vocabulary() -> None:

@@ -52,11 +52,18 @@ class RunStatus:
     ``result`` is the run's addressable output: a pull-request URL. That is
     "go here to see what happened", which is as much as a graph needs to
     route the next step.
+
+    ``provider_finished`` is the provider's own finished/completed/success,
+    before a runtime rewrites that word. CloudFactory's poll still reports
+    ``running`` or ``error`` so a pull-request URL is not published as
+    SamDesk finished. A fix on a branch that already has a pull request
+    reads the flag: that URL was already there.
     """
 
     status: str
     result: str = ""
     detail: str = ""
+    provider_finished: bool = False
 
 
 @runtime_checkable
