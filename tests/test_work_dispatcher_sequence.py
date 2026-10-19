@@ -275,3 +275,113 @@ def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
         time.sleep(0.02)
     assert gate.get("status_text") == "No Git connection"
     harness.board.cables.clear_links()
+
+
+def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
+    """Cabling git records the URL. It does not wipe rows or fetch."""
+    from work_dispatcher_app import IssueTicket
+
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher()
+        node._tickets[41] = IssueTicket(41, "queued", "body", "")
+        monkeypatch.setattr(
+            "work_dispatcher_app.connected_git_url", lambda _tag: REPO_URL
+        )
+        node._sync_url_from_connection()
+        assert node._current_repo_url == REPO_URL
+        assert 41 in node._tickets
+    finally:
+        dpg.destroy_context()
+
+
+def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
+    """Moving the GIT cable clears the board and drops a late result for the old URL.
+
+    A message with no URL still applies. Previews feed the board that way.
+    """
+    from samdesk_contracts.chrome import STATUS_OK
+    from work_dispatcher_app import IssueTicket
+
+    dpg = _open_context()
+    try:
+        node = WorkDispatcher()
+        other = "https://github.com/acme/other"
+        node._current_repo_url = REPO_URL
+        node._tickets[41] = IssueTicket(41, "old", "body", REPO_URL)
+        labels: list[list[str]] = []
+        statuses: list[str] = []
+        node._set_label_items = labels.append
+        node._set_status = lambda text, color: statuses.append(text)
+        monkeypatch.setattr(
+            "work_dispatcher_app.connected_git_url", lambda _tag: other
+        )
+
+        node._sync_url_from_connection()
+        assert node._current_repo_url == other
+        assert node._tickets == {}
+        assert statuses == ["Idle"]
+
+        node._ui_queue.put(
+            ("sync", [IssueTicket(41, "old", "body", REPO_URL)], REPO_URL)
+        )
+        node._ui_queue.put(
+            ("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, REPO_URL)
+        )
+        node._ui_queue.put(("labels", ["docs"], REPO_URL))
+        node._drain_ui_queue()
+        assert node._tickets == {}
+        assert labels == []
+        assert statuses == ["Idle"]
+
+        fresh = IssueTicket(7, "new", "body", other)
+        node._ui_queue.put(("sync", [fresh], other))
+        node._ui_queue.put(("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, other))
+        node._ui_queue.put(("labels", ["docs"], other))
+        node._drain_ui_queue()
+        assert list(node._tickets) == [7]
+        assert labels == [["docs"]]
+        assert statuses[-1].startswith("Connected")
+
+        preview = IssueTicket(8, "preview", "body", "")
+        node._ui_queue.put(("sync", [preview]))
+        node._ui_queue.put(("status", "Idle", STATUS_OK))
+        node._drain_ui_queue()
+        assert list(node._tickets) == [8]
+        assert statuses[-1] == "Idle"
+
+        monkeypatch.setattr(
+            "work_dispatcher_app.connected_git_url", lambda _tag: ""
+        )
+        node._sync_url_from_connection()
+        assert node._current_repo_url == ""
+        assert node._tickets == {}
+        assert statuses[-1] == "No Git connection"
+    finally:
+        dpg.destroy_context()
+
+
+@pytest.mark.canvas
+def test_switching_repos_clears_tickets_before_the_next_poll(
+    fake_gh, harness, redis_client
+) -> None:
+    """The old repo's tickets leave when the cable moves, not on the next poll."""
+    from work_dispatcher_app import IssueTicket, _LIVE
+
+    fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
+    gate = harness.drop("work_dispatcher")
+    git = attach_git(harness, gate, REPO_URL)
+    signal_poll(gate)
+    harness.wait_for_widget(gate, "ticket_btn_41")
+
+    other = "https://github.com/acme/other"
+    git.type_into("git_url", other)
+    inst = _LIVE[gate.tag_prefix]
+    inst._ui_queue.put(
+        ("sync", [IssueTicket(41, "queued-ticket", "Do the thing.", REPO_URL)], REPO_URL)
+    )
+    harness.pump(3)
+
+    assert inst._current_repo_url == other
+    assert not gate.exists("ticket_btn_41")
+    assert gate.get("status_text") == "Idle"
