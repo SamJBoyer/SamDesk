@@ -3,16 +3,22 @@
 A module file is a graph document — ``members`` (positions relative to the
 group's top-left) plus the ``connections`` between them — with a ``name``.
 Modules live in ``modules/`` under the graphs home, so the graph bar, which
-only lists the top level, never offers one as a graph.
+only lists the top level, never offers one as a graph. Saving one replaces
+the file from a temp sibling, the same way a graph save does.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from engine.graph_model import GRAPH_SUFFIX, GraphDocument, graphs_dir, read_graph_document
+from engine.graph_model import (
+    GRAPH_SUFFIX,
+    GraphDocument,
+    _atomic_write_json,
+    graphs_dir,
+    read_graph_document,
+)
 
 MODULES_DIRNAME = "modules"
 MODULE_PREFIX = "module:"
@@ -49,9 +55,8 @@ def save_module(
     name: str, document: Mapping[str, Any], directory: Optional[Path] = None
 ) -> Path:
     path = module_path(name, directory)
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"name": path.stem, **dict(document)}
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    _atomic_write_json(path, payload)
     return path
 
 
