@@ -161,7 +161,7 @@ def test_close_pr_closes_the_github_pr(monkeypatch) -> None:
 
     gh = FakeGh()
     gh.add_merge_success(4, "t4-ticket")
-    monkeypatch.setattr(pr_manager_app, "run_gh", gh)
+    monkeypatch.setattr(pr_manager_app, "github_request", gh)
 
     ok, msg = pr_manager_app.close_pr("acme", "widgets", 4)
     assert ok
@@ -217,7 +217,64 @@ def test_close_pr_reports_a_missing_pr(monkeypatch) -> None:
     from samdesk_contracts.testing import FakeGh
     import pr_manager_app
 
-    monkeypatch.setattr(pr_manager_app, "run_gh", FakeGh())
+    monkeypatch.setattr(pr_manager_app, "github_request", FakeGh())
     ok, msg = pr_manager_app.close_pr("acme", "widgets", 9)
     assert not ok
     assert "9" in msg
+
+
+def test_close_pr_never_raises(monkeypatch) -> None:
+    import pr_manager_app
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(pr_manager_app, "github_request", boom)
+    ok, msg = pr_manager_app.close_pr("acme", "widgets", 4)
+    assert not ok
+    assert "down" in msg
+
+
+def test_a_raising_reject_does_not_stop_the_worker(monkeypatch) -> None:
+    """One reject that raises queues reject_failed and leaves the worker up."""
+    import queue
+    import threading
+    import time
+
+    import pr_manager_app
+
+    calls: list[int] = []
+
+    def boom(_owner, _repo, number):
+        calls.append(int(number))
+        raise NameError("run_gh")
+
+    monkeypatch.setattr(pr_manager_app, "close_pr", boom)
+    node = pr_manager_app.PRManager()
+    node._sync_url_from_connection = lambda: None
+    node._current_repo_url = "https://github.com/acme/widgets"
+    node._poll_thread = threading.Thread(
+        target=node._poll_loop, name="pr-manager-reject-test", daemon=True
+    )
+    node._poll_thread.start()
+    try:
+        for issue_id in (4, 5):
+            node._reject_jobs.put(issue_id)
+            node._wake.set()
+            queued = None
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                try:
+                    queued = node._ui_queue.get_nowait()
+                except queue.Empty:
+                    time.sleep(0.02)
+                    continue
+                break
+            assert queued is not None
+            assert queued[0] == "reject_failed"
+            assert queued[1] == issue_id
+            assert "run_gh" in queued[2]
+            assert node._poll_thread.is_alive()
+        assert calls == [4, 5]
+    finally:
+        node.shutdown()

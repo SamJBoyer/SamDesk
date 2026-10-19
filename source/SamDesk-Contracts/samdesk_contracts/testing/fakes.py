@@ -54,8 +54,10 @@ class FakeGh:
     """Canned GitHub REST stand-in for the human gates and PRManager.
 
     Answers the REST paths ``github_request`` uses: repo GET, labels, issues,
-    issue label add/remove, and pulls. Fails loudly on anything else so a
-    changed path surfaces as a test failure rather than a hang. Issue lists
+    issue label add/remove, and pulls. ``PATCH /pulls/{n}`` with ``state``
+    updates that pull (``pr_closes`` counts ``closed``). Fails loudly on
+    anything else so a changed path surfaces as a test failure rather than a
+    hang. Issue lists
     filter by ``labels`` / ``state`` the way GitHub does; pull lists filter
     by ``base`` / ``state`` and omit ``mergeable`` the way GitHub's list
     endpoint does; ``GET /pulls/{n}`` returns it.
@@ -191,6 +193,17 @@ class FakeGh:
             for method, path, _query, body in self.calls
             if method == "PATCH"
             and re.search(r"/issues/\d+$", path)
+            and isinstance(body, dict)
+            and body.get("state") == "closed"
+        )
+
+    @property
+    def pr_closes(self) -> int:
+        return sum(
+            1
+            for method, path, _query, body in self.calls
+            if method == "PATCH"
+            and re.search(r"/pulls/\d+$", path)
             and isinstance(body, dict)
             and body.get("state") == "closed"
         )
@@ -433,7 +446,9 @@ class FakeGh:
                     continue
                 if isinstance(body, dict) and "body" in body:
                     pr.body = str(body.get("body") or "")
-                return True, {"number": number, "body": pr.body}, ""
+                if isinstance(body, dict) and body.get("state"):
+                    pr.state = str(body["state"])
+                return True, {"number": number, "state": pr.state, "body": pr.body}, ""
             return False, None, f"PR #{number} not found"
         return False, None, f"FakeGh received an unexpected pull call: {method}"
 
