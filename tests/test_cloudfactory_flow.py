@@ -275,6 +275,69 @@ def test_a_retryable_failure_gives_up_and_reports(
     assert pending_orders(cloud_factory) == 0
 
 
+def test_a_cancel_during_retry_backoff_drops_the_order(
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
+) -> None:
+    """The queue button only writes CLOUDFINISHED. The retry must let go."""
+    fake_cloud_factory.startup_error = "rate limited"
+    fake_cloud_factory.retryable = True
+    order_id = place_order(redis_client)
+
+    assert cloud_factory.poll_orders() == 0
+    assert pending_orders(cloud_factory) == 1
+    assert finished(read_stream) == []
+
+    redis_client.xadd(
+        wire.CLOUDFINISHED_STREAM,
+        wire.cloudfinished_fields(
+            order_id=order_id, status=wire.STATUS_CANCELLED
+        ),
+    )
+    fake_cloud_factory.startup_error = ""
+    assert cloud_factory.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert pending_orders(cloud_factory) == 0
+
+    assert cloud_factory.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert runs_on(redis_client) == {}
+    assert [item["status"] for item in finished(read_stream)] == [wire.STATUS_CANCELLED]
+
+
+def test_a_cancel_while_the_id_is_minted_drops_the_agent_and_the_retry(
+    cloud_factory, fake_cloud_factory, redis_client
+) -> None:
+    """Refuse during Cursor's mint: cancel that agent, do not register or retry it."""
+    fake_cloud_factory.startup_error = "rate limited"
+    fake_cloud_factory.retryable = True
+    order_id = place_order(redis_client)
+    assert cloud_factory.poll_orders() == 0
+
+    cloud_factory._blocked_until[order_id] = 0.0
+    real_launch = fake_cloud_factory.launch
+
+    def launch(order):
+        redis_client.xadd(
+            wire.CLOUDFINISHED_STREAM,
+            wire.cloudfinished_fields(
+                order_id=order["order_id"], status=wire.STATUS_CANCELLED
+            ),
+        )
+        fake_cloud_factory.startup_error = ""
+        return real_launch(order)
+
+    fake_cloud_factory.launch = launch
+    assert cloud_factory.poll_orders() == 0
+    assert len(fake_cloud_factory.launches) == 1
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+    assert fake_cloud_factory.cancelled == [agent_id]
+    assert runs_on(redis_client) == {}
+    assert pending_orders(cloud_factory) == 0
+
+    assert cloud_factory.poll_orders() == 0
+    assert len(fake_cloud_factory.launches) == 1
+
+
 def test_a_run_that_ran_and_failed_is_not_a_startup_error(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
