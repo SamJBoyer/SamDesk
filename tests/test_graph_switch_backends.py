@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from engine.display_engine import DisplayEngine
+from engine.display_engine import NODE_EDITOR, DisplayEngine
+from engine.samdesk_member import hosted_node_tag
+from samdesk_contracts.pubsub import CANVAS_GRAPH, LocalPubSub, bind_pubsub
 
 
 class _FakeSupervisor:
@@ -39,12 +42,58 @@ class _FakeSupervisor:
 def _member(endpoint: str = "cloud_factory", member_id: str = "m-1"):
     return SimpleNamespace(
         member_id=member_id,
+        name=endpoint,
         spec=SimpleNamespace(
             name=endpoint,
             backends=(endpoint,),
             backend_parameters={},
         ),
     )
+
+
+def _patch_node_selection(monkeypatch: pytest.MonkeyPatch, selected: list[str]) -> None:
+    """Pretend the node editor has ``selected`` hosted-node tags selected."""
+    monkeypatch.setattr(
+        "engine.display_engine.dpg.does_item_exist",
+        lambda tag: tag == NODE_EDITOR,
+    )
+    monkeypatch.setattr(
+        "engine.display_engine.dpg.get_selected_links",
+        lambda *_a, **_k: [],
+    )
+    monkeypatch.setattr(
+        "engine.display_engine.dpg.get_selected_nodes",
+        lambda *_a, **_k: list(selected),
+    )
+    monkeypatch.setattr(
+        "engine.display_engine.dpg.get_item_alias",
+        lambda tag: tag,
+    )
+    monkeypatch.setattr(
+        "engine.display_engine.dpg.clear_selected_nodes",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr(
+        "engine.display_engine.destroy_hosted_node",
+        lambda _tag: None,
+    )
+
+
+def _board(members: dict, *, path: Path = Path("game.json")):
+    model = SimpleNamespace(
+        path=path,
+        members=dict(members),
+        connections=[],
+    )
+
+    def delete_node(member_id: str) -> None:
+        model.members.pop(member_id, None)
+
+    model.delete_node = delete_node
+    engine = DisplayEngine(model)
+    engine.cables = MagicMock()
+    engine.cables.export_connections.return_value = []
+    return engine, model
 
 
 def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
@@ -182,3 +231,116 @@ def test_backend_endpoints_for_reads_member_fespec_only() -> None:
         SimpleNamespace(member_id="c", spec=None),
     ]
     assert engine._backend_endpoints_for(members) == {"cloud_factory"}
+
+
+def test_delete_selected_kills_the_backend_and_records_the_graph(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Deleting the last member of an endpoint queues KILLREQUEST and CANVAS:GRAPH."""
+    client = _FakeSupervisor(
+        [
+            {"node_endpoint": "cloud_factory", "unique_id": "cf-1"},
+            {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
+        ]
+    )
+    monkeypatch.setattr(
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
+    )
+    factory = _member("cloud_factory", "m-factory")
+    remote = _member("cloud_remote", "m-remote")
+    engine, model = _board({"m-factory": factory, "m-remote": remote})
+    _patch_node_selection(monkeypatch, [hosted_node_tag("m-factory")])
+
+    canvas_log = tmp_path / "canvas.md"
+    handler = logging.FileHandler(canvas_log, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(name)s: %(message)s"))
+    root = logging.getLogger()
+    previous = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    heard: list[dict] = []
+    bus = LocalPubSub()
+    bus.subscribe(CANVAS_GRAPH, heard.append)
+    bind_pubsub(bus)
+    try:
+        engine.delete_selected()
+        bus.drain()
+        handler.flush()
+    finally:
+        bind_pubsub(None)
+        root.setLevel(previous)
+        root.removeHandler(handler)
+        handler.close()
+
+    assert client.kills == [("cloud_factory", "cf-1")]
+    assert "m-factory" not in model.members
+    assert "m-remote" in model.members
+    engine.cables.forget_node.assert_called_once_with(hosted_node_tag("m-factory"))
+    assert heard == [
+        {
+            "path": "game.json",
+            "members": "1",
+            "connections": "0",
+        }
+    ]
+    text = canvas_log.read_text(encoding="utf-8")
+    assert "samdesk.canvas: KILLREQUEST cloud_factory unique_id=cf-1 -> kill-1" in text
+    assert "samdesk.canvas: Deleted node cloud_factory member_id=m-factory" in text
+
+
+def test_delete_selected_keeps_a_backend_another_member_still_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor(
+        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+    )
+    monkeypatch.setattr(
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
+    )
+    engine, model = _board(
+        {
+            "m-1": _member("cloud_factory", "m-1"),
+            "m-2": _member("cloud_factory", "m-2"),
+        }
+    )
+    _patch_node_selection(monkeypatch, [hosted_node_tag("m-1")])
+    heard: list[dict] = []
+    bus = LocalPubSub()
+    bus.subscribe(CANVAS_GRAPH, heard.append)
+    bind_pubsub(bus)
+    try:
+        engine.delete_selected()
+        bus.drain()
+    finally:
+        bind_pubsub(None)
+
+    assert client.kills == []
+    assert "m-1" not in model.members
+    assert "m-2" in model.members
+    assert heard[0]["members"] == "1"
+
+
+def test_delete_selected_with_no_nodes_does_not_publish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor(
+        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+    )
+    monkeypatch.setattr(
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
+    )
+    engine, model = _board({"m-1": _member()})
+    _patch_node_selection(monkeypatch, [])
+    heard: list[dict] = []
+    bus = LocalPubSub()
+    bus.subscribe(CANVAS_GRAPH, heard.append)
+    bind_pubsub(bus)
+    try:
+        engine.delete_selected()
+        bus.drain()
+    finally:
+        bind_pubsub(None)
+
+    assert client.kills == []
+    assert "m-1" in model.members
+    assert heard == []
