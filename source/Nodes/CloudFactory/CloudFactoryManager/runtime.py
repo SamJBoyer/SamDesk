@@ -478,8 +478,8 @@ class CursorCloudFactory:
                 )
             run = await agent.send(prompt_payload(text, pictures or ()))
         except Exception as exc:  # noqa: BLE001
-            # The agent exists but has no work: cancel it rather than leaving a
-            # billable idle VM behind.
+            # The agent exists but has no work: stop the run rather than leaving
+            # a billable VM behind. ``close()`` only drops the local handle.
             await self._quiet_cancel(agent)
             raise self._startup_error(exc, f"agent {agent_id} would not accept work")
 
@@ -623,19 +623,37 @@ class CursorCloudFactory:
         return max(runs, key=lambda run: str(getattr(run, "created_at", "") or ""))
 
     async def _async_cancel(self, run_key: str) -> None:
+        """Stop the cloud run. ``AsyncAgent.close`` does not.
+
+        In cursor-sdk 1.0.37 ``AsyncAgent`` has ``close()`` and no ``cancel``.
+        ``close()`` sends ``CloseAgent`` and unregisters local tools, and the
+        VM keeps working. The run stops with ``client.cancel_run(run_id,
+        agent_id=...)`` or, when that method is absent, ``AsyncRun.cancel()``.
+        """
         client = await self._ensure_client()
-        agent = await client.agents.resume(
-            run_key, {"api_key": self.api_key} if self.api_key else None
-        )
-        for name in ("cancel", "stop", "close"):
-            method = getattr(agent, name, None)
-            if callable(method):
-                result = method()
-                if asyncio.iscoroutine(result):
-                    await result
-                log.info("Cancelled cloud agent %s via %s()", run_key, name)
-                return
-        raise AgentRunError(f"Cursor agent {run_key} cannot be cancelled")
+        run = await self._async_latest_run(run_key)
+        await self._stop_run(client, run_key, run)
+
+    async def _stop_run(self, client: Any, agent_id: str, run: Any) -> None:
+        """Send CancelRun for ``run``. Never treats ``agent.close`` as a stop."""
+        run_id = _first_attr(run, "id", "run_id", "runId") if run is not None else ""
+        method = getattr(client, "cancel_run", None)
+        if run_id and callable(method):
+            result = method(run_id, agent_id=agent_id)
+            if asyncio.iscoroutine(result):
+                await result
+            log.info(
+                "Cancelled cloud agent %s (run=%s) via cancel_run()", agent_id, run_id
+            )
+            return
+        cancel = getattr(run, "cancel", None) if run is not None else None
+        if callable(cancel):
+            result = cancel()
+            if asyncio.iscoroutine(result):
+                await result
+            log.info("Cancelled cloud agent %s via cancel()", agent_id)
+            return
+        raise AgentRunError(f"Cursor agent {agent_id} cannot be cancelled")
 
     # --- models ---
 
@@ -858,15 +876,18 @@ class CursorCloudFactory:
             retry_after=retry_after,
         )
 
-    @staticmethod
-    async def _quiet_cancel(agent: Any) -> None:
-        for name in ("cancel", "stop", "close"):
-            method = getattr(agent, name, None)
-            if callable(method):
-                try:
-                    result = method()
-                    if asyncio.iscoroutine(result):
-                        await result
-                except Exception:  # noqa: BLE001
-                    log.debug("Could not clean up a half-started agent", exc_info=True)
-                return
+    async def _quiet_cancel(self, agent: Any) -> None:
+        """Best-effort stop after ``create`` succeeded and ``send`` did not.
+
+        Same rule as ``_async_cancel``: ``close()`` leaves the VM running.
+        A failure here must not hide the startup error the caller raises.
+        """
+        agent_id = _first_attr(agent, "agent_id", "agentId", "id")
+        if not agent_id:
+            return
+        try:
+            client = await self._ensure_client()
+            run = await self._async_latest_run(agent_id)
+            await self._stop_run(client, agent_id, run)
+        except Exception:  # noqa: BLE001
+            log.debug("Could not clean up a half-started agent", exc_info=True)

@@ -33,6 +33,12 @@ after the ping does the same and leaves those rows on the board.
   for a cloud agent and which carries no PR, so polling it reports `running`
   forever. `get_run` is no help either — it answers `Run <id> not found` for
   cloud runs. The PR is at `run.git.branches[*].pr_url`.
+- Stopping that run is `client.cancel_run(run_id, agent_id=...)`, or
+  `AsyncRun.cancel()` when the client has no `cancel_run`. `AsyncAgent` has
+  no `cancel`. `close()` sends `CloseAgent` and only drops the local handle,
+  so the VM keeps working and spending. Reject, abort, the first-PR handoff,
+  and a failed run call that stop. A send that fails after `create` uses the
+  same stop and does not call `close()`.
 
 WorkDispatcher publishes `CLOUDORDER`. This node does not take a GitHub URL
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with

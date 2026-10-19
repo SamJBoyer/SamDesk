@@ -356,6 +356,36 @@ def test_a_retrying_order_keeps_its_place(
 
 
 @pytest.mark.redis
+def test_cancelling_a_retrying_order_launches_the_next(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    """A cancel during backoff must leave the head, or the line never moves."""
+    cloud_remote._runtime = _FailOnce(fake_cloud_factory)
+    _target(redis_client, SINK, "devbox")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 2
+
+    redis_client.xadd(
+        cloud_wire.CLOUDFINISHED_STREAM,
+        cloud_wire.cloudfinished_fields(
+            order_id=first, status=cloud_wire.STATUS_CANCELLED
+        ),
+    )
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 1
+
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["second ticket"]
+    assert cloud_remote.pending_count == 0
+    assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == []
+
+
+@pytest.mark.redis
 def test_a_startup_failure_lets_the_next_order_launch(
     cloud_remote, fake_cloud_factory, redis_client
 ) -> None:

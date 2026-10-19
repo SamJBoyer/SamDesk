@@ -225,8 +225,11 @@ class CloudFactoryManager:
             return False
 
         if self.settled_order(order_id) is not None:
-            # Rejected (or otherwise finished) before we got to it — most
-            # often from the FE reject button while this order sat in queue.
+            # Rejected before this pass launches: still queued, waiting out a
+            # retry, or refused while the previous attempt was minting. Drop
+            # the retry or poll_orders keeps the order, and on CloudRemote the
+            # rest of the line stays behind it.
+            self._forget_retry(order_id)
             log.info("Order %s already settled; skipping", order_id)
             return False
 
@@ -247,8 +250,11 @@ class CloudFactoryManager:
             return False
 
         # Rejected while Cursor was still minting the id: drop the agent rather
-        # than registering a run the operator already refused.
+        # than registering a run the operator already refused. Forget the
+        # retry too — a startup error on an earlier attempt would otherwise
+        # keep this order pending.
         if self.settled_order(order_id) is not None:
+            self._forget_retry(order_id)
             try:
                 self.runtime.cancel(handle.run_key)
             except AgentError as exc:
@@ -272,6 +278,11 @@ class CloudFactoryManager:
         self._blocked_until.pop(order_id, None)
         log.info("Order %s is agent %s", order_id, handle.run_key)
         return True
+
+    def _forget_retry(self, order_id: str) -> None:
+        """A settled order is not launched again and does not hold the queue."""
+        self._attempts.pop(order_id, None)
+        self._blocked_until.pop(order_id, None)
 
     def _launch_failed(
         self, entry_id: str, order: dict[str, Any], exc: AgentStartupError
