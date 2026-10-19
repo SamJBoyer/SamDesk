@@ -24,7 +24,7 @@ from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, Optional
 
 from samdesk_contracts.exec_spec import BeSpec, FeSpec
-from samdesk_contracts.paths import resolve_canvas_root, resolve_worktree_root
+from samdesk_contracts.paths import resolve_canvas_root, resolve_source_root
 
 log = logging.getLogger("samdesk_contracts.discovery")
 
@@ -60,12 +60,12 @@ class _Ref:
 def nodes_root() -> Path:
     """Directory whose ``pyproject.toml`` files declare ``SamDesk.nodes``.
 
-    ``SAMDESK_NODES_ROOT`` wins. Otherwise this is ``<worktree>/Nodes``.
+    ``SAMDESK_NODES_ROOT`` wins. Otherwise this is ``<source>/Nodes``.
     """
     env = (os.environ.get(ENV_NODES_ROOT) or "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return (resolve_worktree_root() / "Nodes").resolve()
+    return (resolve_source_root() / "Nodes").resolve()
 
 
 def _iter_pyprojects(root: Path) -> Iterator[Path]:
@@ -162,9 +162,11 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
     directories = {directory for _name, _module, directory in iter_node_manifests(root)}
     for directory in sorted(directories, key=lambda item: os.path.normcase(str(item))):
         add(directory)
-    worktree = resolve_worktree_root()
-    add(worktree / "SamDesk-Contracts")
-    add(worktree / "SamDesk-Engine")
+    source = resolve_source_root()
+    add(source / "SamDesk-Contracts")
+    legacy_engine = source / "SamDesk-Engine"
+    # The engine package lives directly in source/. Older checkouts nested it.
+    add(legacy_engine if legacy_engine.is_dir() else source)
     add(resolve_canvas_root())
     return ordered
 

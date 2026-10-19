@@ -12,7 +12,7 @@ read values with :func:`samdesk_contracts.secrets.get_secret`.
 
 How ``op`` signs in: one way only. The service account token lives in this
 computer's OS keychain (service ``SamDesk``, account ``op-service-account-token``),
-put there by ``python scripts/secret_store.py set-token``. It is handed to
+put there by ``python tools/scripts/secret_store.py set-token``. It is handed to
 ``op`` through the child's environment and nowhere else; it never enters this
 process's environment, so no back-end can inherit it. ``op`` runs with every
 ``OP_*`` variable of the launching shell removed, so an ambient token, session,
@@ -252,11 +252,11 @@ class OnePassword:
     def sign_in_problem(self) -> str:
         """Why ``op`` cannot be called at all (no token, or a damaged one), or ``""``."""
         if not self.token:
-            return "no service account token; store it with: python scripts/secret_store.py set-token"
+            return "no service account token; store it with: python tools/scripts/secret_store.py set-token"
         if self.token_problem:
             return (
                 f"the service account token in the {self.token_source} is not usable "
-                f"({self.token_problem}); store it again with: python scripts/secret_store.py set-token"
+                f"({self.token_problem}); store it again with: python tools/scripts/secret_store.py set-token"
             )
         return ""
 
@@ -299,7 +299,7 @@ class OnePassword:
         if "decodesacredentials" in message.lower() or "failed to deserialize" in message.lower():
             raise OnePasswordUnavailable(
                 "1Password rejected the service account token as damaged; "
-                "store it again with: python scripts/secret_store.py set-token"
+                "store it again with: python tools/scripts/secret_store.py set-token"
             )
         if any(hint in message.lower() for hint in _UNREACHABLE_HINTS):
             raise OnePasswordUnavailable(message)

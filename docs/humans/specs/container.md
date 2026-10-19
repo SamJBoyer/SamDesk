@@ -12,23 +12,23 @@ are a separate image. Do not mix their build context or users with this one.
 From the worktree root, with Docker Desktop running:
 
 ```bash
-python scripts/up.py
+python tools/scripts/up.py
 ```
 
 Then open [http://127.0.0.1:8082](http://127.0.0.1:8082). Selkies streams the
 Xvfb framebuffer. The Canvas viewport is undecorated and sized to the display
 so the graph fills the frame (no window manager — `maximize` is a no-op).
 
-Stop with `python scripts/down.py`.
+Stop with `python tools/scripts/down.py`.
 
-Daily open (no rebuild): `python scripts/launch.py`. That starts Docker Desktop
+Daily open (no rebuild): `python tools/scripts/launch.py`. That starts Docker Desktop
 on Windows when the engine is down, brings the compose stack up if the canvas
 container is not already serving, then opens the browser.
 
 Put a shortcut on the Windows desktop:
 
 ```bash
-python scripts/install_desktop_icon.py
+python tools/scripts/install_desktop_icon.py
 ```
 
 The icon runs `launch.py`. Use `up.py` when you need a rebuild.
@@ -36,7 +36,7 @@ The icon runs `launch.py`. Use `up.py` when you need a rebuild.
 Score whether the stream fills the display (after the stack is up):
 
 ```bash
-python scripts/preview.py
+python tools/scripts/preview.py
 ```
 
 That writes `preview/preview.png` and `preview/preview.json`. Exit `0` means
@@ -66,12 +66,12 @@ and publishing `59000` failed with a socket-permission error, which left
 
 ## Volumes
 
-Compose bind-mounts the worktree at `/workspace`. That mount is the Contracts,
-Canvas, and Nodes the process imports. `Graphs/` and `metrics/` are inside it, so
+Compose bind-mounts the checkout at `/workspace`. Code is imported from
+`/workspace/source`. `graphs/` and `metrics/` sit beside `source/`, so
 graphs and Supervisor session transcripts survive container recreation.
 `metrics/CURRENT` is the live session pointer for a live run.
 
-`python scripts/up.py` still passes `--build`. Docker reuses cached layers.
+`python tools/scripts/up.py` still passes `--build`. Docker reuses cached layers.
 Apt and the Selkies venv are installed before `requirements.txt`, so editing
 that file reruns only the SamDesk pip install. Apt and pip downloads stay in
 BuildKit cache mounts, outside the image. A new node is a folder on the mount;
@@ -82,7 +82,7 @@ not an install inside the image.
 
 `CURSOR_API_KEY` and `GH_TOKEN` reach the canvas as compose file secrets in
 `/run/secrets` (`SAMDESK_SECRETS_DIR`), not as environment variables, so
-`docker inspect` does not show them. `scripts/up.py` and `scripts/launch.py`
+`docker inspect` does not show them. `tools/scripts/up.py` and `tools/scripts/launch.py`
 resolve them on the host, from 1Password only. The container never gets the
 1Password token. They also bind-mount this computer's
 folder grants at `/resources/<name>`. `/workspace/.env` is masked by an empty

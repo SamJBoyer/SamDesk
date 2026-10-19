@@ -12,8 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+SOURCE_ROOT = Path(__file__).resolve().parents[2] / "source"
+COMPOSE_FILE = SOURCE_ROOT / "docker-compose.yml"
 
 
 def main() -> int:
@@ -23,7 +23,7 @@ def main() -> int:
 
     result = subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE_FILE), "down"],
-        cwd=REPO_ROOT,
+        cwd=SOURCE_ROOT,
         check=False,
     )
     if result.returncode != 0:

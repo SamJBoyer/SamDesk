@@ -20,7 +20,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from stack_env import COMPOSE_FILE, REPO_ROOT, compose_env, compose_files
+from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_HOST = "127.0.0.1"
 CANVAS_PORT = 8082
@@ -188,7 +188,7 @@ def _wait_for_canvas(timeout: float = _CANVAS_WAIT_S) -> bool:
 
 def _compose(args: list[str], env: dict[str, str]) -> int:
     cmd = _docker_argv("compose", *compose_files(), *args)
-    result = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
+    result = subprocess.run(cmd, cwd=SOURCE_ROOT, env=env, check=False)
     return result.returncode
 
 

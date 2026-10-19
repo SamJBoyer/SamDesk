@@ -1,11 +1,11 @@
 # SamDesk operator stack: Canvas desktop via Selkies.
 # Redis is redis-server inside the canvas container (docker/entrypoint.py).
 #
-#   python scripts/up.py
+#   python tools/scripts/up.py
 #   http://127.0.0.1:8082
 #
 # Secrets reach the canvas as files in /run/secrets, never as environment
-# variables. scripts/up.py reads them from 1Password and adds this computer's
+# variables. tools/scripts/up.py reads them from 1Password and adds this computer's
 # folder mounts. Plain `docker compose up` is not supported: it would read
 # these names from your shell or .env instead, which SamDesk does not allow.
 #
@@ -44,6 +44,8 @@ services:
       LIBGL_ALWAYS_SOFTWARE: "1"
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
       SAMDESK_SECRETS_DIR: /run/secrets
+      SAMDESK_WORKSPACE: /workspace
+      SAMDESK_CANVAS_ROOT: /workspace/source/SamDesk-Canvas
       SELKIES_PORT: "8080"
       SELKIES_MODE: "webrtc"
       SELKIES_ENABLE_DUAL_MODE: "true"
@@ -58,10 +60,10 @@ services:
       - CURSOR_API_KEY
       - GH_TOKEN
     volumes:
-      # Contracts, Canvas, and Nodes. Discovery reads the mount; a new node
-      # does not rebuild the image. Graphs/ and metrics/ live in this tree.
-      - .:/workspace
-      # Hide the worktree's .env. When the host has none, Docker leaves an
+      # The checkout: source/ is the code, graphs/ and metrics/ sit beside it.
+      # Discovery reads the mount; a new node does not rebuild the image.
+      - ..:/workspace
+      # Hide the checkout's .env. When the host has none, Docker leaves an
       # empty one behind as the mount point.
       - ./docker/env.masked:/workspace/.env:ro
     extra_hosts:

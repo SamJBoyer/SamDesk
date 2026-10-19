@@ -10,7 +10,20 @@ import time
 from pathlib import Path
 
 WORKSPACE = Path(os.environ.get("SAMDESK_WORKSPACE", "/workspace"))
-CANVAS = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(WORKSPACE / "SamDesk-Canvas")))
+
+
+def code_root(workspace: Path | None = None) -> Path:
+    """``source/`` when the mount is the checkout; the mount itself otherwise."""
+    root = workspace or WORKSPACE
+    nested = root / "source"
+    if (nested / "SamDesk-Canvas" / "main.py").is_file():
+        return nested
+    return root
+
+
+CANVAS = Path(
+    os.environ.get("SAMDESK_CANVAS_ROOT", str(code_root() / "SamDesk-Canvas"))
+)
 PYTHON = os.environ.get("SAMDESK_PYTHON", "/opt/samdesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
 
@@ -286,7 +299,7 @@ def start_selkies() -> subprocess.Popen:
 
 def canvas_pythonpath(workspace: Path | None = None) -> str:
     """Import path for Contracts, Canvas, and every node manifest in the worktree."""
-    root = workspace or WORKSPACE
+    root = code_root(workspace)
     canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "SamDesk-Canvas")))
     os.environ["SAMDESK_CANVAS_ROOT"] = str(canvas)
     contracts = root / "SamDesk-Contracts"
@@ -331,7 +344,7 @@ def main() -> int:
     os.environ.setdefault("GALLIUM_DRIVER", "llvmpipe")
     os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "3.3")
     workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
-    (workspace / "Graphs").mkdir(parents=True, exist_ok=True)
+    (workspace / "graphs").mkdir(parents=True, exist_ok=True)
     (workspace / "metrics").mkdir(parents=True, exist_ok=True)
     os.chdir(workspace)
 

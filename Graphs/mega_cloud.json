@@ -61,8 +61,8 @@
       "nickname": "auto_integrate",
       "node_name": "auto_integrate",
       "position": [
-        654.6511874530574,
-        0.546806430496066
+        643.3510649809998,
+        -83.31820501899973
       ],
       "parameters": {
         "MAX_DEPTH": "7"
@@ -98,8 +98,8 @@
       "nickname": "git_issue_builder",
       "node_name": "git_issue_builder",
       "position": [
-        185.0371658000017,
-        -21.40675099999975
+        159.35106498100023,
+        -12.412205018999785
       ],
       "parameters": {
         "DRAFT": ""
@@ -124,38 +124,6 @@
         "width": 240.0,
         "height": 120.0,
         "node_name": "pulse"
-      }
-    },
-    "bb1320b1-5d24-4fee-98db-4ca5a2636e6a": {
-      "member_id": "bb1320b1-5d24-4fee-98db-4ca5a2636e6a",
-      "type": "samdesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        641.1972673,
-        216.42936785999993
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 120.0,
-        "node_name": "pr_manager"
-      }
-    },
-    "439085f5-9701-4323-b1de-f7bf68a9743a": {
-      "member_id": "439085f5-9701-4323-b1de-f7bf68a9743a",
-      "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
-      "position": [
-        1140.0,
-        188.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 460.0,
-        "height": 152.0,
-        "node_name": "cloud_remote"
       }
     }
   },

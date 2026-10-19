@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Check this computer's 1Password wiring and manage its folder grants.
 
-    python scripts/secret_store.py                      # setup and references; no secret is read
-    python scripts/secret_store.py check [NAME ...]     # read each secret once; says ok or why not
-    python scripts/secret_store.py set-token            # keep the service account token in the OS keychain
-    python scripts/secret_store.py clear-token
-    python scripts/secret_store.py grant notes C:/Users/me/Notes [--writable]
-    python scripts/secret_store.py revoke notes
+    python tools/scripts/secret_store.py                      # setup and references; no secret is read
+    python tools/scripts/secret_store.py check [NAME ...]     # read each secret once; says ok or why not
+    python tools/scripts/secret_store.py set-token            # keep the service account token in the OS keychain
+    python tools/scripts/secret_store.py clear-token
+    python tools/scripts/secret_store.py grant notes C:/Users/me/Notes [--writable]
+    python tools/scripts/secret_store.py revoke notes
 
 Secret values live in 1Password, in the ``SamDesk`` vault: the secret
 ``GH_TOKEN`` is the item ``GH_TOKEN`` with a ``credential`` (or ``password``)
@@ -24,8 +24,8 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "SamDesk-Contracts"))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "source" / "SamDesk-Contracts"))
 
 from samdesk_contracts.onepassword import (  # noqa: E402
     ENV_VAULT,
@@ -52,11 +52,11 @@ def _status(client: OnePassword) -> int:
         print("1Password CLI: not found; install it and put `op` on PATH")
     if client.token_problem:
         print(f"sign-in: NOT USABLE. The token in the {client.token_source} is wrong: {client.token_problem}.")
-        print("  store it again: python scripts/secret_store.py set-token")
+        print("  store it again: python tools/scripts/secret_store.py set-token")
     elif client.token_source:
         print(f"sign-in: service account token from the {client.token_source}")
     else:
-        print("sign-in: NO TOKEN. Nothing can be read until you run: python scripts/secret_store.py set-token")
+        print("sign-in: NO TOKEN. Nothing can be read until you run: python tools/scripts/secret_store.py set-token")
     print(f"vault: {client.vault}" + (f" (from {ENV_VAULT})" if os.environ.get(ENV_VAULT) else ""))
     print(f"template: {template_path().name} ({len(client.template)} explicit reference(s))")
     for name in desktop_secret_names():
@@ -94,7 +94,7 @@ def _set_token(from_stdin: bool) -> int:
         value = sys.stdin.readline()
     else:
         print("Paste the token (nothing is echoed). If a paste is cut or altered, pipe it instead:")
-        print("  Get-Clipboard | python scripts/secret_store.py set-token --stdin")
+        print("  Get-Clipboard | python tools/scripts/secret_store.py set-token --stdin")
         value = getpass.getpass("service account token: ")
     store_token(value)
     print("service account token saved to the OS keychain")

@@ -23,12 +23,13 @@ import argparse
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+TOOLS = Path(__file__).resolve().parent.parent
+REPO = TOOLS.parent
+sys.path.insert(0, str(REPO / "tests"))
 
 import node_harness  # noqa: E402
 
-DEFAULT_OUT = ROOT / "preview" / "nodes"
+DEFAULT_OUT = TOOLS / "preview" / "nodes"
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -9,7 +9,9 @@ import pytest
 
 from samdesk_contracts import layout
 
-STYLE = (Path(__file__).resolve().parent.parent / "Docs" / "STYLE.md").read_text(encoding="utf-8")
+STYLE = (
+    Path(__file__).resolve().parent.parent / "docs" / "humans" / "specs" / "STYLE.md"
+).read_text(encoding="utf-8")
 
 
 def test_width_tokens_match_style_guide() -> None:

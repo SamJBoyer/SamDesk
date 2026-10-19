@@ -15,9 +15,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-LAUNCH_PY = REPO_ROOT / "scripts" / "launch.py"
-ICON_PATH = REPO_ROOT / "scripts" / "samdesk.ico"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = REPO_ROOT / "source"
+LAUNCH_PY = Path(__file__).resolve().parent / "launch.py"
+ICON_PATH = Path(__file__).resolve().parent / "samdesk.ico"
 SHORTCUT_NAME = "SamDesk.lnk"
 
 INK = (10, 12, 18, 255)
@@ -181,7 +182,7 @@ def _create_windows_shortcut(desktop: Path, python_exe: Path) -> Path:
     env["SAMDESK_LNK"] = str(lnk)
     env["SAMDESK_PY"] = str(python_exe)
     env["SAMDESK_LAUNCH"] = str(LAUNCH_PY)
-    env["SAMDESK_ROOT"] = str(REPO_ROOT)
+    env["SAMDESK_ROOT"] = str(SOURCE_ROOT)
     env["SAMDESK_ICO"] = str(ICON_PATH)
     script = r"""
 $ws = New-Object -ComObject WScript.Shell

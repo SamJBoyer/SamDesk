@@ -20,14 +20,15 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = REPO_ROOT / "source"
+COMPOSE_FILE = SOURCE_ROOT / "docker-compose.yml"
 OVERRIDE_FILENAME = "compose.override.json"
 
 # The canvas service's secrets in docker-compose.yml, in the same order.
 COMPOSE_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN")
 
-_contracts = str(REPO_ROOT / "SamDesk-Contracts")
+_contracts = str(SOURCE_ROOT / "SamDesk-Contracts")
 if _contracts not in sys.path:
     sys.path.insert(0, _contracts)
 

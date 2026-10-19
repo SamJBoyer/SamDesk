@@ -451,7 +451,8 @@ def test_the_lifecycle_script_fails_loudly_when_an_issue_cannot_be_closed(
     from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
-        "issue_lifecycle_script", Path("scripts/issue_lifecycle.py")
+        "issue_lifecycle_script",
+        Path(__file__).resolve().parents[1] / "tools" / "scripts" / "issue_lifecycle.py",
     )
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)

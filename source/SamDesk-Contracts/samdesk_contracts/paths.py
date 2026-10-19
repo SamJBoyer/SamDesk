@@ -51,9 +51,25 @@ def resolve_canvas_root() -> Path:
     return sibling.resolve()
 
 
-def resolve_worktree_root() -> Path:
-    """Worktree that owns ``metrics/``, ``Nodes/``, and ``SamDesk-Canvas/``."""
+def resolve_source_root() -> Path:
+    """Directory that holds ``Nodes/``, ``SamDesk-Canvas/``, and ``SamDesk-Contracts/``.
+
+    That directory is ``source/`` in this checkout. A canvas parked directly
+    in a temporary worktree (tests) uses that worktree instead.
+    """
     return resolve_canvas_root().parent
+
+
+def resolve_worktree_root() -> Path:
+    """Checkout that owns ``metrics/``, ``graphs/``, and ``docs/``.
+
+    Code lives in ``source/`` under that checkout. When the canvas is not
+    inside a directory named ``source``, the canvas parent is the worktree.
+    """
+    source = resolve_source_root()
+    if source.name == "source":
+        return source.parent
+    return source
 
 
 def resolve_logs_root() -> Path:

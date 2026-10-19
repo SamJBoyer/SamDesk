@@ -176,7 +176,7 @@ RUN --mount=type=cache,id=samdesk-pip,target=/root/.cache/pip \
 
 ENV PATH="/opt/samdesk/bin:${PATH}" \
     SAMDESK_WORKSPACE=/workspace \
-    SAMDESK_CANVAS_ROOT=/workspace/SamDesk-Canvas \
+    SAMDESK_CANVAS_ROOT=/workspace/source/SamDesk-Canvas \
     SAMDESK_PYTHON=/opt/samdesk/bin/python
 
 WORKDIR /workspace

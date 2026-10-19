@@ -3,11 +3,11 @@
 Secret values live in 1Password (``samdesk_contracts.onepassword``). Nothing
 here stores one. This module decides, on the host, which secrets a launcher or
 the desktop canvas resolves. The only source is 1Password, signed in with the
-service account token that ``scripts/secret_store.py set-token`` put in the OS
+service account token that ``tools/scripts/secret_store.py set-token`` put in the OS
 keychain. Neither the launching shell nor a ``.env`` supplies a secret.
 
 Only the host does this. The container receives secret values as file secrets
-from ``scripts/up.py`` and cannot reach 1Password. Nodes read values with
+from ``tools/scripts/up.py`` and cannot reach 1Password. Nodes read values with
 :func:`samdesk_contracts.secrets.get_secret`.
 
 The computer's config folder, outside the repo, holds its folder grants

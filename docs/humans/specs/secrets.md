@@ -66,7 +66,7 @@ that the runtime cannot enforce.
 - A grant maps a name to a folder on this computer. Names start with a lower
   case letter and are at most 32 characters. A grant is read-only unless it
   says `"writable": true`.
-- Grant a folder with `python scripts/secret_store.py grant notes C:\Users\me\Notes`
+- Grant a folder with `python tools/scripts/secret_store.py grant notes C:\Users\me\Notes`
   (add `--writable` to allow writes) and remove it with `revoke notes`. Grants
   are saved in `folders.json` in this computer's config folder (below).
 - At run time, `SAMDESK_FOLDERS` holds this computer's grants as JSON. The
@@ -99,7 +99,7 @@ that the runtime cannot enforce.
 
 | | Desktop | Container |
 | --- | --- | --- |
-| Secrets | On start, `SamDesk-Canvas/main.py` clears any copy of them from its environment, then reads them from 1Password | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot reach 1Password |
+| Secrets | On start, `SamDesk-Canvas/main.py` clears any copy of them from its environment, then reads them from 1Password | `tools/scripts/up.py` and `tools/scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot reach 1Password |
 | Folders | `SAMDESK_FOLDERS` holds the real paths | Each grant is bind-mounted at `/resources/<name>` (read-only unless writable), and `SAMDESK_FOLDERS` holds the mount points |
 | `.env` | Never a source of secrets. Compose reads it only for the non-secret keys in `.env.example` | Masked: `/workspace/.env` is an empty placeholder (`docker/env.masked`) |
 
@@ -116,7 +116,7 @@ nothing else does.
   `secrets.op.env` in the worktree root points a name at any other `op://`
   reference (`NAME=op://vault/item/field`). References are not secret, so the
   file is committed.
-- **How `op` signs in: one way.** `python scripts/secret_store.py set-token`
+- **How `op` signs in: one way.** `python tools/scripts/secret_store.py set-token`
   keeps the service account token in the OS keychain (service `SamDesk`,
   account `op-service-account-token`), and that is the only source. There is no
   environment-variable token, no desktop-app sign-in, no `.env`, and a variable
@@ -126,7 +126,7 @@ nothing else does.
   token is given to `op` alone. It never enters the canvas process environment
   and never reaches a back-end or the container, and log redaction covers it.
   `set-token` rejects a value that is not shaped like a token.
-- **Dependencies.** `pip install -r requirements-host.txt` (`keyring`) on the
+- **Dependencies.** `pip install -r source/requirements-host.txt` (`keyring`) on the
   computer that launches SamDesk. The canvas image installs nothing for this.
 
 This computer's config folder holds `folders.json` (grants) and
@@ -136,11 +136,11 @@ launch). It is `%LOCALAPPDATA%\SamDesk` on Windows,
 `$XDG_CONFIG_HOME/samdesk` elsewhere. `SAMDESK_CONFIG_DIR` overrides it.
 
 ```bash
-python scripts/secret_store.py                 # setup and references; reads no secret
-python scripts/secret_store.py check           # read each secret once: ok, or why not
-python scripts/secret_store.py check GH_TOKEN  # one name
-python scripts/secret_store.py set-token       # prompts; keeps the token in the OS keychain
-python scripts/secret_store.py clear-token
+python tools/scripts/secret_store.py                 # setup and references; reads no secret
+python tools/scripts/secret_store.py check           # read each secret once: ok, or why not
+python tools/scripts/secret_store.py check GH_TOKEN  # one name
+python tools/scripts/secret_store.py set-token       # prompts; keeps the token in the OS keychain
+python tools/scripts/secret_store.py clear-token
 ```
 
 The CLI prints names and reasons, never values.
@@ -150,7 +150,7 @@ prints which secrets 1Password supplied, and says why when it could not (no
 token, `op` missing, a damaged token, or no such item). Every name in the
 compose `secrets:` list is always set, empty when 1Password lacks it, because
 compose refuses to start a service whose secret variable is unset. Use
-`scripts/up.py`: a plain `docker compose up` would read those names from your
+`tools/scripts/up.py`: a plain `docker compose up` would read those names from your
 shell or `.env`, which SamDesk does not allow. A running container keeps the
 secrets it started with. `up.py` recreates it; `launch.py` does not.
 

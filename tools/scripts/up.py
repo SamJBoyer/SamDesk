@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from stack_env import COMPOSE_FILE, REPO_ROOT, compose_env, compose_files
+from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_URL = "http://127.0.0.1:8082"
 
@@ -67,7 +67,7 @@ def main() -> int:
         print(line)
     result = subprocess.run(
         ["docker", "compose", *compose_files(), "up", "--build", "-d"],
-        cwd=REPO_ROOT,
+        cwd=SOURCE_ROOT,
         env=env,
         check=False,
     )

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-SHIM_PATH = Path(__file__).resolve().parents[1] / "docker" / "selkies_pixelflux_compat.py"
+SHIM_PATH = Path(__file__).resolve().parents[1] / "source" / "docker" / "selkies_pixelflux_compat.py"
 
 
 def _load_shim():

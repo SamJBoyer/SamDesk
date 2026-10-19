@@ -70,6 +70,7 @@ from samdesk_contracts.paths import (
     ENV_LOGS_ROOT,
     resolve_canvas_root,
     resolve_logs_root,
+    resolve_source_root,
     resolve_worktree_root,
 )
 from samdesk_contracts.repo import (
@@ -173,6 +174,7 @@ __all__ = [
     "request_shutdown",
     "resolve_canvas_root",
     "resolve_logs_root",
+    "resolve_source_root",
     "resolve_worktree_root",
     "redis_connect",
     "redis_url_db",

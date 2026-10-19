@@ -28,9 +28,11 @@ from engine.samdesk_registry import get_fe_spec
 
 log = logging.getLogger("samdesk.canvas")
 
-# engine/ → SamDesk-Canvas/ → project root that holds Graphs/
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-GRAPHS_DIR = PROJECT_ROOT / "Graphs"
+# engine/ → SamDesk-Canvas/ → source/ → checkout that holds graphs/
+_CANVAS_ROOT = Path(__file__).resolve().parent.parent
+_SOURCE_ROOT = _CANVAS_ROOT.parent
+PROJECT_ROOT = _SOURCE_ROOT.parent if _SOURCE_ROOT.name == "source" else _SOURCE_ROOT
+GRAPHS_DIR = PROJECT_ROOT / "graphs"
 DEFAULT_GRAPH_PATH = GRAPHS_DIR / "default.json"
 GRAPH_SUFFIX = ".json"
 # Pointer at the last open graph (same idea as metrics/CURRENT). Not a graph file.

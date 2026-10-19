@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "source"
 _SPEC = importlib.util.spec_from_file_location(
     "samdesk_docker_entrypoint", ROOT / "docker" / "entrypoint.py"
 )

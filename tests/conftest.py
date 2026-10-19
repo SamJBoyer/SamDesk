@@ -18,12 +18,12 @@ from types import ModuleType
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "source"
 
 sys.path[:0] = [
-    str(ROOT / part)
+    str(SOURCE / part)
     for part in (
         "SamDesk-Contracts",
-        "SamDesk-Engine",
         "SamDesk-Canvas",
         "Nodes/WorkDispatcher",
         "Nodes/AutoIntegrate",
@@ -37,7 +37,7 @@ sys.path[:0] = [
         "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )
-]
+] + [str(SOURCE)]
 
 from samdesk_contracts.supervisor_client import DEFAULT_REDIS_URL
 

@@ -69,7 +69,7 @@ class FolderNode:
                             "tooltip": (
                                 "Folder grant broadcast on the FOLDER pin. "
                                 "Grants belong to this computer: "
-                                "python scripts/secret_store.py grant <name> <path>"
+                                "python tools/scripts/secret_store.py grant <name> <path>"
                             ),
                         },
                     ),
