@@ -151,6 +151,7 @@ class DisplayEngine:
     # --- selection / delete ---
 
     def delete_selected(self) -> None:
+        """Drop the selection. Stop a backend when no remaining member lists it."""
         if not dpg.does_item_exist(NODE_EDITOR):
             return
         try:
@@ -173,15 +174,37 @@ class DisplayEngine:
         to_delete: list[str] = []
         for raw in selected:
             member_id = self._member_id_from_selection(raw)
-            if member_id:
+            if member_id and member_id not in to_delete:
                 to_delete.append(member_id)
 
-        for member_id in to_delete:
-            node_tag = hosted_node_tag(member_id)
-            self.cables.forget_node(node_tag)
-            self._store_connections()
-            self.model.delete_node(member_id)
-            destroy_hosted_node(node_tag)
+        removed = [
+            self.model.members[member_id]
+            for member_id in to_delete
+            if member_id in self.model.members
+        ]
+        if removed:
+            removed_ids = {member.member_id for member in removed}
+            outgoing = self._backend_endpoints_for(removed)
+            staying = self._backend_endpoints_for(
+                member
+                for member_id, member in self.model.members.items()
+                if member_id not in removed_ids
+            )
+            # A BE is one process per endpoint. Leave it when another member
+            # on this board still lists that endpoint.
+            self._kill_running_backends(outgoing - staying)
+            for member in removed:
+                node_tag = hosted_node_tag(member.member_id)
+                self.cables.forget_node(node_tag)
+                self._store_connections()
+                self.model.delete_node(member.member_id)
+                destroy_hosted_node(node_tag)
+                log.info(
+                    "Deleted node %s member_id=%s",
+                    member.name,
+                    member.member_id,
+                )
+            self._notify_graph_changed()
 
         try:
             dpg.clear_selected_nodes(NODE_EDITOR)
