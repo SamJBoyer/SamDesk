@@ -219,6 +219,42 @@ def test_a_rejected_order_returns_to_the_board_unmarked(
     assert claims(redis_client) == {}
 
 
+def test_a_cancel_during_retry_offers_the_ticket_again(
+    cloud_factory, fake_cloud_factory, redis_client
+) -> None:
+    """Backoff is still a claim. Cancel is not a failure and not a claim."""
+    fake_cloud_factory.startup_error = "rate limited"
+    fake_cloud_factory.retryable = True
+    order_id = place_order(redis_client, issue="41")
+
+    assert cloud_factory.poll_orders() == 0
+    assert claims(redis_client, sent={order_id}) == {41: (CLAIMED, "")}
+
+    finish(redis_client, order_id, wire.STATUS_CANCELLED)
+    assert cloud_factory.poll_orders() == 0
+
+    assert claims(redis_client, sent={order_id}) == {}
+    assert cloud_factory.pending_count == 0
+
+
+def test_a_cancel_while_minting_offers_the_ticket_again(
+    cloud_factory, fake_cloud_factory, redis_client
+) -> None:
+    order_id = place_order(redis_client, issue="41")
+    real_launch = fake_cloud_factory.launch
+
+    def launch(order):
+        finish(redis_client, order["order_id"], wire.STATUS_CANCELLED)
+        return real_launch(order)
+
+    fake_cloud_factory.launch = launch
+    assert cloud_factory.poll_orders() == 0
+
+    assert fake_cloud_factory.cancelled
+    assert claims(redis_client, sent={order_id}) == {}
+    assert cloud_factory.pending_count == 0
+
+
 def test_the_newest_outcome_decides_between_a_failure_and_a_cancel(
     redis_client,
 ) -> None:
