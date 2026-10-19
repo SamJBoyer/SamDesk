@@ -41,6 +41,7 @@ from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATU
 from samdesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
+    github_request,
     list_merge_prs,
     normalize_repo_url,
     parse_github_repo,
@@ -133,13 +134,22 @@ def short_pr_url(url: str) -> str:
 
 
 def close_pr(owner: str, repo: str, number: int) -> tuple[bool, str]:
-    """Close an open pull request. ``(ok, message)``; never raises."""
-    ok, _stdout, err = run_gh(
-        "pr", "close", str(int(number)), "--repo", f"{owner}/{repo}"
-    )
+    """Close an open pull request. ``(ok, message)``; never raises.
+
+    Uses ``github_request`` (``PATCH /repos/{owner}/{repo}/pulls/{n}``).
+    """
+    try:
+        n = int(number)
+        ok, _payload, err = github_request(
+            "PATCH",
+            f"/repos/{owner}/{repo}/pulls/{n}",
+            body={"state": "closed"},
+        )
+    except Exception as exc:  # noqa: BLE001 — callers are told this never raises
+        return False, str(exc) or "Failed to close pull request"
     if not ok:
         return False, err or "Failed to close pull request"
-    return True, f"Rejected PR #{int(number)}"
+    return True, f"Rejected PR #{n}"
 
 
 def open_pr_url(url: str, *, instance: str | None = None) -> tuple[bool, str]:
@@ -877,7 +887,13 @@ class PRManager:
             )
             return
         owner, repo = parsed
-        ok, msg = close_pr(owner, repo, issue_id)
+        try:
+            ok, msg = close_pr(owner, repo, issue_id)
+        except Exception as exc:  # noqa: BLE001 — this is the node's only worker
+            text = f"Reject failed: {exc}"
+            log_fe_error("pr_manager", text, exc, instance=self._root_tag)
+            self._ui_queue.put(("reject_failed", issue_id, text))
+            return
         if not ok:
             self._ui_queue.put(("reject_failed", issue_id, msg, repo_url))
             return
