@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Mapping, Optional
+
+from samdesk_contracts.secrets import get_secret
 
 WORKERS_URL = "https://api.cursor.com/v0/private-workers"
 _PAGE_LIMIT = 100
@@ -61,7 +62,7 @@ def list_personal_machines(
 
     ``fetch(url, query, api_key) -> payload`` replaces HTTP in tests.
     """
-    key = api_key if api_key is not None else os.environ.get("CURSOR_API_KEY")
+    key = api_key if api_key is not None else get_secret("CURSOR_API_KEY")
     key = str(key or "").strip()
     if not key:
         return []

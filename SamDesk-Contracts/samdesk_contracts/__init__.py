@@ -53,6 +53,12 @@ from samdesk_contracts.parameters import (
     parameters_from_env,
     parameters_to_json,
 )
+from samdesk_contracts.secrets import (
+    ENV_SECRETS_DIR,
+    SECRETS_FILENAME,
+    get_secret,
+    load_secret_names,
+)
 from samdesk_contracts.log_session import (
     attach_log_session,
     begin_log_session,
@@ -143,6 +149,7 @@ __all__ = [
     "frame_pump",
     "github_https_url",
     "get_backend",
+    "get_secret",
     "heartbeat_key",
     "is_clone",
     "is_local_clone_path",
@@ -152,6 +159,7 @@ __all__ = [
     "load_fe_spec",
     "log_fe_error",
     "load_parameter_names",
+    "load_secret_names",
     "node_should_stop",
     "nodes_root",
     "normalize_parameters",
@@ -180,7 +188,9 @@ __all__ = [
     "ENV_LOGS_DIR",
     "ENV_LOGS_ROOT",
     "ENV_PARAMETERS",
+    "ENV_SECRETS_DIR",
     "PARAMETERS_FILENAME",
+    "SECRETS_FILENAME",
     "HEARTBEAT_INTERVAL_SEC",
     "NODE_HEARTBEAT_PREFIX",
     "NODE_SHUTDOWN_KEY",

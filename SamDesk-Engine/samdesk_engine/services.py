@@ -10,6 +10,7 @@ from samdesk_contracts import (
     flush_live_redis,
 )
 from samdesk_contracts.log_session import attach_log_session, session_log_path
+from samdesk_contracts.secrets import RedactingFormatter
 
 log = logging.getLogger("samdesk.engine")
 
@@ -44,7 +45,7 @@ def attach_session_log() -> None:
         path = session_log_path(LOG_ENDPOINT)
         handler = logging.FileHandler(path, encoding="utf-8", errors="replace")
         handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+            RedactingFormatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
         )
         logging.getLogger().addHandler(handler)
         log.info("Session log %s", path)

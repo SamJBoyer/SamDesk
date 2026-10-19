@@ -181,6 +181,7 @@ class CloudFactoryFE:
         self._inner_h = layout.ROW_H
         self.wire = wire
         self._side_lamp = False
+        self._top_parent = ""
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -249,6 +250,13 @@ class CloudFactoryFE:
         self._measure(width, height)
         self._ensure_theme()
 
+        # The WORK sink shares the top control row. An unlabeled pin avoids a
+        # spare line that only says "work" between the caption and the board.
+        pin = add_work_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
+        for spacer in dpg.get_item_children(pin, 1) or ():
+            dpg.configure_item(spacer, show=False)
+        self._top_parent = pin
+
         host = parent
         try:
             native = dpg.get_item_type(parent) == "mvAppItemType::mvNode"
@@ -272,6 +280,7 @@ class CloudFactoryFE:
                         heading="queued",
                         list_tag="queue_list",
                         button_tag="reject_btn",
+                        button_label="remove",
                         button_tip="remove queued order",
                         callback=self._on_remove_queued,
                     )
@@ -280,11 +289,11 @@ class CloudFactoryFE:
                         heading="running",
                         list_tag="live_list",
                         button_tag="abort_btn",
+                        button_label="abort",
                         button_tip="abort cloud agent",
                         callback=self._on_abort_live,
                     )
 
-        pin = add_work_pin(tag_prefix, role="in", node=self._pin_node())
         if native and dpg.does_item_exist(self._tag("body")):
             dpg.move_item(pin, parent=tag_prefix, before=self._tag("body"))
         else:
@@ -316,7 +325,9 @@ class CloudFactoryFE:
     def _build_top(self) -> None:
         if not self._depth_enabled:
             return
-        parent = self._tag("board")
+        parent = self._top_parent
+        if not parent or not dpg.does_item_exist(parent):
+            parent = self._tag("board")
         if not dpg.does_item_exist(parent):
             parent = self._content_parent
         layout.list_row(
@@ -325,7 +336,7 @@ class CloudFactoryFE:
             [
                 (
                     "int",
-                    layout.FLEX,
+                    layout.W_XS,
                     self._tag("max_depth"),
                     {
                         "default_value": self._max_depth,
@@ -338,7 +349,6 @@ class CloudFactoryFE:
                     },
                 ),
             ],
-            total=BOARD_W,
             scope=self._layout,
         )
         if dpg.does_item_exist(self._tag("depth_row")):
@@ -361,6 +371,7 @@ class CloudFactoryFE:
         heading: str,
         list_tag: str,
         button_tag: str,
+        button_label: str,
         button_tip: str,
         callback,
     ) -> None:
@@ -388,7 +399,7 @@ class CloudFactoryFE:
             layout.button(
                 col,
                 self._tag(button_tag),
-                "abort",
+                button_label,
                 COL_W,
                 tooltip=button_tip,
                 callback=callback,

@@ -29,7 +29,7 @@ The two boards do not list each other's running agents.
 
 ## Requirements
 
-- `CURSOR_API_KEY`
+- `CURSOR_API_KEY` and `GH_TOKEN` (declared in `secrets.yaml`; the BE sees no other secret)
 - A connected My Machines worker (`agent worker start --name <name>`)
 - The repo connected to Cursor's GitHub app, same as CloudFactory
 

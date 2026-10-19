@@ -16,7 +16,7 @@ A node is basically just a script. Almost anything can be a node, as long as it 
 Have a pyproject wrapper that contains SAMDESK metadata. This is how the Canvas discovers available nodes.
 Have get_fe_spec(), get_be_spec(). Methods that are called by the Canvas or Supervisor to get setup/teardown instructions. 
 
-`python scripts/up.py` runs Redis and SamDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+`python scripts/up.py` starts the canvas container. That container starts `redis-server` and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Host clients use `redis://127.0.0.1:6379/0`. See [`docs/humans/container.md`](docs/humans/container.md).
 
 
 Implementation of what the methods due is left to node-based implementation. 
@@ -60,13 +60,11 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 ## Containers
 
-`python scripts/up.py` runs Redis and SamDesk-Canvas in Docker and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Redis stays on `127.0.0.1:6379` for host clients. See [`Docs/container.md`](Docs/container.md).
+`python scripts/up.py` starts the canvas container. That container starts `redis-server` and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Host clients use `redis://127.0.0.1:6379/0`. See [`docs/humans/container.md`](docs/humans/container.md).
 
 ## Scripts (`scripts/`)
 
-- `up.py` — `docker compose up --build -d` (Canvas + Redis + Selkies).
+- `up.py` — `docker compose up --build -d`. The canvas container starts `redis-server`; Selkies publishes the desktop.
 - `down.py` — `docker compose down`.
-- `start_redis.py` — starts the compose `redis` service (`127.0.0.1:6379`). Does not start Canvas.
-- `stop_redis.py` — removes Redis containers without `compose down` of Canvas / Selkies.
 - `preview.py` — capture/score the Selkies framebuffer.
 - `push_dev_local` — pushes local `dev` to `origin/dev`, the branch factories start work from.

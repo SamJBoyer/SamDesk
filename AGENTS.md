@@ -1,4 +1,40 @@
-﻿<entry-point>
+﻿# DOCSTRUCT
+
+This project follows DOCSTRUCT, a convention shared by agents and human operators so they can communicate clearly.
+
+## `docs/robots/ROBOTS.md`
+
+`ROBOTS.md` is a curated list of the functions, objects, and notes in this repo. Agents read it to understand the codebase.
+
+It is not maintained for clarity. It is too verbose for human operators, and they do not need to read it. Keep it as an agent reference, and do not simplify it for a human reader.
+
+Never merge board items into `ROBOTS.md` unless you are specifically asked. Board messages are merged into `ROBOTS.md` automatically.
+
+## `docs/robots/board/`
+
+When you finish a task, write a Markdown file in `docs/robots/board/`. Explain the issue you worked on, the change you made, and anything else a future agent needs to know.
+
+## `docs/humans/HUMANS.md`
+
+`HUMANS.md` is a curated subset of `ROBOTS.md`. It contains the tasks, functions, and other notes a human operator needs in order to understand the repo quickly.
+
+Never modify `HUMANS.md`. This document is for humans only.
+
+## `docs/humans/ABSTRACTIONS.md`
+
+`ABSTRACTIONS.md` is the most important documentation file. It describes the abstractions implemented in this repo.
+
+Keep those abstractions well documented, accurate, and easy to understand. They keep the user oriented in the repo while changes happen quickly.
+
+## `docs/ontology/`
+
+`docs/ontology/` contains an RDF file in OWL. It states the ontology the user wants agents to use.
+
+Never edit the ontology. Treat it as the source of truth. A term the user writes as `UPPERCASE_LOWERCASE` is a defined term in that ontology.
+
+## Existing notes
+
+<entry-point>
 
 This project is named "SamDesk" 
 
@@ -33,6 +69,3 @@ Overview of code implementation:
 **metrics/** is the worktree-root folder for session transcripts, traces, and performance reports. Read `metrics/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). FPS reports are `metrics/perf/fps.log`, not lines in the session log. 
 
 </logging>
-
-
-

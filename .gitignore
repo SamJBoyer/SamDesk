@@ -13,6 +13,8 @@ htmlcov/
 .nox/
 .cache/
 
+/ignore/
+
 # Virtual environments
 .venv/
 venv/
@@ -28,7 +30,7 @@ dist/
 pip-wheel-metadata/
 *.whl
 
-# Environment / secrets
+# Environment. Secret values live in 1Password, never here.
 .env
 .env.*
 !.env.example

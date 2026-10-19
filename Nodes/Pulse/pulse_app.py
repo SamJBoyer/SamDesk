@@ -106,7 +106,7 @@ class PulseNode:
                 self._tooltip(self._tag("timer"), "seconds between pulses")
                 dpg.add_button(
                     tag=self._tag("pulse"),
-                    label="",
+                    label="tap",
                     width=PULSE_W,
                     height=ROW_H,
                     callback=self._on_pad,

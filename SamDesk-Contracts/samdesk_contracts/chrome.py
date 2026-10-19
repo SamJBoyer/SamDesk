@@ -154,14 +154,20 @@ _COSTUMES: dict[str, NodeCostume] = {
     "git": NodeCostume(
         "  GIT",
         "05   remote",
-        (32, 56, 52, 255),
-        (52, 92, 84, 255),
+        (20, 96, 74, 255),
+        (34, 150, 116, 255),
+    ),
+    "folder": NodeCostume(
+        "  FOLDER",
+        "11   local",
+        (58, 60, 34, 255),
+        (96, 100, 58, 255),
     ),
     "git_issue_builder": NodeCostume(
         "  ISSUEBUILDER",
         "10   issue",
-        (42, 64, 78, 255),
-        (68, 104, 126, 255),
+        (32, 84, 140, 255),
+        (52, 130, 204, 255),
     ),
     "pulse": NodeCostume(
         "  PULSE",

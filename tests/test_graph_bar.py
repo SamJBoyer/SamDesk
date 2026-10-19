@@ -67,7 +67,7 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
 
 
 def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
-    tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh
+    tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh, redis_client
 ) -> None:
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")

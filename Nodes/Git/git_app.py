@@ -16,8 +16,8 @@ from samdesk_contracts.parameters import coerce_parameters
 POLL_INTERVAL_SEC = 3.0
 PARAM_GIT_URL = "GIT_URL"
 
-DEFAULT_WIDTH = 280
-DEFAULT_HEIGHT = 72
+DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
+DEFAULT_HEIGHT = layout.ROW_H + 2 * layout.NODE_PADDING[1]
 
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
@@ -52,9 +52,12 @@ class GitNode:
         self._root_tag = tag_prefix
         _ = width, height
 
-        with self._layout, dpg.node_attribute(
-            parent=parent, attribute_type=dpg.mvNode_Attr_Static
-        ) as body:
+        # The URL and the lamp share the GIT source row, same seating as the
+        # sinks. An unlabeled pin keeps a second line from spelling "git".
+        pin = add_git_pin(tag_prefix, role="out", node="git", caption="")
+        for spacer in dpg.get_item_children(pin, 1) or ():
+            dpg.configure_item(spacer, show=False)
+        with self._layout, dpg.group(parent=pin, tag=self._tag("url_host")) as body:
             dpg.bind_item_theme(body, layout.node_body_theme())
             layout.list_row(
                 body,
@@ -85,7 +88,6 @@ class GitNode:
                 ],
             )
 
-        add_git_pin(tag_prefix, role="out", node="git")
         dpg.set_item_user_data(parent, self.attach())
         self._start_services()
         _LIVE[tag_prefix] = self

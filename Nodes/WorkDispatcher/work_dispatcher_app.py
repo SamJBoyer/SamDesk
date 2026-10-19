@@ -26,11 +26,9 @@ from samdesk_contracts.chrome import (
     STATUS_WARN,
 )
 from samdesk_contracts.human_gate import (
-    LABEL_AGENT_FAILED,
     LABEL_AGENT_READY,
     check_repo,
     extract_issue_pictures,
-    latest_issue_comment,
     list_labeled_issues,
     list_repo_labels,
     normalize_repo_url,
@@ -43,10 +41,23 @@ from samdesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 from samdesk_contracts.zoom import scaled_size
 
 DEFAULT_LABEL = LABEL_AGENT_READY
+
+# What Redis says about a ticket. A ticket with neither is offered on the board.
+CLAIMED = "claimed"
+FAILED = "failed"
+# CLOUDFINISHED entries read back when settling orders; newest first.
+FINISHED_LOOKBACK = 500
+_FAILURE_REASONS = {
+    cloud_wire.STATUS_STARTUP_ERROR: "could not start",
+    cloud_wire.STATUS_ERROR: "run failed",
+}
 
 MODEL_LEVELS = ("low", "medium", "high")
 MODEL_LEVEL_IDS = {
@@ -136,6 +147,97 @@ class IssueTicket:
     reason: str = ""
 
 
+def _order_target(fields: Mapping[str, str]) -> Optional[tuple[tuple[str, str], int]]:
+    """``((owner, repo), issue number)`` a WORK or run hash names, else ``None``."""
+    raw = str(fields.get("issue") or fields.get("ticket") or "").strip().lstrip("#")
+    if not raw.isdigit():
+        return None
+    parsed = parse_github_repo(str(fields.get("repo_url") or ""))
+    if parsed is None:
+        slug = str(fields.get("repo") or "").strip()
+        if slug.count("/") != 1:
+            return None
+        parsed = (slug.split("/")[0], slug.split("/")[1])
+    return (parsed[0].lower(), parsed[1].lower()), int(raw)
+
+
+def _issue_claims(
+    client,
+    owner: str,
+    repo: str,
+    session_orders: set[str],
+) -> dict[int, tuple[str, str]]:
+    """Which tickets on ``owner/repo`` Redis says are taken, and which failed.
+
+    The registry the factories already keep is the record; nothing on GitHub
+    is consulted. ``{number: (CLAIMED, "")}`` is a ticket with an order that is
+    still live: a run on a VM, a run that has handed its pull request to
+    GitHub, an order held for a remote machine, or an order this process just
+    sent. ``{number: (FAILED, reason)}`` is a ticket whose newest settled
+    order errored. A ticket whose newest order was cancelled, or that has no
+    order at all, is absent: it is offered again.
+
+    A WORK hash with no run and no outcome that this process did not send and
+    no remote machine is holding never started. It is not a claim.
+    """
+    wanted = (owner.lower(), repo.lower())
+    targets: dict[str, int] = {}
+    for fields in work_wire.list_work(client):
+        target = _order_target(fields)
+        order_id = str(fields.get("order_id") or "").strip()
+        if target and target[0] == wanted and order_id:
+            targets[order_id] = target[1]
+
+    runs: dict[str, dict[str, str]] = {}
+    for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
+        for key in client.scan_iter(match=f"{prefix}*", count=100):
+            fields = client.hgetall(key)
+            try:
+                run = cloud_wire.parse_cloudrun(fields)
+            except ValueError:
+                continue
+            runs[run["order_id"]] = run
+            target = _order_target(run)
+            if target and target[0] == wanted:
+                targets.setdefault(run["order_id"], target[1])
+
+    outcomes: dict[str, tuple[int, str]] = {}
+    entries = client.xrevrange(cloud_wire.CLOUDFINISHED_STREAM, count=FINISHED_LOOKBACK)
+    for rank, (_entry_id, fields) in enumerate(entries or []):
+        try:
+            parsed = cloud_wire.parse_cloudfinished(fields)
+        except ValueError:
+            continue
+        outcomes.setdefault(parsed["order_id"], (rank, parsed["status"]))
+
+    held: set[str] = set()
+    for key in client.scan_iter(match=f"{remote_wire.CLOUDQUEUE_PREFIX}*", count=100):
+        held.update(remote_wire.parse_queue_ids(client.lrange(key, 0, -1)))
+
+    claimed: set[int] = set()
+    newest: dict[int, tuple[int, str]] = {}
+    for order_id, number in targets.items():
+        run = runs.get(order_id)
+        if run and (run["pr_url"] or run["status"] not in cloud_wire.TERMINAL_STATUSES):
+            claimed.add(number)
+            continue
+        settled = outcomes.get(order_id)
+        if settled is not None:
+            if number not in newest or settled[0] < newest[number][0]:
+                newest[number] = settled
+            continue
+        if run is None and (order_id in session_orders or order_id in held):
+            claimed.add(number)
+
+    claims: dict[int, tuple[str, str]] = {}
+    for number, (_rank, status) in newest.items():
+        if status in _FAILURE_REASONS:
+            claims[number] = (FAILED, _FAILURE_REASONS[status])
+    for number in claimed:
+        claims[number] = (CLAIMED, "")
+    return claims
+
+
 class WorkDispatcher:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
@@ -150,7 +252,9 @@ class WorkDispatcher:
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._labels_for = ""
         self._tickets: dict[int, IssueTicket] = {}
-        self._dispatched: set[int] = set()
+        # Orders this node published. A WORK hash nobody has picked up yet is
+        # only known to be live while this process remembers sending it.
+        self._session_orders: set[str] = set()
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
@@ -413,7 +517,7 @@ class WorkDispatcher:
         ready = len(issues) - failed
         note = f"Connected — {ready} {label} issue(s)"
         if failed:
-            note = f"{note}, {failed} {LABEL_AGENT_FAILED}"
+            note = f"{note}, {failed} failed"
         self._ui_queue.put(("status", note, STATUS_OK))
         for issue in issues:
             issue.url = repo_url
@@ -443,46 +547,36 @@ class WorkDispatcher:
         if not ok:
             return False, [], err
 
-        tickets = [
-            IssueTicket(
-                id=issue.number,
-                name=issue.title,
-                body=issue.body,
-                url="",
-                failed=label == LABEL_AGENT_FAILED,
-                reason=self._failure_reason(owner, repo, issue.number)
-                if label == LABEL_AGENT_FAILED
-                else "",
-            )
-            for issue in issues
-        ]
-        if label != LABEL_AGENT_FAILED:
-            ok, failed, _err = list_labeled_issues(owner, repo, LABEL_AGENT_FAILED)
-            if ok:
-                seen = {ticket.id for ticket in tickets}
-                for issue in failed:
-                    if issue.number in seen:
-                        continue
-                    tickets.append(
-                        IssueTicket(
-                            id=issue.number,
-                            name=issue.title,
-                            body=issue.body,
-                            url="",
-                            failed=True,
-                            reason=self._failure_reason(owner, repo, issue.number),
-                        )
-                    )
-        return True, tickets, None
+        # Without Redis the board cannot tell a taken ticket from a free one,
+        # and offering a taken one would start a second agent on it.
+        if self._redis is None:
+            self._connect_redis()
+        if self._redis is None:
+            return False, [], "Redis unavailable — cannot tell which tickets are taken"
+        with self._state_lock:
+            sent = set(self._session_orders)
+        try:
+            claims = _issue_claims(self._redis, owner, repo, sent)
+        except (redis.RedisError, OSError) as exc:
+            self._redis = None
+            return False, [], f"Redis read failed: {exc}"
 
-    def _failure_reason(self, owner: str, repo: str, number: int) -> str:
-        ok, text, _err = latest_issue_comment(owner, repo, number)
-        if not ok or not text:
-            return "agent failed"
-        line = " ".join(text.split())
-        if len(line) > 160:
-            line = line[:157].rstrip() + "..."
-        return line
+        tickets: list[IssueTicket] = []
+        for issue in issues:
+            state, reason = claims.get(issue.number, ("", ""))
+            if state == CLAIMED:
+                continue
+            tickets.append(
+                IssueTicket(
+                    id=issue.number,
+                    name=issue.title,
+                    body=issue.body,
+                    url="",
+                    failed=state == FAILED,
+                    reason=reason,
+                )
+            )
+        return True, tickets, None
 
     def _drain_ui_queue(self) -> None:
         while True:
@@ -582,23 +676,14 @@ class WorkDispatcher:
             self._label_ticket(ticket)
 
     def _sync_tickets(self, issues: list[IssueTicket]) -> None:
-        """Replace the board with the latest labeled set; drop anything else.
+        """Replace the board with the latest set; drop anything else.
 
-        A click hides the row immediately. The factory is what changes the
-        GitHub label, so until that lands the next poll would offer the same
-        ticket again. Failed tickets come back: that is the retry.
+        The set arrives already filtered: tickets Redis says are taken never
+        reach it, and a ticket whose run failed comes back marked, which is
+        the retry. MAX_DEPTH caps the well, not this list. Overflow scrolls,
+        the way Merge Manager keeps every conflicting pull.
         """
-        visible: list[IssueTicket] = []
-        for issue in issues:
-            if issue.failed:
-                self._dispatched.discard(issue.id)
-                visible.append(issue)
-                continue
-            if issue.id in self._dispatched:
-                continue
-            visible.append(issue)
-        # MAX_DEPTH caps the well, not this list. Overflow scrolls, the way
-        # Merge Manager keeps every conflicting pull.
+        visible = list(issues)
         live_ids = {issue.id for issue in visible}
         for ticket_id in list(self._tickets):
             if ticket_id not in live_ids:
@@ -632,7 +717,7 @@ class WorkDispatcher:
         lamp_tip = (
             (ticket.reason or "agent failed")
             if ticket.failed
-            else "orange: waiting · blue: dispatched · red: failed · grey: idle"
+            else "orange: waiting · red: failed"
         )
         layout.list_row(
             parent,
@@ -692,8 +777,6 @@ class WorkDispatcher:
     def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
         if ticket.failed:
             return STATUS_FAIL
-        if ticket.id in self._dispatched:
-            return STATUS_PENDING
         if ticket.id in self._tickets:
             return STATUS_WARN
         return MUTED
@@ -816,7 +899,8 @@ class WorkDispatcher:
             order_ids = dispatch_to_connected_sinks(
                 self._redis, self._root_tag, contract
             )
-            self._dispatched.add(issue_id)
+            with self._state_lock:
+                self._session_orders.update(order_ids)
         except WorkUnrouted:
             log_fe_error("work_dispatcher", "no WORK sink")
             if dpg.does_item_exist(status):

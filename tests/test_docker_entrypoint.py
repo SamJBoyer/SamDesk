@@ -157,7 +157,33 @@ def test_start_pulseaudio_returns_when_socket_exists(tmp_path: Path, monkeypatch
         assert entrypoint.start_pulseaudio() is fake
 
 
-def test_redis_endpoint_parses_compose_url() -> None:
-    host, port = entrypoint.redis_endpoint("redis://redis:6379/0")
-    assert host == "redis"
-    assert port == 6379
+def test_redis_server_listens_for_the_published_port() -> None:
+    cmd = entrypoint.redis_server_command()
+    assert cmd[0] == "redis-server"
+    assert cmd[cmd.index("--bind") + 1] == "0.0.0.0"
+    assert cmd[cmd.index("--port") + 1] == "6379"
+    assert cmd[cmd.index("--protected-mode") + 1] == "no"
+    assert cmd[cmd.index("--daemonize") + 1] == "no"
+    assert cmd[cmd.index("--appendonly") + 1] == "no"
+    assert cmd[cmd.index("--save") + 1] == ""
+    assert entrypoint.LOCAL_REDIS_URL == "redis://127.0.0.1:6379/0"
+
+
+def test_start_redis_raises_when_the_process_exits(tmp_path: Path) -> None:
+    log_path = tmp_path / "redis.log"
+    log_path.write_text("redis failed\n", encoding="utf-8")
+    fake = mock.Mock()
+    fake.poll.return_value = 1
+    real_path = entrypoint.Path
+
+    def path_factory(arg, *args, **kwargs):
+        if str(arg) == "/tmp/redis.log":
+            return log_path
+        return real_path(arg, *args, **kwargs)
+
+    with mock.patch.object(entrypoint, "Path", side_effect=path_factory):
+        with mock.patch.object(entrypoint, "_spawn", return_value=fake):
+            with pytest.raises(RuntimeError, match="exited before accepting") as excinfo:
+                entrypoint.start_redis()
+    fake.kill.assert_not_called()
+    assert "redis failed" in str(excinfo.value)

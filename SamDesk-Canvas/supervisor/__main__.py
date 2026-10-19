@@ -20,12 +20,13 @@ from samdesk_contracts.log_session import (
     update_current_session,
 )
 from samdesk_contracts.paths import ENV_LOGS_DIR
+from samdesk_contracts.secrets import RedactingFormatter
 
 from supervisor.engine import ExecutionEngine
-from supervisor.redis_provision import (
+from supervisor.redis_bus import (
     acquire_supervisor_singleton,
     clear_supervisor_alive,
-    provision_redis,
+    connect_handles,
     release_supervisor_singleton,
 )
 from supervisor.stream_server import SupervisorServer
@@ -36,7 +37,7 @@ def _tee_supervisor_file_log() -> None:
     path = session_log_path("supervisor")
     handler = logging.FileHandler(path, encoding="utf-8", errors="replace")
     handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+        RedactingFormatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     )
     logging.getLogger().addHandler(handler)
 
@@ -53,9 +54,9 @@ def main() -> int:
         _tee_supervisor_file_log()
 
     try:
-        handles = provision_redis()
+        handles = connect_handles()
     except Exception as exc:
-        log.error("Redis provision failed: %s", exc)
+        log.error("Redis connection failed: %s", exc)
         return 1
 
     if not acquire_supervisor_singleton(handles.client, owner=owner):

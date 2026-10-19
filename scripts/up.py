@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Build and start the operator stack (Canvas + Redis + Selkies).
+"""Build and start the operator stack (Canvas + Selkies).
+
+Redis is ``redis-server`` inside the canvas container, not a compose service.
 
     python scripts/up.py
 
 Then open http://127.0.0.1:8082. ``--build`` refreshes the image when
 requirements or the base image change. Node source is the bind-mounted
 worktree, so adding a node does not require a rebuild.
+
+Secrets come from 1Password alone (token: ``secret_store.py set-token``) and
+reach the container as files; folder grants are mounted. See ``stack_env.py``.
 """
 
 from __future__ import annotations
@@ -16,8 +21,8 @@ import sys
 import time
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+from stack_env import COMPOSE_FILE, REPO_ROOT, compose_env, compose_files
+
 CANVAS_URL = "http://127.0.0.1:8082"
 
 
@@ -57,9 +62,13 @@ def main() -> int:
         )
         return 1
 
+    env, notes = compose_env()
+    for line in notes:
+        print(line)
     result = subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "up", "--build", "-d"],
+        ["docker", "compose", *compose_files(), "up", "--build", "-d"],
         cwd=REPO_ROOT,
+        env=env,
         check=False,
     )
     if result.returncode != 0:

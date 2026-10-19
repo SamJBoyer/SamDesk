@@ -5,7 +5,8 @@
 
 Does not rebuild the image (that is ``scripts/up.py``). Starts Docker Desktop
 on Windows when the engine is down. Opens http://127.0.0.1:8082 when the
-canvas port is reachable.
+canvas port is reachable. A stack that is already up keeps the secrets and
+folder mounts it started with; ``up.py`` recreates it with new ones.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ import time
 import webbrowser
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+from stack_env import COMPOSE_FILE, REPO_ROOT, compose_env, compose_files
+
 CANVAS_HOST = "127.0.0.1"
 CANVAS_PORT = 8082
 CANVAS_URL = f"http://{CANVAS_HOST}:{CANVAS_PORT}"
@@ -185,9 +186,9 @@ def _wait_for_canvas(timeout: float = _CANVAS_WAIT_S) -> bool:
     return False
 
 
-def _compose(args: list[str]) -> int:
-    cmd = _docker_argv("compose", "-f", str(COMPOSE_FILE), *args)
-    result = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
+def _compose(args: list[str], env: dict[str, str]) -> int:
+    cmd = _docker_argv("compose", *compose_files(), *args)
+    result = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
     return result.returncode
 
 
@@ -207,9 +208,12 @@ def _ensure_stack() -> bool:
         print("Port never opened; restarting the stack...")
 
     print("Starting SamDesk containers...")
-    if _compose(["up", "-d"]) != 0:
+    env, notes = compose_env()
+    for line in notes:
+        print(line)
+    if _compose(["up", "-d"], env) != 0:
         print("compose up failed; trying a rebuild...")
-        if _compose(["up", "--build", "-d"]) != 0:
+        if _compose(["up", "--build", "-d"], env) != 0:
             print("error: docker compose up failed", file=sys.stderr)
             return False
 

@@ -888,7 +888,7 @@ class PRManager:
                 [
                     (
                         "int",
-                        layout.FLEX,
+                        layout.W_XS,
                         self._tag("max_depth"),
                         {
                             "default_value": self._max_depth,
@@ -902,6 +902,16 @@ class PRManager:
                     ),
                 ],
             )
+            # The well is hidden while nothing is listed, so this holds the
+            # board at the same width as the other list nodes.
+            gap = layout.fit_width(layout.W_XS)
+            dpg.add_spacer(
+                parent=self._tag("depth_row"),
+                tag=self._tag("depth_gap"),
+                width=gap,
+                height=1,
+            )
+            self._layout.record(self._tag("depth_gap"), gap, 1)
             # Sized in _apply_layout: as many rows as the board holds, up to the
             # depth field, and hidden while nothing is listed.
             layout.list_well(

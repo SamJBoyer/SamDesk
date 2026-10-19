@@ -1,9 +1,9 @@
-"""Issue labels follow the factory, not the dispatcher click.
+"""Where a ticket stands lives in Redis. GitHub is told nothing but ``Closes #N``.
 
-``FakeGh`` stands in for GitHub and ``FakeCloudFactory`` for the VM. The
-assertions are the transitions a person cannot see from the canvas: a launch
-that never starts, a pull request that does, a reject, and a label left behind
-when the process died.
+``FakeGh`` stands in for GitHub and ``FakeCloudFactory`` for the VM. Two things
+are pinned here: the factory never writes a label or a comment on an issue,
+and WorkDispatcher's view of which tickets are taken follows from the
+registry the factory keeps (``WORK``, ``CLOUDRUN``, ``CLOUDFINISHED``).
 """
 
 from __future__ import annotations
@@ -12,7 +12,9 @@ import pytest
 from conftest import TEST_SINK_ID
 from samdesk_contracts.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
+from work_dispatcher_app import CLAIMED, FAILED, _issue_claims
 
 pytestmark = pytest.mark.redis
 
@@ -21,14 +23,14 @@ INSTRUCTIONS = "Explain the reset."
 TITLE = "Document the reset"
 
 
-def place_order(redis_client, *, issue: str, order_id: str = "") -> str:
+def place_order(redis_client, *, issue: str, order_id: str = "", repo_url: str = REPO_URL) -> str:
     order_id = order_id or wire.new_order_id()
     work_wire.dispatch_work(
         redis_client,
         TEST_SINK_ID,
         {
             "order_id": order_id,
-            "repo_url": REPO_URL,
+            "repo_url": repo_url,
             "title": TITLE,
             "instructions": INSTRUCTIONS,
             "auto_pr": True,
@@ -38,11 +40,30 @@ def place_order(redis_client, *, issue: str, order_id: str = "") -> str:
     return order_id
 
 
-def labels_of(gh: FakeGh, number: int) -> tuple[str, ...]:
-    return next(issue.labels for issue in gh.issues if issue.number == number)
+def claims(redis_client, *, sent: set[str] | None = None, repo: str = "widgets"):
+    return _issue_claims(redis_client, "acme", repo, sent or set())
 
 
-def test_a_startup_failure_ends_at_agent_failed_with_one_comment(
+def issue_writes(gh: FakeGh) -> list[tuple[str, str]]:
+    """Every call that changed an issue: labels, comments, state."""
+    return [
+        (method, path)
+        for method, path, _query, _body in gh.calls
+        if method != "GET" and "/pulls/" not in path
+    ]
+
+
+def finish(redis_client, order_id: str, status: str) -> None:
+    redis_client.xadd(
+        wire.CLOUDFINISHED_STREAM,
+        wire.cloudfinished_fields(order_id=order_id, status=status),
+    )
+
+
+# --- the factory leaves the issue alone -------------------------------------
+
+
+def test_a_startup_failure_writes_nothing_to_the_issue(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
@@ -53,14 +74,11 @@ def test_a_startup_failure_ends_at_agent_failed_with_one_comment(
 
     assert cloud_factory.poll_orders() == 0
 
-    assert labels_of(gh, 41) == ("agent-failed",)
-    assert gh.comments[41] == [
-        "agent-failed: could not start: no CURSOR_API_KEY in the environment"
-    ]
-    assert "bc-" not in gh.comments[41][0]
+    assert issue_writes(gh) == []
+    assert gh.issues[0].labels == ("agent-ready",)
 
 
-def test_a_run_error_ends_at_agent_failed(
+def test_a_run_error_writes_nothing_to_the_issue(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
@@ -73,14 +91,10 @@ def test_a_run_error_ends_at_agent_failed(
     assert cloud_factory.poll_orders() == 1
     assert cloud_factory.poll_runs(force=True) == 1
 
-    assert "agent-failed" in labels_of(gh, 41)
-    assert "in-progress" not in labels_of(gh, 41)
-    assert len(gh.comments[41]) == 1
-    assert "run failed" in gh.comments[41][0]
-    assert "bc-" not in gh.comments[41][0]
+    assert issue_writes(gh) == []
 
 
-def test_a_pull_request_moves_the_issue_to_in_review_and_links_it(
+def test_a_pull_request_is_linked_to_its_issue_and_nothing_else_is_written(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
@@ -90,22 +104,18 @@ def test_a_pull_request_moves_the_issue_to_in_review_and_links_it(
     place_order(redis_client, issue="41")
 
     assert cloud_factory.poll_orders() == 1
-    assert "in-progress" in labels_of(gh, 41)
-    assert "Closes #41" in fake_cloud_factory.launches[0]["instructions"]
-
     assert cloud_factory.poll_runs(force=True) == 0
     assert cloud_factory.poll_runs(force=True) == 1
 
-    assert "in-review" in labels_of(gh, 41)
-    assert "in-progress" not in labels_of(gh, 41)
-    assert "agent-ready" not in labels_of(gh, 41)
     assert gh.pull_requests[0].body.count("Closes #41") == 1
     assert "Shipped the reset." in gh.pull_requests[0].body
-    assert gh.comments.get(41, []) == []
+    assert "Closes #41" not in fake_cloud_factory.launches[0]["instructions"]
+    assert issue_writes(gh) == []
+    assert gh.issues[0].labels == ("agent-ready",)
 
 
-def test_a_reject_returns_the_issue_to_agent_ready(
-    cloud_factory, fake_cloud_factory, redis_client
+def test_a_reject_writes_nothing_to_the_issue(
+    cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
@@ -113,110 +123,126 @@ def test_a_reject_returns_the_issue_to_agent_ready(
     order_id = place_order(redis_client, issue="41")
 
     assert cloud_factory.poll_orders() == 1
-    assert "in-progress" in labels_of(gh, 41)
-
     assert cloud_factory.reject(order_id) is True
 
-    assert "agent-ready" in labels_of(gh, 41)
-    assert "in-progress" not in labels_of(gh, 41)
-    assert "dispatched" not in labels_of(gh, 41)
-    assert gh.comments.get(41, []) == []
+    assert issue_writes(gh) == []
 
 
-def test_a_pull_request_number_is_not_relabeled(
+def test_a_pull_request_number_is_not_linked(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     """AutoIntegrate stores a pull number in the same field as a ticket."""
     gh = FakeGh()
     gh.add_pull_request(12, title="stuck")
     cloud_factory.github = gh
-    fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
     place_order(redis_client, issue="12")
 
-    assert cloud_factory.poll_orders() == 0
+    assert cloud_factory.poll_orders() == 1
+    assert cloud_factory.poll_runs(force=True) == 0
+    assert cloud_factory.poll_runs(force=True) == 1
 
-    assert not any(
-        "/issues/12/labels" in path for _method, path, _query, _body in gh.calls
-    )
     assert gh.pull_requests[0].body == ""
+    assert issue_writes(gh) == []
 
 
-def test_sweep_resets_an_untracked_issue_and_keeps_a_live_one(
-    cloud_factory, redis_client
+def test_a_ticket_with_no_token_is_a_warning_not_a_silent_skip(
+    cloud_factory, fake_cloud_factory, redis_client, monkeypatch, caplog
+) -> None:
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    cloud_factory.github = None
+    place_order(redis_client, issue="41")
+
+    with caplog.at_level("WARNING", logger="cloud_factory.manager"):
+        assert cloud_factory.poll_orders() == 1
+        assert cloud_factory.poll_runs(force=True) == 0
+        assert cloud_factory.poll_runs(force=True) == 1
+
+    assert any("#41 not linked" in record.getMessage() for record in caplog.records)
+
+
+# --- what WorkDispatcher reads back ------------------------------------------
+
+
+def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
+    redis_client,
+) -> None:
+    order_id = place_order(redis_client, issue="7")
+
+    assert claims(redis_client) == {}
+    assert claims(redis_client, sent={order_id}) == {7: (CLAIMED, "")}
+
+
+def test_a_running_run_and_a_handed_off_pull_request_both_hold_the_ticket(
+    cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
-    gh.add_issue(7, "stale", labels=("in-progress",))
-    gh.add_issue(8, "live", labels=("in-progress",))
-    gh.add_issue(3, "waiting", labels=("dispatched",))
-    gh.add_issue(11, "has-pr", labels=("in-progress",))
-    gh.add_pull_request(20, title="the work", body="Closes #11")
+    gh.add_issue(41, TITLE, INSTRUCTIONS)
+    gh.add_pull_request(1)
     cloud_factory.github = gh
-    redis_client.hset(
-        wire.cloudrun_key("bc-live"),
-        mapping=wire.cloudrun_fields(
-            order_id="ord-live",
-            repo_url=REPO_URL,
-            title="live",
-            status=wire.STATUS_RUNNING,
-            issue="8",
-            repo="acme/widgets",
-        ),
-    )
-    cloud_factory._pending.append(
-        ("WORK:abc", {"issue": "3", "repo_url": REPO_URL, "order_id": "abc"})
-    )
-    place_order(redis_client, issue="7")
+    place_order(redis_client, issue="41")
 
-    assert cloud_factory.sweep_stale_issues(force=True) == 1
+    assert cloud_factory.poll_orders() == 1
+    assert claims(redis_client) == {41: (CLAIMED, "")}
 
-    assert "agent-failed" in labels_of(gh, 7)
-    assert gh.comments[7] == ["agent-failed: lost track of run"]
-    assert labels_of(gh, 8) == ("in-progress",)
-    assert labels_of(gh, 3) == ("dispatched",)
-    assert labels_of(gh, 11) == ("in-progress",)
-    assert 8 not in gh.comments
-    assert 11 not in gh.comments
-
-    assert cloud_factory.sweep_stale_issues(force=True) == 0
-    assert len(gh.comments[7]) == 1
+    assert cloud_factory.poll_runs(force=True) == 0
+    assert cloud_factory.poll_runs(force=True) == 1
+    assert claims(redis_client) == {41: (CLAIMED, "")}
 
 
-def test_sweep_is_throttled_to_about_a_minute(cloud_factory, redis_client) -> None:
-    gh = FakeGh()
-    gh.add_issue(7, "stale", labels=("in-progress",))
-    cloud_factory.github = gh
-    redis_client.hset(
-        wire.cloudrun_key("bc-other"),
-        mapping=wire.cloudrun_fields(
-            order_id="ord-other",
-            repo_url=REPO_URL,
-            title="other",
-            status=wire.STATUS_RUNNING,
-            issue="1",
-            repo="acme/widgets",
-        ),
-    )
-    place_order(redis_client, issue="7")
+def test_a_startup_failure_and_a_run_error_come_back_marked_failed(
+    cloud_factory, fake_cloud_factory, redis_client
+) -> None:
+    fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
+    place_order(redis_client, issue="41")
+    assert cloud_factory.poll_orders() == 0
+    assert claims(redis_client) == {41: (FAILED, "could not start")}
 
-    assert cloud_factory.sweep_stale_issues() == 1
-    gh.add_issue(8, "later", labels=("in-progress",))
-    place_order(redis_client, issue="8")
-    assert cloud_factory.sweep_stale_issues() == 0
-    assert labels_of(gh, 8) == ("in-progress",)
-    assert cloud_factory.sweep_stale_issues(force=True) == 1
-    assert "agent-failed" in labels_of(gh, 8)
+    fake_cloud_factory.startup_error = ""
+    fake_cloud_factory.run_error = "the agent could not find the file"
+    fake_cloud_factory.polls_before_finish = 0
+    place_order(redis_client, issue="42")
+    assert cloud_factory.poll_orders() == 1
+    assert cloud_factory.poll_runs(force=True) == 1
+    assert claims(redis_client)[42] == (FAILED, "run failed")
 
 
-def test_sweep_leaves_in_progress_work_it_did_not_dispatch(
+def test_a_rejected_order_returns_to_the_board_unmarked(
     cloud_factory, redis_client
 ) -> None:
-    """A CloudRemote run or another sink's order is live, just not visible here."""
-    from samdesk_contracts.wire import remote as remote_wire
+    order_id = place_order(redis_client, issue="41")
+    assert cloud_factory.poll_orders() == 1
+    assert claims(redis_client) == {41: (CLAIMED, "")}
 
-    gh = FakeGh()
-    gh.add_issue(9, "remote", labels=("in-progress",))
-    gh.add_issue(12, "elsewhere", labels=("in-progress",))
-    cloud_factory.github = gh
+    assert cloud_factory.reject(order_id) is True
+
+    assert claims(redis_client) == {}
+
+
+def test_the_newest_outcome_decides_between_a_failure_and_a_cancel(
+    redis_client,
+) -> None:
+    first = place_order(redis_client, issue="9")
+    second = place_order(redis_client, issue="9")
+    finish(redis_client, first, wire.STATUS_STARTUP_ERROR)
+    finish(redis_client, second, wire.STATUS_CANCELLED)
+    assert claims(redis_client) == {}
+
+    third = place_order(redis_client, issue="9")
+    finish(redis_client, third, wire.STATUS_STARTUP_ERROR)
+    assert claims(redis_client) == {9: (FAILED, "could not start")}
+
+
+def test_a_new_attempt_takes_the_ticket_back_from_a_failure(redis_client) -> None:
+    failed = place_order(redis_client, issue="9")
+    finish(redis_client, failed, wire.STATUS_STARTUP_ERROR)
+    retry = place_order(redis_client, issue="9")
+
+    assert claims(redis_client) == {9: (FAILED, "could not start")}
+    assert claims(redis_client, sent={retry}) == {9: (CLAIMED, "")}
+
+
+def test_a_remote_run_and_a_held_remote_order_hold_the_ticket(redis_client) -> None:
     redis_client.hset(
         remote_wire.cloudrun_key("bc-remote"),
         mapping=remote_wire.cloudrun_fields(
@@ -229,22 +255,17 @@ def test_sweep_leaves_in_progress_work_it_did_not_dispatch(
             repo="acme/widgets",
         ),
     )
-    work_wire.dispatch_work(
-        redis_client,
-        "another-factory",
-        {
-            "order_id": wire.new_order_id(),
-            "repo_url": REPO_URL,
-            "title": TITLE,
-            "instructions": INSTRUCTIONS,
-            "auto_pr": True,
-            "issue": "12",
-        },
-    )
+    held = place_order(redis_client, issue="12")
+    redis_client.rpush(remote_wire.cloudqueue_key("remote-sink"), held)
 
-    assert cloud_factory.sweep_stale_issues(force=True) == 0
+    assert claims(redis_client) == {
+        9: (CLAIMED, ""),
+        12: (CLAIMED, ""),
+    }
 
-    assert labels_of(gh, 9) == ("in-progress",)
-    assert labels_of(gh, 12) == ("in-progress",)
-    assert gh.comments.get(9, []) == []
-    assert gh.comments.get(12, []) == []
+
+def test_another_repos_orders_are_ignored(redis_client) -> None:
+    place_order(redis_client, issue="7", repo_url="https://github.com/acme/other")
+
+    assert claims(redis_client, sent={"anything"}) == {}
+    assert claims(redis_client, repo="other", sent=set()) == {}

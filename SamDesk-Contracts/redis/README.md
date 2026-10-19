@@ -30,11 +30,11 @@ Do **not** hardcode host/port.
 
 **`DEV_FLUSH_MODE`** — debug convenience, default off. SamDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to an unreachable port; `redis_client` may flush the operator URL.
 
-CloudFactory, WorkDispatcher, `SupervisorClient`, and Supervisor provision all read **`REDIS_URL`**. They **do not** start Redis. The Canvas-owned Supervisor BE may attach to an existing Redis at `REDIS_URL` or (when the URL host is loopback) provision Docker Redis if none is reachable.
+CloudFactory, WorkDispatcher, `SupervisorClient`, and the Supervisor BE all read **`REDIS_URL`**. They connect. They do not start Redis. The Canvas container entrypoint (`docker/entrypoint.py`) starts `redis-server` and sets `REDIS_URL=redis://127.0.0.1:6379/0` before the Canvas process. There is no sibling Redis container and no attach-or-provision fallback.
 
-**Bind.** Auto-provision and `docker compose` both publish Redis as `127.0.0.1:{port}:6379`, not `{port}:6379`. Redis Insight is **opt-in** (`SAMDESK_REDIS_INSIGHT=1` or `docker compose --profile insight up`) and, when started, publishes `127.0.0.1:5540:5540`. Neither service is published on `0.0.0.0`. Do not add `--requirepass` to an operator Redis that is already running. When **creating** a new container, `REDIS_PASSWORD` (if set) is passed as `--requirepass`; `REDIS_URL` must then include that password (`redis://:password@localhost:6379/0`). Existing URL resolution goes through `Redis.from_url` — do not hardcode host/port.
+**Bind.** Inside the container, `redis-server` listens on `0.0.0.0:6379` with persistence off, so Docker can forward the published port. Compose publishes that port as `127.0.0.1:6379:6379` only. Clients inside the container use `127.0.0.1`. Host clients use the same URL. URL resolution goes through `Redis.from_url` — do not hardcode host/port.
 
-The Canvas container on the compose network uses `REDIS_URL=redis://redis:6379/0` (service DNS). Host processes keep `127.0.0.1`. Selkies stack: [`Docs/container.md`](../../Docs/container.md).
+Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
 ## Keys
 
