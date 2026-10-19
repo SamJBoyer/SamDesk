@@ -5,5 +5,3 @@
 pytest>=8.0
 pytest-forked; sys_platform != "win32"
 pillow
-# tests/test_secret_store.py opens a real age file.
-pyrage>=1.4

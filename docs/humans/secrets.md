@@ -31,7 +31,7 @@ that the runtime cannot enforce.
 3. **Least privilege.** The Supervisor gives each back-end only the secrets it
    declares (`scoped_env`). It withholds:
    - every name any node declares
-   - the platform secrets `CURSOR_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN` and `REDIS_PASSWORD`
+   - the platform secrets `CURSOR_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `REDIS_PASSWORD` and `OP_SERVICE_ACCOUNT_TOKEN`
    - any variable named like a credential (`*_TOKEN`, `*_API_KEY`, `*_SECRET*`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_CREDENTIALS`)
    - `SAMDESK_SECRETS_DIR` itself
 
@@ -44,13 +44,15 @@ that the runtime cannot enforce.
    runtime. A node that needs a hard boundary moves its credentialed calls into
    a back-end.
 5. **Where a secret never goes:**
-   - git, graphs included; a secret is never a graph parameter. The encrypted
-     store (`secrets.age`) and `secrets.recipients` are gitignored too
+   - git, graphs included; a secret is never a graph parameter. The value
+     lives in 1Password. `secrets.op.env` holds `op://` references, which are
+     not secret
    - Redis or local pub/sub
    - logs, traces, and error text: name the missing secret, never print the value
    - agent prompts and work orders
    - node UI, which shows only whether a secret is set
-   - the Docker image (`.dockerignore` excludes `.env` and `secrets.age`)
+   - the Docker image (`.dockerignore` excludes `.env`), or the container
+     itself: it never receives the 1Password token and cannot reach the vault
 6. **Redaction is the backstop.** Every log handler SamDesk sets up (the
    canvas session log, the Supervisor log, each back-end's
    `configure_node_logging`) and every agent trace line replaces the value of
@@ -97,44 +99,55 @@ that the runtime cannot enforce.
 
 | | Desktop | Container |
 | --- | --- | --- |
-| Secrets | On start, `SamDesk-Canvas/main.py` loads the store into its own environment, without overriding a variable already set | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot open the store |
+| Secrets | On start, `SamDesk-Canvas/main.py` reads them from 1Password into its own environment, without overriding a variable already set | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot reach 1Password |
 | Folders | `SAMDESK_FOLDERS` holds the real paths | Each grant is bind-mounted at `/resources/<name>` (read-only unless writable), and `SAMDESK_FOLDERS` holds the mount points |
 | `.env` | Read only by the launchers, as a fallback | Masked: `/workspace/.env` is an empty placeholder (`docker/env.masked`) |
 
-## The store
+## 1Password
 
-`secrets.age` in the worktree root holds the secret values, encrypted with
-[age](https://age-encryption.org) to one key per computer. It is ASCII-armored.
-`secrets.recipients` beside it lists each computer's public key and name.
-Both files stay on that computer: they are gitignored, and `.dockerignore`
-keeps `secrets.age` out of image builds. Each computer keeps its private key
-in the OS keychain (service `SamDesk`, account `age-identity`): Windows
-Credential Manager, macOS Keychain, or Secret Service. The host needs
-`pip install -r requirements-host.txt` (`pyrage`, `keyring`). The canvas
-image does not install them.
+1Password holds every secret value. SamDesk keeps no store file, and no key
+file for one. The host calls the 1Password CLI (`op`, installed separately) and
+nothing else does.
 
-This computer's config folder holds `folders.json` (grants), `config.json`
-(`"store"`: a store somewhere other than the worktree), and
+- **Where a secret lives.** The secret `GH_TOKEN` is the item `GH_TOKEN` in the
+  `SamDesk` vault, read as `op://SamDesk/GH_TOKEN/credential`, else
+  `.../password`. Name each item exactly as the secret and use an API
+  Credential or Password item. `SAMDESK_OP_VAULT` changes the vault.
+  `secrets.op.env` in the worktree root points a name at any other `op://`
+  reference (`NAME=op://vault/item/field`). References are not secret, so the
+  file is committed.
+- **How `op` signs in.** A service account token, from
+  `OP_SERVICE_ACCOUNT_TOKEN` in the launching shell or from the OS keychain
+  (service `SamDesk`, account `op-service-account-token`). With neither, `op`
+  uses the 1Password desktop app, which may prompt. The token is given to `op`
+  alone. It never enters the canvas process environment and never reaches a
+  back-end or the container, and log redaction covers it. Keep it out of shell
+  history: use `set-token`, not `$env:` on the command line.
+- **Dependencies.** Only `set-token` needs `pip install -r requirements-host.txt`
+  (`keyring`). The canvas image installs nothing for this.
+
+This computer's config folder holds `folders.json` (grants) and
 `compose.override.json` (the launchers' folder mounts, rewritten on every
 launch). It is `%LOCALAPPDATA%\SamDesk` on Windows,
 `~/Library/Application Support/SamDesk` on macOS, and
 `$XDG_CONFIG_HOME/samdesk` elsewhere. `SAMDESK_CONFIG_DIR` overrides it.
 
 ```bash
-python scripts/secret_store.py                     # status: computers, names set, grants
-python scripts/secret_store.py init                # give this computer a key; create the store
-python scripts/secret_store.py import-env          # copy credentials from .env (it is not changed)
-python scripts/secret_store.py set GH_TOKEN        # prompts; the value is not echoed
-python scripts/secret_store.py unset GH_TOKEN
-python scripts/secret_store.py use-store D:/Sync/samdesk.age   # or --default
+python scripts/secret_store.py                 # setup and references; reads no secret
+python scripts/secret_store.py check           # read each secret once: ok, or why not
+python scripts/secret_store.py check GH_TOKEN  # one name
+python scripts/secret_store.py set-token       # prompts; keeps the token in the OS keychain
+python scripts/secret_store.py clear-token
 ```
 
-The CLI prints names and sources, never values.
+The CLI prints names and reasons, never values.
 
 **Precedence at launch:** a variable already set in the launching shell,
-then the store, then `.env`. `GITHUB_TOKEN` fills `GH_TOKEN`. A launcher
-prints where each secret came from, and says why when the store could not be
-opened. Every name in the compose `secrets:` list is always set, empty when
+then 1Password, then `.env` (launchers only). 1Password is asked only for names
+the shell left empty. `GITHUB_TOKEN` fills `GH_TOKEN`. A launcher prints where
+each secret came from, and says why when 1Password could not supply one
+(`op` missing, signed out, a prompt dismissed, or no such item). Every name in
+the compose `secrets:` list is always set, empty when
 unknown, because compose refuses to start a service whose secret variable is
 unset. So plain `docker compose up` works only with every name set in the
 shell; use `scripts/up.py`. A running container keeps the secrets it started
@@ -142,14 +155,14 @@ with. `up.py` recreates it; `launch.py` does not.
 
 ## Moving between computers
 
-- A new computer runs `init` and prints its public key with `key`. To share
-  one store, point both computers at a synced folder with `use-store` (the
-  file is not in git). A computer that already has access runs
-  `add-computer <name> <key>`, which re-encrypts the file to every listed key.
-  Nothing like `.env` is copied by hand.
-- To retire a computer, or after losing one, run `remove-computer <name>` and
-  rotate the tokens. A copy of the file that computer already holds still
-  opens with its old key.
+- A new computer installs `op`, gets the service account token (or signs in to
+  the desktop app), and runs `check`. Nothing is copied by hand: the vault is
+  the one source.
+- To retire a computer, or after losing one, revoke or rotate the service
+  account token in 1Password. Nothing on the computer's disk opens the vault
+  without it.
+- The retired `secrets.age` store and its `age-identity` keychain entry are no
+  longer read. Delete them once `check` passes.
 - Folder grants are not secret, but they are specific to one computer. They
   live in `folders.json`, not in the repo.
 
@@ -158,5 +171,11 @@ with. `up.py` recreates it; `launch.py` does not.
 - Front-ends share the canvas process and every secret it holds (Secrets,
   rule 4).
 - Redaction misses values under 8 characters and transformed values.
+- The desktop canvas calls `op` at startup, so a signed-out `op` or an
+  unanswered desktop-app prompt delays start by up to 15 seconds and leaves
+  those secrets unset. The container is not affected: it gets what the
+  launcher resolved.
+- The service account token can read every item in its vault. Scope the vault
+  to what SamDesk uses.
 - When the host has no `.env`, Docker creates an empty one as the mask's
   mount point.

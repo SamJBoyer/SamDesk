@@ -83,11 +83,11 @@ not an install inside the image.
 `CURSOR_API_KEY` and `GH_TOKEN` reach the canvas as compose file secrets in
 `/run/secrets` (`SAMDESK_SECRETS_DIR`), not as environment variables, so
 `docker inspect` does not show them. `scripts/up.py` and `scripts/launch.py`
-resolve them on the host: from the launching shell, then the encrypted
-`secrets.age`, then a legacy `.env`. They also bind-mount this computer's
+resolve them on the host: from the launching shell, then 1Password, then a
+legacy `.env`. The container never gets the 1Password token. They also bind-mount this computer's
 folder grants at `/resources/<name>`. `/workspace/.env` is masked by an empty
 placeholder. Plain `docker compose up` fails unless both names are set in the
-shell. [`secrets.md`](secrets.md) is the policy and the store's how-to.
+shell. [`secrets.md`](secrets.md) is the policy and the 1Password how-to.
 
 Compose still interpolates a worktree `.env` for the non-secret keys (see
 `.env.example`): `DEV_FLUSH_MODE` (defaults off; set truthy to wipe Redis on

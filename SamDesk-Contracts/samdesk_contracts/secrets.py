@@ -35,7 +35,17 @@ SECRETS_FILENAME = "secrets.yaml"
 ENV_SECRETS_DIR = "SAMDESK_SECRETS_DIR"
 
 # Withheld from every back-end that does not declare them, even when no node does.
-PLATFORM_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "REDIS_PASSWORD")
+#
+# OP_SERVICE_ACCOUNT_TOKEN opens the 1Password vault that holds all the others.
+# Only the host's ``op`` calls use it (samdesk_contracts.onepassword); no node
+# declares it, no back-end inherits it, and logs redact it if it is ever set.
+PLATFORM_SECRETS = (
+    "CURSOR_API_KEY",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "REDIS_PASSWORD",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+)
 
 # Other spellings a declared name accepts, tried in order after the name itself.
 SECRET_ALIASES: Mapping[str, tuple[str, ...]] = {"GH_TOKEN": ("GITHUB_TOKEN",)}
