@@ -154,22 +154,22 @@ class GitNode:
             with self._lock:
                 url = self._current_repo_url
             if not url:
-                clear_fe_error("git")
+                clear_fe_error("git", instance=self._root_tag)
                 self._ui_queue.put(("conn", COLOR_DIM))
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
             parsed = parse_github_repo(url)
             if not parsed:
-                log_fe_error("git", "Unsupported GitHub URL")
+                log_fe_error("git", "Unsupported GitHub URL", instance=self._root_tag)
                 self._ui_queue.put(("conn", COLOR_ERR))
                 self._stop.wait(POLL_INTERVAL_SEC)
                 continue
             owner, repo = parsed
             ok, err = check_repo(owner, repo)
             if ok:
-                clear_fe_error("git")
+                clear_fe_error("git", instance=self._root_tag)
             else:
-                log_fe_error("git", err or "Connection failed")
+                log_fe_error("git", err or "Connection failed", instance=self._root_tag)
             self._ui_queue.put(("conn", COLOR_OK if ok else COLOR_ERR))
             self._stop.wait(POLL_INTERVAL_SEC)
 

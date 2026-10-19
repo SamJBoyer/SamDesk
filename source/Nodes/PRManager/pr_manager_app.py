@@ -137,14 +137,19 @@ def close_pr(owner: str, repo: str, number: int) -> tuple[bool, str]:
     return True, f"Rejected PR #{int(number)}"
 
 
-def open_pr_url(url: str) -> tuple[bool, str]:
+def open_pr_url(url: str, *, instance: str | None = None) -> tuple[bool, str]:
     text = (url or "").strip()
     if not text:
         return False, "No PR URL"
     try:
         opened = webbrowser.open(text)
     except Exception as exc:  # noqa: BLE001
-        log_fe_error("pr_manager", str(exc) or "Could not open PR", exc)
+        log_fe_error(
+            "pr_manager",
+            str(exc) or "Could not open PR",
+            exc,
+            instance=instance,
+        )
         return False, str(exc)
     if not opened:
         return False, f"Could not open {short_pr_url(text)}"
@@ -288,9 +293,9 @@ class PRManager:
             dpg.set_value(tag, text)
             dpg.configure_item(tag, color=color)
         if color == COLOR_ERR:
-            log_fe_error("pr_manager", text)
+            log_fe_error("pr_manager", text, instance=self._root_tag)
         elif color == COLOR_OK:
-            clear_fe_error("pr_manager")
+            clear_fe_error("pr_manager", instance=self._root_tag)
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
         tag = self._tag("conn_light")
@@ -715,7 +720,7 @@ class PRManager:
         item = self._items.get(issue_id)
         if item is None:
             return
-        ok, msg = open_pr_url(item.pr_url)
+        ok, msg = open_pr_url(item.pr_url, instance=self._root_tag)
         self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
         self._mark_row(issue_id, ok)
 
@@ -778,7 +783,9 @@ class PRManager:
         try:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
-            log_fe_error("pr_manager", f"Pull failed: {exc}", exc)
+            log_fe_error(
+                "pr_manager", f"Pull failed: {exc}", exc, instance=self._root_tag
+            )
             self._ui_queue.put(("row", issue_id, False))
             self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR))
             return
