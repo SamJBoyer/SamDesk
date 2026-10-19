@@ -18,24 +18,6 @@
         "node_name": "git"
       }
     },
-    "b5ee8b48-da76-47ce-bd93-a56f5a5d124b": {
-      "member_id": "b5ee8b48-da76-47ce-bd93-a56f5a5d124b",
-      "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
-      "position": [
-        1147.6912601899996,
-        -212.46132455942126
-      ],
-      "parameters": {
-        "MACHINE": "GPU-Dev#C:\\Users\\ReMOTE2\\Desktop\\Spear"
-      },
-      "data": {
-        "width": 460.0,
-        "height": 152.0,
-        "node_name": "cloud_remote"
-      }
-    },
     "867861a6-98e8-402c-9896-070316baa0c4": {
       "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
       "type": "samdesk",
@@ -80,8 +62,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1118.0,
-        116.0
+        1089.3680649809994,
+        -202.73420501899957
       ],
       "parameters": {},
       "data": {
@@ -89,9 +71,38 @@
         "height": 152.0,
         "node_name": "cloud_factory"
       }
+    },
+    "eaeed4cf-d423-462e-a796-ac18eb47417a": {
+      "member_id": "eaeed4cf-d423-462e-a796-ac18eb47417a",
+      "type": "samdesk",
+      "nickname": "auto_integrate",
+      "node_name": "auto_integrate",
+      "position": [
+        802.0,
+        104.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "auto_integrate"
+      }
     }
   },
   "connections": [
+    {
+      "src": {
+        "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
+        "name": "work",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "88fd5d26-56b6-48f5-9a2b-f4927cf5672f",
+        "name": "work",
+        "role": "in"
+      },
+      "kind": "work"
+    },
     {
       "src": {
         "member_id": "867861a6-98e8-402c-9896-070316baa0c4",

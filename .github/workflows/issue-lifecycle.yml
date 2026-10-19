@@ -33,4 +33,4 @@ jobs:
           PR_MERGED: ${{ github.event.pull_request.merged }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: python3 scripts/issue_lifecycle.py
+        run: python3 tools/scripts/issue_lifecycle.py

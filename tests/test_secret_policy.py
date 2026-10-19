@@ -21,9 +21,10 @@ from samdesk_contracts.secrets import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-NODES = ROOT / "Nodes"
-GRAPHS = ROOT / "Graphs"
-HUMAN_GATE = ROOT / "SamDesk-Contracts" / "samdesk_contracts" / "human_gate.py"
+SOURCE = ROOT / "source"
+NODES = SOURCE / "Nodes"
+GRAPHS = ROOT / "graphs"
+HUMAN_GATE = SOURCE / "SamDesk-Contracts" / "samdesk_contracts" / "human_gate.py"
 _SKIP_DIRS = {"__pycache__", "Scope", "Floor", "notes", ".venv", "venv", "build", "dist"}
 
 _TOKEN = re.compile(

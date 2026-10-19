@@ -11,7 +11,7 @@ from unittest import mock
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-_SCRIPTS = str(ROOT / "scripts")
+_SCRIPTS = str(ROOT / "tools" / "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 

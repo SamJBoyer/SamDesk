@@ -9,23 +9,23 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-DOCKERFILE = (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
-ENTRYPOINT = (ROOT / "docker" / "entrypoint.py").read_text(encoding="utf-8")
-CANVAS_MAIN = (ROOT / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
-ENGINE = (ROOT / "SamDesk-Engine" / "samdesk_engine" / "engine.py").read_text(
-    encoding="utf-8"
-)
-UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
-DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
-LAUNCH = (ROOT / "scripts" / "launch.py").read_text(encoding="utf-8")
-STACK_ENV = (ROOT / "scripts" / "stack_env.py").read_text(encoding="utf-8")
-INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
-DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+SOURCE = ROOT / "source"
+TOOLS = ROOT / "tools"
+COMPOSE = (SOURCE / "docker-compose.yml").read_text(encoding="utf-8")
+DOCKERFILE = (SOURCE / "docker" / "Dockerfile").read_text(encoding="utf-8")
+ENTRYPOINT = (SOURCE / "docker" / "entrypoint.py").read_text(encoding="utf-8")
+CANVAS_MAIN = (SOURCE / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
+ENGINE = (SOURCE / "samdesk_engine" / "engine.py").read_text(encoding="utf-8")
+UP = (TOOLS / "scripts" / "up.py").read_text(encoding="utf-8")
+DOWN = (TOOLS / "scripts" / "down.py").read_text(encoding="utf-8")
+LAUNCH = (TOOLS / "scripts" / "launch.py").read_text(encoding="utf-8")
+STACK_ENV = (TOOLS / "scripts" / "stack_env.py").read_text(encoding="utf-8")
+INSTALL_ICON = (TOOLS / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
+DOCKERIGNORE = (SOURCE / ".dockerignore").read_text(encoding="utf-8")
 
 
 def _scripts_on_path() -> None:
-    scripts = str(ROOT / "scripts")
+    scripts = str(TOOLS / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
 
@@ -89,12 +89,12 @@ def test_canvas_image_uses_samdesk_and_selkies() -> None:
 
 
 def test_compose_bind_mounts_the_worktree() -> None:
-    assert ".:/workspace" in COMPOSE
+    assert "..:/workspace" in COMPOSE
 
 
 def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:
-    shim = (ROOT / "docker" / "selkies_pixelflux_compat.py").read_text(encoding="utf-8")
-    hook = (ROOT / "docker" / "selkies_pixelflux_compat.pth").read_text(encoding="utf-8")
+    shim = (SOURCE / "docker" / "selkies_pixelflux_compat.py").read_text(encoding="utf-8")
+    hook = (SOURCE / "docker" / "selkies_pixelflux_compat.pth").read_text(encoding="utf-8")
     assert "SOFTWARE_ENCODERS" in shim
     assert "SOFTWARE_H264_ENCODER" in shim
     assert "import selkies_pixelflux_compat" in hook
@@ -132,15 +132,15 @@ def test_undecorated_viewport_fills_xvfb() -> None:
 
 
 def test_supervisor_only_connects_to_redis() -> None:
-    bus = (ROOT / "SamDesk-Canvas" / "supervisor" / "redis_bus.py").read_text(
+    bus = (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_bus.py").read_text(
         encoding="utf-8"
     )
-    main = (ROOT / "SamDesk-Canvas" / "supervisor" / "__main__.py").read_text(
+    main = (SOURCE / "SamDesk-Canvas" / "supervisor" / "__main__.py").read_text(
         encoding="utf-8"
     )
-    assert not (ROOT / "SamDesk-Canvas" / "supervisor" / "redis_provision.py").exists()
-    assert not (ROOT / "scripts" / "start_redis.py").exists()
-    assert not (ROOT / "scripts" / "stop_redis.py").exists()
+    assert not (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_provision.py").exists()
+    assert not (TOOLS / "scripts" / "start_redis.py").exists()
+    assert not (TOOLS / "scripts" / "stop_redis.py").exists()
     assert "docker" not in bus.lower()
     assert "provision_redis" not in bus
     assert "connect_handles" in main
