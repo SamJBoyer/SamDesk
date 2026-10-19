@@ -183,7 +183,6 @@ def test_compose_delivers_every_secret_a_node_declares() -> None:
 def test_images_never_copy_secrets() -> None:
     lines = DOCKERIGNORE.splitlines()
     assert ".env" in lines
-    assert "secrets.age" in lines
 
 
 def test_folder_grants_become_an_override_outside_the_repo(tmp_path, monkeypatch) -> None:

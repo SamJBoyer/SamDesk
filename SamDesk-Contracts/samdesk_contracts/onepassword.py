@@ -10,15 +10,14 @@ resolves them into the canvas process. The container never sees the service
 account token and cannot reach 1Password. Nodes never import this module; they
 read values with :func:`samdesk_contracts.secrets.get_secret`.
 
-How ``op`` signs in, in order:
-
-1. ``OP_SERVICE_ACCOUNT_TOKEN`` in the environment of whoever launched SamDesk.
-2. The same token in this computer's OS keychain (service ``SamDesk``, account
-   ``op-service-account-token``), stored with
-   ``python scripts/secret_store.py set-token``. It is handed to ``op`` through
-   the child's environment only. It never enters this process's environment,
-   so no back-end can inherit it.
-3. Neither: ``op`` falls back to the 1Password desktop app, which may prompt.
+How ``op`` signs in: one way only. The service account token lives in this
+computer's OS keychain (service ``SamDesk``, account ``op-service-account-token``),
+put there by ``python scripts/secret_store.py set-token``. It is handed to
+``op`` through the child's environment and nowhere else; it never enters this
+process's environment, so no back-end can inherit it. ``op`` runs with every
+``OP_*`` variable of the launching shell removed, so an ambient token, session,
+or Connect server cannot stand in for it. With no keychain token, ``op`` is
+never called: there is no desktop-app sign-in and no environment fallback.
 
 Where a name's item lives: ``secrets.op.env`` in the worktree root maps a name
 to an explicit ``op://`` reference (references are not secret and may be
@@ -184,16 +183,6 @@ def clear_token() -> bool:
     return True
 
 
-def resolve_token(env: Optional[Mapping[str, str]] = None) -> tuple[str, str]:
-    """``(token, source)``: the environment first, then the keychain. ``("", "")`` for neither."""
-    source = os.environ if env is None else env
-    token = (source.get(ENV_TOKEN) or "").strip()
-    if token:
-        return token, "environment"
-    token = keychain_token() or ""
-    return (token, "OS keychain") if token else ("", "")
-
-
 # --- reading ----------------------------------------------------------------
 
 
@@ -246,21 +235,30 @@ class OnePassword:
         binary: Optional[str] = None,
         runner: Optional[Runner] = None,
         timeout: float = READ_TIMEOUT,
+        token: Optional[str] = None,
     ) -> None:
+        # ``env`` supplies PATH and the like for ``op``; no ``OP_*`` variable in it is used.
         self._base = dict(os.environ if env is None else env)
         self.vault = (vault or self._base.get(ENV_VAULT) or DEFAULT_VAULT).strip()
         self.template = dict(read_template() if template is None else template)
         self.binary = binary or shutil.which("op")
         self.timeout = timeout
         self._runner: Runner = runner or _run
-        self.token, self.token_source = resolve_token(self._base)
+        # ``token`` is for tests; in use it is always the keychain's.
+        self.token = (keychain_token() or "") if token is None else token.strip()
+        self.token_source = "OS keychain" if self.token else ""
         self.token_problem = token_problem(self.token)
 
-    def _token_message(self) -> str:
-        return (
-            f"the service account token from the {self.token_source} is not usable "
-            f"({self.token_problem}); store it again with: python scripts/secret_store.py set-token"
-        )
+    def sign_in_problem(self) -> str:
+        """Why ``op`` cannot be called at all (no token, or a damaged one), or ``""``."""
+        if not self.token:
+            return "no service account token; store it with: python scripts/secret_store.py set-token"
+        if self.token_problem:
+            return (
+                f"the service account token in the {self.token_source} is not usable "
+                f"({self.token_problem}); store it again with: python scripts/secret_store.py set-token"
+            )
+        return ""
 
     def refs(self, name: str) -> list[str]:
         """Every reference tried for ``name``, in order."""
@@ -270,7 +268,8 @@ class OnePassword:
         return [reference(name, self.vault, f) for f in DEFAULT_FIELDS]
 
     def _child_env(self) -> dict[str, str]:
-        env = dict(self._base)
+        """The shell's environment minus every ``OP_*`` variable, plus the keychain token."""
+        env = {k: v for k, v in self._base.items() if not k.upper().startswith("OP_")}
         if self.token:
             env[ENV_TOKEN] = self.token
         return env
@@ -278,8 +277,9 @@ class OnePassword:
     def _read_ref(self, ref: str) -> str:
         if not self.binary:
             raise OnePasswordUnavailable("the 1Password CLI (op) is not on PATH")
-        if self.token_problem:
-            raise OnePasswordUnavailable(self._token_message())
+        problem = self.sign_in_problem()
+        if problem:
+            raise OnePasswordUnavailable(problem)
         try:
             done = self._runner(
                 [self.binary, "read", "--no-newline", ref], self._child_env(), self.timeout
@@ -339,6 +339,9 @@ class OnePassword:
         if not self.binary:
             result.problem = "the 1Password CLI (op) is not on PATH"
             return result
+        result.problem = self.sign_in_problem()
+        if result.problem:
+            return result
 
         def take(name: str, outcome: tuple[str, str, str]) -> None:
             value, missing, problem = outcome
@@ -362,7 +365,7 @@ class OnePassword:
         return result
 
     def version(self) -> str:
-        """``op --version``, or ``""`` when ``op`` cannot run."""
+        """``op --version``, or ``""`` when ``op`` cannot run. It signs in to nothing."""
         if not self.binary:
             return ""
         try:

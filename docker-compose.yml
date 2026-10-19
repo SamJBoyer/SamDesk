@@ -5,9 +5,9 @@
 #   http://127.0.0.1:8082
 #
 # Secrets reach the canvas as files in /run/secrets, never as environment
-# variables. scripts/up.py resolves them from the local encrypted store (or a
-# legacy .env) and adds this computer's folder mounts. Plain `docker compose up`
-# needs every name under `secrets:` set, even to an empty value.
+# variables. scripts/up.py reads them from 1Password and adds this computer's
+# folder mounts. Plain `docker compose up` is not supported: it would read
+# these names from your shell or .env instead, which SamDesk does not allow.
 #
 # See docs/humans/container.md and docs/humans/secrets.md.
 

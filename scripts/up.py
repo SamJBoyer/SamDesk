@@ -9,9 +9,8 @@ Then open http://127.0.0.1:8082. ``--build`` refreshes the image when
 requirements or the base image change. Node source is the bind-mounted
 worktree, so adding a node does not require a rebuild.
 
-Secrets come from the launching shell, then 1Password (else a legacy
-``.env``) and reach the container as files; folder grants are mounted. See
-``stack_env.py``.
+Secrets come from 1Password alone (token: ``secret_store.py set-token``) and
+reach the container as files; folder grants are mounted. See ``stack_env.py``.
 """
 
 from __future__ import annotations

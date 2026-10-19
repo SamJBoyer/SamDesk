@@ -1,3 +1,1 @@
 *.sh text eol=lf
-# Encrypted secrets store: keep its bytes exact (no line-ending conversion).
-secrets.age binary

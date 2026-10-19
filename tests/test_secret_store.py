@@ -1,4 +1,4 @@
-"""Folder grants on this computer and the ``.env`` reader launchers fall back to."""
+"""Folder grants on this computer."""
 
 from __future__ import annotations
 
@@ -11,28 +11,9 @@ from samdesk_contracts.secret_store import (
     ENV_CONFIG_DIR,
     container_folders,
     grant_folder,
-    read_env_file,
     read_host_folders,
     revoke_folder,
 )
-
-
-def test_env_file_reader_handles_quotes_comments_and_export(tmp_path) -> None:
-    path = tmp_path / ".env"
-    path.write_text(
-        "# comment\n"
-        "GH_TOKEN='quoted value'\n"
-        "export CURSOR_API_KEY=plain # trailing\n"
-        "EMPTY=\n"
-        "not a line\n",
-        encoding="utf-8",
-    )
-    assert read_env_file(path) == {
-        "GH_TOKEN": "quoted value",
-        "CURSOR_API_KEY": "plain",
-        "EMPTY": "",
-    }
-    assert read_env_file(tmp_path / "missing") == {}
 
 
 def test_folder_grants_live_in_the_config_folder(tmp_path) -> None:

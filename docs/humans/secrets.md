@@ -99,9 +99,9 @@ that the runtime cannot enforce.
 
 | | Desktop | Container |
 | --- | --- | --- |
-| Secrets | On start, `SamDesk-Canvas/main.py` reads them from 1Password into its own environment, without overriding a variable already set | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot reach 1Password |
+| Secrets | On start, `SamDesk-Canvas/main.py` clears any copy of them from its environment, then reads them from 1Password | `scripts/up.py` and `scripts/launch.py` resolve them on the host and hand them to compose as file secrets. They arrive in `/run/secrets` (not shown by `docker inspect`), with `SAMDESK_SECRETS_DIR=/run/secrets`. The container cannot reach 1Password |
 | Folders | `SAMDESK_FOLDERS` holds the real paths | Each grant is bind-mounted at `/resources/<name>` (read-only unless writable), and `SAMDESK_FOLDERS` holds the mount points |
-| `.env` | Read only by the launchers, as a fallback | Masked: `/workspace/.env` is an empty placeholder (`docker/env.masked`) |
+| `.env` | Never a source of secrets. Compose reads it only for the non-secret keys in `.env.example` | Masked: `/workspace/.env` is an empty placeholder (`docker/env.masked`) |
 
 ## 1Password
 
@@ -116,15 +116,18 @@ nothing else does.
   `secrets.op.env` in the worktree root points a name at any other `op://`
   reference (`NAME=op://vault/item/field`). References are not secret, so the
   file is committed.
-- **How `op` signs in.** A service account token, from
-  `OP_SERVICE_ACCOUNT_TOKEN` in the launching shell or from the OS keychain
-  (service `SamDesk`, account `op-service-account-token`). With neither, `op`
-  uses the 1Password desktop app, which may prompt. The token is given to `op`
-  alone. It never enters the canvas process environment and never reaches a
-  back-end or the container, and log redaction covers it. Keep it out of shell
-  history: use `set-token`, not `$env:` on the command line.
-- **Dependencies.** Only `set-token` needs `pip install -r requirements-host.txt`
-  (`keyring`). The canvas image installs nothing for this.
+- **How `op` signs in: one way.** `python scripts/secret_store.py set-token`
+  keeps the service account token in the OS keychain (service `SamDesk`,
+  account `op-service-account-token`), and that is the only source. There is no
+  environment-variable token, no desktop-app sign-in, no `.env`, and a variable
+  of the same name in your shell does not supply a secret either. `op` runs with
+  every `OP_*` variable of the shell removed. With no keychain token, `op` is
+  never called and the launchers and canvas start with those secrets unset. The
+  token is given to `op` alone. It never enters the canvas process environment
+  and never reaches a back-end or the container, and log redaction covers it.
+  `set-token` rejects a value that is not shaped like a token.
+- **Dependencies.** `pip install -r requirements-host.txt` (`keyring`) on the
+  computer that launches SamDesk. The canvas image installs nothing for this.
 
 This computer's config folder holds `folders.json` (grants) and
 `compose.override.json` (the launchers' folder mounts, rewritten on every
@@ -142,27 +145,23 @@ python scripts/secret_store.py clear-token
 
 The CLI prints names and reasons, never values.
 
-**Precedence at launch:** a variable already set in the launching shell,
-then 1Password, then `.env` (launchers only). 1Password is asked only for names
-the shell left empty. `GITHUB_TOKEN` fills `GH_TOKEN`. A launcher prints where
-each secret came from, and says why when 1Password could not supply one
-(`op` missing, signed out, a prompt dismissed, or no such item). Every name in
-the compose `secrets:` list is always set, empty when
-unknown, because compose refuses to start a service whose secret variable is
-unset. So plain `docker compose up` works only with every name set in the
-shell; use `scripts/up.py`. A running container keeps the secrets it started
-with. `up.py` recreates it; `launch.py` does not.
+**At launch** every value comes from 1Password and nowhere else. A launcher
+prints which secrets 1Password supplied, and says why when it could not (no
+token, `op` missing, a damaged token, or no such item). Every name in the
+compose `secrets:` list is always set, empty when 1Password lacks it, because
+compose refuses to start a service whose secret variable is unset. Use
+`scripts/up.py`: a plain `docker compose up` would read those names from your
+shell or `.env`, which SamDesk does not allow. A running container keeps the
+secrets it started with. `up.py` recreates it; `launch.py` does not.
 
 ## Moving between computers
 
-- A new computer installs `op`, gets the service account token (or signs in to
-  the desktop app), and runs `check`. Nothing is copied by hand: the vault is
-  the one source.
+- A new computer installs `op`, runs `set-token` with the service account
+  token, and then `check`. Nothing is copied by hand: the vault is the one
+  source.
 - To retire a computer, or after losing one, revoke or rotate the service
   account token in 1Password. Nothing on the computer's disk opens the vault
   without it.
-- The retired `secrets.age` store and its `age-identity` keychain entry are no
-  longer read. Delete them once `check` passes.
 - Folder grants are not secret, but they are specific to one computer. They
   live in `folders.json`, not in the repo.
 
@@ -171,10 +170,9 @@ with. `up.py` recreates it; `launch.py` does not.
 - Front-ends share the canvas process and every secret it holds (Secrets,
   rule 4).
 - Redaction misses values under 8 characters and transformed values.
-- The desktop canvas calls `op` at startup, so a signed-out `op` or an
-  unanswered desktop-app prompt delays start by up to 15 seconds and leaves
-  those secrets unset. The container is not affected: it gets what the
-  launcher resolved.
+- The desktop canvas calls `op` at startup. A slow or unreachable 1Password
+  delays start by up to 15 seconds and leaves those secrets unset. The
+  container is not affected: it gets what the launcher resolved.
 - The service account token can read every item in its vault. Scope the vault
   to what SamDesk uses.
 - When the host has no `.env`, Docker creates an empty one as the mask's

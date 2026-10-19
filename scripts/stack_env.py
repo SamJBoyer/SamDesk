@@ -22,7 +22,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
-DOTENV = REPO_ROOT / ".env"
 OVERRIDE_FILENAME = "compose.override.json"
 
 # The canvas service's secrets in docker-compose.yml, in the same order.
@@ -33,6 +32,7 @@ if _contracts not in sys.path:
     sys.path.insert(0, _contracts)
 
 from samdesk_contracts.folders import ENV_FOLDERS  # noqa: E402
+from samdesk_contracts.onepassword import ENV_TOKEN  # noqa: E402
 from samdesk_contracts.secret_store import (  # noqa: E402
     config_dir,
     container_folders,
@@ -76,7 +76,10 @@ def compose_files() -> list[str]:
 
 def compose_env() -> tuple[dict[str, str], list[str]]:
     """Environment for ``docker compose``, and lines telling the operator where each secret came from."""
-    resolved = resolve_launch_secrets(COMPOSE_SECRETS, dotenv=DOTENV)
+    resolved = resolve_launch_secrets(COMPOSE_SECRETS)
     env = os.environ.copy()
+    # Compose reads each secret from this environment, and a name 1Password lacks
+    # must come out empty, not as whatever the shell happened to hold.
     env.update(resolved.values)
+    env.pop(ENV_TOKEN, None)
     return env, resolved.summary()

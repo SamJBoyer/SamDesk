@@ -11,7 +11,9 @@
 Secret values live in 1Password, in the ``SamDesk`` vault: the secret
 ``GH_TOKEN`` is the item ``GH_TOKEN`` with a ``credential`` (or ``password``)
 field. ``secrets.op.env`` can point a name at any other ``op://`` reference.
-Values are never printed. Policy: docs/humans/secrets.md.
+``set-token`` is the only way a secret reaches SamDesk: no shell variable,
+``.env`` or desktop-app sign-in stands in for it. Values are never printed.
+Policy: docs/humans/secrets.md.
 """
 
 from __future__ import annotations
@@ -26,7 +28,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "SamDesk-Contracts"))
 
 from samdesk_contracts.onepassword import (  # noqa: E402
-    ENV_TOKEN,
     ENV_VAULT,
     OnePassword,
     OnePasswordError,
@@ -55,10 +56,7 @@ def _status(client: OnePassword) -> int:
     elif client.token_source:
         print(f"sign-in: service account token from the {client.token_source}")
     else:
-        print(
-            "sign-in: no service account token; op will use the 1Password desktop app. "
-            f"Set {ENV_TOKEN}, or run: python scripts/secret_store.py set-token"
-        )
+        print("sign-in: NO TOKEN. Nothing can be read until you run: python scripts/secret_store.py set-token")
     print(f"vault: {client.vault}" + (f" (from {ENV_VAULT})" if os.environ.get(ENV_VAULT) else ""))
     print(f"template: {template_path().name} ({len(client.template)} explicit reference(s))")
     for name in desktop_secret_names():
@@ -97,7 +95,7 @@ def _set_token(from_stdin: bool) -> int:
     else:
         print("Paste the token (nothing is echoed). If a paste is cut or altered, pipe it instead:")
         print("  Get-Clipboard | python scripts/secret_store.py set-token --stdin")
-        value = getpass.getpass(f"{ENV_TOKEN}: ")
+        value = getpass.getpass("service account token: ")
     store_token(value)
     print("service account token saved to the OS keychain")
     return 0

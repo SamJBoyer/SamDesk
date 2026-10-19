@@ -30,15 +30,10 @@ dist/
 pip-wheel-metadata/
 *.whl
 
-# Environment / secrets. Values live in 1Password. secrets.age and
-# secrets.recipients are the retired encrypted store; they stay ignored so a
-# leftover copy is never committed.
+# Environment. Secret values live in 1Password, never here.
 .env
 .env.*
 !.env.example
-secrets.age
-secrets.recipients
-*.age.tmp
 
 # IDE / editor
 .idea/

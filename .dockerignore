@@ -22,8 +22,6 @@ Graphs/**
 .env
 .env.*
 !.env.example
-secrets.age
-*.age.tmp
 
 __pycache__/
 *.py[cod]
