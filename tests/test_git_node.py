@@ -56,7 +56,7 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     assert "blocked" in harness.board.cables.last_note
 
 
-def test_git_source_feeds_every_cabled_sink(fake_gh, harness) -> None:
+def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> None:
     git = harness.drop("git")
     dispatcher = harness.drop("work_dispatcher")
     manager = harness.drop("pr_manager")

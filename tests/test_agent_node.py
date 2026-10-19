@@ -315,7 +315,7 @@ def test_squad_hosts_a_huddle_and_wakes(harness) -> None:
 def test_crew_graph_seats_a_legible_board(harness, tmp_path) -> None:
     # Deleting a member saves the open graph, and teardown deletes every
     # member — so the demo board is opened through a copy, not in place.
-    source = ROOT / "Graphs" / "crew.json"
+    source = ROOT / "graphs" / "crew.json"
     board = tmp_path / "crew.json"
     board.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 

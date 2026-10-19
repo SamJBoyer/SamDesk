@@ -26,6 +26,7 @@ from types import ModuleType
 from typing import Any, Callable, Iterator, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
     "SamDesk-Contracts",
@@ -41,8 +42,9 @@ NODE_SOURCE_DIRS = (
     "Nodes/GitIssueBuilder",
     "Nodes/Agent",
 )
+sys.path.insert(0, str(SOURCE))
 for _part in reversed(NODE_SOURCE_DIRS):
-    _path = str(ROOT / _part)
+    _path = str(SOURCE / _part)
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
@@ -344,8 +346,8 @@ class NodeStage:
 
         Encodes with ``scripts/preview.encode_png`` so the container needs no Pillow.
         """
-        if str(ROOT / "scripts") not in sys.path:
-            sys.path.insert(0, str(ROOT / "scripts"))
+        if str(ROOT / "tools" / "scripts") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools" / "scripts"))
         from preview import encode_png
 
         path = Path(path)

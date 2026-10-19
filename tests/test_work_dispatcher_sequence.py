@@ -7,12 +7,10 @@ import time
 import pytest
 from conftest import attach_git, signal_poll
 from samdesk_contracts.cables import add_poll_pin, emit_poll, emit_wildcard, pin_tag
-from samdesk_contracts.human_gate import (
-    LABEL_AGENT_READY,
-    LABEL_IN_PROGRESS,
-    relabel_issue,
-)
+from samdesk_contracts.human_gate import LABEL_AGENT_READY
 from samdesk_contracts.testing import FakeGh
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import work as work_wire
 from work_dispatcher_app import (
     WorkDispatcher,
     poll_remote,
@@ -89,12 +87,33 @@ def test_model_levels_map_onto_wire_ids() -> None:
     assert resolve_model("grok-4.7-xhigh") == "grok-4.7-xhigh"
 
 
+def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory") -> str:
+    """A WORK hash for ``issue`` and the CLOUDFINISHED entry that ended it."""
+    order_id = cloud_wire.new_order_id()
+    work_wire.dispatch_work(
+        redis_client,
+        sink,
+        {
+            "order_id": order_id,
+            "repo_url": REPO_URL,
+            "title": "t",
+            "instructions": "i",
+            "issue": str(issue),
+        },
+    )
+    redis_client.xadd(
+        cloud_wire.CLOUDFINISHED_STREAM,
+        cloud_wire.cloudfinished_fields(order_id=order_id, status=status),
+    )
+    return order_id
+
+
 @pytest.mark.canvas
-def test_agent_failed_row_shows_a_failure_dot(fake_gh, harness) -> None:
-    """A failed ticket stays on the board, marked, and can be clicked again."""
+def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
+    """A ticket whose run failed stays on the board, marked, and can be clicked again."""
     fake_gh.add_issue(41, "ready-one", "Do it.")
-    fake_gh.add_issue(9, "broke", "Did not.", labels=("agent-failed",))
-    fake_gh.comments[9] = ["agent-failed: could not start"]
+    fake_gh.add_issue(9, "broke", "Did not.")
+    _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
 
     gate = harness.drop("work_dispatcher")
     attach_git(harness, gate, REPO_URL)
@@ -106,30 +125,72 @@ def test_agent_failed_row_shows_a_failure_dot(fake_gh, harness) -> None:
     assert not gate.exists("ticket_fail_41")
 
 
-def test_agent_failed_tickets_join_the_list_with_the_reason() -> None:
+def _node_on(redis_client) -> WorkDispatcher:
+    node = WorkDispatcher()
+    node._redis = redis_client
+    return node
+
+
+@pytest.mark.redis
+def test_failed_tickets_join_the_list_with_the_reason(redis_client) -> None:
     import samdesk_contracts.human_gate as human_gate
 
     gh = FakeGh()
     gh.add_issue(41, "ready-one", "Do it.")
-    gh.add_issue(9, "broke", "Did not.", labels=("agent-failed",))
-    gh.comments[9] = ["agent-failed: could not start"]
-    node = WorkDispatcher()
+    gh.add_issue(9, "broke", "Did not.")
+    _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
+    node = _node_on(redis_client)
     with gh.install(human_gate):
         ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
     assert ok and not err
     by_id = {ticket.id: ticket for ticket in tickets}
     assert by_id[41].failed is False
     assert by_id[9].failed is True
-    assert "could not start" in by_id[9].reason
+    assert by_id[9].reason == "could not start"
 
 
-def test_relabel_issue_swaps_agent_ready_for_in_progress() -> None:
+@pytest.mark.redis
+def test_taken_tickets_are_not_offered_and_a_fetch_never_writes_to_github(
+    redis_client,
+) -> None:
+    import samdesk_contracts.human_gate as human_gate
+
     gh = FakeGh()
-    gh.add_issue(41, "x")
-    ok, err = relabel_issue("acme", "widgets", 41, api=gh)
+    gh.add_issue(41, "free", "Do it.")
+    gh.add_issue(42, "taken", "Someone has it.")
+    gh.add_issue(43, "cancelled", "Was rejected.")
+    redis_client.hset(
+        cloud_wire.cloudrun_key("bc-live"),
+        mapping=cloud_wire.cloudrun_fields(
+            order_id="ord-live",
+            repo_url=REPO_URL,
+            title="taken",
+            status=cloud_wire.STATUS_RUNNING,
+            issue="42",
+            repo="acme/widgets",
+        ),
+    )
+    _settle(redis_client, 43, cloud_wire.STATUS_CANCELLED)
+    node = _node_on(redis_client)
+    with gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
     assert ok and not err
-    assert LABEL_IN_PROGRESS in gh.issues[0].labels
-    assert LABEL_AGENT_READY not in gh.issues[0].labels
+    assert sorted(ticket.id for ticket in tickets) == [41, 43]
+    assert all(not ticket.failed for ticket in tickets)
+    assert all(method == "GET" for method, _path, _query, _body in gh.calls)
+
+
+def test_the_board_refuses_to_guess_when_redis_is_unreachable() -> None:
+    import samdesk_contracts.human_gate as human_gate
+
+    gh = FakeGh()
+    gh.add_issue(41, "free", "Do it.")
+    node = WorkDispatcher()
+    assert node._redis is None
+    with gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
+    assert not ok and tickets == []
+    assert "Redis" in err
 
 
 @pytest.mark.canvas
@@ -145,7 +206,9 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
 
 
 @pytest.mark.canvas
-def test_poll_cable_fetches_the_remote_when_triggered(fake_gh, harness) -> None:
+def test_poll_cable_fetches_the_remote_when_triggered(
+    fake_gh, harness, redis_client
+) -> None:
     """A parked poll loop stays idle until a POLL cable fires."""
     from work_dispatcher_app import _LIVE
 

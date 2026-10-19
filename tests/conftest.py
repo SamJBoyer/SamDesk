@@ -19,12 +19,12 @@ from urllib.parse import urlparse
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "source"
 
 sys.path[:0] = [
-    str(ROOT / part)
+    str(SOURCE / part)
     for part in (
         "SamDesk-Contracts",
-        "SamDesk-Engine",
         "SamDesk-Canvas",
         "Nodes/WorkDispatcher",
         "Nodes/AutoIntegrate",
@@ -34,10 +34,11 @@ sys.path[:0] = [
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/Folder",
         "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )
-]
+] + [str(SOURCE)]
 
 # Nothing in compose publishes this port, so flushing it cannot reach samdesk-redis.
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
