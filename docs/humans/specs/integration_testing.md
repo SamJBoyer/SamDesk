@@ -34,6 +34,15 @@ On Linux or macOS the interpreter is `.venv/bin/python`. Canvas tests need
 
 Redis tests flush `redis://127.0.0.1:6390/0` unless `REDIS_URL` names another
 server that is not the compose bus. Roughly 30 seconds.
+
+Windows Cursor terminals inherit `REDIS_URL=redis://127.0.0.1:6379/0` from
+`.vscode/settings.json` (`terminal.integrated.env.windows`). That is the live
+compose bus. `redis_client` now refuses to FLUSHDB that URL and fences ordinary
+pytest to port 6390, but any helper that honors `REDIS_URL` as-is — or a
+future fixture that forgets the fence — will hit the operator Redis. Unset
+`REDIS_URL` in that terminal, or point it at a throwaway server, before
+running pytest. Do not change the settings file without an operator decision.
+
 Selecting subsets:
 
 ```bash
@@ -266,4 +275,5 @@ Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 - Needs a display (Xvfb). A shown viewport at `(0, 0)` renders; minimized does not.
 - One DPG context at a time per process. Do not `docker exec` pytest into the live canvas container.
 - Requires Redis on `redis://127.0.0.1:6390/0`, or at an explicit `REDIS_URL` that is not the compose bus.
+- `.vscode/settings.json` sets `REDIS_URL=redis://127.0.0.1:6379/0` for Windows integrated terminals. That is the live compose bus. Unset it (or point it at a throwaway server) before pytest; `redis_client` fences that URL today, but a test that reads `REDIS_URL` directly can still flush the operator database.
 - Do not fire `_on_vscode` / `_on_cursor` (they launch the real editor CLIs).
