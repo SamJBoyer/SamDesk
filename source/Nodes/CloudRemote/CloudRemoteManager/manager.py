@@ -83,8 +83,10 @@ class CloudRemoteManager(CloudFactoryManager):
         self._next_machine_poll = now + self._machine_poll_interval
         try:
             names = list(self._list_machines())
-        except Exception:  # noqa: BLE001 - keep the last good list
-            self.log.warning("Could not list local machines", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - keep the last good list
+            # A timeout is a chained urllib error. exc_info writes ~40 lines
+            # on every machine poll; the reason is the session line.
+            self.log.warning("Could not list local machines: %s", exc)
             return self.machine_names()
         self.redis.hset(
             remote_wire.CLOUDMACHINES_KEY,

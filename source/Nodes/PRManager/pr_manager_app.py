@@ -145,6 +145,33 @@ def short_pr_url(url: str) -> str:
     return "…" + text[-47:]
 
 
+# GitHub appends this to a 403. The request id is different on every call.
+_GITHUB_SUPPORT = re.compile(
+    r"\s*If you reach out to GitHub Support for help, please include the request ID \S+"
+    r"(?: and (?:the )?timestamp [^.]*)?\.?",
+    re.IGNORECASE,
+)
+_GITHUB_USER_ID = re.compile(r"\s+for user ID \d+", re.IGNORECASE)
+
+
+def _calm_status(text: str) -> str:
+    """A status line that stays on the node and stays the same across polls.
+
+    A rate-limit 403 names the user and a fresh request id. Painting that
+    sentence runs it off the row, and logging it makes ``log_fe_error`` treat
+    one outage as a new failure every poll.
+    """
+    raw = str(text or "")
+    collapsed = " ".join(raw.split())
+    if "rate limit" in collapsed.lower():
+        return "Rate limit exceeded"
+    if "request ID" not in collapsed and "for user ID" not in collapsed:
+        return raw
+    cleaned = _GITHUB_USER_ID.sub("", collapsed)
+    cleaned = _GITHUB_SUPPORT.sub("", cleaned).strip()
+    return cleaned or collapsed
+
+
 def close_pr(owner: str, repo: str, number: int) -> tuple[bool, str]:
     """Close an open pull request. ``(ok, message)``; never raises.
 
@@ -317,12 +344,13 @@ class PRManager:
         return f"{self._root_tag}::{suffix}"
 
     def _set_status(self, text: str, color: tuple[int, int, int, int] = COLOR_DIM) -> None:
+        shown = _calm_status(text)
         tag = self._tag("status_text")
         if dpg.does_item_exist(tag):
-            dpg.set_value(tag, text)
+            dpg.set_value(tag, shown)
             dpg.configure_item(tag, color=color)
         if color == COLOR_ERR:
-            log_fe_error("pr_manager", text, instance=self._root_tag)
+            log_fe_error("pr_manager", shown, instance=self._root_tag)
         elif color == COLOR_OK:
             clear_fe_error("pr_manager", instance=self._root_tag)
 
