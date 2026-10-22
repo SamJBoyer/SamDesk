@@ -568,6 +568,9 @@ class CursorCloudFactory:
         versions never go terminal; mapping that URL (or SDK ``finished`` /
         ``completed`` / ``success``) onto ``STATUS_FINISHED`` would publish a
         success ``CLOUDFINISHED`` and drop the run while Cursor kept writing.
+        ``provider_finished`` keeps that SDK word. A fix ordered onto a branch
+        that already has a pull request needs it: the URL is already there,
+        and finished with no new URL is the fix landing, not a failed run.
         """
         try:
             run = self._run(self._async_latest_run(run_key))
@@ -580,15 +583,18 @@ class CursorCloudFactory:
             return RunStatus(status=wire.STATUS_RUNNING, result="", detail="")
         status = normalize_status(_first_attr(run, "status", "state"))
         pr_url = self._pr_url(run)
+        provider_finished = status == wire.STATUS_FINISHED
         if status == wire.STATUS_FINISHED:
             # Never write SamDesk finished from a PR URL or from SDK success.
             # With a PR the manager hands off and cancels the VM; without one
             # the run is gone and produced nothing, which is an error.
+            # ``provider_finished`` is the exception a merge-fix reads.
             status = wire.STATUS_RUNNING if pr_url else wire.STATUS_ERROR
         return RunStatus(
             status=status,
             result=pr_url,
             detail=_first_attr(run, "error", "message"),
+            provider_finished=provider_finished,
         )
 
     def cancel(self, run_key: str) -> None:

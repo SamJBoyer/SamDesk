@@ -9,10 +9,15 @@ a hash per live Cursor agent, and a finished stream for failure / cancel.
     agent_id is empty when no agent exists: startup_error, or cancelled before launch
 
 (HASH) CLOUDRUN:<agent_id>
-  - order_id, repo_url, title, status, pr_url, run_id, issue, repo
+  - order_id, repo_url, title, status, pr_url, run_id, issue, repo, ref
   ``issue`` is the GitHub issue number (empty when the order is not a ticket).
   ``repo`` is ``owner/name`` so a later pass can update that ticket without
   parsing the clone URL again.
+  ``ref`` is the branch the order named. Empty when the order left it empty
+  (the runtime then picks a base). A ref other than ``dev``, ``agents``,
+  ``master``, or ``main`` is a fix on a branch that already has a pull
+  request. Hashes written before this field still parse; the missing key
+  reads as empty.
 
 A cloud agent clones the repo onto Cursor's own VM and pushes a branch, so
 ``repo_url`` is the whole input and a pull request is the whole output.
@@ -205,6 +210,7 @@ def cloudrun_fields(
     run_id: str = "",
     issue: str = "",
     repo: str = "",
+    ref: str = "",
 ) -> dict[str, str]:
     fields = {
         "order_id": stripped(order_id),
@@ -215,6 +221,7 @@ def cloudrun_fields(
         "run_id": stripped(run_id),
         "issue": stripped(issue).lstrip("#"),
         "repo": stripped(repo),
+        "ref": stripped(ref),
     }
     require("CLOUDRUN", fields, ("order_id", "repo_url", "title"))
     return fields
@@ -232,6 +239,7 @@ def parse_cloudrun(fields: Mapping[str, Any]) -> dict[str, str]:
         # so a restarted manager can still follow those runs.
         "issue": stripped(fields.get("issue")).lstrip("#"),
         "repo": stripped(fields.get("repo")),
+        "ref": stripped(fields.get("ref")),
     }
     require("CLOUDRUN", parsed, ("order_id", "repo_url", "title", "status"))
     one_of("CLOUDRUN", "status", parsed["status"], RUN_STATUSES)
