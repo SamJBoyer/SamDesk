@@ -308,9 +308,9 @@ def cloud_launch_options(
     A ``[validation_error] Failed to verify existence of branch`` here is not
     about the ref: Cursor reports it for any branch, including the repository's
     real default, when the repo is not connected to the account behind
-    ``CURSOR_API_KEY``. The runtime asks Cursor which repos it can see
-    *before* ``agents.create``, so that case fails as a GitHub-app problem
-    rather than a missing branch.
+    ``CURSOR_API_KEY``. ``launch`` asks Cursor which repos it can see before
+    calling this, so that case fails as a GitHub-app problem rather than
+    "Could not list branches" or a missing branch.
 
     ``machine`` sets ``env.type`` to ``machine`` so tool calls run on that
     self-hosted worker. Omit it for a Cursor-hosted VM.
@@ -404,21 +404,25 @@ class CursorCloudFactory:
             for raw in dropped:
                 log.warning("Omitting picture Cursor cannot fetch: %s", raw)
         machine = str(order.get("machine") or "").strip()
-        CloudAgentOptions = self._options_cls()
-        options = cloud_launch_options(
-            repo_url=url, auto_pr=auto_pr, ref=ref, machine=machine
-        )
-
         chosen = str(order.get("model") or self.model).strip() or DEFAULT_MODEL
-        log.info(
-            "Launching cloud agent model=%s name=%s url=%s ref=%s%s",
-            chosen,
-            name,
-            url,
-            options["repos"][0]["startingRef"],
-            f" machine={machine}" if machine else "",
-        )
         try:
+            # Repository list before ``git ls-remote``. A private repo with no
+            # token otherwise dies as "Could not list branches" and never says
+            # the GitHub app is not connected. The same check is what used to
+            # stop a 15s VM boot that then blamed a missing branch.
+            self._run(self._confirm_repo_connected(url))
+            CloudAgentOptions = self._options_cls()
+            options = cloud_launch_options(
+                repo_url=url, auto_pr=auto_pr, ref=ref, machine=machine
+            )
+            log.info(
+                "Launching cloud agent model=%s name=%s url=%s ref=%s%s",
+                chosen,
+                name,
+                url,
+                options["repos"][0]["startingRef"],
+                f" machine={machine}" if machine else "",
+            )
             return self._run(
                 self._async_launch(
                     model=chosen,
@@ -427,6 +431,7 @@ class CursorCloudFactory:
                     title=title,
                     repo_url=url,
                     pictures=pictures,
+                    repo_checked=True,
                     trace_fields={
                         "graph": str(order.get("graph") or ""),
                         "issue": str(order.get("issue") or "").strip().lstrip("#"),
@@ -442,6 +447,13 @@ class CursorCloudFactory:
         except Exception as exc:  # noqa: BLE001
             raise self._startup_error(exc, "cloud agent could not be created") from exc
 
+    async def _confirm_repo_connected(self, repo_url: str) -> None:
+        """Ask Cursor whether it can see ``repo_url`` before any branch lookup."""
+        if not repo_url:
+            return
+        client = await self._ensure_client()
+        await self._ensure_repo_connected(client, repo_url)
+
     async def _async_launch(
         self,
         *,
@@ -451,10 +463,12 @@ class CursorCloudFactory:
         title: str,
         repo_url: str = "",
         pictures: Optional[list[Any]] = None,
+        repo_checked: bool = False,
         trace_fields: Optional[Mapping[str, str]] = None,
     ) -> RunHandle:
         client = await self._ensure_client()
-        if repo_url:
+        # ``launch`` already asked. A direct caller still has to.
+        if repo_url and not repo_checked:
             await self._ensure_repo_connected(client, repo_url)
         try:
             agent = await client.agents.create(
