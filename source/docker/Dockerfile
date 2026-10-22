@@ -2,7 +2,7 @@
 #
 # The image holds the shared runtime (Python 3.13 venv). Contracts, Canvas, and
 # Nodes come from the compose bind-mount of the worktree — discovery reads
-# Nodes/**/pyproject.toml, so a new node does not rebuild this image.
+# nodes/**/pyproject.toml, so a new node does not rebuild this image.
 # Selkies (WebRTC) stays on its own CPython 3.12 venv (pixelflux wheels).
 # MachineFactory's sandbox Dockerfile is a different image (agent isolation).
 #

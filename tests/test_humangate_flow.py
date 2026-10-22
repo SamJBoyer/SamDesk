@@ -1,6 +1,6 @@
-"""Human gates: WorkDispatcher still tracks issue labels; AutoIntegrate tracks PRs.
+"""Human gates: WorkDispatcher still tracks issue labels; MergeManager tracks PRs.
 
-AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
+MergeManager is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
 learn that branch: GitHub's ``mergeable`` field, the PR list in
@@ -29,7 +29,7 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
-    if node in ("work_dispatcher", "auto_integrate"):
+    if node in ("work_dispatcher", "merge_manager"):
         signal_poll(driver)
     return driver
 
@@ -109,7 +109,7 @@ def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None
     """Cabling git does not fetch. A poll input does."""
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = harness.drop("auto_integrate")
+    gate = harness.drop("merge_manager")
     attach_git(harness, gate, REPO_URL)
     harness.pump(4)
 
@@ -121,13 +121,13 @@ def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None
     harness.wait_for_widget(gate, "issue_btn_12")
 
 
-def test_h2_auto_integrate_orders_a_fix_on_the_pull_requests_branch(
+def test_h2_merge_manager_orders_a_fix_on_the_pull_requests_branch(
     fake_gh, harness, workorders
 ) -> None:
     """The whole point: the agent has to start on the branch that is stuck."""
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = connect_gate(harness, "auto_integrate", factory=True)
+    gate = connect_gate(harness, "merge_manager", factory=True)
     press_row(harness, gate, 12)
 
     entries = workorders()
@@ -146,7 +146,7 @@ def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
 ) -> None:
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "merge_manager")
     harness.wait_for_widget(gate, "issue_btn_12")
     harness.wait_until(
         lambda: BRANCH in gate.label("issue_btn_12"),
@@ -158,14 +158,14 @@ def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     fake_gh, harness, workorders
 ) -> None:
     """A dispatched PR stays visible but disarmed, so a later poll cannot send a second agent."""
-    from auto_integrate_app import _LIVE
+    from merge_manager_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
     fake_gh.add_merge_fail(
         13, "also-stuck", "https://github.com/acme/widgets/pull/13"
     )
 
-    gate = connect_gate(harness, "auto_integrate", factory=True)
+    gate = connect_gate(harness, "merge_manager", factory=True)
     press_row(harness, gate, 12)
 
     assert len(workorders()) == 1
@@ -194,11 +194,11 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
     fake_gh, harness, workorders
 ) -> None:
     """A null ``mergeable`` is GitHub recalculating, not a resolved conflict."""
-    from auto_integrate_app import _LIVE
+    from merge_manager_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
-    gate = connect_gate(harness, "auto_integrate", factory=True)
+    gate = connect_gate(harness, "merge_manager", factory=True)
     press_row(harness, gate, 12)
     assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
     assert len(workorders()) == 1
@@ -243,10 +243,10 @@ def test_h2f_switching_repos_does_not_keep_the_previous_fix(
     fake_gh, harness, workorders
 ) -> None:
     """A fix is for one repo. The same PR number on the next repo stays armed."""
-    from auto_integrate_app import GateRow, _LIVE
+    from merge_manager_app import GateRow, _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
-    gate = harness.drop("auto_integrate")
+    gate = harness.drop("merge_manager")
     attach_factory(harness, gate)
     git = attach_git(harness, gate, REPO_URL)
     signal_poll(gate)
@@ -283,7 +283,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
         12, head="", url=PR_URL, title="stuck", mergeable=False
     )
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "merge_manager")
     harness.wait_for_widget(gate, "issue_btn_12")
     harness.pump(3)
 
@@ -294,11 +294,11 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
 # --- H4: success and failure are opposite queues ---------------------------
 
 
-def test_h4_a_mergeable_pr_is_not_on_auto_integrate(fake_gh, harness) -> None:
+def test_h4_a_mergeable_pr_is_not_on_merge_manager(fake_gh, harness) -> None:
     fake_gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)
     fake_gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13")
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "merge_manager")
     harness.wait_for_widget(gate, "issue_btn_13")
     assert not gate.exists("issue_btn_12")
 
@@ -329,7 +329,7 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
     assert [pr.number for pr in failed] == [13]
 
 
-def test_h4c_native_mergeable_failure_reaches_auto_integrate(
+def test_h4c_native_mergeable_failure_reaches_merge_manager(
     fake_gh, harness
 ) -> None:
     fake_gh.add_pull_request(
@@ -342,7 +342,7 @@ def test_h4c_native_mergeable_failure_reaches_auto_integrate(
         mergeable=True,
     )
 
-    gate = connect_gate(harness, "auto_integrate")
+    gate = connect_gate(harness, "merge_manager")
     harness.wait_for_widget(gate, "issue_btn_12")
     assert not gate.exists("issue_btn_13")
 

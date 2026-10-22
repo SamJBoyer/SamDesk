@@ -1,34 +1,38 @@
-"""SamDesk.nodes entry point for Agent (FE-only teammate on the board)."""
+"""SamDesk.nodes entry point for MergeManager (FE-only)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from agent_app import (
+from merge_manager_app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     build_ui,
+    list_tickets,
+    poll_remote,
     read_parameters,
-    status,
-    wake,
+    send_ticket,
 )
 
+# Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
 
 
 def get_fe_spec(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> FeSpec | None:
+    """FE spec, seeded with the repo URL a graph saved for this member."""
     values = normalize_parameters(parameters, PARAMETERS)
 
     def build(parent: str, **kwargs: object) -> None:
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="agent",
-        description="Agent. A persistent teammate on the board.",
+        name="merge_manager",
+        description="Merge board of conflicting PRs. A POLL or WILDCARD cable refreshes the remote.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -43,4 +47,10 @@ def get_be_spec() -> BeSpec | None:
     return None
 
 
-__all__ = ["get_be_spec", "get_fe_spec", "status", "wake"]
+__all__ = [
+    "get_be_spec",
+    "get_fe_spec",
+    "list_tickets",
+    "poll_remote",
+    "send_ticket",
+]

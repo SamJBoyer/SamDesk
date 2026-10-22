@@ -284,10 +284,10 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from auto_integrate_app import AutoIntegrate
+    from merge_manager_app import MergeManager
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
-    node = AutoIntegrate.__new__(AutoIntegrate)
+    node = MergeManager.__new__(MergeManager)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5

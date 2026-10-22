@@ -139,17 +139,11 @@ _COSTUMES: dict[str, NodeCostume] = {
         (24, 72, 88, 255),
         (40, 118, 140, 255),
     ),
-    "auto_integrate": NodeCostume(
+    "merge_manager": NodeCostume(
         "  MERGEMANAGER",
         "03   merge",
         (110, 72, 28, 255),
         (168, 118, 48, 255),
-    ),
-    "pr_manager": NodeCostume(
-        "  PRMANAGER",
-        "04   review",
-        (112, 36, 92, 255),
-        (168, 58, 132, 255),
     ),
     "git": NodeCostume(
         "  GIT",
@@ -174,26 +168,6 @@ _COSTUMES: dict[str, NodeCostume] = {
         "06   timer",
         (18, 92, 110, 255),
         (28, 130, 150, 255),
-    ),
-    "agent": NodeCostume("  AGENT", "07   agent", (58, 40, 110, 255), (96, 70, 170, 255)),
-    "squad": NodeCostume("  SQUAD", "08   squad", (44, 34, 96, 255), (80, 62, 150, 255)),
-    "oscillator": NodeCostume(
-        "  OSCILLATOR",
-        "01   source",
-        (18, 92, 110, 255),
-        (28, 130, 150, 255),
-    ),
-    "chroma": NodeCostume(
-        "  CHROMA",
-        "02   alchemy",
-        (112, 36, 92, 255),
-        (168, 58, 132, 255),
-    ),
-    "stage": NodeCostume(
-        "  STAGE",
-        "03   cinema",
-        (36, 48, 118, 255),
-        (72, 92, 190, 255),
     ),
 }
 

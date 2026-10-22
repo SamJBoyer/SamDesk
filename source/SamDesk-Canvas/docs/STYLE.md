@@ -42,7 +42,7 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
 | live / factory | `SIGNAL` | `#40DCFF` | factory identity, git cables |
-| review | `COLOR` | `#E85CC4` | PRManager costume |
+| color | `COLOR` | `#E85CC4` | color cables |
 | gate | `GATE` | `#FFBA48` | human-gate costume, wildcard and poll |
 | work | `WORK` | `#B060FF` | WORK pins and cables |
 | success | `GREEN` | `#48DC94` | ok lamps, connected, saved |
@@ -61,16 +61,10 @@ uses green for `ok` and orange for `warn`.
 | Node | Title | Caption | Title hue |
 |---|---|---|---|
 | Pulse | `  PULSE` | `06   timer` | teal |
-| Oscillator | `  OSCILLATOR` | `01   source` | teal |
-| Chroma | `  CHROMA` | `02   alchemy` | magenta |
-| Stage | `  STAGE` | `03   cinema` | indigo |
 | WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | teal |
 | CloudFactory | `  CLOUDFACTORY` | `02   factory` | indigo |
-| AutoIntegrate | `  MERGEMANAGER` | `03   merge` | amber |
-| PRManager | `  PRMANAGER` | `04   review` | magenta |
+| MergeManager | `  MERGEMANAGER` | `03   merge` | amber |
 | Git | `  GIT` | `05   remote` | pine |
-| Agent | `  AGENT` | `07   agent` | violet |
-| Squad | `  SQUAD` | `08   squad` | deep violet |
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
 the FE. Delete removes the selected member. A selected node lifts its title

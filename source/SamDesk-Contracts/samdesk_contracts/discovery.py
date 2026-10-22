@@ -1,7 +1,7 @@
 """Discover SamDesk nodes and resolve FE/BE/tool specs.
 
 In-repo nodes are found by reading ``[project.entry-points."SamDesk.nodes"]``
-from ``Nodes/**/pyproject.toml`` (stdlib ``tomllib``). Each node directory is
+from ``nodes/**/pyproject.toml`` (stdlib ``tomllib``). Each node directory is
 put on ``sys.path`` and ``PYTHONPATH`` so the canvas and Supervisor-launched
 backends import it without ``pip install``.
 
@@ -60,12 +60,12 @@ class _Ref:
 def nodes_root() -> Path:
     """Directory whose ``pyproject.toml`` files declare ``SamDesk.nodes``.
 
-    ``SAMDESK_NODES_ROOT`` wins. Otherwise this is ``<source>/Nodes``.
+    ``SAMDESK_NODES_ROOT`` wins. Otherwise this is ``<source>/nodes``.
     """
     env = (os.environ.get(ENV_NODES_ROOT) or "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return (resolve_source_root() / "Nodes").resolve()
+    return (resolve_source_root() / "nodes").resolve()
 
 
 def _iter_pyprojects(root: Path) -> Iterator[Path]:
@@ -164,9 +164,10 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
         add(directory)
     source = resolve_source_root()
     add(source / "SamDesk-Contracts")
-    legacy_engine = source / "SamDesk-Engine"
-    # The engine package lives directly in source/. Older checkouts nested it.
-    add(legacy_engine if legacy_engine.is_dir() else source)
+    engine = source / "SamDesk-Engine"
+    # samdesk_engine is the package inside SamDesk-Engine/. A flat checkout
+    # kept that package directly under source/.
+    add(engine if engine.is_dir() else source)
     add(resolve_canvas_root())
     return ordered
 

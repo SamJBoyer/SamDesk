@@ -67,7 +67,6 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
         "Capture parameters",
         "Delete graph",
         "",
-        "Rewire demo patch",
         "Clear cables",
         "",
         "Quit",
@@ -84,7 +83,7 @@ def test_catalog_offers_the_installed_frontends(harness) -> None:
     from engine.samdesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "pr_manager", "cloud_factory", "cloud_remote", "git", "pulse", "oscillator", "chroma", "stage"} <= names
+    assert {"work_dispatcher", "merge_manager", "cloud_factory", "cloud_remote", "git", "pulse"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
@@ -183,7 +182,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
 def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     dispatcher = harness.drop("work_dispatcher")
     signal_poll(dispatcher)
-    manager = harness.drop("pr_manager")
+    manager = harness.drop("merge_manager")
 
     probe = harness.install_pump_probe()
     harness.pump(10)

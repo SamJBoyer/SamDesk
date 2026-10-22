@@ -270,13 +270,13 @@ def test_loading_another_graph_replaces_the_board(
                     "pm-1": {
                         "member_id": "pm-1",
                         "type": "samdesk",
-                        "node_name": "pr_manager",
+                        "node_name": "merge_manager",
                         "position": [40.0, 40.0],
                         "parameters": {"GIT_URL": GIT_URL},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "pr_manager",
+                            "node_name": "merge_manager",
                         },
                     }
                 }
@@ -289,7 +289,7 @@ def test_loading_another_graph_replaces_the_board(
 
     assert dropped.member_id not in harness.model.members
     assert not dropped.is_hosted()
-    manager = harness.driver_for("pr_manager")
+    manager = harness.driver_for("merge_manager")
     assert manager.exists("issue_scroll")
     assert not manager.exists("git_url")
 

@@ -1,6 +1,6 @@
 ---
 name: setup-node
-description: Setup a new SamDesk node under Nodes/ with AGENTS.md and API.md at the package root. Use when creating a new node, scaffolding a node package, or when the user asks to setup a node.
+description: Setup a new SamDesk node under nodes/ with AGENTS.md and API.md at the package root. Use when creating a new node, scaffolding a node package, or when the user asks to setup a node.
 ---
 
 # Setup Node
@@ -30,8 +30,8 @@ Add these inside the API.md
 ## Instructions
 
 1. Take `node_name` from the user. If they did not give one, ask before writing files.
-2. Create `Nodes/<node_name>/` (repo `Nodes/` folder). Skip if that directory already exists.
-3. Copy [AGENTS.md](AGENTS.md) from this skill folder to `Nodes/<node_name>/AGENTS.md` **verbatim**. Do not paraphrase, wrap, or add headings.
-4. Create `Nodes/<node_name>/API.md`. Leave it empty unless the user supplied API text.
+2. Create `nodes/<node_name>/` (repo `nodes/` folder). Skip if that directory already exists.
+3. Copy [AGENTS.md](AGENTS.md) from this skill folder to `nodes/<node_name>/AGENTS.md` **verbatim**. Do not paraphrase, wrap, or add headings.
+4. Create `nodes/<node_name>/API.md`. Leave it empty unless the user supplied API text.
 
 Do not add other files in this step.

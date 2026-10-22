@@ -761,10 +761,6 @@ class DisplayEngine:
         self.note(self.cables.clear_links())
         self._store_connections()
 
-    def rewire_demo(self) -> None:
-        self.note(self.cables.rewire_demo(self.model.members))
-        self._store_connections()
-
     def on_wheel(self, sender, app_data, user_data=None) -> None:
         try:
             if self._canvas_hovered():

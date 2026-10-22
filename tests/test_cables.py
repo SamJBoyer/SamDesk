@@ -1,5 +1,4 @@
 from samdesk_contracts.cables import (
-    DEMO_PATCH,
     kinds_compatible,
     member_id_from_node,
     member_id_from_pin,
@@ -30,14 +29,6 @@ def test_mismatched_kinds_cannot_patch() -> None:
     assert kinds_compatible(src, src) is True
     assert kinds_compatible(src, gate) is False
     assert kinds_compatible(src, color) is False
-
-
-def test_demo_patch_is_five_typed_cables() -> None:
-    assert len(DEMO_PATCH) == 5
-    kinds = {(src_n, dst_n) for src_n, _, _, dst_n, _, _ in DEMO_PATCH}
-    assert ("oscillator", "chroma") in kinds
-    assert ("chroma", "stage") in kinds
-    assert ("oscillator", "stage") in kinds
 
 
 def test_pin_tags_are_stable_under_the_hosted_node() -> None:

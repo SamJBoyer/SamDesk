@@ -58,8 +58,8 @@
     "74050296-0b46-45b3-8717-dea0107ff55f": {
       "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
       "type": "samdesk",
-      "nickname": "auto_integrate",
-      "node_name": "auto_integrate",
+      "nickname": "merge_manager",
+      "node_name": "merge_manager",
       "position": [
         643.3510649809998,
         -83.31820501899973
@@ -70,7 +70,7 @@
       "data": {
         "width": 520.0,
         "height": 141.0,
-        "node_name": "auto_integrate"
+        "node_name": "merge_manager"
       }
     },
     "e0f25675-a99a-4bbb-837d-8f16b9b5523d": {
