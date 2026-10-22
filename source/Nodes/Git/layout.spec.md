@@ -10,4 +10,4 @@ Tokens from `samdesk_contracts.layout`. One body row plus the GIT pin row.
 | GIT out pin | `git.out` | label | text line |
 
 Preview states: `empty` (no url, grey lamp), `one` (reachable repo, green),
-`long` (long url, red).
+`long` (long url, red). A check in flight pulses blue; rate limit stays orange.

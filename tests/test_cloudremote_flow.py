@@ -601,6 +601,11 @@ def test_the_dropdown_picks_a_machine_and_ignores_cursor_vms(
     assert fe.exists("reject_btn")
     assert fe.exists("work.in")
     assert fe.exists("error_lamp")
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import STATUS_OK
+
+    assert _rgb(dpg.get_item_configuration(fe.tag("error_lamp")).get("fill")) == STATUS_OK[:3]
+    assert fe.user_data("error_lamp") == "connected"
 
     fe.select("remote_combo", "laptop")
     assert (
@@ -753,3 +758,5 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
     assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
     assert fe.items("remote_combo")[:1] == ["devbox"]
     assert fe.exists("error_lamp")
+    assert _rgb(dpg.get_item_configuration(fe.tag("error_lamp")).get("fill")) == STATUS_FAIL[:3]
+    assert fe.user_data("error_lamp") == "error"

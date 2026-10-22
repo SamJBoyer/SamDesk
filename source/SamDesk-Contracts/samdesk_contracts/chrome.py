@@ -7,6 +7,7 @@ this module instead of inventing a fourth palette.
 from __future__ import annotations
 
 import colorsys
+import time
 from dataclasses import dataclass
 
 INK = (10, 12, 18, 255)
@@ -64,6 +65,36 @@ STATUS_COLORS = {
     "pending": STATUS_PENDING,
     "warning": STATUS_WARNING,
 }
+
+# Lamps that report a pingable remote (GitHub, a cloud computer, the same
+# kind of service). Error is red, connected is green, connecting pulses blue.
+# Idle — no target yet — stays muted. Do not invent a second pulse.
+CONN_ERROR = "error"
+CONN_CONNECTED = "connected"
+CONN_CONNECTING = "connecting"
+CONN_IDLE = "idle"
+CONN_PULSE_SEC = 1.1
+CONN_LAMP_TIP = "red: unreachable · green: connected · pulsing blue: connecting"
+
+
+def connection_lamp_color(
+    state: str, now: float | None = None
+) -> tuple[int, int, int, int]:
+    """RGBA for a remote-connection lamp.
+
+    ``error`` is red, ``connected`` is green, ``connecting`` breathes between
+    muted and blue. Any other state, including ``idle``, is muted.
+    """
+    if state == CONN_ERROR:
+        return STATUS_FAILURE
+    if state == CONN_CONNECTED:
+        return STATUS_SUCCESS
+    if state == CONN_CONNECTING:
+        clock = time.monotonic() if now is None else float(now)
+        phase = (clock / CONN_PULSE_SEC) % 1.0
+        level = 0.35 + 0.65 * abs(1.0 - 2.0 * phase)
+        return mix_rgba(STATUS_OFF, STATUS_PENDING, level)
+    return STATUS_OFF
 
 
 def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:

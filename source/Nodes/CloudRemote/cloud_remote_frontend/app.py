@@ -13,8 +13,8 @@ from cloud_factory_frontend.app import (
 )
 from samdesk_contracts import layout
 from samdesk_contracts.cables import member_id_from_node
+from samdesk_contracts.chrome import CONN_CONNECTING, CONN_LAMP_TIP, connection_lamp_color
 from samdesk_contracts.wire import remote as remote_wire
-from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
 # Factory columns, plus the machine row and the gap above them.
@@ -38,9 +38,6 @@ class CloudRemoteFE(CloudFactoryFE):
 
     def _pin_node(self) -> str:
         return "cloud_remote"
-
-    def _lamp_caption(self) -> str:
-        return "machine"
 
     def _top_reserve(self) -> int:
         return layout.fitted_row_height(self._zoom) + self._px(layout.ITEM_SPACING[1])
@@ -72,7 +69,8 @@ class CloudRemoteFE(CloudFactoryFE):
                     self._tag("error_lamp_dl"),
                     {
                         "dot": self._tag("error_lamp"),
-                        "tooltip": self._lamp_caption(),
+                        "color": connection_lamp_color(CONN_CONNECTING),
+                        "tooltip": CONN_LAMP_TIP,
                     },
                 ),
             ],
@@ -141,18 +139,10 @@ class CloudRemoteFE(CloudFactoryFE):
         super()._poll(force=force)
         if self._last_poll == before and not force:
             return
-        self._limit_error_lamp()
         self._sync_machines()
         if self._machine:
             self._write_target(self._machine)
         self._paint_lamps()
-
-    def _limit_error_lamp(self) -> None:
-        """A CloudFactory failure on the shared stream is not this board's."""
-        bad = {STATUS_ERROR, STATUS_STARTUP_ERROR}
-        self._has_error = any(row.status in bad for row in self._orders) or any(
-            row.status in bad for row in self._live
-        )
 
     def _combo_items(self) -> list[str]:
         items = list(self._machines)

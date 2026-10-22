@@ -110,7 +110,9 @@ def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory"
 
 @pytest.mark.canvas
 def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
-    """A ticket whose run failed stays on the board, marked, and can be clicked again."""
+    """A failed ticket stays on the board. The reason is on the tooltip, not a lamp."""
+    import dearpygui.dearpygui as dpg
+
     fake_gh.add_issue(41, "ready-one", "Do it.")
     fake_gh.add_issue(9, "broke", "Did not.")
     _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
@@ -123,6 +125,8 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     harness.wait_for_widget(gate, "ticket_fail_9")
     assert gate.exists("ticket_btn_9")
     assert not gate.exists("ticket_fail_41")
+    assert not gate.exists("ticket_lamp_9")
+    assert "could not start" in dpg.get_value(f"{gate.tag('ticket_btn_9')}::tip_text")
 
 
 def _node_on(redis_client) -> WorkDispatcher:

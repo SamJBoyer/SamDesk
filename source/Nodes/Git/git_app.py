@@ -11,11 +11,14 @@ import dearpygui.dearpygui as dpg
 from samdesk_contracts import clear_fe_error, layout, log_fe_error
 from samdesk_contracts.cables import add_git_pin, current_graph, pin_tag
 from samdesk_contracts.chrome import (
+    CONN_CONNECTING,
+    CONN_LAMP_TIP,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
     STATUS_WARN,
+    connection_lamp_color,
 )
 from samdesk_contracts.human_gate import check_repo, parse_github_repo
 from samdesk_contracts.parameters import coerce_parameters
@@ -112,6 +115,7 @@ class GitNode:
         self._root_tag = "primary"
         self._layout = layout.LayoutScope()
         self._lamp_locked = False
+        self._conn_color = COLOR_DIM
         self._etag = ""
         self._etag_url = ""
         self._wake = threading.Event()
@@ -161,8 +165,7 @@ class GitNode:
                             "dot": self._tag("conn_light"),
                             "color": COLOR_DIM,
                             "tooltip": (
-                                "green: repo reachable · blue: checking · "
-                                "orange: rate limited · red: unreachable · grey: no url"
+                                f"{CONN_LAMP_TIP} · orange: rate limited · grey: no url"
                             ),
                         },
                     ),
@@ -199,6 +202,10 @@ class GitNode:
         _ = dt
         self._publish()
         self._drain_ui_queue()
+        # A check still in flight keeps breathing. A settled color stays put,
+        # including a 304 that already painted green.
+        if self._conn_color == COLOR_PENDING:
+            self._paint_conn_light()
 
     def _publish(self) -> None:
         tag = self._tag("git_url")
@@ -222,10 +229,23 @@ class GitNode:
         self._set_conn_light(COLOR_DIM if not url else COLOR_PENDING)
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+        self._conn_color = color
+        self._paint_conn_light()
+
+    def _paint_conn_light(self) -> None:
         tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
-            dpg.set_item_user_data(tag, color)
+        if not dpg.does_item_exist(tag):
+            return
+        semantic = self._conn_color
+        visual = (
+            connection_lamp_color(CONN_CONNECTING)
+            if semantic == COLOR_PENDING
+            else semantic
+        )
+        dpg.configure_item(tag, fill=visual, color=visual)
+        # The stored color is the state (pending, ok, error), not one frame
+        # of the pulse, so a check can tell connecting from a settled blue.
+        dpg.set_item_user_data(tag, semantic)
 
     def _start_services(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():

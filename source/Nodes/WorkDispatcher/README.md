@@ -17,8 +17,8 @@ registry the factories already keep: a ticket is hidden while it has a live
 `CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an
 order held in a `CLOUDQUEUE`, or an order this node sent since it started.
 A ticket whose newest order ended in `startup_error` or `error` stays on
-the board with a red lamp and the reason (`could not start` or `run failed`)
-on the tooltip; the same click dispatches it again. A cancelled or rejected
+the board with the reason (`could not start` or `run failed`) on the
+tooltip; the same click dispatches it again. Ticket rows have no lamps. A cancelled or rejected
 order returns the ticket unmarked. If Redis cannot be read the poll reports
 that on the status line and lists nothing, because a guess could start a
 second agent on a taken ticket. An issue that loses the watched label

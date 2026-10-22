@@ -90,3 +90,28 @@ def test_outcome_colors_are_the_success_and_failure_lamps() -> None:
     assert CHERRY[0] > CHERRY[1] and CHERRY[0] > CHERRY[2]
     assert BLUE[2] > BLUE[0] and BLUE[2] > BLUE[1]
     assert ORANGE[0] > ORANGE[1] > ORANGE[2]
+
+
+def test_connection_lamp_is_red_green_or_pulsing_blue() -> None:
+    """Pingable remotes share one lamp: red, green, or a blue pulse."""
+    from samdesk_contracts.chrome import (
+        CONN_CONNECTED,
+        CONN_CONNECTING,
+        CONN_ERROR,
+        CONN_IDLE,
+        CONN_PULSE_SEC,
+        MUTED,
+        STATUS_OFF,
+        connection_lamp_color,
+    )
+
+    assert connection_lamp_color(CONN_ERROR) == CHERRY
+    assert connection_lamp_color(CONN_CONNECTED) == GREEN
+    assert connection_lamp_color(CONN_IDLE) == MUTED
+    assert connection_lamp_color("anything-else") == MUTED
+    peak = connection_lamp_color(CONN_CONNECTING, 0.0)
+    assert peak == BLUE
+    trough = connection_lamp_color(CONN_CONNECTING, CONN_PULSE_SEC / 2.0)
+    assert trough != peak
+    assert connection_lamp_color(CONN_CONNECTING, CONN_PULSE_SEC) == peak
+    assert STATUS_OFF[2] < trough[2] < BLUE[2]

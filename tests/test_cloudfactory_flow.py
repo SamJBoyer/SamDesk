@@ -1672,9 +1672,9 @@ def test_a_run_leaves_the_board_after_handoff(
 
 
 @pytest.mark.canvas
-def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
+def test_queued_orders_show_status_without_lamps(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
+    from samdesk_contracts.chrome import MUTED
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1691,42 +1691,23 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
         and shows_ticket(fe, "queue", "dead ticket"),
         message="both queued orders to appear",
     )
-    harness.wait_until(
-        lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
-        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
-        message="each queued order to carry its own lamp state",
-    )
-    assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
-        f"queue_lamp_{dead_id}"
-    )
+    assert not fe.exists(f"queue_lamp_{waiting_id}")
+    assert not fe.exists(f"queue_lamp_{dead_id}")
+    assert not fe.exists("error_lamp")
 
-    waiting_fill = _rgb(
-        dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
-    )
-    dead_fill = _rgb(
-        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
-    )
-    assert dead_fill == STATUS_FAIL[:3]
-    assert waiting_fill != dead_fill
+    def tip(order_id: str) -> str:
+        kids = dpg.get_item_children(f"{fe.tag(f'queue_title_{order_id}')}::tip", 1) or []
+        return "" if not kids else str(dpg.get_value(kids[0]) or "")
+
+    assert "in progress" in tip(waiting_id)
+    assert "died" in tip(dead_id)
     heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
     assert heading == MUTED[:3]
-
-    queue = fe.tag("queue_list")
-    for order_id in (waiting_id, dead_id):
-        lamp = fe.require(f"queue_lamp_{order_id}")
-        parent = dpg.get_item_parent(lamp)
-        seen = set()
-        while parent and parent not in seen:
-            if parent == queue:
-                break
-            seen.add(parent)
-            parent = dpg.get_item_parent(parent)
-        assert parent == queue
-    harness.screenshot("queue-status-lamps")
+    harness.screenshot("queue-status")
 
 
 @pytest.mark.canvas
-def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
+def test_a_queued_order_has_no_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
@@ -1736,10 +1717,7 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
         lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear",
     )
-    harness.wait_until(
-        lambda: fe.user_data(f"queue_lamp_{order_id}") == "starting",
-        message="the lamp to blink starting while the agent is still booting",
-    )
+    assert not fe.exists(f"queue_lamp_{order_id}")
     assert not fe.exists("error_lamp")
     assert ticket_labels(fe, "live") == []
 
@@ -1835,8 +1813,14 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     fe.click(f"queue_title_{order_id}")
     fe.click("reject_btn")
 
+    from cloud_factory_frontend.app import _LIVE
+
+    board = _LIVE[fe.tag_prefix]
     harness.wait_until(
-        lambda: fe.user_data(f"queue_lamp_{order_id}") == wire.STATUS_CANCELLED,
+        lambda: any(
+            row["order_id"] == order_id and row["status"] == wire.STATUS_CANCELLED
+            for row in board.list_queued_orders()
+        ),
         message="the rejected order to show cancelled",
     )
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]

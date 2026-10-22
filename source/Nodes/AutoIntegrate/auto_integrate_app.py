@@ -4,7 +4,7 @@ Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
 conflicting row orders a factory to fix that PR *on its own branch*, which is
 the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The
-pressed row stays on the board as *fixing* — pulsing, disabled — until GitHub
+pressed row stays on the board as *fixing* — disabled — until GitHub
 stops listing the PR, so a later poll cannot dispatch it twice and the
 operator can see which conflicts are already in hand. A null ``mergeable``
 is GitHub still calculating, not a resolved conflict, so that row stays
@@ -13,7 +13,6 @@ fixing until the score lands.
 
 from __future__ import annotations
 
-import math
 import queue
 import threading
 from dataclasses import dataclass
@@ -36,7 +35,19 @@ from samdesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.chrome import (
+    CONN_CONNECTED,
+    CONN_CONNECTING,
+    CONN_ERROR,
+    CONN_IDLE,
+    CONN_LAMP_TIP,
+    FRAME,
+    MUTED,
+    STATUS_FAIL,
+    STATUS_OK,
+    STATUS_PENDING,
+    connection_lamp_color,
+)
 from samdesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -155,7 +166,7 @@ class AutoIntegrate:
         self._layout = layout.LayoutScope()
         self._row_layouts: dict[int, layout.LayoutScope] = {}
         self._zoom = 1.0
-        self._clock = 0.0
+        self._conn = CONN_IDLE
         self._connect_redis()
 
     def _tag(self, suffix: str) -> str:
@@ -210,7 +221,7 @@ class AutoIntegrate:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · red: GitHub error · grey: no GIT cable",
+                    tooltip=f"{CONN_LAMP_TIP} · grey: no repo",
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
@@ -292,12 +303,13 @@ class AutoIntegrate:
         self._poll_thread.start()
 
     def _evaluate(self, dt: float) -> None:
+        _ = dt
         if not dpg.does_item_exist(self._root_tag):
             return
-        self._clock += dt
         self._sync_url_from_connection()
         self._drain_ui_queue()
-        self._pulse_fixing()
+        if self._conn == CONN_CONNECTING:
+            self._paint_conn()
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -320,10 +332,17 @@ class AutoIntegrate:
 
     # --- input ---
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+    def _set_conn(self, state: str) -> None:
+        self._conn = state
+        self._paint_conn()
+
+    def _paint_conn(self) -> None:
         tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
+        if not dpg.does_item_exist(tag):
+            return
+        color = connection_lamp_color(self._conn)
+        dpg.configure_item(tag, fill=color, color=color)
+        dpg.set_item_user_data(tag, self._conn)
 
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
@@ -411,6 +430,9 @@ class AutoIntegrate:
         the UI thread, and the fetch runs once. Nothing polls on a timer.
         """
         self._sync_url_from_connection()
+        with self._state_lock:
+            url = self._current_repo_url
+        self._set_conn(CONN_CONNECTING if url else CONN_IDLE)
         self._wake.set()
 
     # --- polling ---
@@ -512,9 +534,9 @@ class AutoIntegrate:
                 if not self._accepts_repo(fetched_for):
                     continue
                 if msg[1] is None:
-                    self._set_conn_light(COLOR_DIM)
+                    self._set_conn(CONN_IDLE)
                 else:
-                    self._set_conn_light(COLOR_LIVE if msg[1] else COLOR_CONFLICT)
+                    self._set_conn(CONN_CONNECTED if msg[1] else CONN_ERROR)
             elif kind == "status":
                 fetched_for = msg[4] if len(msg) > 4 else None
                 if not self._accepts_repo(fetched_for):
@@ -584,10 +606,10 @@ class AutoIntegrate:
     def _fit_row_widths(self) -> None:
         """Match each row to the well's inner width after pixel snapping.
 
-        Scaling the lamp and the label independently is a pixel wider than the
-        padded well at some wheel steps (0.909), which scrolls the row sideways.
+        Scaling the label on its own can be a pixel wider than the padded well
+        at some wheel steps (0.909), which scrolls the row sideways.
         """
-        flex = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, self._zoom)
+        flex = layout.fitted_flex_width((), layout.W_XL, self._zoom)
         for rid in self._rows:
             btn = self._tag(f"issue_btn_{rid}")
             if dpg.does_item_exist(btn):
@@ -685,16 +707,6 @@ class AutoIntegrate:
                 self._tag(f"issue_row_{row.id}"),
                 [
                     (
-                        "lamp",
-                        layout.LAMP,
-                        self._tag(f"issue_light_dl_{row.id}"),
-                        {
-                            "dot": self._tag(f"issue_light_{row.id}"),
-                            "color": COLOR_DIM,
-                            "tooltip": "red: conflicting · blue: agent fixing · grey: no branch",
-                        },
-                    ),
-                    (
                         "button",
                         layout.FLEX,
                         self._tag(f"issue_btn_{row.id}"),
@@ -721,29 +733,6 @@ class AutoIntegrate:
             dpg.configure_item(btn, enabled=self._row_state(row) == "conflict")
         self._label_row(row)
         self._set_tip(btn, self._row_tip(row))
-        self._set_row_light(row)
-
-    def _set_row_light(self, row: GateRow) -> None:
-        tag = self._tag(f"issue_light_{row.id}")
-        if not dpg.does_item_exist(tag):
-            return
-        color = {
-            "conflict": COLOR_CONFLICT,
-            "fixing": COLOR_FIXING,
-            "blocked": COLOR_DIM,
-        }[self._row_state(row)]
-        dpg.configure_item(tag, fill=color, color=color)
-
-    def _pulse_fixing(self) -> None:
-        if not self._stale:
-            return
-        glow = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._clock * 4.0))
-        r, g, b, _a = COLOR_FIXING
-        color = (r, g, b, int(255 * glow))
-        for rid in self._stale:
-            tag = self._tag(f"issue_light_{rid}")
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, fill=color, color=color)
 
     # --- dispatch ---
 

@@ -23,12 +23,17 @@ from samdesk_contracts import (
     resolve_redis_url,
 )
 from samdesk_contracts.chrome import (
+    CONN_CONNECTED,
+    CONN_CONNECTING,
+    CONN_ERROR,
+    CONN_IDLE,
+    CONN_LAMP_TIP,
     FRAME,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
-    STATUS_WARN,
+    connection_lamp_color,
 )
 from samdesk_contracts.human_gate import (
     LABEL_AGENT_READY,
@@ -337,6 +342,7 @@ class WorkDispatcher:
         self._layout = layout.LayoutScope()
         self._row_layouts: dict[int, layout.LayoutScope] = {}
         self._zoom = 1.0
+        self._conn = CONN_IDLE
         self._connect_redis()
 
     def _tag(self, suffix: str) -> str:
@@ -398,7 +404,7 @@ class WorkDispatcher:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     MUTED,
-                    tooltip="green: connected · red: error · grey: idle",
+                    tooltip=f"{CONN_LAMP_TIP} · grey: no repo",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -509,6 +515,8 @@ class WorkDispatcher:
             return
         self._sync_url_from_connection()
         self._drain_ui_queue()
+        if self._conn == CONN_CONNECTING:
+            self._paint_conn()
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -534,6 +542,7 @@ class WorkDispatcher:
 
     def _clear_board(self) -> None:
         self._clear_rows()
+        self._set_conn(CONN_IDLE)
         if self._current_repo_url:
             self._set_status("Idle", MUTED)
         else:
@@ -595,6 +604,9 @@ class WorkDispatcher:
         the UI thread, and the fetch runs once. Nothing polls on a timer.
         """
         self._sync_url_from_connection()
+        with self._state_lock:
+            url = self._current_repo_url
+        self._set_conn(CONN_CONNECTING if url else CONN_IDLE)
         self._wake.set()
 
     def _clear_rows(self) -> None:
@@ -732,6 +744,12 @@ class WorkDispatcher:
                 if not self._accepts_repo(fetched_for):
                     continue
                 self._set_status(msg[1], msg[2])
+                # A fetch carries the repo it was read for. A bare success or
+                # failure (the preview feed) still moves the lamp. Idle, with
+                # no repo attached, does not — changing the label stays Idle
+                # without dropping a live connection.
+                if len(msg) > 3 or msg[2] in (STATUS_OK, STATUS_FAIL):
+                    self._set_conn(self._conn_for_fetch(msg[2]))
             elif kind == "labels":
                 fetched_for = msg[2] if len(msg) > 2 else None
                 if not self._accepts_repo(fetched_for):
@@ -743,17 +761,30 @@ class WorkDispatcher:
                     continue
                 self._sync_tickets(msg[1])
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+    def _conn_for_fetch(self, color: tuple[int, int, int, int]) -> str:
+        if color == STATUS_OK:
+            return CONN_CONNECTED
+        if color == STATUS_FAIL:
+            return CONN_ERROR
+        return CONN_IDLE
+
+    def _set_conn(self, state: str) -> None:
+        self._conn = state
+        self._paint_conn()
+
+    def _paint_conn(self) -> None:
         tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
+        if not dpg.does_item_exist(tag):
+            return
+        color = connection_lamp_color(self._conn)
+        dpg.configure_item(tag, fill=color, color=color)
+        dpg.set_item_user_data(tag, self._conn)
 
     def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
         status = self._tag("status_text")
         if dpg.does_item_exist(status):
             dpg.set_value(status, text)
             dpg.configure_item(status, color=color)
-        self._set_conn_light(color)
         if color == STATUS_FAIL:
             log_fe_error("work_dispatcher", text, instance=self._root_tag)
         else:
@@ -802,13 +833,10 @@ class WorkDispatcher:
     def _fit_row_widths(self) -> None:
         """Match each ticket row to the well's inner width after pixel snapping.
 
-        Scaling the lamp, the label, and the model combo independently is a
-        pixel wider than the padded well at some wheel steps, which scrolls
-        the row sideways.
+        Scaling the label and the model combo independently is a pixel wider
+        than the padded well at some wheel steps, which scrolls the row sideways.
         """
-        flex = layout.fitted_flex_width(
-            (layout.LAMP, MODEL_W), layout.W_XL, self._zoom
-        )
+        flex = layout.fitted_flex_width((MODEL_W,), layout.W_XL, self._zoom)
         for ticket_id in self._tickets:
             btn = self._tag(f"ticket_btn_{ticket_id}")
             if dpg.does_item_exist(btn):
@@ -865,25 +893,10 @@ class WorkDispatcher:
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
-        lamp_tip = (
-            (ticket.reason or "agent failed")
-            if ticket.failed
-            else "orange: waiting · red: failed"
-        )
         layout.list_row(
             parent,
             self._tag(f"ticket_row_{ticket.id}"),
             [
-                (
-                    "lamp",
-                    layout.LAMP,
-                    self._tag(f"ticket_lamp_{ticket.id}"),
-                    {
-                        "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
-                        "color": self._lamp_color(ticket),
-                        "tooltip": lamp_tip,
-                    },
-                ),
                 (
                     "button",
                     layout.FLEX,
@@ -909,8 +922,9 @@ class WorkDispatcher:
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
         dpg.bind_item_theme(btn, _row_theme())
-        self._add_tip(btn, ticket.name)
-        # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
+        self._add_tip(btn, self._ticket_tip(ticket))
+        # Hidden marker so a failed ticket is still addressable in tests.
+        # The reason itself sits on the button tooltip.
         if ticket.failed:
             fail_tag = self._tag(f"ticket_fail_{ticket.id}")
             if not dpg.does_item_exist(fail_tag):
@@ -925,20 +939,15 @@ class WorkDispatcher:
             scope.apply_zoom(self._zoom)
             self._fit_row_widths()
 
-    def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
-        if ticket.failed:
-            return STATUS_FAIL
-        if ticket.id in self._tickets:
-            return STATUS_WARN
-        return MUTED
+    def _ticket_tip(self, ticket: IssueTicket) -> str:
+        if not ticket.failed:
+            return ticket.name
+        reason = ticket.reason or "agent failed"
+        return f"{ticket.name}\n{reason}" if ticket.name else reason
 
     def _paint_ticket(self, ticket: IssueTicket) -> None:
         self._label_ticket(ticket)
-        dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
-        if dpg.does_item_exist(dot):
-            color = self._lamp_color(ticket)
-            dpg.configure_item(dot, fill=color, color=color)
-        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
+        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), self._ticket_tip(ticket))
         fail_tag = self._tag(f"ticket_fail_{ticket.id}")
         if ticket.failed:
             if not dpg.does_item_exist(fail_tag) and dpg.does_item_exist(

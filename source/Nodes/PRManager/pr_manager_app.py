@@ -37,7 +37,19 @@ from samdesk_contracts.cables import (
     connected_git_url,
     current_graph,
 )
-from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.chrome import (
+    CONN_CONNECTED,
+    CONN_CONNECTING,
+    CONN_ERROR,
+    CONN_IDLE,
+    CONN_LAMP_TIP,
+    FRAME,
+    MUTED,
+    STATUS_FAIL,
+    STATUS_OK,
+    STATUS_PENDING,
+    connection_lamp_color,
+)
 from samdesk_contracts.human_gate import (
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -73,7 +85,6 @@ _ACTION_PAIRS = (
 )
 TICKET_ROWS = 1 + len(_ACTION_PAIRS)
 ROW_W = layout.well_inner_width(layout.W_XL)
-LABEL_W = layout.fit_width(layout.LAMP, total=ROW_W)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 2 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 3 * layout.ITEM_SPACING[1]
 
@@ -339,6 +350,7 @@ class PRManager:
         self._zoom = 1.0
         self._failed: set[int] = set()
         self._frame_registered = False
+        self._conn = CONN_IDLE
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -354,10 +366,17 @@ class PRManager:
         elif color == COLOR_OK:
             clear_fe_error("pr_manager", instance=self._root_tag)
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+    def _set_conn(self, state: str) -> None:
+        self._conn = state
+        self._paint_conn()
+
+    def _paint_conn(self) -> None:
         tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
+        if not dpg.does_item_exist(tag):
+            return
+        color = connection_lamp_color(self._conn)
+        dpg.configure_item(tag, fill=color, color=color)
+        dpg.set_item_user_data(tag, self._conn)
 
     def _sync_url_from_connection(self) -> None:
         url = connected_git_url(self._root_tag) or ""
@@ -466,7 +485,9 @@ class PRManager:
         """
         self._sync_url_from_connection()
         with self._url_lock:
+            url = self._current_repo_url
             self._polls += 1
+        self._set_conn(CONN_CONNECTING if url else CONN_IDLE)
         self._wake.set()
 
     def _poll_loop(self) -> None:
@@ -574,9 +595,9 @@ class PRManager:
                 if not self._accepts_repo(fetched_for):
                     continue
                 if msg[1] is None:
-                    self._set_conn_light(COLOR_DIM)
+                    self._set_conn(CONN_IDLE)
                 else:
-                    self._set_conn_light(COLOR_OK if msg[1] else COLOR_ERR)
+                    self._set_conn(CONN_CONNECTED if msg[1] else CONN_ERROR)
             elif kind == "status":
                 fetched_for = msg[3] if len(msg) > 3 else None
                 if not self._accepts_repo(fetched_for):
@@ -752,7 +773,7 @@ class PRManager:
             self._failed.add(issue_id)
         issue = self._items.get(issue_id)
         if issue is not None:
-            self._set_row_light(issue)
+            self._paint_row(issue)
 
     def _add_tip(self, tag: str, text: str) -> None:
         with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
@@ -801,27 +822,15 @@ class PRManager:
         btn = self._tag(f"name::{issue.id}")
         if not dpg.does_item_exist(btn):
             return
-        pad = 2 * layout.FRAME_PADDING[0] + 4
-        label = self._fit(self._row_label(issue), btn, (LABEL_W - pad) * self._zoom)
+        pad = (2 * layout.FRAME_PADDING[0] + 4) * float(self._zoom)
+        btn_w = float(dpg.get_item_configuration(btn).get("width") or 0)
+        label = self._fit(self._row_label(issue), btn, max(1.0, btn_w - pad))
         dpg.configure_item(btn, label=label)
-
-    def _set_row_light(self, issue: MergeIssue) -> None:
-        tag = self._tag(f"ticket_light::{issue.id}")
-        if not dpg.does_item_exist(tag):
-            return
-        if issue.id in self._failed:
-            color = COLOR_ERR
-        elif self._has_pr(issue):
-            color = COLOR_OK
-        else:
-            color = COLOR_DIM
-        dpg.configure_item(tag, fill=color, color=color)
 
     def _paint_row(self, issue: MergeIssue) -> None:
         self._label_row(issue)
         self._set_tip(self._tag(f"name::{issue.id}"), self._row_tip(issue))
         self._set_row_enabled(issue)
-        self._set_row_light(issue)
 
     def _quiet(self, tag: str) -> None:
         if dpg.does_item_exist(tag):
@@ -855,16 +864,6 @@ class PRManager:
                 row_tag,
                 self._tag(f"name_row::{issue.id}"),
                 [
-                    (
-                        "lamp",
-                        layout.LAMP,
-                        self._tag(f"ticket_light_dl::{issue.id}"),
-                        {
-                            "dot": self._tag(f"ticket_light::{issue.id}"),
-                            "color": COLOR_DIM,
-                            "tooltip": "green: ready · red: last action failed · grey: no pull request",
-                        },
-                    ),
                     ("button", layout.FLEX, name, {"label": ""}),
                 ],
                 total=ROW_W,
@@ -1088,7 +1087,7 @@ class PRManager:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · red: GitHub error · grey: no GIT cable",
+                    tooltip=f"{CONN_LAMP_TIP} · grey: no repo",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -1168,6 +1167,8 @@ class PRManager:
             return
         self._sync_url_from_connection()
         self._drain_ui_queue()
+        if self._conn == CONN_CONNECTING:
+            self._paint_conn()
 
     def shutdown(self) -> None:
         self._stop.set()

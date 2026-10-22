@@ -20,15 +20,17 @@ from samdesk_contracts import (
 from samdesk_contracts.cables import add_work_pin, current_graph, member_id_from_node
 from samdesk_contracts.chrome import (
     BUTTON,
+    CONN_CONNECTED,
+    CONN_CONNECTING,
+    CONN_ERROR,
+    CONN_LAMP_TIP,
     FRAME,
     MUTED,
     NODE_BG,
     PAPER,
     STATUS_FAIL,
-    STATUS_OFF,
     STATUS_OK,
-    STATUS_PENDING,
-    mix_rgba,
+    connection_lamp_color,
 )
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import work as work_wire
@@ -48,8 +50,6 @@ POLL_INTERVAL_SEC = 1.5
 WORK_RECENT = 12
 FINISHED_RECENT = 12
 HASH_SCAN_COUNT = 100
-LAMP_BLINK_SEC = 0.45
-LAMP_PULSE_SEC = 1.1
 # Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
 DEFAULT_SLOTS = 2
@@ -77,10 +77,6 @@ COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 ELLIPSIS = "…"
-
-LAMP_ERROR = True
-LAMP_STARTING = "starting"
-LAMP_OK = False
 
 _LIVE: dict[str, "CloudFactoryFE"] = {}
 
@@ -149,11 +145,10 @@ class CloudFactoryFE:
         self._content_parent = ""
         self._frame_registered = False
         self._last_poll = 0.0
-        self._has_error = False
         self._link_down = False
+        self._link_up = False
         self._fe_failed = False
         self._poll_ran = False
-        self._starting = False
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
         self._live: list[LiveRow] = []
@@ -165,9 +160,7 @@ class CloudFactoryFE:
         self._selected_queue = ""
         self._selected_live = ""
         self._col_w = COL_W
-        self._title_w = layout.fit_width(
-            layout.LAMP, total=layout.well_inner_width(COL_W)
-        )
+        self._title_w = layout.well_inner_width(COL_W)
         self._list_h = layout.well_height(DEFAULT_SLOTS)
         self._width = DEFAULT_WIDTH
         self._height = DEFAULT_HEIGHT
@@ -316,9 +309,6 @@ class CloudFactoryFE:
         self._fe_failed = True
         log_fe_error(self._pin_node(), message, exc, instance=self._root_tag)
 
-    def _lamp_caption(self) -> str:
-        return "factory"
-
     def _top_reserve(self) -> int:
         return 0
 
@@ -359,8 +349,8 @@ class CloudFactoryFE:
             dpg.last_container(),
             self._tag("error_lamp_dl"),
             self._tag("error_lamp"),
-            COLOR_DIM,
-            tooltip=self._lamp_caption(),
+            connection_lamp_color(CONN_CONNECTING),
+            tooltip=CONN_LAMP_TIP,
             scope=self._layout,
         )
 
@@ -451,7 +441,7 @@ class CloudFactoryFE:
         self._abort_h = self._ticket_h
         self._inner_h = self._ticket_h
         self._col_w = scaled_size(COL_W, self._zoom)
-        self._title_w = layout.fitted_flex_width((layout.LAMP,), COL_W, self._zoom)
+        self._title_w = layout.fitted_flex_width((), COL_W, self._zoom)
         self._list_h = layout.fitted_well_height(DEFAULT_SLOTS, self._zoom)
 
     def _apply_sizes(self) -> None:
@@ -518,7 +508,7 @@ class CloudFactoryFE:
         if not dpg.does_item_exist(self._root_tag):
             return
         self._poll()
-        if self._starting or self._live:
+        if self._connection_state() == CONN_CONNECTING:
             self._paint_lamps()
         if self._poll_ran and not self._fe_failed:
             clear_fe_error(self._pin_node(), instance=self._root_tag)
@@ -585,7 +575,6 @@ class CloudFactoryFE:
             )
         except RedisError as exc:
             self._redis = None
-            self._has_error = True
             self._link_down = True
             self._paint_lamps()
             self._report_error(f"Redis publish failed: {exc}", exc)
@@ -787,9 +776,7 @@ class CloudFactoryFE:
         if not self._connect_redis():
             self._orders = []
             self._live = []
-            self._has_error = True
             self._link_down = True
-            self._starting = False
             self._refresh_widgets()
             return
 
@@ -822,56 +809,21 @@ class CloudFactoryFE:
                 client, live_by_order, finished, handed_off
             )
             self._live = self._live_from_runs(runs, finished)
-            self._has_error = any(
-                done.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
-                for done in finished.values()
-            ) or any(
-                run.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
-                for run in runs.values()
-            )
-            self._starting = any(not row.status for row in self._orders)
             self._link_down = False
+            self._link_up = True
         except RedisError as exc:
             self._redis = None
-            self._has_error = True
             self._link_down = True
-            self._starting = any(not row.status for row in self._orders)
             self._report_error(f"Redis read failed: {exc}", exc)
 
         self._refresh_widgets()
 
-    def _lamp_state(self) -> object:
-        if self._has_error:
-            return LAMP_ERROR
-        if self._starting:
-            return LAMP_STARTING
-        return LAMP_OK
-
-    def _node_lamp_color(self) -> tuple[int, int, int, int]:
-        if self._has_error:
-            return COLOR_ERR
-        if self._starting:
-            return self._blink(fast=True)
-        if self._live:
-            return self._blink(fast=False)
-        return COLOR_DIM
-
-    def _blink(self, *, fast: bool) -> tuple[int, int, int, int]:
-        if fast:
-            on = int(time.monotonic() / LAMP_BLINK_SEC) % 2 == 0
-            return STATUS_PENDING if on else STATUS_OFF
-        phase = (time.monotonic() / LAMP_PULSE_SEC) % 1.0
-        t = 0.35 + 0.65 * abs(1.0 - 2.0 * phase)
-        return mix_rgba(STATUS_OFF, STATUS_PENDING, t)
-
-    def _ticket_lamp_color(self, status: str, *, live: bool) -> tuple[int, int, int, int]:
-        if status in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR, self.wire.STATUS_CANCELLED}:
-            return COLOR_ERR
-        if live:
-            return self._blink(fast=False) if status == self.wire.STATUS_RUNNING else COLOR_OK
-        if not status:
-            return self._blink(fast=True)
-        return COLOR_OK
+    def _connection_state(self) -> str:
+        if self._link_down:
+            return CONN_ERROR
+        if not self._link_up:
+            return CONN_CONNECTING
+        return CONN_CONNECTED
 
     def _paint_lamp(self, tag: str, color: tuple[int, int, int, int], state: object) -> None:
         if not dpg.does_item_exist(tag):
@@ -880,7 +832,7 @@ class CloudFactoryFE:
         dpg.set_item_user_data(tag, state)
 
     def _paint_link(self) -> None:
-        """Column labels carry a lost Redis link. Row lamps stay per order."""
+        """Column labels carry a lost Redis link. The lamp, when shown, does too."""
         color = COLOR_ERR if self._link_down else COLOR_DIM
         for kind, label in (("queue", "queued"), ("live", "running")):
             heading = self._tag(f"{kind}_heading")
@@ -894,19 +846,12 @@ class CloudFactoryFE:
 
     def _paint_lamps(self) -> None:
         self._paint_link()
-        self._paint_lamp(self._tag("error_lamp"), self._node_lamp_color(), self._lamp_state())
-        for row in self._orders:
-            self._paint_lamp(
-                self._tag(f"queue_lamp_{row.order_id}"),
-                self._ticket_lamp_color(row.status, live=False),
-                row.status or LAMP_STARTING,
-            )
-        for row in self._live:
-            self._paint_lamp(
-                self._tag(f"live_lamp_{row.agent_id}"),
-                self._ticket_lamp_color(row.status, live=True),
-                row.status,
-            )
+        state = self._connection_state()
+        self._paint_lamp(
+            self._tag("error_lamp"),
+            connection_lamp_color(state),
+            state,
+        )
 
     def _refresh_widgets(self) -> None:
         self._apply_depth()
@@ -1022,14 +967,10 @@ class CloudFactoryFE:
         parent = self._tag("queue_list" if kind == "queue" else "live_list")
         row_tag = self._tag(f"{kind}_row_{key}")
         title_tag = self._tag(f"{kind}_title_{key}")
-        lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
-        tip = _lamp_tip(kind, status)
-        tip_tag = self._tag(f"{kind}_lamp_tip_{key}")
         title_tip = self._tag(f"{kind}_title_tip_{key}")
         if dpg.does_item_exist(row_tag):
             self._label_ticket(kind, key, title)
             _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
-            _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
             self._sync_empty(kind, True)
             return
         if not dpg.does_item_exist(parent):
@@ -1038,16 +979,6 @@ class CloudFactoryFE:
             parent,
             row_tag,
             [
-                (
-                    "lamp",
-                    layout.LAMP,
-                    lamp_dl,
-                    {
-                        "dot": self._tag(f"{kind}_lamp_{key}"),
-                        "color": COLOR_DIM,
-                        "tooltip": "blue: live · green: ok · red: failed · grey: idle",
-                    },
-                ),
                 (
                     "button",
                     layout.FLEX,
@@ -1070,7 +1001,6 @@ class CloudFactoryFE:
             self._apply_depth()
         self._label_ticket(kind, key, title)
         _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
-        _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
         self._sync_empty(kind, True)
 
     def _paint_tickets(self) -> None:
@@ -1201,7 +1131,7 @@ def preview_fixtures(state: str):
         node._orders = list(queued[state])
         node._live = list(running[state])
         node._link_down = False
-        node._has_error = False
+        node._link_up = True
         node._poll = lambda force=False: None
         node._selected_queue = node._orders[0].order_id if node._orders else ""
         node._selected_live = node._live[0].agent_id if node._live else ""

@@ -7,7 +7,7 @@ The repo URL comes from a GIT sink. A POLL sink (`poll_remote`) fetches the
 remote when a POLL or WILDCARD cable fires. There is no timer. A connection
 lamp and a depth field size the list. Clicking a conflicting row publishes a
 WORK hash whose `ref` is that pull request's branch. The row stays on the
-board as *fixing* (pulsing, disarmed) so the next poll cannot send a second
+board as *fixing* (disarmed) so the next poll cannot send a second
 agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
 so that row stays fixing until the score lands. The mark drops when GitHub
 scores the pull mergeable, or when the pull is gone.
