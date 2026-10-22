@@ -575,8 +575,8 @@ class CloudFactoryFE:
         client = self._redis
         assert client is not None
         try:
-            client.xadd(
-                self.wire.CLOUDFINISHED_STREAM,
+            self.wire.publish_finished(
+                client,
                 self.wire.cloudfinished_fields(
                     order_id=order_id,
                     status=self.wire.STATUS_CANCELLED,
@@ -670,6 +670,21 @@ class CloudFactoryFE:
             runs[agent_id] = parsed
         return runs
 
+    def _remembered_outcome(self, client: redis.Redis, order_id: str) -> dict[str, str]:
+        """``CLOUDSETTLED`` for this order, or empty when it has not finished."""
+        if not order_id:
+            return {}
+        try:
+            raw = client.hgetall(self.wire.cloudsettled_key(order_id))
+        except RedisError:
+            return {}
+        if not raw:
+            return {}
+        try:
+            return self.wire.parse_cloudfinished(raw)
+        except ValueError:
+            return {}
+
     def _finished_by_order(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
         by_order: dict[str, dict[str, str]] = {}
@@ -717,7 +732,12 @@ class CloudFactoryFE:
             live = live_by_order.get(order_id) or {}
             if live:
                 continue
-            done = finished_by_order.get(order_id) or {}
+            # The stream window is short and shared. The hash is the outcome
+            # that remains after that window, including a handoff (PR URL,
+            # no stream entry).
+            done = self._remembered_outcome(client, order_id) or (
+                finished_by_order.get(order_id) or {}
+            )
             status = str(done.get("status") or "")
             pr_url = str(done.get("pr_url") or "")
             if pr_url and status not in {

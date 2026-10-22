@@ -221,6 +221,7 @@ class CloudRemoteManager(CloudFactoryManager):
             pending.add(order_id)
 
     def poll_orders(self) -> int:
+        self._finished_cache = None
         self._ingest()
         self._requeue_open_orders()
         launched = super().poll_orders()

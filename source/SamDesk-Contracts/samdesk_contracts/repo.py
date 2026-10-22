@@ -35,9 +35,19 @@ def default_scope_root() -> Path:
     return Path.cwd() / DEFAULT_SCOPE_DIRNAME
 
 
+def _rejects_dot_segments(name: str) -> bool:
+    """``.`` and ``..`` are directory escapes. GitHub will not name a repo that."""
+    return any(part in {".", ".."} for part in Path(name).parts)
+
+
 def safe_repo_name(name: str) -> str:
     cleaned = str(name).strip().replace(" ", "-")
-    if not cleaned or not re.match(r"^[\w.-]+$", cleaned):
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or _rejects_dot_segments(cleaned)
+        or not re.match(r"^[\w.-]+$", cleaned)
+    ):
         raise ValueError(f"Invalid repo name: {name!r}")
     return cleaned
 
@@ -54,14 +64,19 @@ def repo_name_from_url(url: str) -> str:
         raise ValueError("Cannot derive a repo name from an empty URL")
 
     if re.match(r"^[\w.-]+$", text):
-        return _strip_dot_git(text)
+        name = _strip_dot_git(text)
+        if name in {".", ".."} or _rejects_dot_segments(name):
+            raise ValueError(f"Could not derive a safe repo name from URL: {url}")
+        return name
     if text.startswith("git@"):
         text = text.split(":", 1)[-1]
     elif "://" in text:
         text = urlparse(text).path
 
     name = _strip_dot_git(text.rstrip("/").rsplit("/", 1)[-1])
-    if not name or not re.match(r"^[\w.-]+$", name):
+    if not name or name in {".", ".."} or _rejects_dot_segments(name) or not re.match(
+        r"^[\w.-]+$", name
+    ):
         raise ValueError(f"Could not derive a safe repo name from URL: {url}")
     return name
 

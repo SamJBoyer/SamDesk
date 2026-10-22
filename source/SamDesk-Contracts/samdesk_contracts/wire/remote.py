@@ -28,7 +28,10 @@ from typing import Any, Iterable, Mapping
 
 from samdesk_contracts.wire._fields import stripped
 from samdesk_contracts.wire.cloud import (
+    CLOUDFINISHED_MAXLEN,
     CLOUDFINISHED_STREAM,
+    CLOUDSETTLED_PREFIX,
+    CLOUDSETTLED_SEQ,
     STATUS_CANCELLED,
     STATUS_ERROR,
     STATUS_FINISHED,
@@ -37,9 +40,11 @@ from samdesk_contracts.wire.cloud import (
     STATUS_STARTUP_ERROR,
     TERMINAL_STATUSES,
     cloudfinished_fields,
+    cloudsettled_key,
     cloudrun_fields as _cloud_run_fields,
     parse_cloudfinished,
     parse_cloudrun as _parse_cloud_run,
+    publish_finished,
 )
 
 REMOTERUN_PREFIX = "REMOTERUN:"
@@ -52,9 +57,12 @@ CLOUDRUN_PREFIX = REMOTERUN_PREFIX
 
 __all__ = [
     "CLOUDMACHINES_KEY",
+    "CLOUDFINISHED_MAXLEN",
     "CLOUDFINISHED_STREAM",
     "CLOUDRUN_PREFIX",
     "CLOUDQUEUE_PREFIX",
+    "CLOUDSETTLED_PREFIX",
+    "CLOUDSETTLED_SEQ",
     "CLOUDTARGET_PREFIX",
     "REMOTERUN_PREFIX",
     "STATUS_CANCELLED",
@@ -69,6 +77,7 @@ __all__ = [
     "cloudrun_fields",
     "cloudrun_key",
     "cloudqueue_key",
+    "cloudsettled_key",
     "cloudtarget_key",
     "machine_names_json",
     "parse_cloudfinished",
@@ -76,6 +85,7 @@ __all__ = [
     "parse_machine_names",
     "parse_queue_ids",
     "parse_remoterun",
+    "publish_finished",
     "remoterun_fields",
     "remoterun_key",
 ]

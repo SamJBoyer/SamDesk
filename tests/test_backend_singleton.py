@@ -165,3 +165,88 @@ def test_kills_in_a_read_are_applied_before_launches() -> None:
     ]
     assert ordered[1][1] == "1-1"
     assert ordered[2][1] == "1-2"
+
+
+def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
+    from samdesk_contracts.node_runtime import shutdown_key
+
+    client = _Redis()
+    engine, _launched = _engine(monkeypatch, client)
+    uid = engine.launch("cloud_factory")
+    engine.kill_all()
+    assert shutdown_key(uid) in client.hashes
+    assert engine.registry.get(uid) is None
+
+
+def test_pending_control_messages_are_read_before_new_ones() -> None:
+    from supervisor.stream_server import SupervisorServer
+
+    class _Bus:
+        def __init__(self) -> None:
+            self.reads: list[dict] = []
+
+        def xreadgroup(self, group, consumer, streams, count=None, block=None):
+            _ = group, consumer, count, block
+            self.reads.append(dict(streams))
+            if streams.get(LAUNCHREQUEST_STREAM) == "0":
+                return [
+                    (LAUNCHREQUEST_STREAM, [("4-1", {"node_endpoint": "cloud_factory"})])
+                ]
+            return []
+
+    bus = _Bus()
+    server = SupervisorServer(bus, engine=None)
+    assert server._next_batch()
+    assert bus.reads[0][LAUNCHREQUEST_STREAM] == "0"
+    assert len(bus.reads) == 1
+
+
+def test_a_handler_failure_stays_pending() -> None:
+    from supervisor.stream_server import SupervisorServer, _MAX_HANDLER_ATTEMPTS
+
+    class _Boom:
+        def kill(self, *_args) -> None:
+            raise RuntimeError("not ready")
+
+        def launch(self, *_args) -> None:
+            raise AssertionError("launch")
+
+    class _Bus:
+        def __init__(self) -> None:
+            self.acks: list[tuple] = []
+            self._n = 0
+
+        def xreadgroup(self, group, consumer, streams, count=None, block=None):
+            _ = group, consumer, count, block
+            self._n += 1
+            if streams.get(KILLREQUEST_STREAM) == "0" and self._n == 1:
+                return [
+                    (
+                        KILLREQUEST_STREAM,
+                        [("8-1", {"node_endpoint": "cloud_factory", "unique_id": "u"})],
+                    )
+                ]
+            return []
+
+        def xack(self, stream, group, msg_id) -> None:
+            self.acks.append((stream, msg_id))
+
+    bus = _Bus()
+    server = SupervisorServer(bus, engine=_Boom())
+    entered = {"n": 0}
+
+    def _read():
+        entered["n"] += 1
+        if entered["n"] > 1:
+            server._stop.set()
+            return []
+        return bus.xreadgroup(
+            None, None, {KILLREQUEST_STREAM: "0", LAUNCHREQUEST_STREAM: "0"}
+        )
+
+    server._next_batch = _read
+    server._stop.wait = lambda *_a, **_k: None
+    server._listen_loop()
+    assert bus.acks == []
+    assert server._handler_attempts[(KILLREQUEST_STREAM, "8-1")] == 1
+    assert _MAX_HANDLER_ATTEMPTS >= 1

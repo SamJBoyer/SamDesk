@@ -10,6 +10,26 @@ import subprocess
 from pathlib import Path
 
 
+def test_safe_repo_name_rejects_dot_segments() -> None:
+    from samdesk_contracts.repo import repo_name_from_url, safe_repo_name
+
+    assert safe_repo_name("widgets") == "widgets"
+    for name in (".", "..", " .. "):
+        try:
+            safe_repo_name(name)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(name)
+    for url in ("..", "https://github.com/acme/..", "https://github.com/acme/."):
+        try:
+            repo_name_from_url(url)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(url)
+
+
 def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         [
@@ -368,7 +388,7 @@ def test_a_raising_reject_does_not_stop_the_worker(monkeypatch) -> None:
     node._poll_thread.start()
     try:
         for issue_id in (4, 5):
-            node._reject_jobs.put(issue_id)
+            node._reject_jobs.put((issue_id, "https://github.com/acme/widgets"))
             node._wake.set()
             queued = None
             deadline = time.monotonic() + 2.0

@@ -221,6 +221,38 @@ def test_file_request_does_not_open_after_the_node_closes(
     assert calls == []
 
 
+def test_file_request_does_not_open_if_the_node_closes_during_upload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    state = {"closed": False}
+    calls: list[str] = []
+
+    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+        return "Login flicker", "The first frame paints early."
+
+    def attach(*_args, **_kwargs):
+        state["closed"] = True
+        return "![photo](https://example.test/a.png)"
+
+    def github(*_args, **_kwargs):
+        calls.append("github")
+        return True, {"number": 12}, ""
+
+    monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_attach_pictures", attach)
+    monkeypatch.setattr(app, "github_request", github)
+
+    with pytest.raises(app._Closed):
+        app._file_request(
+            "fix the flicker",
+            GIT_URL,
+            pictures=[(b"png", "image/png")],
+            closed=lambda: state["closed"],
+        )
+    assert calls == []
+
+
 def test_a_plain_draft_is_the_request() -> None:
     node = app.IssueBuilder({"DRAFT": "fix the flicker"})
     assert node._shown == ""

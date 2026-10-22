@@ -78,15 +78,19 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 All defined once in `samdesk_contracts.wire.cloud`, on the shared status
 vocabulary in `samdesk_contracts.wire.factory`, and imported by both halves.
 
-The registry on db 1 is the source of truth, not anything held in memory. Orders
+The registry on Redis is the source of truth, not anything held in memory. Orders
 launch in under a second; the runs they start take minutes and outlive any process
-here, so `CLOUDRUN:<agent_id>` is written **before** the order is acked. The first
-PR URL is stored on that hash (`status` stays `running`) and the VM is cancelled;
-that is the handoff. An order whose `ref` is not `dev`, `agents`, `master`, or
-`main` is a fix on an existing branch: the URL is stored only once Cursor
-reports finished, and a missing URL is filled from the order's issue number.
-`CLOUDFINISHED` fires for `startup_error`, `error`, and
-operator `cancel` only — never `status=finished`.
+here, so `CLOUDRUN:<agent_id>` is written when Cursor mints the id, before the
+prompt is accepted (`queued`), and updated to `running` once the run id exists.
+The first PR URL cancels the VM and deletes that hash. Handoff is recorded on
+`CLOUDSETTLED:<order_id>` (`finished` plus the PR URL) and does not XADD.
+An order whose `ref` is not `dev`, `agents`, `master`, or `main` is a fix on an
+existing branch: the URL is stored on that hash only once Cursor reports
+finished, and a missing URL is filled from the order's issue number.
+`CLOUDFINISHED` fires for `startup_error`, `error`, and operator `cancel` only —
+never `status=finished` — and is capped with `MAXLEN ~`. The same outcome is
+also stored on `CLOUDSETTLED`, which is what a later poll trusts after the
+stream has trimmed.
 
 ## The two failure modes, kept apart
 

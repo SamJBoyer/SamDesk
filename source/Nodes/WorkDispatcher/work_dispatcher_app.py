@@ -166,6 +166,46 @@ def _order_target(fields: Mapping[str, str]) -> Optional[tuple[tuple[str, str], 
     return (parsed[0].lower(), parsed[1].lower()), int(raw)
 
 
+def _durable_outcomes(client, order_ids: Mapping[str, int]) -> dict[str, dict[str, str]]:
+    """``CLOUDSETTLED`` rows for these orders. Empty when the hash was never written.
+
+    A stream page is not the whole history. The hash is, and it carries ``seq``
+    so two outcomes for one ticket still have an order after the stream trims.
+    """
+    ids = [order_id for order_id in order_ids if order_id]
+    if not ids:
+        return {}
+    rows: list = []
+    try:
+        pipe = client.pipeline()
+    except Exception:
+        pipe = None
+    if pipe is None:
+        for order_id in ids:
+            try:
+                rows.append(client.hgetall(cloud_wire.cloudsettled_key(order_id)) or {})
+            except Exception:
+                rows.append({})
+    else:
+        for order_id in ids:
+            pipe.hgetall(cloud_wire.cloudsettled_key(order_id))
+        try:
+            rows = list(pipe.execute())
+        except Exception:
+            return {}
+    out: dict[str, dict[str, str]] = {}
+    for order_id, raw in zip(ids, rows):
+        if not raw:
+            continue
+        try:
+            parsed = cloud_wire.parse_cloudfinished(raw)
+        except ValueError:
+            continue
+        parsed["seq"] = str(raw.get("seq") or "")
+        out[order_id] = parsed
+    return out
+
+
 def _issue_claims(
     client,
     owner: str,
@@ -214,6 +254,7 @@ def _issue_claims(
         except ValueError:
             continue
         outcomes.setdefault(parsed["order_id"], (rank, parsed["status"]))
+    durable = _durable_outcomes(client, targets)
 
     held: set[str] = set()
     for key in client.scan_iter(match=f"{remote_wire.CLOUDQUEUE_PREFIX}*", count=100):
@@ -223,8 +264,26 @@ def _issue_claims(
     newest: dict[int, tuple[int, str]] = {}
     for order_id, number in targets.items():
         run = runs.get(order_id)
+        remembered = durable.get(order_id)
+        if remembered and (
+            remembered["pr_url"]
+            or remembered["status"] == cloud_wire.STATUS_FINISHED
+        ):
+            # Handoff drops the live hash. The ticket stays taken.
+            claimed.add(number)
+            continue
         if run and (run["pr_url"] or run["status"] not in cloud_wire.TERMINAL_STATUSES):
             claimed.add(number)
+            continue
+        if remembered is not None:
+            try:
+                seq = int(remembered.get("seq") or "0")
+            except ValueError:
+                seq = 0
+            # A hash outranks anything still inside the stream window.
+            rank = -seq if seq else -(10**9)
+            if number not in newest or rank < newest[number][0]:
+                newest[number] = (rank, remembered["status"])
             continue
         settled = outcomes.get(order_id)
         if settled is not None:
@@ -502,7 +561,9 @@ class WorkDispatcher:
         if dpg.does_item_exist(row):
             dpg.delete_item(row)
         self._tickets.pop(ticket_id, None)
-        self._row_layouts.pop(ticket_id, None)
+        scope = self._row_layouts.pop(ticket_id, None)
+        if scope is not None:
+            scope.release()
 
     def _poll_loop(self) -> None:
         while not self._stop.is_set():
@@ -747,7 +808,9 @@ class WorkDispatcher:
                 self._paint_ticket(ticket)
                 return
             dpg.delete_item(row_tag)
-            self._row_layouts.pop(ticket.id, None)
+            scope = self._row_layouts.pop(ticket.id, None)
+            if scope is not None:
+                scope.release()
         self._add_ticket_row(ticket)
         self._paint_ticket(ticket)
 

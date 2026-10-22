@@ -64,6 +64,12 @@ def destroy_hosted_node(tag: str) -> None:
             cleanup()
         except Exception:
             pass
+    try:
+        from samdesk_contracts.layout import forget_prefix
+
+        forget_prefix(tag)
+    except Exception:
+        pass
     if dpg.does_item_exist(tag):
         try:
             dpg.delete_item(tag)

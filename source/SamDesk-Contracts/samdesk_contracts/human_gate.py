@@ -219,30 +219,14 @@ def github_request(
 
 
 def parse_github_repo(git_url: str) -> Optional[tuple[str, str]]:
-    """Extract (owner, repo) from common GitHub URL forms."""
-    url = (git_url or "").strip()
-    if not url:
-        return None
+    """``(owner, repo)`` for ``https://github.com`` or ``git@github.com``.
 
-    ssh = re.match(r"git@github\.com:([^/]+)/([^/]+?)(?:\.git)?/?$", url)
-    if ssh:
-        return ssh.group(1), ssh.group(2)
+    Same rules as ``repo.parse_github_clone_url``. ``http://`` and a bare host
+    are not a repository.
+    """
+    from samdesk_contracts.repo import parse_github_clone_url
 
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
-
-    parsed = urlparse(url)
-    if parsed.hostname not in ("github.com", "www.github.com"):
-        return None
-
-    parts = [p for p in parsed.path.strip("/").split("/") if p]
-    if len(parts) < 2:
-        return None
-
-    owner, repo = parts[0], parts[1]
-    if repo.endswith(".git"):
-        repo = repo[:-4]
-    return owner, repo
+    return parse_github_clone_url(git_url)
 
 
 def normalize_repo_url(git_url: str, owner: str, repo: str) -> str:
@@ -740,7 +724,11 @@ def _get_pages(
     query: Mapping[str, Any],
     limit: int,
 ) -> tuple[bool, list[Any], str]:
-    """Walk ``page=`` until ``limit`` items or a short page."""
+    """Walk ``page=`` until ``limit`` items or a short page.
+
+    A full page that fills ``limit`` while another page still has rows is
+    ``ok=False``. A board must not look complete when GitHub has more.
+    """
     cap = max(0, int(limit))
     if cap == 0:
         return True, [], ""
@@ -758,8 +746,22 @@ def _get_pages(
             return False, [], "Invalid GitHub JSON"
         collected.extend(payload)
         if len(payload) < per_page:
-            break
+            return True, collected[:cap], ""
         page += 1
+    if len(collected) > cap:
+        return False, [], f"GitHub list exceeded {cap} items"
+    # The cap landed on a full page. The next page uses the same page size;
+    # GitHub page numbers are relative to ``per_page``.
+    params = dict(query)
+    params["per_page"] = per_page
+    params["page"] = page
+    ok, extra, err = api("GET", path, query=params)
+    if not ok:
+        return False, [], err
+    if not isinstance(extra, list):
+        return False, [], "Invalid GitHub JSON"
+    if extra:
+        return False, [], f"GitHub list exceeded {cap} items"
     return True, collected[:cap], ""
 
 
