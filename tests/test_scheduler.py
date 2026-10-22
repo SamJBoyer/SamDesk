@@ -25,7 +25,10 @@ def scheduler(redis_client):
     manager.set_mode(schedule.MODE_SERIAL)
     manager.set_targets([FACTORY])
     manager.ensure_listen()
-    return manager
+    yield manager
+    if manager._inbox is not None:
+        manager._inbox.close()
+        manager._inbox = None
 
 
 def _place(
@@ -171,15 +174,16 @@ def test_remove_drops_a_waiting_job(scheduler, redis_client) -> None:
 def test_a_restart_keeps_arrival_order(redis_client) -> None:
     from SchedulerManager.manager import SchedulerManager
 
-    first = _place(redis_client, title="first", issue="1")
-    second = _place(redis_client, title="second", issue="2")
     early = SchedulerManager(redis=redis_client, sink_id=SINK, poll_interval=0.0)
     early.set_mode(schedule.MODE_SERIAL)
     early.set_targets([FACTORY])
     early.ensure_listen()
+    first = _place(redis_client, title="first", issue="1")
+    second = _place(redis_client, title="second", issue="2")
     early.poll_once()
     outbound = _factory_orders(redis_client)
     assert len(outbound) == 1
+    assert outbound[0]["title"] == "first"
 
     later = SchedulerManager(redis=redis_client, sink_id=SINK, poll_interval=0.0)
     later.set_targets([FACTORY])
@@ -193,6 +197,31 @@ def test_a_restart_keeps_arrival_order(redis_client) -> None:
     _handoff(redis_client, outbound[0]["order_id"])
     assert later.poll_once() == 1
     assert len(_factory_orders(redis_client)) == 2
+    if early._inbox is not None:
+        early._inbox.close()
+    if later._inbox is not None:
+        later._inbox.close()
+
+
+def test_jobs_published_while_down_keep_issue_order(redis_client) -> None:
+    """Hashes that arrived before listen still serialize; SCAN order is ignored."""
+    from SchedulerManager.manager import SchedulerManager
+
+    first = _place(redis_client, title="first", issue="1")
+    second = _place(redis_client, title="second", issue="2")
+    manager = SchedulerManager(redis=redis_client, sink_id=SINK, poll_interval=0.0)
+    manager.set_mode(schedule.MODE_SERIAL)
+    manager.set_targets([FACTORY])
+    manager.ensure_listen()
+    assert manager.poll_once() == 1
+    outbound = _factory_orders(redis_client)
+    assert len(outbound) == 1
+    assert outbound[0]["title"] == "first"
+    jobs = {job["order_id"]: job for job in manager.list_jobs()}
+    assert jobs[first]["status"] == schedule.STATUS_RUNNING
+    assert jobs[second]["status"] == schedule.STATUS_WAITING
+    if manager._inbox is not None:
+        manager._inbox.close()
 
 
 def test_no_factory_cable_holds_the_job(scheduler, redis_client) -> None:

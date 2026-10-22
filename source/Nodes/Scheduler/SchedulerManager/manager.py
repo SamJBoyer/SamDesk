@@ -196,6 +196,7 @@ class SchedulerManager:
         payload = dict(fields)
         self._pending.append((key, payload))
         self._write_job(self._job_from_work(payload, job))
+        self._persist_queue()
 
     def _job_from_work(
         self, fields: Mapping[str, Any], existing: Optional[Mapping[str, str]] = None
@@ -267,21 +268,16 @@ class SchedulerManager:
         except Exception:
             self.log.debug("Could not remember the held queue", exc_info=True)
 
-    def _requeue_open_orders(self) -> None:
+    def _leftover_work(self) -> dict[str, dict[str, Any]]:
+        """Open inbound hashes, keyed by order id. SCAN order is not arrival order."""
+        out: dict[str, dict[str, Any]] = {}
         if not self.sink_id:
-            return
-        pending: set[str] = set()
-        for _key, fields in self._pending:
-            pending.add(str(fields.get("order_id") or "").strip())
+            return out
         try:
             rows = work_wire.list_work(self.redis, sink_id=self.sink_id)
         except Exception:
             self.log.debug("Could not reread open WORK", exc_info=True)
-            return
-        saved = self._queue_ids()
-        rank = {order_id: index for index, order_id in enumerate(saved)}
-        eligible: list[tuple[int, int, str, dict[str, Any]]] = []
-        scan_pos = 0
+            return out
         for fields in rows:
             if str(fields.get("sink_id") or "").strip() != self.sink_id:
                 continue
@@ -289,20 +285,49 @@ class SchedulerManager:
                 order_id = work_wire.cloud_order_from_work(fields)["order_id"]
             except ValueError:
                 continue
-            if not order_id or order_id in pending:
-                continue
-            job = self._job(order_id)
-            if job and job.get("status") in sched_wire.TERMINAL_JOBS:
-                continue
-            position = rank.get(order_id, len(saved) + scan_pos)
-            eligible.append((position, scan_pos, order_id, dict(fields)))
-            scan_pos += 1
-        eligible.sort(key=lambda item: (item[0], item[1]))
-        for _position, _scan, order_id, fields in eligible:
-            self._pending.append((work_wire.work_key(order_id), fields))
-            pending.add(order_id)
-            if self._job(order_id) is None:
-                self._write_job(self._job_from_work(fields))
+            if order_id:
+                out[order_id] = dict(fields)
+        return out
+
+    @staticmethod
+    def _leftover_rank(order_id: str, fields: Mapping[str, Any]) -> tuple[int, str, str]:
+        issue = str(fields.get("issue") or fields.get("ticket") or "").strip().lstrip("#")
+        number = int(issue) if issue.isdigit() else 10**9
+        return (number, issue, order_id)
+
+    def _adopt(self, order_id: str, fields: Mapping[str, Any], pending: set[str]) -> None:
+        if not order_id or order_id in pending:
+            return
+        job = self._job(order_id)
+        if job and job.get("status") in sched_wire.TERMINAL_JOBS:
+            return
+        self._pending.append((work_wire.work_key(order_id), dict(fields)))
+        pending.add(order_id)
+        if job is None:
+            self._write_job(self._job_from_work(fields))
+
+    def _requeue_open_orders(self) -> None:
+        if not self.sink_id:
+            return
+        pending: set[str] = set()
+        for _key, fields in self._pending:
+            pending.add(str(fields.get("order_id") or "").strip())
+        leftovers = self._leftover_work()
+        for order_id in self._queue_ids():
+            fields = leftovers.get(order_id)
+            if fields is None:
+                try:
+                    fields = work_wire.load_work(self.redis, work_wire.work_key(order_id))
+                except ValueError:
+                    continue
+            self._adopt(order_id, fields, pending)
+        # Published while this process was down: the hash survived, the PUBLISH
+        # did not. Keep a stable order (issue number, then id) instead of SCAN.
+        for order_id, fields in sorted(
+            leftovers.items(),
+            key=lambda item: self._leftover_rank(item[0], item[1]),
+        ):
+            self._adopt(order_id, fields, pending)
 
     def _stored_jobs(self) -> dict[str, dict[str, str]]:
         """Inbound jobs without refreshing outcomes (safe for after-checks)."""
@@ -428,8 +453,8 @@ class SchedulerManager:
         return released
 
     def poll_once(self) -> int:
-        self._ingest()
         self._requeue_open_orders()
+        self._ingest()
         launched = self._release_ready()
         self._persist_queue()
         return launched
