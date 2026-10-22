@@ -1,4 +1,4 @@
-"""MegaDesk Engine: dock layout, slot rules, and the frame it owns.
+"""SamDesk Engine: dock layout, slot rules, and the frame it owns.
 
 The unit tests need no display. The ``canvas`` tests boot a real engine with
 probe panels in every slot and drive it with ``step()``.
@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts import frame_pump, pubsub
-from megadesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
-from megadesk_contracts.testing import invoke_callback
-from megadesk_engine import VIEW_MENU, Engine
-from megadesk_engine.display import editor_host_height
-from megadesk_engine.dock import (
+from samdesk_contracts import frame_pump, pubsub
+from samdesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
+from samdesk_contracts.testing import invoke_callback
+from samdesk_engine import VIEW_MENU, Engine
+from samdesk_engine.display import editor_host_height
+from samdesk_engine.dock import (
     COLLAPSED_PANEL_WIDTH,
     ENGINE_MENU_BAR,
     MIN_CENTER_WIDTH,
@@ -21,8 +21,8 @@ from megadesk_engine.dock import (
     WINDOW_PAD,
     dock_layout,
 )
-from megadesk_engine.engine import MAX_FRAME_DT
-from megadesk_engine.fps import FPS_TAG
+from samdesk_engine.engine import MAX_FRAME_DT
+from samdesk_engine.fps import FPS_TAG, fps_report_path
 
 
 class Probe(Panel):
@@ -194,7 +194,7 @@ def test_a_failing_pump_callback_is_logged_once(caplog) -> None:
 
     frame_pump.register(broken)
     frame_pump.register(lambda: healthy.append(1))
-    with caplog.at_level("ERROR", logger="megadesk.canvas"):
+    with caplog.at_level("ERROR", logger="samdesk.canvas"):
         for _ in range(3):
             frame_pump.tick()
     assert healthy == [1, 1, 1]
@@ -211,6 +211,82 @@ def test_reset_releases_the_claim() -> None:
     assert frame_pump.claimed()
     frame_pump.reset()
     assert not frame_pump.claimed()
+
+
+def test_run_sleeps_only_the_unused_frame_pace(monkeypatch) -> None:
+    """A 33 ms pace is the interval from one frame start to the next."""
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=33)
+    clock = {"t": 1000.0}
+    sleeps: list[float] = []
+    frames = {"n": 0}
+
+    def perf_counter() -> float:
+        return clock["t"]
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["t"] += seconds
+
+    def step() -> bool:
+        frames["n"] += 1
+        # step() stamps the frame start, then spends 10 ms rendering.
+        engine._last_tick = clock["t"]
+        clock["t"] += 0.010
+        return frames["n"] < 3
+
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", perf_counter)
+    monkeypatch.setattr("samdesk_engine.engine.time.sleep", sleep)
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert frames["n"] == 3
+    assert sleeps == [pytest.approx(0.023), pytest.approx(0.023)]
+
+
+def test_run_does_not_sleep_when_the_frame_already_used_the_pace(monkeypatch) -> None:
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=33)
+    clock = {"t": 1000.0}
+    sleeps: list[float] = []
+    frames = {"n": 0}
+
+    def step() -> bool:
+        frames["n"] += 1
+        engine._last_tick = clock["t"]
+        clock["t"] += 0.040
+        return frames["n"] < 2
+
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", lambda: clock["t"])
+    monkeypatch.setattr(
+        "samdesk_engine.engine.time.sleep", lambda seconds: sleeps.append(seconds)
+    )
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert frames["n"] == 2
+    assert sleeps == []
+
+
+def test_run_without_a_pace_does_not_sleep(monkeypatch) -> None:
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=0)
+    frames = {"n": 0}
+    sleeps: list[float] = []
+
+    def step() -> bool:
+        frames["n"] += 1
+        engine._last_tick = 0.0
+        return frames["n"] < 2
+
+    monkeypatch.setattr("samdesk_engine.engine.time.sleep", lambda seconds: sleeps.append(seconds))
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert sleeps == []
 
 
 # --- a booted engine ---
@@ -308,7 +384,7 @@ def test_a_side_panel_collapses_to_a_rail_and_the_view_menu_lists_it() -> None:
 @pytest.mark.canvas
 def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog) -> None:
     clock = {"t": 1000.0}
-    monkeypatch.setattr("megadesk_engine.engine.time.perf_counter", lambda: clock["t"])
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", lambda: clock["t"])
     top = Probe("top", TOP)
     engine = _engine([top, Probe("center", CENTER)])
     engine.boot()
@@ -316,15 +392,18 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
         assert dpg.get_item_parent(FPS_TAG) == top.tag
         assert dpg.get_value(FPS_TAG) == "0 fps"
         assert engine.fps == 0
-        with caplog.at_level("INFO", logger="megadesk.engine"):
+        with caplog.at_level("INFO", logger="samdesk.engine"):
             for _ in range(60):
                 clock["t"] += 1 / 60
                 assert engine.step()
             assert engine.fps == 60
             assert engine.fps_alert is False
             assert dpg.get_value(FPS_TAG) == "60 fps"
-            assert "fps 60" in caplog.text
+            report = fps_report_path().read_text(encoding="utf-8")
+            assert "fps 60" in report
+            assert "fps 60" not in caplog.text
             assert "alert:" not in caplog.text
+            assert "alert:" not in report
             muted = dpg.get_item_configuration(FPS_TAG)["color"]
             assert muted[0] < 0.7
 
@@ -342,7 +421,9 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
             clock["t"] += 0.04
             assert engine.step()
         assert engine.fps_alert is True
-        assert "alert: dropped 1 frame" in caplog.text
+        report = fps_report_path().read_text(encoding="utf-8")
+        assert "alert: dropped 1 frame" in report
+        assert "alert: dropped 1 frame" not in caplog.text
         assert dpg.get_item_configuration(FPS_TAG)["color"][0] > 0.9
     finally:
         engine.shutdown()

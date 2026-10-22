@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from unittest import mock
 
-from megadesk_engine import display
+from samdesk_engine import display
 
 XDPYINFO = """
 name of display:    :99
@@ -36,27 +36,27 @@ def test_parse_xdpyinfo_reads_the_first_screen() -> None:
 
 
 def test_viewport_size_prefers_live_display() -> None:
-    with mock.patch("megadesk_engine.display.read_display_size", return_value=(2560, 1440)):
+    with mock.patch("samdesk_engine.display.read_display_size", return_value=(2560, 1440)):
         assert display.viewport_size() == (2560, 1440)
 
 
-def test_viewport_size_falls_back_to_megadesk_screen(monkeypatch) -> None:
-    monkeypatch.setenv("MEGADESK_SCREEN", "1280x720x24")
-    with mock.patch("megadesk_engine.display.read_display_size", return_value=None):
+def test_viewport_size_falls_back_to_samdesk_screen(monkeypatch) -> None:
+    monkeypatch.setenv("SAMDESK_SCREEN", "1280x720x24")
+    with mock.patch("samdesk_engine.display.read_display_size", return_value=None):
         assert display.viewport_size() == (1280, 720)
 
 
 def test_fill_display_env(monkeypatch) -> None:
-    monkeypatch.setenv("MEGADESK_FILL_DISPLAY", "true")
-    with mock.patch("megadesk_engine.display.read_display_size", return_value=None):
+    monkeypatch.setenv("SAMDESK_FILL_DISPLAY", "true")
+    with mock.patch("samdesk_engine.display.read_display_size", return_value=None):
         assert display.should_fill_display() is True
-    monkeypatch.setenv("MEGADESK_FILL_DISPLAY", "0")
-    with mock.patch("megadesk_engine.display.read_display_size", return_value=(1920, 1080)):
+    monkeypatch.setenv("SAMDESK_FILL_DISPLAY", "0")
+    with mock.patch("samdesk_engine.display.read_display_size", return_value=(1920, 1080)):
         assert display.should_fill_display() is False
 
 
 def test_undecorated_viewport_implies_fill(monkeypatch) -> None:
-    monkeypatch.setenv("MEGADESK_FILL_DISPLAY", "")
-    monkeypatch.setenv("MEGADESK_VIEWPORT_DECORATED", "0")
-    with mock.patch("megadesk_engine.display.read_display_size", return_value=None):
+    monkeypatch.setenv("SAMDESK_FILL_DISPLAY", "")
+    monkeypatch.setenv("SAMDESK_VIEWPORT_DECORATED", "0")
+    with mock.patch("samdesk_engine.display.read_display_size", return_value=None):
         assert display.should_fill_display() is True

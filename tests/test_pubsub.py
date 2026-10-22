@@ -5,9 +5,9 @@ from __future__ import annotations
 import threading
 
 import pytest
-from megadesk_contracts import pubsub
-from megadesk_contracts.panel import CENTER, Panel
-from megadesk_contracts.pubsub import LocalPubSub
+from samdesk_contracts import pubsub
+from samdesk_contracts.panel import CENTER, Panel
+from samdesk_contracts.pubsub import LocalPubSub
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +100,7 @@ def test_a_failing_handler_does_not_stop_the_rest(caplog) -> None:
     bus.subscribe("CH", heard.append)
     bus.publish("CH", {"n": "1"})
 
-    with caplog.at_level("ERROR", logger="megadesk.pubsub"):
+    with caplog.at_level("ERROR", logger="samdesk.pubsub"):
         bus.drain()
     assert heard == [{"n": "1"}]
     assert "broken" in caplog.text

@@ -23,16 +23,39 @@ from conftest import (
     attach_git,
     signal_poll,
 )
-from megadesk_contracts import AgentStartupError
-from megadesk_contracts.wire import cloud as wire
-from megadesk_contracts.wire import work as work_wire
-from megadesk_contracts.wire.signal import publish_fields
+from samdesk_contracts import AgentRunError, AgentStartupError, RunHandle, RunStatus
+from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.signal import publish_fields
 
 pytestmark = pytest.mark.redis
 
 REPO_URL = "https://github.com/acme/widgets"
 INSTRUCTIONS = "Explain in the README why the frame pump needs a reset."
 TITLE = "Document the frame pump reset"
+
+
+def _remote_has(monkeypatch: pytest.MonkeyPatch, *heads: str) -> None:
+    """Keep launch-option tests off the network. Empty ``ref`` still resolves."""
+    found = frozenset(heads)
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        lambda repo_url, found=found: set(found),
+    )
+
+
+def _refuse_branch_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disconnected repo must fail before ``git ls-remote``."""
+
+    def _boom(repo_url: str) -> set[str]:
+        raise AssertionError(
+            f"branch lookup ran before the Cursor repo check ({repo_url})"
+        )
+
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        _boom,
+    )
 
 
 # --- helpers ---------------------------------------------------------------
@@ -47,19 +70,22 @@ def place_order(
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
     sink_id: str = TEST_SINK_ID,
+    ref: str = "",
+    issue: str = "",
 ) -> str:
     order_id = order_id or wire.new_order_id()
-    work_wire.dispatch_work(
-        redis_client,
-        sink_id,
-        {
-            "order_id": order_id,
-            "repo_url": repo_url,
-            "title": title,
-            "instructions": instructions,
-            "auto_pr": auto_pr,
-        },
-    )
+    contract: dict[str, Any] = {
+        "order_id": order_id,
+        "repo_url": repo_url,
+        "title": title,
+        "instructions": instructions,
+        "auto_pr": auto_pr,
+    }
+    if ref:
+        contract["ref"] = ref
+    if issue:
+        contract["issue"] = issue
+    work_wire.dispatch_work(redis_client, sink_id, contract)
     return order_id
 
 
@@ -266,6 +292,69 @@ def test_a_retryable_failure_gives_up_and_reports(
     assert pending_orders(cloud_factory) == 0
 
 
+def test_a_cancel_during_retry_backoff_drops_the_order(
+    cloud_factory, fake_cloud_factory, redis_client, read_stream
+) -> None:
+    """The queue button only writes CLOUDFINISHED. The retry must let go."""
+    fake_cloud_factory.startup_error = "rate limited"
+    fake_cloud_factory.retryable = True
+    order_id = place_order(redis_client)
+
+    assert cloud_factory.poll_orders() == 0
+    assert pending_orders(cloud_factory) == 1
+    assert finished(read_stream) == []
+
+    redis_client.xadd(
+        wire.CLOUDFINISHED_STREAM,
+        wire.cloudfinished_fields(
+            order_id=order_id, status=wire.STATUS_CANCELLED
+        ),
+    )
+    fake_cloud_factory.startup_error = ""
+    assert cloud_factory.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert pending_orders(cloud_factory) == 0
+
+    assert cloud_factory.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert runs_on(redis_client) == {}
+    assert [item["status"] for item in finished(read_stream)] == [wire.STATUS_CANCELLED]
+
+
+def test_a_cancel_while_the_id_is_minted_drops_the_agent_and_the_retry(
+    cloud_factory, fake_cloud_factory, redis_client
+) -> None:
+    """Refuse during Cursor's mint: cancel that agent, do not register or retry it."""
+    fake_cloud_factory.startup_error = "rate limited"
+    fake_cloud_factory.retryable = True
+    order_id = place_order(redis_client)
+    assert cloud_factory.poll_orders() == 0
+
+    cloud_factory._blocked_until[order_id] = 0.0
+    real_launch = fake_cloud_factory.launch
+
+    def launch(order):
+        redis_client.xadd(
+            wire.CLOUDFINISHED_STREAM,
+            wire.cloudfinished_fields(
+                order_id=order["order_id"], status=wire.STATUS_CANCELLED
+            ),
+        )
+        fake_cloud_factory.startup_error = ""
+        return real_launch(order)
+
+    fake_cloud_factory.launch = launch
+    assert cloud_factory.poll_orders() == 0
+    assert len(fake_cloud_factory.launches) == 1
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+    assert fake_cloud_factory.cancelled == [agent_id]
+    assert runs_on(redis_client) == {}
+    assert pending_orders(cloud_factory) == 0
+
+    assert cloud_factory.poll_orders() == 0
+    assert len(fake_cloud_factory.launches) == 1
+
+
 def test_a_run_that_ran_and_failed_is_not_a_startup_error(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
@@ -283,7 +372,11 @@ def test_a_run_that_ran_and_failed_is_not_a_startup_error(
     assert reports[0]["agent_id"].startswith(wire.CLOUD_AGENT_ID_PREFIX)
     assert reports[0]["pr_url"] == ""
     agent_id = reports[0]["agent_id"]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_ERROR
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(reports[0]["order_id"]), "status")
+        == wire.STATUS_ERROR
+    )
 
 
 # --- following a run to its pull request -----------------------------------
@@ -293,7 +386,7 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """A PR URL hands the run to GitHub: cancel the VM, do not declare finished."""
-    place_order(redis_client)
+    order_id = place_order(redis_client)
     cloud_factory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
@@ -305,15 +398,227 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     cloud_factory.poll_runs()
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    stored = runs_on(redis_client)[agent_id]
-    assert stored["status"] == wire.STATUS_RUNNING
+    assert agent_id not in runs_on(redis_client)
+    stored = redis_client.hgetall(wire.cloudsettled_key(order_id))
+    assert stored["status"] == wire.STATUS_FINISHED
     assert "/pull/" in stored["pr_url"]
     assert finished(read_stream) == [], "handoff must not publish success CLOUDFINISHED"
 
-    # Handed off: not polled again, even though the hash is still running.
+    # Handed off: the live hash is gone, so it is not polled again.
     assert cloud_factory.poll_runs() == 0
     assert len(finished(read_stream)) == 0
     assert fake_cloud_factory.cancelled == [agent_id]
+
+
+class _ScriptedRuntime:
+    """Poll answers in order, so a test can separate 'URL visible' from 'finished'."""
+
+    def __init__(self, polls: list[RunStatus]) -> None:
+        self._polls = list(polls)
+        self.cancelled: list[str] = []
+
+    def launch(self, order: dict[str, Any]) -> RunHandle:
+        _ = order
+        return RunHandle(run_key="bc-fix0001", run_id="run-fix")
+
+    def poll(self, run_key: str) -> RunStatus:
+        _ = run_key
+        if self._polls:
+            return self._polls.pop(0)
+        return RunStatus(status=wire.STATUS_RUNNING)
+
+    def cancel(self, run_key: str) -> None:
+        self.cancelled.append(run_key)
+
+
+def _manager_for(redis_client, runtime: _ScriptedRuntime):
+    from CloudFactoryManager.manager import CloudFactoryManager
+
+    manager = CloudFactoryManager(
+        redis=redis_client,
+        runtime=runtime,
+        sink_id=TEST_SINK_ID,
+        run_poll_interval=0.0,
+        retry_delay=0.0,
+    )
+    manager.ensure_listen()
+    return manager
+
+
+def test_a_fix_on_an_existing_pr_ignores_that_url_until_the_agent_finishes(
+    redis_client, read_stream
+) -> None:
+    """The branch already has a pull request. Its URL is not a handoff.
+
+    MergeManager sets ``ref`` to the PR head. Cursor reports that URL as
+    soon as the run exists, which used to cancel the fixer before it pushed.
+    """
+    branch = "cursor/weaponworkshop-formation-flight-ed2e"
+    pr_url = "https://github.com/acme/widgets/pull/27"
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(status=wire.STATUS_RUNNING, result=pr_url),
+            RunStatus(
+                status=wire.STATUS_RUNNING,
+                result=pr_url,
+                provider_finished=True,
+            ),
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref=branch, issue="27", title="merge-fix-pr-27")
+
+    assert manager.poll_orders() == 1
+    stored = runs_on(redis_client)["bc-fix0001"]
+    assert stored["ref"] == branch
+    assert stored["issue"] == "27"
+
+    assert manager.poll_runs() == 0
+    assert runtime.cancelled == []
+    assert runs_on(redis_client)["bc-fix0001"]["pr_url"] == ""
+    assert runs_on(redis_client)["bc-fix0001"]["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert [agent_id for agent_id, _run in manager.live_runs()] == ["bc-fix0001"]
+
+    assert manager.poll_runs() == 1
+    assert runtime.cancelled == ["bc-fix0001"]
+    handed = runs_on(redis_client)["bc-fix0001"]
+    assert handed["pr_url"] == pr_url
+    assert handed["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert manager.live_runs() == []
+
+
+def test_a_finished_fix_with_no_new_pr_is_not_an_error(
+    redis_client, read_stream
+) -> None:
+    """Pushing onto the existing branch opens nothing. Finished is the pull.
+
+    Poll rewrites SDK finished-with-no-URL into ``error``. For a merge-fix
+    that rewrite is the existing pull, named by the order's issue number.
+    """
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(
+                status=wire.STATUS_ERROR,
+                result="",
+                provider_finished=True,
+                detail="PR #12 is mergeable and nothing else is needed",
+            )
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(
+        redis_client,
+        ref="cursor/add-widget-tests-ed2e",
+        issue="12",
+        title="merge-fix-pr-12",
+    )
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert runtime.cancelled == ["bc-fix0001"]
+    handed = runs_on(redis_client)["bc-fix0001"]
+    assert handed["pr_url"] == "https://github.com/acme/widgets/pull/12"
+    assert handed["status"] == wire.STATUS_RUNNING
+    assert finished(read_stream) == []
+    assert manager.live_runs() == []
+
+
+def test_a_failed_fix_stays_a_failure_when_the_branch_already_has_a_pr(
+    redis_client, read_stream
+) -> None:
+    """The existing URL must not turn a real error into a handoff."""
+    pr_url = "https://github.com/acme/widgets/pull/12"
+    runtime = _ScriptedRuntime(
+        [
+            RunStatus(
+                status=wire.STATUS_ERROR,
+                result=pr_url,
+                detail="the agent could not find the file",
+            )
+        ]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref="cursor/add-widget-tests-ed2e", issue="12")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    reports = finished(read_stream)
+    assert len(reports) == 1
+    assert reports[0]["status"] == wire.STATUS_ERROR
+    assert reports[0]["pr_url"] == ""
+    assert "bc-fix0001" not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(reports[0]["order_id"]), "status")
+        == wire.STATUS_ERROR
+    )
+    assert runtime.cancelled == ["bc-fix0001"]
+
+
+def test_a_normal_order_that_finishes_without_a_pr_is_still_an_error(
+    redis_client, read_stream
+) -> None:
+    """``provider_finished`` does not make a branch with no pull a success."""
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_ERROR, provider_finished=True)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client)
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    reports = finished(read_stream)
+    assert len(reports) == 1
+    assert reports[0]["status"] == wire.STATUS_ERROR
+    assert reports[0]["pr_url"] == ""
+    assert "bc-fix0001" not in runs_on(redis_client)
+
+
+def test_an_explicit_base_ref_still_hands_off_on_the_first_pr_url(
+    redis_client, read_stream
+) -> None:
+    """``ref=dev`` is a clone base, not a pull that already exists."""
+    pr_url = "https://github.com/acme/widgets/pull/4"
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_RUNNING, result=pr_url)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    order_id = place_order(redis_client, ref="dev")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert runtime.cancelled == ["bc-fix0001"]
+    assert "bc-fix0001" not in runs_on(redis_client)
+    stored = redis_client.hgetall(wire.cloudsettled_key(order_id))
+    assert stored["status"] == wire.STATUS_FINISHED
+    assert stored["pr_url"] == pr_url
+    assert finished(read_stream) == []
+
+
+def test_a_finished_fix_with_no_pull_number_is_not_an_error(
+    redis_client, read_stream
+) -> None:
+    """No URL and no issue number still must not publish ``CLOUDFINISHED`` error."""
+    runtime = _ScriptedRuntime(
+        [RunStatus(status=wire.STATUS_ERROR, provider_finished=True)]
+    )
+    manager = _manager_for(redis_client, runtime)
+    place_order(redis_client, ref="cursor/orphan-branch-ed2e")
+    assert manager.poll_orders() == 1
+
+    assert manager.poll_runs() == 1
+
+    assert finished(read_stream) == []
+    stored = runs_on(redis_client)["bc-fix0001"]
+    assert stored["status"] == wire.STATUS_FINISHED
+    assert stored["pr_url"] == ""
+    assert runtime.cancelled == ["bc-fix0001"]
+    assert manager.live_runs() == []
 
 
 def test_only_unfinished_runs_are_polled(
@@ -334,14 +639,18 @@ def test_only_unfinished_runs_are_polled(
 def test_cancelling_a_run_stops_it_and_says_so(
     cloud_factory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
-    place_order(redis_client)
+    order_id = place_order(redis_client)
     cloud_factory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
     assert cloud_factory.cancel(agent_id) is True
 
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_CANCELLED
+    )
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
     assert cloud_factory.poll_runs() == 0, "a cancelled run is already accounted for"
 
@@ -373,7 +682,11 @@ def test_rejecting_a_live_run_cancels_the_agent(
 
     assert cloud_factory.reject(order_id) is True
     assert fake_cloud_factory.cancelled == [agent_id]
-    assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_CANCELLED
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_CANCELLED
+    )
     assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
 
 
@@ -389,12 +702,13 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     guards against is a missing keyword argument, not a bad response. The
     production path is async (Windows cannot ``select()`` a pipe); this test
     still inspects the ``cloud=`` options the runtime would pass. Empty ``ref``
-    sends ``startingRef=dev``, the branch factories start work from.
+    resolves ``startingRef`` from the remote. This remote lists ``dev`` and
+    ``main``; ``dev`` wins.
     """
     import asyncio
 
     from CloudFactoryManager.runtime import CursorCloudFactory, prompt_for
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     created: dict = {}
     prompts: list[str] = []
@@ -410,6 +724,12 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
         return RunHandle(run_key="bc-stub001", run_id="run-1")
 
     runtime = CursorCloudFactory(api_key="key")
+    _remote_has(monkeypatch, "main", "dev")
+
+    async def _connected(_url: str) -> None:
+        return None
+
+    monkeypatch.setattr(runtime, "_confirm_repo_connected", _connected)
     monkeypatch.setattr(runtime, "_options_cls", lambda: _StubOptions)
     monkeypatch.setattr(runtime, "_async_launch", fake_launch)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
@@ -447,8 +767,10 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
     ]
 
 
-def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
-    """Cursor prints nameWithOwner; MegaDesk's name is the last path segment."""
+def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cursor prints nameWithOwner; SamDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
     from work_dispatcher_app import normalize_repo_url, parse_github_repo
 
@@ -465,6 +787,7 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert "/" not in name
     assert url == "https://github.com/SamJBoyer/SMOKETESTREPO"
 
+    _remote_has(monkeypatch, "dev")
     options = cloud_launch_options(repo_url=git_url)
     assert options["repos"][0]["url"] == url
     assert options["repos"][0]["url"].rsplit("/", 1)[-1] == "SMOKETESTREPO"
@@ -474,12 +797,15 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name() -> None:
     assert slug_url == url
 
 
-def test_cloud_agent_options_serialize_repo_urls_as_mappings() -> None:
+def test_cloud_agent_options_serialize_repo_urls_as_mappings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A bare URL in ``repos`` is what production logged as a dict() failure."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk import CloudAgentOptions
     from CloudFactoryManager.runtime import cloud_launch_options
 
+    _remote_has(monkeypatch, "dev", "main")
     payload = CloudAgentOptions(**cloud_launch_options(repo_url=REPO_URL)).to_json()
     assert payload["repos"] == [{"url": REPO_URL, "startingRef": "dev"}]
     assert payload["autoCreatePr"] is True
@@ -513,7 +839,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
     ``runtime="cloud"`` is part of the contract too — without it the SDK checks
     the local run store and raises ``AgentNotFoundError``.
 
-    SDK ``finished`` / ``completed`` / ``success`` is not MegaDesk finished.
+    SDK ``finished`` / ``completed`` / ``success`` is not SamDesk finished.
     A PR URL is only a kill switch for the VM; CLOUDFINISHED is not the
     success path.
     """
@@ -566,6 +892,7 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
     state = poll_against([_run("finished", created_at="01", branches=(branch,))])
     assert state.status == wire.STATUS_RUNNING
     assert state.status != wire.STATUS_FINISHED
+    assert state.provider_finished is True
     assert state.result == pr_url, "the PR lives at run.git.branches[*].pr_url"
     assert asked == [("bc-abc123", "cloud")]
 
@@ -573,14 +900,17 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
         [_run("running", created_at="01", branches=(branch,))]
     )
     assert still_running.status == wire.STATUS_RUNNING
+    assert still_running.provider_finished is False
     assert still_running.result == pr_url
 
     gone = poll_against([_run("finished", created_at="01")])
     assert gone.status == wire.STATUS_ERROR
+    assert gone.provider_finished is True
     assert gone.result == ""
 
     # An agent Cursor has not opened a run for yet is still running, not finished.
     assert poll_against([]).status == wire.STATUS_RUNNING
+    assert poll_against([]).provider_finished is False
 
     # Several runs on one agent: the newest is the one that says where it got to.
     newest = poll_against(
@@ -590,12 +920,295 @@ def test_poll_asks_the_run_because_a_cloud_agent_carries_no_status(
         ]
     )
     assert newest.status == wire.STATUS_RUNNING
+    assert newest.provider_finished is False
     assert newest.result == ""
+
+
+def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``AsyncAgent.close`` sends CloseAgent. The VM stops on CancelRun.
+
+    cursor-sdk's agent has ``close()`` and no ``cancel`` or ``stop``. Walking
+    that list logs ``via close()`` and leaves the run spending. Cancel has to
+    hit ``client.cancel_run(run_id, agent_id=...)`` for the newest cloud run.
+    """
+    import asyncio
+    import logging
+    from types import SimpleNamespace
+
+    cursor_sdk = pytest.importorskip("cursor_sdk")
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    closed: list[object] = []
+    cancelled: list[tuple[str, str | None]] = []
+    listed: list[tuple[str, str | None]] = []
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            listed.append((agent_id, runtime))
+            assert api_key == "key"
+            return [
+                SimpleNamespace(id="run-old", created_at="01", status="running"),
+                SimpleNamespace(id="run-new", created_at="02", status="running"),
+            ]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+
+        def _unregister_custom_tools(self, agent_id):
+            closed.append(("unregister", agent_id))
+
+        async def _agent_unary(self, method, payload, **_kwargs):
+            closed.append((method, payload.get("agentId")))
+
+    client = _Client()
+    agent = cursor_sdk.AsyncAgent(client=client, agent_id="bc-03fd7060", model=None)
+    assert callable(agent.close)
+    assert not callable(getattr(agent, "cancel", None))
+    assert not callable(getattr(agent, "stop", None))
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return agent
+
+    client.agents = _Agents()
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return client
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+
+    with caplog.at_level(logging.INFO, logger="cloud_factory.runtime"):
+        runtime.cancel("bc-03fd7060")
+
+    assert cancelled == [("run-new", "bc-03fd7060")]
+    assert listed == [("bc-03fd7060", "cloud")]
+    assert closed == [], "close() must not stand in for stopping the run"
+    assert "via cancel_run()" in caplog.text
+    assert "via close()" not in caplog.text
+
+
+def test_cancel_uses_run_cancel_when_the_client_cannot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``AsyncRun.cancel`` is the stop when the client has no ``cancel_run``."""
+    import asyncio
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Run:
+        id = "run-9"
+        created_at = "02"
+
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        async def cancel(self) -> None:
+            self.cancelled = True
+
+    run = _Run()
+
+    class _Agent:
+        async def close(self) -> None:
+            raise AssertionError("close() does not stop the run")
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return _Agent()
+
+    class _Client:
+        agents = _Agents()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return [run]
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    runtime.cancel("bc-abc")
+    assert run.cancelled is True
+
+
+def test_cancel_with_no_run_does_not_pretend_close_stopped_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No run means CancelRun has nothing to target. ``close()`` is not success."""
+    import asyncio
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Agent:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def resume(self, agent_id, options=None):
+            return agent
+
+    class _Client:
+        agents = _Agents()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return []
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    with pytest.raises(AgentRunError, match="cannot be cancelled"):
+        runtime.cancel("bc-norun")
+    assert agent.closed is False
+
+
+def test_a_send_failure_cancels_the_run_instead_of_closing_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A half-started agent is the same trap: ``close()`` leaves the VM up."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+
+    class _Agent:
+        agent_id = "bc-half"
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def send(self, _prompt):
+            raise RuntimeError("send failed after the agent existed")
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def create(self, **_kwargs):
+            return agent
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            assert agent_id == "bc-half"
+            assert runtime == "cloud"
+            return [SimpleNamespace(id="run-half", created_at="01", status="running")]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        lambda repo_url: {"dev"},
+    )
+
+    with pytest.raises(AgentStartupError, match="would not accept work"):
+        runtime.launch(
+            {
+                "repo_url": REPO_URL,
+                "instructions": INSTRUCTIONS,
+                "title": TITLE,
+            }
+        )
+    assert cancelled == [("run-half", "bc-half")]
+    assert agent.closed is False
+
+
+def test_a_send_failure_with_no_run_does_not_close_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing to CancelRun yet. Closing the handle must not count as cleanup."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    class _Agent:
+        agent_id = "bc-idle"
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def send(self, _prompt):
+            raise RuntimeError("send failed before a run existed")
+
+        async def close(self) -> None:
+            self.closed = True
+
+    agent = _Agent()
+
+    class _Agents:
+        async def create(self, **_kwargs):
+            return agent
+
+    class _Repos:
+        async def list(self, api_key=None):
+            return [SimpleNamespace(url=REPO_URL)]
+
+    class _Client:
+        agents = _Agents()
+        repositories = _Repos()
+
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            return []
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+
+    with pytest.raises(AgentStartupError, match="would not accept work"):
+        runtime.launch(
+            {
+                "repo_url": REPO_URL,
+                "instructions": INSTRUCTIONS,
+                "title": TITLE,
+                "ref": "dev",
+            }
+        )
+    assert agent.closed is False
 
 
 def test_an_unknown_status_is_treated_as_still_running() -> None:
     """Guessing 'finished' would close a run that is still writing to a branch."""
-    from megadesk_contracts.wire.factory import normalize_status
+    from samdesk_contracts.wire.factory import normalize_status
 
     assert normalize_status("CREATING") == wire.STATUS_RUNNING
     assert normalize_status("something new") == wire.STATUS_RUNNING
@@ -688,6 +1301,7 @@ def test_launch_refuses_when_cursor_cannot_see_the_repo(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _refuse_branch_lookup(monkeypatch)
 
     with pytest.raises(AgentStartupError, match="empty repository list") as caught:
         runtime.launch(
@@ -733,6 +1347,7 @@ def test_launch_refuses_when_the_repo_is_missing_from_cursors_list(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _refuse_branch_lookup(monkeypatch)
 
     with pytest.raises(AgentStartupError, match="not connected to Cursor") as caught:
         runtime.launch(
@@ -753,7 +1368,7 @@ def test_launch_proceeds_when_the_repo_is_on_cursors_list(
     from types import SimpleNamespace
 
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     created: list[object] = []
 
@@ -784,6 +1399,7 @@ def test_launch_proceeds_when_the_repo_is_on_cursors_list(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     handle = runtime.launch(
         {
@@ -803,7 +1419,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     from types import SimpleNamespace
 
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
+    from samdesk_contracts import RunHandle
 
     sent: list[object] = []
     shot = "https://example.com/cloud-shot.png"
@@ -835,6 +1451,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     handle = runtime.launch(
         {
@@ -865,8 +1482,8 @@ def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
 
     import CloudFactoryManager.runtime as runtime_module
     from CloudFactoryManager.runtime import CursorCloudFactory
-    from megadesk_contracts import RunHandle
-    from megadesk_contracts.human_gate import IssuePicture
+    from samdesk_contracts import RunHandle
+    from samdesk_contracts.human_gate import IssuePicture
 
     sent: list[object] = []
     private = "https://github.com/user-attachments/assets/deadbeef"
@@ -898,6 +1515,7 @@ def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     def inline(urls, **kwargs):
         return [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")], []
@@ -1056,7 +1674,7 @@ def test_a_run_leaves_the_board_after_handoff(
 @pytest.mark.canvas
 def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> None:
     import dearpygui.dearpygui as dpg
-    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
+    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
 
     waiting_id = store_order(redis_client, title="waiting ticket")
     dead_id = store_order(redis_client, title="dead ticket")
@@ -1131,7 +1749,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     """The side lamp is gone, so a dead link has to show on the column labels."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import MUTED, STATUS_FAIL
+    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
 
     fe = harness.drop("cloud_factory")
     board = _LIVE[fe.tag_prefix]
@@ -1174,7 +1792,7 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     """Ping can succeed while a later read drops. That must not look like an empty board."""
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_FAIL
+    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:
@@ -1301,6 +1919,12 @@ def _assistant(text: str):
     )
 
 
+def _status(status: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(type="status", status=status, message="")
+
+
 def _wait_until(predicate, timeout: float = 3.0, detail: str = "") -> None:
     import time
 
@@ -1328,6 +1952,52 @@ class _LogLines:
     def close(self) -> None:
         self._logger.removeHandler(self._handler)
         self._logger.setLevel(self._level)
+
+    def kinds(self) -> set[str]:
+        """The kind word of each ``<suffix> <kind> <text>`` session line."""
+        return {line.split()[1] for line in self.lines if len(line.split()) > 1}
+
+
+class _TraceRecorder:
+    """Stands in for ``TraceFile``: keeps each run's records and AGENTLOG lines."""
+
+    def __init__(self) -> None:
+        self.records: list[dict] = []
+        self.lines: list[str] = []
+
+    def open(self, agent_id: str, *, graph: str = "", issue: str = "", client=None):
+        return _RecordedTrace(self, agent_id)
+
+    def texts(self, kind: str, agent_id: str | None = None) -> list[str]:
+        return [
+            str(record.get("text") or "")
+            for record in list(self.records)
+            if record["kind"] == kind
+            and (agent_id is None or record["agent_id"] == agent_id)
+        ]
+
+
+class _RecordedTrace:
+    def __init__(self, recorder: _TraceRecorder, agent_id: str) -> None:
+        from pathlib import Path
+
+        self._recorder = recorder
+        self.agent_id = agent_id
+        self.path = Path(f"{agent_id}.jsonl")
+
+    def write(self, kind: str, /, **fields) -> None:
+        self._recorder.records.append({**fields, "kind": kind, "agent_id": self.agent_id})
+
+    def log(self, line: str, *, level: str = "INFO") -> None:
+        self._recorder.lines.append(line)
+
+
+def _record_traces(monkeypatch: pytest.MonkeyPatch) -> _TraceRecorder:
+    from CloudFactoryManager import runtime as runtime_module
+
+    recorder = _TraceRecorder()
+    monkeypatch.setattr(runtime_module, "TraceFile", recorder)
+    return recorder
 
 
 class _Opts:
@@ -1384,6 +2054,7 @@ class _ScriptedClient:
             if not self._replayed:
                 self._replayed = True
                 yield SimpleNamespace(offset="1", sdk_message=_assistant("replayed turn"))
+                yield SimpleNamespace(offset="2", sdk_message=_status("RUNNING"))
             import asyncio
 
             while True:
@@ -1414,6 +2085,7 @@ def _install_runtime(monkeypatch: pytest.MonkeyPatch, runtime, run_for) -> _Scri
     async def _client():
         return client
 
+    _remote_has(monkeypatch, "dev")
     monkeypatch.setattr(runtime, "_options_cls", lambda: _Opts)
     monkeypatch.setattr(runtime, "_ensure_client", _client)
     return client
@@ -1452,7 +2124,11 @@ def _order() -> dict:
 def test_launch_returns_while_the_send_stream_is_still_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Assistant, tool, and usage lines are logged without waiting out the run."""
+    """Status and usage lines are logged without waiting out the run.
+
+    Assistant text, thinking, and tool calls are dialogue: they reach the
+    trace, not the session log or ``AGENTLOG``.
+    """
     import threading
     from types import SimpleNamespace
 
@@ -1515,6 +2191,7 @@ def test_launch_returns_while_the_send_stream_is_still_open(
         return _Run()
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     _install_runtime(monkeypatch, runtime, run_for)
     try:
@@ -1524,21 +2201,28 @@ def test_launch_returns_while_the_send_stream_is_still_open(
         assert second.run_key == "bc-stream02"
         assert first.run_id == "run-open"
 
+        usage = "usage input=5 output=3 cache_read=1 cache_write=1 total=10"
+
         def _logged() -> bool:
             text = "\n".join(logs.lines)
-            return (
-                "bc-stream01 assistant line one line two" in text
-                and "bc-stream02 assistant line one line two" in text
-                and "usage input=5 output=3 cache_read=1 cache_write=1 total=10" in text
-            )
+            return f"bc-stream01 {usage}" in text and f"bc-stream02 {usage}" in text
 
         _wait_until(_logged, detail="\n".join(logs.lines))
         joined = "\n".join(logs.lines)
-        assert "bc-stream01 tool Shell completed" in joined
         assert "bc-stream01 status running working" in joined
-        assert "SECRET_ARGS" not in joined
-        assert "SECRET_RESULT" not in joined
-        assert "SECRET_THOUGHT" not in joined
+        assert {"assistant", "tool", "thinking"}.isdisjoint(logs.kinds())
+        assert {line.split()[0] for line in traces.lines} == {"status", "usage"}
+        for secret in ("line one", "SECRET_ARGS", "SECRET_RESULT", "SECRET_THOUGHT"):
+            assert secret not in joined
+            assert not any(secret in line for line in traces.lines)
+        for agent_id in ("bc-stream01", "bc-stream02"):
+            assert traces.texts("assistant", agent_id) == ["line one\nline two"]
+            assert traces.texts("thinking", agent_id) == ["SECRET_THOUGHT"]
+            assert [
+                record["kind"]
+                for record in traces.records
+                if record["agent_id"] == agent_id
+            ].count("tool_call") == 1
         assert not runtime._follows[first.run_key].done()
         assert not runtime._follows[second.run_key].done()
         assert set(runtime._follows) == {"bc-stream01", "bc-stream02"}
@@ -1556,11 +2240,10 @@ def _manager_for(redis_client, runtime):
         redis=redis_client,
         runtime=runtime,
         sink_id=TEST_SINK_ID,
-        consumer="test-transcript",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 
@@ -1578,6 +2261,7 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
     def run_for(_agent_id: str):
         async def _gen():
             yield SimpleNamespace(offset="3", sdk_message=_assistant("pushed the branch"))
+            yield SimpleNamespace(offset="4", sdk_message=_status("RUNNING"))
             while not hold.is_set():
                 import asyncio
 
@@ -1594,6 +2278,7 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
         return run_box["run"]
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_poll_sec = 0.02
     runtime.transcript_retry_sec = 0.02
@@ -1607,9 +2292,11 @@ def test_stream_end_after_a_pr_does_not_emit_cloudfinished(
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("assistant pushed the branch" in line for line in logs.lines),
+            lambda: f"{agent_id} status RUNNING" in logs.lines,
             detail="\n".join(logs.lines),
         )
+        assert traces.texts("assistant", agent_id) == ["pushed the branch"]
+        assert not any("pushed the branch" in line for line in logs.lines)
         redis_client.hset(wire.cloudrun_key(agent_id), "pr_url", "https://github.com/acme/widgets/pull/9")
         hold.set()
         task = runtime._follows[agent_id]
@@ -1689,28 +2376,38 @@ def test_a_stream_exception_leaves_the_run_for_list_runs(
         return run_box["run"]
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_poll_sec = 0.02
     runtime.transcript_retry_sec = 0.02
     client = _install_runtime(monkeypatch, runtime, run_for)
     client.usage_error = True
     manager = _manager_for(redis_client, runtime)
+
+    def _polled() -> list[str]:
+        return [
+            str(record.get("text"))
+            for record in list(traces.records)
+            if record["agent_id"] == agent_id
+            and record["kind"] == "assistant"
+            and record.get("source") == "conversation"
+        ]
+
     try:
         place_order(redis_client)
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("a few seconds behind" in line for line in logs.lines),
+            lambda: "from the poll" in _polled(),
             detail="\n".join(logs.lines),
         )
         joined = "\n".join(logs.lines)
+        assert f"{agent_id} conversation a few seconds behind" in logs.lines
         assert "stream dropped" in joined
         assert "replay" not in joined
         assert run_box["run"].observed == ["9"]
-        assert any(
-            line.startswith(f"{agent_id} conversation assistant from the poll")
-            for line in logs.lines
-        )
+        assert traces.texts("assistant", agent_id)[0] == "partial"
+        assert "assistant" not in logs.kinds()
         assert client.usage_calls == []
         stored = runs_on(redis_client)[agent_id]
         assert stored["status"] == wire.STATUS_RUNNING
@@ -1722,11 +2419,12 @@ def test_a_stream_exception_leaves_the_run_for_list_runs(
         # The follow lists cloud runs before ObserveRun; poll lists them again.
         assert client.listed == [(agent_id, "cloud"), (agent_id, "cloud")]
         _wait_until(
-            lambda: any("grew the turn" in line for line in logs.lines),
+            lambda: "grew the turn" in _polled(),
             detail="\n".join(logs.lines),
         )
-        assert sum("from the poll" in line for line in logs.lines) == 1
-        assert sum("grew the turn" in line for line in logs.lines) == 1
+        assert _polled().count("from the poll") == 1
+        assert _polled().count("grew the turn") == 1
+        assert not any("from the poll" in line for line in logs.lines + traces.lines)
     finally:
         runtime.close()
         logs.close()
@@ -1745,6 +2443,7 @@ def test_a_missing_cost_on_handoff_is_a_blank_line(
     def run_for(_agent_id: str):
         async def _gen():
             yield SimpleNamespace(offset="1", sdk_message=_assistant("done enough"))
+            yield SimpleNamespace(offset="2", sdk_message=_status("RUNNING"))
             while not hold.is_set():
                 import asyncio
 
@@ -1769,7 +2468,7 @@ def test_a_missing_cost_on_handoff_is_a_blank_line(
         assert manager.poll_orders() == 1
         agent_id = client.made[0].agent_id
         _wait_until(
-            lambda: any("done enough" in line for line in logs.lines),
+            lambda: f"{agent_id} status RUNNING" in logs.lines,
             detail="\n".join(logs.lines),
         )
         redis_client.hset(
@@ -1796,6 +2495,7 @@ def test_a_restart_replays_an_open_run(
     from CloudFactoryManager.runtime import CursorCloudFactory
 
     logs = _LogLines()
+    traces = _record_traces(monkeypatch)
     runtime = CursorCloudFactory(api_key="key")
     runtime.transcript_retry_sec = 0.02
     client = _install_runtime(monkeypatch, runtime, lambda _agent_id: None)
@@ -1804,10 +2504,11 @@ def test_a_restart_replays_an_open_run(
     try:
         assert manager.poll_runs(force=True) == 0
         _wait_until(
-            lambda: any(line == f"{agent_id} replay" for line in logs.lines)
-            and any("assistant replayed turn" in line for line in logs.lines),
+            lambda: f"{agent_id} replay" in logs.lines
+            and traces.texts("assistant", agent_id) == ["replayed turn"],
             detail="\n".join(logs.lines),
         )
+        assert not any("replayed turn" in line for line in logs.lines)
         assert client.observed == [("run-restart", None)]
         assert finished(read_stream) == []
         assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
@@ -1840,7 +2541,7 @@ def test_run_not_found_matches_a_bridge_registry_miss() -> None:
     )
 
 
-def test_installed_sdk_messages_log_without_tool_payloads() -> None:
+def test_installed_sdk_messages_keep_dialogue_out_of_the_session_log() -> None:
     """The shapes ``cursor_sdk`` 1.0.32 actually yields, not a lookalike."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
@@ -1855,8 +2556,9 @@ def test_installed_sdk_messages_log_without_tool_payloads() -> None:
     from CloudFactoryManager.transcript import Transcript
 
     logs = _LogLines()
+    traces = _TraceRecorder()
     try:
-        follower = Transcript(object(), "bc-stream01", "run-1")
+        follower = Transcript(object(), "bc-stream01", "run-1", traces.open("bc-stream01"))
         follower._log_message(
             SDKAssistantMessage(
                 type="assistant",
@@ -1893,12 +2595,20 @@ def test_installed_sdk_messages_log_without_tool_payloads() -> None:
                 ),
             )
         )
-        joined = "\n".join(logs.lines)
-        assert "bc-stream01 assistant sdk hello" in joined
-        assert "bc-stream01 tool Shell completed" in joined
+        follower._flush_block()
+        joined = "\n".join(logs.lines + traces.lines)
+        assert logs.lines == [
+            "bc-stream01 usage input=1 output=2 cache_read=3 cache_write=4 total=10"
+        ]
+        assert traces.lines == ["usage input=1 output=2 cache_read=3 cache_write=4 total=10"]
+        assert "sdk hello" not in joined
         assert "SECRET_ARGS" not in joined
         assert "SECRET_RESULT" not in joined
-        assert "usage input=1 output=2 cache_read=3 cache_write=4 total=10" in joined
+        assert traces.texts("assistant") == ["sdk hello"]
+        (tool,) = [record for record in traces.records if record["kind"] == "tool_call"]
+        assert tool["name"] == "Shell"
+        assert tool["args"] == {"command": "SECRET_ARGS"}
+        assert tool["result"] == {"stdout": "SECRET_RESULT"}
     finally:
         logs.close()
 

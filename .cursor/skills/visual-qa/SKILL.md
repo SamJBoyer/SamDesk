@@ -1,6 +1,6 @@
 ---
 name: visual-qa
-description: Capture the Selkies/MegaDesk stream, score layout aesthetics, and iterate until the canvas fills the display; in node mode, render one node per state and zoom and check it against the STYLE.md checklist. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, the streamed canvas looks misaligned, or after changing any node front-end.
+description: Capture the Selkies/SamDesk stream, score layout aesthetics, and iterate until the canvas fills the display; in node mode, render one node per state and zoom and check it against the STYLE.md checklist. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, the streamed canvas looks misaligned, or after changing any node front-end.
 ---
 
 # Visual QA
@@ -19,9 +19,9 @@ docker compose exec canvas python scripts/node_preview.py <catalog-name>
 2. Read every PNG with the image tool.
 3. Walk the pre-ship checklist in `Docs/STYLE.md` ("Building a node UI") against each image: nothing stretches past its content, no gap bigger than one row height, no truncated text, widths from the token set, padded header, clean 2x.
 4. Run `pytest -m canvas tests/test_node_layout.py -k <catalog-name>`.
-5. Fix with `megadesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
+5. Fix with `samdesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
 
-A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `Nodes/Git/git_app.py`) so `one` / `many` / `long` get looked at too.
+A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `nodes/Git/git_app.py`) so `one` / `many` / `long` get looked at too.
 
 ## Canvas mode
 
@@ -63,13 +63,13 @@ python -m playwright install chromium
 
 The Xvfb root is true black. The canvas background is dark navy, not black. Black bars around the UI are letterboxing: the GLFW window is smaller than the display (there is no window manager, so `maximize_viewport()` does nothing).
 
-Fix that in `MegaDesk-Engine/megadesk_engine/display.py` / `MegaDesk-Engine/megadesk_engine/engine.py` (the engine owns the viewport):
-- Size the viewport to `xdpyinfo` / `MEGADESK_SCREEN`
+Fix that in `SamDesk-Engine/samdesk_engine/display.py` / `SamDesk-Engine/samdesk_engine/engine.py` (the engine owns the viewport):
+- Size the viewport to `xdpyinfo` / `SAMDESK_SCREEN`
 - Undecorated, position `(0, 0)`
 - Follow RandR when Selkies resizes the display
 
 Other tells in the PNG:
-- HUD (`MEGADESK`) clipped or missing → `TOP_CHROME`
+- HUD (`SAMDESK`) clipped or missing → `TOP_CHROME`
 - Status strip missing → `BOTTOM_CHROME`
 - Completely black → stream never painted; do not treat as a layout win
 

@@ -2,7 +2,7 @@
   "members": {
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "work_dispatcher",
       "node_name": "work_dispatcher",
       "position": [
@@ -19,25 +19,9 @@
         "node_name": "work_dispatcher"
       }
     },
-    "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
-      "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-      "type": "megadesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
-      "position": [
-        1386.5468999999998,
-        -204.72090000000017
-      ],
-      "parameters": {},
-      "data": {
-        "width": 420.0,
-        "height": 160.0,
-        "node_name": "cloud_factory"
-      }
-    },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "git",
       "node_name": "git",
       "position": [
@@ -55,7 +39,7 @@
     },
     "9e0b6bdc-457e-4932-9143-815b09d75108": {
       "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
@@ -70,6 +54,22 @@
         "width": 268.0,
         "height": 120.0,
         "node_name": "pulse"
+      }
+    },
+    "84ea5d87-ae14-4a27-9e97-49536a096c58": {
+      "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
+      "type": "samdesk",
+      "nickname": "cloud_remote",
+      "node_name": "cloud_remote",
+      "position": [
+        1074.0,
+        -166.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_remote"
       }
     }
   },
@@ -86,19 +86,6 @@
         "role": "in"
       },
       "kind": "git"
-    },
-    {
-      "src": {
-        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "work",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "work",
-        "role": "in"
-      },
-      "kind": "work"
     },
     {
       "src": {

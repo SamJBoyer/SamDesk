@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from megadesk_contracts import layout
+from samdesk_contracts import layout
 
-STYLE = (Path(__file__).resolve().parent.parent / "Docs" / "STYLE.md").read_text(encoding="utf-8")
+STYLE = (
+    Path(__file__).resolve().parent.parent / "docs" / "humans" / "specs" / "STYLE.md"
+).read_text(encoding="utf-8")
 
 
 def test_width_tokens_match_style_guide() -> None:
@@ -145,7 +147,7 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
 
 def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
     """Independent rounding used to make the row wider and taller than the well."""
-    from megadesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
 
     fixed = (layout.W_XS, layout.LAMP)
     base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
@@ -212,7 +214,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
         )
     zoom = 1.21
     scope.apply_zoom(zoom)
-    from megadesk_contracts.zoom import scaled_size
+    from samdesk_contracts.zoom import scaled_size
 
     assert dpg.get_item_configuration("z_flex")["width"] == layout.fitted_flex_width(
         (layout.W_XS, layout.LAMP), layout.W_XL, zoom
@@ -231,7 +233,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
 def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     """Merge Manager builds each conflict row on a scope the well is not on."""
     dpg = dpg_context
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
     layout.list_well("kit_window", "sep_well", rows=3, scope=layout.LayoutScope())
     scope = layout.LayoutScope()
@@ -256,7 +258,7 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
 def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
     from work_dispatcher_app import IssueTicket, WorkDispatcher
 
     node = WorkDispatcher.__new__(WorkDispatcher)
@@ -282,10 +284,10 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from auto_integrate_app import AutoIntegrate
-    from megadesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from merge_manager_app import MergeManager
+    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
-    node = AutoIntegrate.__new__(AutoIntegrate)
+    node = MergeManager.__new__(MergeManager)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5
@@ -323,3 +325,43 @@ def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     btn = dpg.get_item_configuration("fit_btn")["width"]
     assert flex + btn + layout.ITEM_SPACING[0] == layout.well_inner_width()
     assert dpg.get_item_configuration("full_flex")["width"] == layout.W_XL
+
+
+def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
+    dpg = dpg_context
+    _ = dpg
+    scope = layout.LayoutScope()
+    with scope:
+        layout.list_well("kit_window", "node::well", rows=1)
+        layout.list_row(
+            "node::well",
+            "node::row",
+            [("input", layout.FLEX, "node::flex")],
+        )
+    assert layout.is_flex("node::flex")
+    assert "node::well" in layout._WELL_INNER
+    assert "node::well" in layout._WELL_OUTER
+    scope.release()
+    assert not layout.is_flex("node::flex")
+    assert "node::well" not in layout._WELL_INNER
+    assert "node::well" not in layout._WELL_OUTER
+
+    with layout.LayoutScope():
+        layout.list_well("kit_window", "kept::well", rows=1)
+        layout.list_row(
+            "kept::well",
+            "kept::row",
+            [("input", layout.FLEX, "kept::flex")],
+        )
+        layout.list_well("kit_window", "gone::well", rows=1)
+        layout.list_row(
+            "gone::well",
+            "gone::row",
+            [("input", layout.FLEX, "gone::flex")],
+        )
+    layout.forget_prefix("gone")
+    assert layout.is_flex("kept::flex")
+    assert "kept::well" in layout._WELL_OUTER
+    assert not layout.is_flex("gone::flex")
+    assert "gone::well" not in layout._WELL_INNER
+    layout.forget_prefix("kept")

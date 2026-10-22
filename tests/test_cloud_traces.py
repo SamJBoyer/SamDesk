@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
-from megadesk_contracts.trace import (
+from samdesk_contracts.trace import (
     TraceFile,
     find_trace,
     trace_path,
@@ -26,7 +26,9 @@ def _records(path: Path) -> list[dict]:
 def test_trace_path_is_filed_by_graph_then_issue(tmp_path: Path) -> None:
     path = trace_path(agent_id="bc-abc123", graph="mega_cloud.json", issue="#228")
     assert path == traces_root() / "mega_cloud" / "issue-228" / "bc-abc123.jsonl"
-    assert str(path).startswith(str(tmp_path / "Logs"))
+    root = (tmp_path / "metrics").resolve()
+    assert path.is_relative_to(root)
+    assert path.relative_to(root).parts[0] == "Traces"
     bare = trace_path(agent_id="bc-abc123")
     assert bare.parent.parent.name == "no-graph"
     assert bare.parent.name == "no-issue"
@@ -207,8 +209,8 @@ def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch) -> None
 
 
 def test_work_dispatch_stamps_the_open_graph() -> None:
-    from megadesk_contracts import cables
-    from megadesk_contracts.wire import work
+    from samdesk_contracts import cables
+    from samdesk_contracts.wire import work
 
     class _Bus:
         def work_sinks(self, pin):

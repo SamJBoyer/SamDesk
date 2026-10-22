@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from megadesk_contracts.node_runtime import (
+from samdesk_contracts.node_runtime import (
     HEARTBEAT_GRACE_SEC,
     HEARTBEAT_TTL_SEC,
     NodeRuntime,
@@ -18,7 +18,7 @@ from megadesk_contracts.node_runtime import (
     request_shutdown,
     shutdown_key,
 )
-from megadesk_contracts.supervisor_client import SupervisorClient
+from samdesk_contracts.supervisor_client import SupervisorClient
 
 pytestmark = [pytest.mark.redis]
 

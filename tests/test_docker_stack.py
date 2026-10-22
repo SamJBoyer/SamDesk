@@ -2,30 +2,40 @@
 
 from __future__ import annotations
 
+import json
+import re
 import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-DOCKERFILE = (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
-ENTRYPOINT = (ROOT / "docker" / "entrypoint.py").read_text(encoding="utf-8")
-CANVAS_MAIN = (ROOT / "MegaDesk-Canvas" / "main.py").read_text(encoding="utf-8")
-ENGINE = (ROOT / "MegaDesk-Engine" / "megadesk_engine" / "engine.py").read_text(
-    encoding="utf-8"
-)
-START_REDIS = (ROOT / "scripts" / "start_redis.py").read_text(encoding="utf-8")
-STOP_REDIS = (ROOT / "scripts" / "stop_redis.py").read_text(encoding="utf-8")
-UP = (ROOT / "scripts" / "up.py").read_text(encoding="utf-8")
-DOWN = (ROOT / "scripts" / "down.py").read_text(encoding="utf-8")
-LAUNCH = (ROOT / "scripts" / "launch.py").read_text(encoding="utf-8")
-INSTALL_ICON = (ROOT / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
+SOURCE = ROOT / "source"
+TOOLS = ROOT / "tools"
+COMPOSE = (SOURCE / "docker-compose.yml").read_text(encoding="utf-8")
+DOCKERFILE = (SOURCE / "docker" / "Dockerfile").read_text(encoding="utf-8")
+ENTRYPOINT = (SOURCE / "docker" / "entrypoint.py").read_text(encoding="utf-8")
+CANVAS_MAIN = (SOURCE / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
+ENGINE = (SOURCE / "SamDesk-Engine" / "samdesk_engine" / "engine.py").read_text(encoding="utf-8")
+UP = (TOOLS / "scripts" / "up.py").read_text(encoding="utf-8")
+DOWN = (TOOLS / "scripts" / "down.py").read_text(encoding="utf-8")
+LAUNCH = (TOOLS / "scripts" / "launch.py").read_text(encoding="utf-8")
+STACK_ENV = (TOOLS / "scripts" / "stack_env.py").read_text(encoding="utf-8")
+INSTALL_ICON = (TOOLS / "scripts" / "install_desktop_icon.py").read_text(encoding="utf-8")
+DOCKERIGNORE = (SOURCE / ".dockerignore").read_text(encoding="utf-8")
 
 
-def test_compose_runs_canvas_and_redis() -> None:
-    assert "container_name: megadesk-redis" in COMPOSE
-    assert "container_name: megadesk-canvas" in COMPOSE
-    assert "REDIS_URL: redis://redis:6379/0" in COMPOSE
+def _scripts_on_path() -> None:
+    scripts = str(TOOLS / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+
+
+def test_compose_runs_canvas_with_its_own_redis() -> None:
+    assert "container_name: samdesk-canvas" in COMPOSE
+    assert "container_name: samdesk-redis" not in COMPOSE
+    assert "redis-insight" not in COMPOSE
+    assert "image: redis" not in COMPOSE
+    assert "REDIS_URL: redis://127.0.0.1:6379/0" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
     assert "127.0.0.1:15900:15900/udp" in COMPOSE
@@ -47,13 +57,13 @@ def test_requirements_change_does_not_rebuild_selkies() -> None:
     requirements = DOCKERFILE.index("\nCOPY requirements.txt")
     assert selkies_venv < requirements
     assert "build-essential" not in DOCKERFILE
-    assert "--mount=type=cache,id=megadesk-pip" in DOCKERFILE
+    assert "--mount=type=cache,id=samdesk-pip" in DOCKERFILE
     assert "rm -rf /src/.git" in DOCKERFILE
 
 
-def test_canvas_image_uses_megadesk_and_selkies() -> None:
+def test_canvas_image_uses_samdesk_and_selkies() -> None:
     assert "python3.13" in DOCKERFILE
-    assert "/opt/megadesk" in DOCKERFILE
+    assert "/opt/samdesk" in DOCKERFILE
     assert "requirements.txt" in DOCKERFILE
     assert "pip install -e" not in DOCKERFILE
     assert "/opt/conda" not in DOCKERFILE
@@ -62,6 +72,7 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
     assert "pixelflux" in DOCKERFILE
     assert "/opt/selkies-venv" in DOCKERFILE
     assert "xvfb" in DOCKERFILE
+    assert "redis-server" in DOCKERFILE
     assert "tini" in DOCKERFILE
     assert "novnc" not in DOCKERFILE.lower()
     assert "x11vnc" not in DOCKERFILE
@@ -78,12 +89,12 @@ def test_canvas_image_uses_megadesk_and_selkies() -> None:
 
 
 def test_compose_bind_mounts_the_worktree() -> None:
-    assert ".:/workspace" in COMPOSE
+    assert "..:/workspace" in COMPOSE
 
 
 def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:
-    shim = (ROOT / "docker" / "selkies_pixelflux_compat.py").read_text(encoding="utf-8")
-    hook = (ROOT / "docker" / "selkies_pixelflux_compat.pth").read_text(encoding="utf-8")
+    shim = (SOURCE / "docker" / "selkies_pixelflux_compat.py").read_text(encoding="utf-8")
+    hook = (SOURCE / "docker" / "selkies_pixelflux_compat.pth").read_text(encoding="utf-8")
     assert "SOFTWARE_ENCODERS" in shim
     assert "SOFTWARE_H264_ENCODER" in shim
     assert "import selkies_pixelflux_compat" in hook
@@ -93,9 +104,12 @@ def test_entrypoint_starts_display_then_canvas_then_selkies() -> None:
     assert "Xvfb" in ENTRYPOINT
     assert "selkies" in ENTRYPOINT
     assert "main.py" in ENTRYPOINT
-    assert "MEGADESK_FILL_DISPLAY" in ENTRYPOINT
-    assert "MEGADESK_VIEWPORT_DECORATED" in ENTRYPOINT
-    assert "wait_for_redis" in ENTRYPOINT
+    assert "SAMDESK_FILL_DISPLAY" in ENTRYPOINT
+    assert "SAMDESK_VIEWPORT_DECORATED" in ENTRYPOINT
+    assert "start_redis" in ENTRYPOINT
+    assert "redis-server" in ENTRYPOINT
+    assert "redis://127.0.0.1:6379/0" in ENTRYPOINT
+    assert "wait_for_redis" not in ENTRYPOINT
     assert "x11vnc" not in ENTRYPOINT
     assert "websockify" not in ENTRYPOINT
     assert "openbox" not in ENTRYPOINT
@@ -110,32 +124,101 @@ def test_selkies_webrtc_is_loopback_advertised() -> None:
 
 
 def test_undecorated_viewport_fills_xvfb() -> None:
-    """The MegaDesk Engine owns the viewport; main.py only composes panels."""
+    """The SamDesk Engine owns the viewport; main.py only composes panels."""
     assert '{"x_pos": 0, "y_pos": 0}' in ENGINE
     assert "fill_display" in ENGINE
     assert "maximize_viewport" not in ENGINE
     assert "maximize_viewport" not in CANVAS_MAIN
 
 
-def test_redis_scripts_target_compose_redis_only() -> None:
-    assert "docker-compose.yml" in START_REDIS
-    assert '"up", "-d", "redis"' in START_REDIS
-    assert "docker-compose.redis.yml" not in START_REDIS
-    assert "docker-compose.yml" in STOP_REDIS
-    assert '"rm", "-sf", "redis"' in STOP_REDIS
-    assert '["docker", "compose", "-f", str(COMPOSE_FILE), "down"]' not in STOP_REDIS
+def test_supervisor_only_connects_to_redis() -> None:
+    bus = (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_bus.py").read_text(
+        encoding="utf-8"
+    )
+    main = (SOURCE / "SamDesk-Canvas" / "supervisor" / "__main__.py").read_text(
+        encoding="utf-8"
+    )
+    assert not (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_provision.py").exists()
+    assert not (TOOLS / "scripts" / "start_redis.py").exists()
+    assert not (TOOLS / "scripts" / "stop_redis.py").exists()
+    assert "docker" not in bus.lower()
+    assert "provision_redis" not in bus
+    assert "connect_handles" in main
+    assert "provision_redis" not in main
 
 
 def test_stack_helpers_target_compose() -> None:
-    assert "docker-compose.yml" in UP
+    assert "docker-compose.yml" in STACK_ENV
+    assert "compose_files()" in UP
+    assert "compose_env()" in UP
     assert '"up", "--build", "-d"' in UP
     assert "docker-compose.yml" in DOWN
     assert '"down"' in DOWN
     assert "taskkill" not in DOWN
 
 
+def test_canvas_gets_secrets_as_files_not_variables() -> None:
+    assert "SAMDESK_SECRETS_DIR: /run/secrets" in COMPOSE
+    assert "./docker/env.masked:/workspace/.env:ro" in COMPOSE
+    for name in ("CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        assert f"{name}: ${{" not in COMPOSE
+
+
+def test_compose_delivers_every_secret_a_node_declares() -> None:
+    _scripts_on_path()
+    from stack_env import COMPOSE_SECRETS
+
+    from samdesk_contracts.secrets import SECRET_ALIASES, declared_secret_names
+
+    top = COMPOSE[COMPOSE.index("\nsecrets:\n") :]
+    declared = re.findall(r"^  ([A-Z][A-Z0-9_]*):\n    environment: \1$", top, re.M)
+    service = COMPOSE[COMPOSE.index("\n    secrets:\n") :].split("\n    volumes:")[0]
+    listed = re.findall(r"^      - ([A-Z][A-Z0-9_]*)$", service, re.M)
+    assert tuple(declared) == tuple(listed) == COMPOSE_SECRETS
+
+    aliases = {alias for names in SECRET_ALIASES.values() for alias in names}
+    assert declared_secret_names() - aliases <= set(COMPOSE_SECRETS)
+
+
+def test_images_never_copy_secrets() -> None:
+    lines = DOCKERIGNORE.splitlines()
+    assert ".env" in lines
+
+
+def test_folder_grants_become_an_override_outside_the_repo(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("SAMDESK_CONFIG_DIR", str(tmp_path / "config"))
+    _scripts_on_path()
+    import stack_env
+
+    from samdesk_contracts.secret_store import grant_folder
+
+    assert stack_env.compose_files() == ["-f", str(stack_env.COMPOSE_FILE)]
+    assert not stack_env.override_path().exists()
+
+    notes = tmp_path / "Notes"
+    notes.mkdir()
+    grant_folder("notes", notes)
+    files = stack_env.compose_files()
+    override = stack_env.override_path()
+    assert files == ["-f", str(stack_env.COMPOSE_FILE), "-f", str(override)]
+    assert ROOT not in override.parents
+    canvas = json.loads(override.read_text(encoding="utf-8"))["services"]["canvas"]
+    assert canvas["volumes"] == [
+        {
+            "type": "bind",
+            "source": notes.resolve().as_posix(),
+            "target": "/resources/notes",
+            "read_only": True,
+        }
+    ]
+    assert json.loads(canvas["environment"]["SAMDESK_FOLDERS"]) == {
+        "notes": {"path": "/resources/notes", "writable": False}
+    }
+
+
 def test_launch_opens_selkies_without_forcing_rebuild() -> None:
-    assert "docker-compose.yml" in LAUNCH
+    assert "compose_files()" in LAUNCH
+    assert "compose_env()" in LAUNCH
     assert "http://127.0.0.1:8082" in LAUNCH
     assert "webbrowser.open" in LAUNCH
     assert '["up", "-d"]' in LAUNCH
@@ -144,16 +227,14 @@ def test_launch_opens_selkies_without_forcing_rebuild() -> None:
     assert "install_desktop_icon.py" in INSTALL_ICON
     assert "launch.py" in INSTALL_ICON
     assert "WScript.Shell" in INSTALL_ICON
-    assert "MegaDesk.lnk" in INSTALL_ICON
+    assert "SamDesk.lnk" in INSTALL_ICON
 
 
 def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
-    scripts = str(ROOT / "scripts")
-    if scripts not in sys.path:
-        sys.path.insert(0, scripts)
+    _scripts_on_path()
     import install_desktop_icon  # noqa: E402
 
-    ico = tmp_path / "megadesk.ico"
+    ico = tmp_path / "samdesk.ico"
     install_desktop_icon.write_ico(ico, size=32)
     data = ico.read_bytes()
     reserved, kind, count = struct.unpack_from("<HHH", data)

@@ -1,5 +1,5 @@
 import pytest
-from megadesk_contracts.zoom import (
+from samdesk_contracts.zoom import (
     GRID_BASE,
     ZOOM_MAX,
     ZOOM_MIN,

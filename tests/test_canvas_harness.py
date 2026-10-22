@@ -1,8 +1,8 @@
 """Smoke tests for piloting the real canvas.
 
 These assert the harness itself reaches production code: the chrome the
-MegaDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, the close
-button, and a readable screenshot. If any of these break, every scenario in
+SamDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, Delete
+on the selected node, and a readable screenshot. If any of these break, every scenario in
 `test_nodeflow.py` becomes untrustworthy rather than merely failing.
 """
 
@@ -13,7 +13,7 @@ import json
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import signal_poll
-from megadesk_contracts.testing import HarnessTimeout, WidgetMissing
+from samdesk_contracts.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
 
@@ -32,7 +32,7 @@ def _child_text(tag: str) -> list[str]:
 def test_boot_builds_the_engine_chrome(harness) -> None:
     assert harness.model.members == {}
     from engine.display_engine import NODE_EDITOR
-    from megadesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
+    from samdesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
     from panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
     from panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
     from panels.status import KEYMAP_TAG, STATUS_TAG
@@ -67,7 +67,6 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
         "Capture parameters",
         "Delete graph",
         "",
-        "Rewire demo patch",
         "Clear cables",
         "",
         "Quit",
@@ -81,10 +80,10 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "pr_manager", "cloud_factory", "cloud_remote", "git", "pulse", "oscillator", "chroma", "stage"} <= names
+    assert {"work_dispatcher", "merge_manager", "cloud_factory", "cloud_remote", "git", "pulse"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
@@ -101,7 +100,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
-    assert member["type"] == "megadesk"
+    assert member["type"] == "samdesk"
     assert member["node_name"] == "work_dispatcher"
     assert "parameters" in member
     assert saved["connections"] == []
@@ -128,9 +127,11 @@ def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
         driver.get("no_such_widget")
 
 
-def test_close_button_removes_the_member_from_the_model(harness) -> None:
+def test_delete_key_removes_the_member_from_the_model(harness) -> None:
     driver = harness.drop("work_dispatcher")
     assert harness.model.members
+    assert not dpg.does_item_exist(f"{driver.tag_prefix}::close")
+    assert dpg.does_item_exist(f"{driver.tag_prefix}::caption")
 
     driver.close()
 
@@ -181,7 +182,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
 def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     dispatcher = harness.drop("work_dispatcher")
     signal_poll(dispatcher)
-    manager = harness.drop("pr_manager")
+    manager = harness.drop("merge_manager")
 
     probe = harness.install_pump_probe()
     harness.pump(10)

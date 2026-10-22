@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import inspect
 
-from megadesk_contracts import AgentFactory, RunHandle, RunStatus
-from megadesk_contracts.testing import FakeCloudFactory
-from megadesk_contracts.wire import cloud as cloud_wire
-from megadesk_contracts.wire import factory as factory_wire
+from samdesk_contracts import AgentFactory, RunHandle, RunStatus
+from samdesk_contracts.testing import FakeCloudFactory
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import factory as factory_wire
 
 
 def test_runtime_presents_the_three_verbs() -> None:

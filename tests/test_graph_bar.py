@@ -12,7 +12,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import signal_poll
-from megadesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_contracts.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -31,7 +31,7 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
         "members": {
             member_id: {
                 "member_id": member_id,
-                "type": "megadesk",
+                "type": "samdesk",
                 "nickname": "work_dispatcher",
                 "node_name": "work_dispatcher",
                 "position": [40.0, 40.0],
@@ -44,7 +44,7 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
             },
             "git-1": {
                 "member_id": "git-1",
-                "type": "megadesk",
+                "type": "samdesk",
                 "nickname": "git",
                 "node_name": "git",
                 "position": [40.0, 220.0],
@@ -67,7 +67,7 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
 
 
 def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
-    tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh
+    tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh, redis_client
 ) -> None:
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")
@@ -84,7 +84,7 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
 
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
-    """``MEGADESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo Graphs/."""
+    """``SAMDESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo Graphs/."""
     from engine.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
     from panels.file_explorer import SELECT_TAG
 
@@ -123,7 +123,7 @@ def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> 
 
 
 def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
     from panels.file_explorer import CAPTURE_TAG
 
     dispatcher = harness.drop("work_dispatcher")
@@ -148,7 +148,7 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
 
 
 def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) -> None:
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     other = tmp_path / "wired.json"
     other.write_text(
@@ -157,7 +157,7 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                 "members": {
                     "td-1": {
                         "member_id": "td-1",
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "work_dispatcher",
                         "position": [40.0, 40.0],
                         "parameters": {"ISSUE_LABEL": "needs-a-human"},
@@ -169,7 +169,7 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     },
                     "cf-1": {
                         "member_id": "cf-1",
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "cloud_factory",
                         "position": [360.0, 40.0],
                         "parameters": {},
@@ -212,7 +212,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     """Graph switch must dpg-delete link widgets and their standalone themes."""
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     dispatcher = harness.drop("work_dispatcher")
     factory = harness.drop("cloud_factory")
@@ -237,7 +237,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 
 
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     dispatcher = harness.drop("work_dispatcher")
     factory = harness.drop("cloud_factory")
@@ -269,14 +269,14 @@ def test_loading_another_graph_replaces_the_board(
                 "members": {
                     "pm-1": {
                         "member_id": "pm-1",
-                        "type": "megadesk",
-                        "node_name": "pr_manager",
+                        "type": "samdesk",
+                        "node_name": "merge_manager",
                         "position": [40.0, 40.0],
                         "parameters": {"GIT_URL": GIT_URL},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "pr_manager",
+                            "node_name": "merge_manager",
                         },
                     }
                 }
@@ -289,7 +289,7 @@ def test_loading_another_graph_replaces_the_board(
 
     assert dropped.member_id not in harness.model.members
     assert not dropped.is_hosted()
-    manager = harness.driver_for("pr_manager")
+    manager = harness.driver_for("merge_manager")
     assert manager.exists("issue_scroll")
     assert not manager.exists("git_url")
 
@@ -328,7 +328,7 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
 
     client = _FakeSupervisor()
     monkeypatch.setattr(
-        "megadesk_contracts.SupervisorClient", lambda *a, **k: client
+        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
 
     harness.drop("cloud_factory")
@@ -343,7 +343,7 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
                 "members": {
                     "cf-2": {
                         "member_id": "cf-2",
-                        "type": "megadesk",
+                        "type": "samdesk",
                         "node_name": "cloud_factory",
                         "position": [40.0, 40.0],
                         "parameters": {},

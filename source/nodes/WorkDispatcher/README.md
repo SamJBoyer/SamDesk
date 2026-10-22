@@ -1,0 +1,37 @@
+# WorkDispatcher
+
+A person approves which labeled GitHub issue CloudFactory should do.
+
+The repo URL comes from a GIT sink cabled to a Git node. The target-label
+dropdown is filled from labels on that repo and saved as `ISSUE_LABEL`. A
+POLL sink (`poll_remote`) fetches the remote when a POLL or WILDCARD cable
+fires. There is no timer. Changing the target label does not fetch; the
+next poll does. Changing the GIT cable clears the board. A poll result is
+applied only for the URL it was fetched for, so a listing still in flight
+for the previous repo cannot repaint the new one. Clicking a ticket publishes a WORK hash (no
+`ref`; CloudFactory starts at `dev`).
+
+Nothing writes to the issue. The label is the only thing GitHub holds,
+and a person applies it. Which tickets are taken comes from Redis, the
+registry the factories already keep: a ticket is hidden while it has a live
+`CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an
+order held in a `CLOUDQUEUE`, or an order this node sent since it started.
+A ticket whose newest order ended in `startup_error` or `error` stays on
+the board with a red lamp and the reason (`could not start` or `run failed`)
+on the tooltip; the same click dispatches it again. A cancelled or rejected
+order returns the ticket unmarked. If Redis cannot be read the poll reports
+that on the status line and lists nothing, because a guess could start a
+second agent on a taken ticket. An issue that loses the watched label
+leaves the board on the next poll.
+
+A ticket whose pull request is closed without merging stays hidden: the run
+holds it until its hash is gone. Merging closes the issue through
+`.github/workflows/issue-lifecycle.yml`.
+
+`MAX_DEPTH` is the same setting Merge Manager uses (default 2, limit 20).
+The ticket well grows with the labeled issues up to that many rows, then
+scrolls. A poll that returns more issues than the cap still seats every
+issue; nothing is dropped, blocked, or rejected. The depth field on the
+label row is what Capture writes back.
+
+GitHub reads live in `samdesk_contracts.human_gate`.

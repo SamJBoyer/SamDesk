@@ -1,0 +1,4 @@
+- DRAFT # the chat text
+- PENDING # request an unchanged submit retries
+- SETTLED # 1 when submit on this draft should use PENDING
+- MODEL # model that writes the issue

@@ -1,4 +1,0 @@
-- DRAFT # the chat text
-- PENDING # request an unchanged enter retries
-- SETTLED # 1 when enter on this draft should use PENDING
-- MODEL # model that writes the issue

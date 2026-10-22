@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from megadesk_contracts.parameters import (
+from samdesk_contracts.parameters import (
     ENV_PARAMETERS,
     coerce_parameters,
     load_parameter_names,
@@ -30,17 +30,15 @@ def test_load_parameter_names_is_empty_when_the_file_is_missing(tmp_path: Path) 
 
 
 def test_human_gates_declare_their_parameters() -> None:
-    import auto_integrate_node
     import git_node
-    import pr_manager_node
+    import merge_manager_node
     import work_dispatcher_node
 
     assert load_parameter_names(work_dispatcher_node.__file__) == (
         "ISSUE_LABEL",
         "MAX_DEPTH",
     )
-    assert load_parameter_names(auto_integrate_node.__file__) == ("MAX_DEPTH",)
-    assert load_parameter_names(pr_manager_node.__file__) == ("MAX_DEPTH",)
+    assert load_parameter_names(merge_manager_node.__file__) == ("MAX_DEPTH",)
     assert load_parameter_names(git_node.__file__) == ("GIT_URL",)
 
 

@@ -7,10 +7,8 @@ import urllib.error
 import urllib.request
 from io import BytesIO
 
-from megadesk_contracts.human_gate import (
+from samdesk_contracts.human_gate import (
     GITHUB_API_URL,
-    LABEL_AGENT_READY,
-    LABEL_IN_PROGRESS,
     MERGE_CHECK_FAILURE,
     MERGE_CHECK_SUCCESS,
     check_repo,
@@ -18,9 +16,8 @@ from megadesk_contracts.human_gate import (
     list_labeled_issues,
     list_merge_prs,
     list_repo_labels,
-    relabel_issue,
 )
-from megadesk_contracts.testing import FakeGh
+from samdesk_contracts.testing import FakeGh
 
 
 class _HttpResponse:
@@ -94,6 +91,135 @@ def test_github_request_surfaces_http_json_message(monkeypatch) -> None:
     assert err == "HTTP 404: Not Found"
 
 
+def _headers(fields: dict[str, str]):
+    from email.message import Message
+
+    message = Message()
+    for key, value in fields.items():
+        message[key] = value
+    return message
+
+
+class _HeaderResponse:
+    def __init__(self, raw: bytes, headers) -> None:
+        self._raw = raw
+        self.headers = headers
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> "_HeaderResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def test_github_request_sends_if_none_match_and_keeps_the_etag(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    captured: dict[str, str] = {}
+
+    def fake_urlopen(request, timeout=None):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured["match"] = headers.get("if-none-match", "")
+        return _HeaderResponse(
+            b'{"id": 1}',
+            _headers({"ETag": 'W/"abc"', "X-RateLimit-Remaining": "4999"}),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = github_request(
+        "GET", "/repos/acme/widgets", if_none_match='W/"abc"'
+    )
+    ok, payload, err = result
+    assert ok and err == ""
+    assert payload == {"id": 1}
+    assert captured["match"] == 'W/"abc"'
+    assert result.etag == 'W/"abc"'
+    assert result.remaining == 4999
+    assert result.not_modified is False
+    assert result.rate_limited is False
+
+
+def test_conditional_304_is_success_and_does_not_look_like_a_failure(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            304,
+            "Not Modified",
+            hdrs=_headers(
+                {
+                    "ETag": 'W/"abc"',
+                    "X-RateLimit-Remaining": "5000",
+                    "X-RateLimit-Reset": "1700000000",
+                }
+            ),
+            fp=BytesIO(b""),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = check_repo("acme", "widgets", if_none_match='W/"abc"')
+    assert result == (True, "")
+    assert result.not_modified is True
+    assert result.etag == 'W/"abc"'
+    assert result.remaining == 5000
+    assert result.reset_at == 1700000000
+    assert result.rate_limited is False
+
+
+def test_rate_limited_403_is_not_a_missing_repo(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    body = {
+        "message": (
+            "API rate limit exceeded for user ID 1. "
+            "If you reach out to GitHub Support for help, please include the request ID ABCD."
+        )
+    }
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            hdrs=_headers(
+                {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700003600"}
+            ),
+            fp=BytesIO(json.dumps(body).encode()),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = check_repo("acme", "widgets")
+    assert result == (False, "HTTP 403: Rate limit exceeded")
+    assert result.rate_limited is True
+    assert result.remaining == 0
+    assert result.reset_at == 1700003600
+
+
+def test_forbidden_with_budget_left_is_not_a_rate_limit(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            hdrs=_headers({"X-RateLimit-Remaining": "4000"}),
+            fp=BytesIO(
+                json.dumps({"message": "Resource not accessible by integration"}).encode()
+            ),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = github_request("GET", "/repos/acme/widgets")
+    ok, payload, err = result
+    assert not ok and payload is None
+    assert err == "HTTP 403: Resource not accessible by integration"
+    assert result.rate_limited is False
+    assert result.remaining == 4000
+
+
 def test_list_labeled_issues_uses_one_rest_list() -> None:
     gh = FakeGh()
     gh.add_issue(41, "first", "Do the thing.")
@@ -132,6 +258,56 @@ def test_list_labeled_issues_drops_pull_requests() -> None:
     assert [issue.number for issue in issues] == [8]
 
 
+def test_parse_github_repo_matches_the_clone_parser() -> None:
+    from samdesk_contracts.human_gate import parse_github_repo
+    from samdesk_contracts.repo import parse_github_clone_url
+
+    https = "https://github.com/acme/widgets.git"
+    ssh = "git@github.com:acme/widgets.git"
+    assert parse_github_repo(https) == parse_github_clone_url(https) == ("acme", "widgets")
+    assert parse_github_repo(ssh) == parse_github_clone_url(ssh) == ("acme", "widgets")
+    for text in ("http://github.com/acme/widgets", "github.com/acme/widgets", ""):
+        assert parse_github_repo(text) is None
+        assert parse_github_clone_url(text) is None
+
+
+def test_a_full_page_past_the_limit_is_not_success() -> None:
+    def api(method, path, *, query=None, body=None):
+        _ = method, path, body
+        page = int((query or {}).get("page") or 1)
+        if page == 1:
+            return True, [{"number": n, "title": str(n), "body": ""} for n in range(1, 101)], ""
+        return True, [{"number": 101, "title": "101", "body": "more"}], ""
+
+    ok, issues, err = list_labeled_issues(
+        "acme", "widgets", "agent-ready", api=api, limit=100
+    )
+    assert not ok
+    assert issues == []
+    assert "100" in err
+
+
+def test_a_list_that_ends_on_the_limit_is_complete() -> None:
+    def api(method, path, *, query=None, body=None):
+        _ = method, path, body
+        page = int((query or {}).get("page") or 1)
+        per_page = int((query or {}).get("per_page") or 100)
+        start = (page - 1) * per_page
+        rows = [
+            {"number": n, "title": str(n), "body": ""}
+            for n in range(start + 1, start + per_page + 1)
+            if n <= 100
+        ]
+        return True, rows, ""
+
+    ok, issues, err = list_labeled_issues(
+        "acme", "widgets", "agent-ready", api=api, limit=100
+    )
+    assert ok and not err
+    assert len(issues) == 100
+    assert issues[-1].number == 100
+
+
 def test_list_labeled_issues_walks_pages() -> None:
     def api(method, path, *, query=None, body=None):
         _ = method, path, body
@@ -149,22 +325,6 @@ def test_list_labeled_issues_walks_pages() -> None:
     assert len(issues) == 101
     assert issues[-1].number == 101
     assert issues[-1].body == "last"
-
-
-def test_relabel_issue_uses_rest_label_routes() -> None:
-    gh = FakeGh()
-    gh.add_issue(41, "x")
-    ok, err = relabel_issue("acme", "widgets", 41, api=gh)
-    assert ok and not err
-    assert LABEL_IN_PROGRESS in gh.issues[0].labels
-    assert LABEL_AGENT_READY not in gh.issues[0].labels
-    methods_paths = [(method, path) for method, path, _query, _body in gh.calls]
-    assert ("POST", "/repos/acme/widgets/labels") in methods_paths
-    assert ("POST", "/repos/acme/widgets/issues/41/labels") in methods_paths
-    assert (
-        "DELETE",
-        "/repos/acme/widgets/issues/41/labels/agent-ready",
-    ) in methods_paths
 
 
 def test_check_repo_and_labels_are_rest_gets() -> None:
@@ -287,7 +447,7 @@ _SIGNED = (
 
 
 def test_resolve_issue_pictures_inlines_private_attachment() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     html = (
         '<p><img src="https://private-user-images.githubusercontent.com/1/'
@@ -323,7 +483,7 @@ def test_resolve_issue_pictures_inlines_private_attachment() -> None:
 
 
 def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     html = f'<img src="{_ATTACHMENT}">'
 
@@ -346,7 +506,7 @@ def test_resolve_issue_pictures_keeps_a_public_attachment_url() -> None:
 
 
 def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
-    from megadesk_contracts.human_gate import resolve_issue_pictures
+    from samdesk_contracts.human_gate import resolve_issue_pictures
 
     def api(method, path, **kwargs):
         return False, None, "HTTP 404: Not Found"
@@ -366,14 +526,14 @@ def test_resolve_issue_pictures_drops_a_private_url_it_cannot_fetch() -> None:
 
 def test_download_image_refuses_the_web_attachment_url() -> None:
     import pytest
-    from megadesk_contracts.human_gate import download_image
+    from samdesk_contracts.human_gate import download_image
 
     with pytest.raises(ValueError, match="refusing"):
         download_image(_ATTACHMENT)
 
 
 def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
-    from megadesk_contracts.human_gate import download_image
+    from samdesk_contracts.human_gate import download_image
 
     monkeypatch.setenv("GH_TOKEN", "s3cret")
     captured: dict[str, str] = {}
@@ -405,7 +565,7 @@ def test_download_image_does_not_send_the_github_token(monkeypatch) -> None:
 
 
 def test_closing_keywords_match_case_and_ignore_urls() -> None:
-    from megadesk_contracts.human_gate import closing_issue_numbers
+    from samdesk_contracts.human_gate import closing_issue_numbers
 
     body = "\n".join(
         [
@@ -423,49 +583,20 @@ def test_closing_keywords_match_case_and_ignore_urls() -> None:
     assert closing_issue_numbers(body) == [41, 42, 43, 44]
 
 
-def test_a_failed_status_comments_once_without_ids() -> None:
-    from megadesk_contracts.human_gate import LABEL_AGENT_FAILED, issue_status
+def test_an_unmerged_pull_touches_nothing_and_a_merge_closes_the_issue() -> None:
+    from samdesk_contracts.human_gate import apply_pull_lifecycle
 
     gh = FakeGh()
-    gh.add_issue(41, "ticket")
-    ok, err = issue_status(
-        "acme",
-        "widgets",
-        41,
-        LABEL_AGENT_FAILED,
-        reason="could not start bc-abc123def order 0123456789abcdef0123456789abcdef",
-        api=gh,
-    )
-    assert ok and not err
-    assert gh.issues[0].labels == (LABEL_AGENT_FAILED,)
-    assert len(gh.comments[41]) == 1
-    note = gh.comments[41][0]
-    assert note.startswith("agent-failed:")
-    assert "could not start" in note
-    assert "bc-" not in note
-    assert "0123456789abcdef" not in note
-
-
-def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
-    from megadesk_contracts.human_gate import (
-        LABEL_AGENT_FAILED,
-        LABEL_AGENT_READY,
-        apply_pull_lifecycle,
-    )
-
-    gh = FakeGh()
-    gh.add_issue(7, "ticket", labels=("in-review",))
+    gh.add_issue(7, "ticket")
     closed = apply_pull_lifecycle(
         "acme", "widgets", "Needs another pass.\n\nCloses #7\n", merged=False, api=gh
     )
     assert closed == 0
-    assert gh.issue_closes == 0
-    assert LABEL_AGENT_FAILED in gh.issues[0].labels
-    assert "in-review" not in gh.issues[0].labels
-    assert gh.comments[7] == ["agent-failed: PR closed without merge"]
+    assert gh.calls == []
+    assert gh.issues[0].state == "open"
+    assert gh.issues[0].labels == ("agent-ready",)
+    assert gh.comments == {}
 
-    gh.issues[0].labels = ("in-review",)
-    gh.issues[0].state = "open"
     closed = apply_pull_lifecycle(
         "acme", "widgets", "Closes #7\n", merged=True, commit="abc1234", api=gh
     )
@@ -473,13 +604,13 @@ def test_an_unmerged_pull_fails_the_issue_and_a_merge_closes_it() -> None:
     assert gh.issue_closes == 1
     assert gh.issues[0].state == "closed"
     assert gh.issues[0].state_reason == "completed"
-    assert LABEL_AGENT_READY not in gh.issues[0].labels
-    assert "in-review" not in gh.issues[0].labels
     assert gh.comments[7][-1] == "Closed in abc1234"
+    # Closing is the only write. Labels are a person's.
+    assert not any("/labels" in path for _method, path, _query, _body in gh.calls)
 
 
 def test_link_pr_appends_closes_once() -> None:
-    from megadesk_contracts.human_gate import link_pr_to_issue
+    from samdesk_contracts.human_gate import link_pr_to_issue
 
     gh = FakeGh()
     gh.add_pull_request(3, body="Did the work.")
@@ -492,43 +623,42 @@ def test_link_pr_appends_closes_once() -> None:
     assert gh.pull_requests[0].body.count("Closes #41") == 1
 
 
-def test_reconcile_closes_named_issues_and_fails_other_in_progress() -> None:
-    from megadesk_contracts.human_gate import (
-        LABEL_AGENT_FAILED,
-        LABEL_AGENT_READY,
-        reconcile_stuck_issues,
-    )
+def test_the_lifecycle_script_fails_loudly_when_an_issue_cannot_be_closed(
+    monkeypatch, capsys
+) -> None:
+    import importlib.util
+    from pathlib import Path
 
-    gh = FakeGh()
-    for number in (155, 148, 150, 144):
-        gh.add_issue(number, f"done-{number}", labels=("in-progress",))
-    gh.add_issue(160, "stuck", labels=("in-progress",))
-    gh.add_issue(161, "ready", labels=(LABEL_AGENT_READY,))
-    closed, failed = reconcile_stuck_issues(
-        "acme", "widgets", (155, 148, 150, 144), api=gh
+    spec = importlib.util.spec_from_file_location(
+        "issue_lifecycle_script",
+        Path(__file__).resolve().parents[1] / "tools" / "scripts" / "issue_lifecycle.py",
     )
-    assert closed == 4
-    assert failed == 1
-    assert gh.issue_closes == 4
-    for number in (155, 148, 150, 144):
-        issue = next(item for item in gh.issues if item.number == number)
-        assert issue.state == "closed"
-        assert issue.state_reason == "completed"
-        assert "in-progress" not in issue.labels
-    stuck = next(item for item in gh.issues if item.number == 160)
-    assert stuck.state == "open"
-    assert LABEL_AGENT_FAILED in stuck.labels
-    assert "lost track of run" in gh.comments[160][0]
-    ready = next(item for item in gh.issues if item.number == 161)
-    assert ready.labels == (LABEL_AGENT_READY,)
-    assert ready.state == "open"
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/widgets")
+    monkeypatch.setenv("PR_MERGED", "true")
+    monkeypatch.setenv("PR_BODY", "Closes #7")
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 0)
+    assert script.main() == 1
+    assert "could not be closed" in capsys.readouterr().err
+
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 1)
+    assert script.main() == 0
+
+    monkeypatch.setenv("PR_MERGED", "false")
+    monkeypatch.setattr(script, "apply_pull_lifecycle", lambda *a, **k: 0)
+    assert script.main() == 0
 
 
 def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
     from pathlib import Path
 
     text = Path(".github/workflows/issue-lifecycle.yml").read_text()
-    assert "pull_request_target:" in text
+    # pull_request_target would run main's copy of this file, not dev's.
+    assert "  pull_request:" in text
+    assert "pull_request_target:" not in text
+    assert "contents: read" in text
     assert "issues: write" in text
     assert "pull-requests: read" in text
     assert "github.event.pull_request.head" not in text

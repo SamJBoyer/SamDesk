@@ -2,7 +2,7 @@
 
 Shared by ``scripts/node_preview.py`` (PNG per state and zoom) and
 ``tests/test_node_layout.py`` (layout assertions). The node goes through
-``MegaDeskMember.open_on_graph`` — the same ``FeSpec.build`` path, parent, and
+``SamDeskMember.open_on_graph`` — the same ``FeSpec.build`` path, parent, and
 content tags as the live canvas — inside a node editor themed by
 ``engine.theme``. Zoom follows ``DisplayEngine.zoom_by``: theme metrics, node
 font, member content size, then each node's registered zoom hooks.
@@ -26,23 +26,23 @@ from types import ModuleType
 from typing import Any, Callable, Iterator, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
-    "MegaDesk-Contracts",
-    "MegaDesk-Canvas",
-    "Nodes/WorkDispatcher",
-    "Nodes/AutoIntegrate",
-    "Nodes/PRManager",
-    "Nodes/CloudFactory",
-    "Nodes/CloudRemote",
-    "Nodes/Pulse",
-    "Nodes/Demo",
-    "Nodes/Git",
-    "Nodes/GitIssueBuilder",
-    "Nodes/Agent",
+    "SamDesk-Contracts",
+    "SamDesk-Canvas",
+    "SamDesk-Engine",
+    "nodes/WorkDispatcher",
+    "nodes/MergeManager",
+    "nodes/CloudFactory",
+    "nodes/CloudRemote",
+    "nodes/Pulse",
+    "nodes/Git",
+    "nodes/GitIssueBuilder",
 )
+sys.path.insert(0, str(SOURCE / "SamDesk-Engine"))
 for _part in reversed(NODE_SOURCE_DIRS):
-    _path = str(ROOT / _part)
+    _path = str(SOURCE / _part)
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
@@ -69,7 +69,7 @@ def _offline_github(*_args: Any, **_kwargs: Any) -> tuple[bool, Any, str]:
 
 def _stub_network() -> list[tuple[ModuleType, str, Any]]:
     """Swap every loaded ``redis_connect`` / ``github_request`` for a fast failure."""
-    from megadesk_contracts import human_gate, supervisor_client
+    from samdesk_contracts import human_gate, supervisor_client
 
     stubs = {
         "redis_connect": (supervisor_client.redis_connect, _offline_redis),
@@ -108,7 +108,7 @@ def fixture_source(spec: Any) -> Optional[Callable[[str], Optional[dict]]]:
 
 def available_states(name: str) -> list[str]:
     """States a node can render. ``empty`` always; the rest need fixtures."""
-    from engine.megadesk_registry import get_fe_spec
+    from engine.samdesk_registry import get_fe_spec
 
     spec = get_fe_spec(name)
     fixtures = fixture_source(spec) if spec is not None else None
@@ -165,12 +165,12 @@ class NodeStage:
         os.environ["REDIS_URL"] = UNREACHABLE_REDIS
         from engine import theme
         from engine.cables import CableGraph
-        from engine.megadesk_member import NODE_EDITOR
-        from engine.megadesk_registry import discover_megadesk_frontends
-        from megadesk_contracts import frame_pump
-        from megadesk_contracts.cables import bind_graph
+        from engine.samdesk_member import NODE_EDITOR
+        from engine.samdesk_registry import discover_samdesk_frontends
+        from samdesk_contracts import frame_pump
+        from samdesk_contracts.cables import bind_graph
 
-        discover_megadesk_frontends()
+        discover_samdesk_frontends()
         self._patched = _stub_network()
         frame_pump.reset()
         dpg.create_context()
@@ -196,8 +196,8 @@ class NodeStage:
         if not self._booted:
             return
         from engine.theme import reset_node_themes
-        from megadesk_contracts import frame_pump
-        from megadesk_contracts.cables import bind_graph
+        from samdesk_contracts import frame_pump
+        from samdesk_contracts.cables import bind_graph
 
         self.remove()
         frame_pump.reset()
@@ -228,8 +228,8 @@ class NodeStage:
 
     def host(self, name: str, state: str = "empty") -> Any:
         """Drop ``name`` in ``state`` at zoom 1. Replaces any hosted node."""
-        from engine.megadesk_member import MegaDeskMember
-        from engine.megadesk_registry import get_fe_spec
+        from engine.samdesk_member import SamDeskMember
+        from engine.samdesk_registry import get_fe_spec
 
         self.remove()
         spec = get_fe_spec(name)
@@ -246,7 +246,7 @@ class NodeStage:
         parameters = data.get("parameters") or None
         if parameters:
             spec = get_fe_spec(name, parameters) or spec
-        self.member = MegaDeskMember(spec, position=NODE_POS, parameters=parameters)
+        self.member = SamDeskMember(spec, position=NODE_POS, parameters=parameters)
         self.member.open_on_graph()
         self.zoom = 1.0
         self.set_zoom(1.0)
@@ -270,7 +270,7 @@ class NodeStage:
         """Apply ``zoom`` the way ``DisplayEngine.zoom_by`` does, node origin fixed."""
         from engine.fonts import bind_font_tree, node_font_tag
         from engine.theme import apply_theme_zoom
-        from megadesk_contracts.zoom import scaled_span
+        from samdesk_contracts.zoom import scaled_span
 
         self.zoom = float(zoom)
         self.bus.zoom = self.zoom
@@ -296,8 +296,8 @@ class NodeStage:
 
     def node_rect(self) -> Optional[Rect]:
         """The node's drawn rect. DPG reports ``rect_min`` inside the node padding."""
-        from megadesk_contracts.layout import NODE_PADDING
-        from megadesk_contracts.zoom import snap_style
+        from samdesk_contracts.layout import NODE_PADDING
+        from samdesk_contracts.zoom import snap_style
 
         rect = item_rect(self.member.hosted_tag())
         if rect is None:
@@ -312,13 +312,12 @@ class NodeStage:
         return content if dpg.does_item_exist(content) else self.member.hosted_tag()
 
     def canvas_chrome(self) -> set[int]:
-        """Item ids the canvas owns inside the node (caption row + cut button)."""
-        close = f"{self.member.hosted_tag()}::close"
-        if not dpg.does_item_exist(close):
+        """Item ids the canvas owns inside the node (the caption row)."""
+        caption = f"{self.member.hosted_tag()}::caption"
+        if not dpg.does_item_exist(caption):
             return set()
         owned: set[int] = set()
-        # The caption row group; its attribute also holds a non-native content window.
-        stack = [dpg.get_item_parent(dpg.get_alias_id(close))]
+        stack = [dpg.get_alias_id(caption)]
         while stack:
             cur = stack.pop()
             owned.add(cur)
@@ -345,8 +344,8 @@ class NodeStage:
 
         Encodes with ``scripts/preview.encode_png`` so the container needs no Pillow.
         """
-        if str(ROOT / "scripts") not in sys.path:
-            sys.path.insert(0, str(ROOT / "scripts"))
+        if str(ROOT / "tools" / "scripts") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools" / "scripts"))
         from preview import encode_png
 
         path = Path(path)

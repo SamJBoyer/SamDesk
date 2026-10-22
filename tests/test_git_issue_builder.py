@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from megadesk_contracts.cables import pin_tag
+from samdesk_contracts.cables import pin_tag
 
 import git_issue_builder_app as app
 
@@ -101,6 +101,10 @@ def test_request_to_send_files_a_photo_on_a_settled_draft() -> None:
     assert app._request_to_send("fix the flicker", "fix the flicker", "", 0) == ""
 
 
+def test_visual_wrap_stays_off_before_the_context() -> None:
+    assert app._enable_visual_wrap("missing") is False
+
+
 def test_wrap_is_stable() -> None:
     once = app._wrap("word " * 80)
     assert app._wrap(once) == once
@@ -115,7 +119,7 @@ def test_lamp_blinks_while_filing_and_holds_when_open() -> None:
     on = app._lamp_color(app.LAMP_WORKING, 0.0)
     off = app._lamp_color(app.LAMP_WORKING, app.LAMP_BLINK_SEC)
     assert on != off
-    assert app.COLOR_OK in (on, off)
+    assert app.STATUS_PENDING in (on, off)
     assert app._lamp_color(app.LAMP_GOOD, 0.0) == app._lamp_color(app.LAMP_GOOD, 3.0)
     assert app._lamp_color(app.LAMP_BAD, 0.0) == app.COLOR_ERR
     assert app._lamp_color(app.LAMP_IDLE, 0.0) == app.COLOR_DIM
@@ -214,6 +218,38 @@ def test_file_request_does_not_open_after_the_node_closes(
 
     with pytest.raises(app._Closed):
         app._file_request("fix the flicker", GIT_URL, closed=lambda: state["closed"])
+    assert calls == []
+
+
+def test_file_request_does_not_open_if_the_node_closes_during_upload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    state = {"closed": False}
+    calls: list[str] = []
+
+    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+        return "Login flicker", "The first frame paints early."
+
+    def attach(*_args, **_kwargs):
+        state["closed"] = True
+        return "![photo](https://example.test/a.png)"
+
+    def github(*_args, **_kwargs):
+        calls.append("github")
+        return True, {"number": 12}, ""
+
+    monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_attach_pictures", attach)
+    monkeypatch.setattr(app, "github_request", github)
+
+    with pytest.raises(app._Closed):
+        app._file_request(
+            "fix the flicker",
+            GIT_URL,
+            pictures=[(b"png", "image/png")],
+            closed=lambda: state["closed"],
+        )
     assert calls == []
 
 
@@ -376,7 +412,15 @@ def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
     )
     node.set("chat", long)
     harness.pump(2)
-    assert "\n" in str(node.get("chat"))
+    shown = str(node.get("chat"))
+    live = app._LIVE[node.tag_prefix]
+    if live._visual_wrap:
+        assert shown == long
+    else:
+        assert "\n" in shown
+        budget = app._line_budget()
+        for line in shown.splitlines():
+            assert line == "" or not app._too_wide(line, budget, None)
     node.set("chat", "fix the flicker")
     node.fire("chat")
     assert str(node.get("chat")) == "fix the flicker"

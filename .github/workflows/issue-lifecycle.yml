@@ -2,10 +2,12 @@ name: issue-lifecycle
 
 # Agent pull requests merge into dev, which is not the default branch, so
 # GitHub never acts on Closes #N. This workflow does. pull_request_target
-# runs the workflow from the base branch; the job checks out that same ref
-# and never runs code from the pull request. The body arrives as data.
+# always runs the default branch's copy of this file, so a fix merged into
+# dev never took effect there; pull_request reads it from the pull's own
+# ref. The job checks out the base branch and never runs code from the pull
+# request. The body arrives as data. Fork pulls get a read-only token.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
     branches: [dev]
 
@@ -31,4 +33,4 @@ jobs:
           PR_MERGED: ${{ github.event.pull_request.merged }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: python3 scripts/issue_lifecycle.py
+        run: python3 tools/scripts/issue_lifecycle.py

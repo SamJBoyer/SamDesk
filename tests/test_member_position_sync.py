@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 from engine.display_engine import DisplayEngine
 
 
-def _member(position=(0.0, 0.0), tag="megadesk::m-1"):
+def _member(position=(0.0, 0.0), tag="samdesk::m-1"):
     return SimpleNamespace(
         position=list(position),
         _node_tag=tag,

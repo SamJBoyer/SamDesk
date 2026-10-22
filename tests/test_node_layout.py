@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 import node_harness as nh
-from megadesk_contracts import layout
+from samdesk_contracts import layout
 
 pytestmark = pytest.mark.canvas
 
@@ -69,9 +69,9 @@ class Frame:
 
 
 def _cases() -> list:
-    from engine.megadesk_registry import all_fe_specs, discover_megadesk_frontends
+    from engine.samdesk_registry import all_fe_specs, discover_samdesk_frontends
 
-    discover_megadesk_frontends()
+    discover_samdesk_frontends()
     params = []
     for spec in sorted(all_fe_specs(), key=lambda s: s.name):
         marks = []
@@ -301,7 +301,7 @@ def test_merge_list_fits_at_wheel_zoom(stage: nh.NodeStage) -> None:
     """Wheel zoom is 1.1^n. Scaling the well as one blob clips the last row."""
     import dearpygui.dearpygui as dpg
 
-    stage.host("auto_integrate", "many")
+    stage.host("merge_manager", "many")
     scroll = f"{stage.member.hosted_tag()}::issue_scroll"
     for zoom in (1.21, 0.909, 1.9487):
         stage.set_zoom(zoom)
