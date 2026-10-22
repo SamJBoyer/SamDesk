@@ -81,10 +81,10 @@ def test_poll_remote_wakes_the_fetch() -> None:
 
 def test_model_levels_map_onto_wire_ids() -> None:
     assert resolve_model("low") == "composer-2.5"
-    assert resolve_model("medium") == "grok-4.7-xhigh"
-    assert resolve_model("high") == "claude-opus-5-5-high"
+    assert resolve_model("medium") == "grok-4.7"
+    assert resolve_model("high") == "claude-opus-5-5"
     assert resolve_model("opus-5") == "claude-opus-5"
-    assert resolve_model("grok-4.7-xhigh") == "grok-4.7-xhigh"
+    assert resolve_model("grok-4.7") == "grok-4.7"
 
 
 def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory") -> str:
