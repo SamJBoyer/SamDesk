@@ -242,6 +242,12 @@ def _squad(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
         _bust(icon, x, 20, mark, accent, 0.62)
 
 
+def _scheduler(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    for index, y in enumerate((14, 22, 30)):
+        icon.round_inset(12, y, 36, y + 6, 1, mark if index < 2 else accent)
+        icon.fill_rect(15, y + 2, 20, y + 4, NODE_BG)
+
+
 def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
@@ -363,6 +369,7 @@ _MARKS: dict[str, _Mark] = {
     "agent": _agent,
     "squad": _squad,
     "work_dispatcher": _work_dispatcher,
+    "scheduler": _scheduler,
     "auto_integrate": _auto_integrate,
     "pr_manager": _pr_manager,
     "oscillator": _oscillator,

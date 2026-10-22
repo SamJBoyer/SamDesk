@@ -75,6 +75,7 @@ def test_tree_manifest_lists_in_repo_nodes() -> None:
         "agent",
         "squad",
         "work_dispatcher",
+        "scheduler",
         "auto_integrate",
         "pr_manager",
         "oscillator",

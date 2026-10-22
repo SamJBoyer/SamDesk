@@ -17,6 +17,7 @@ _NODES = (
     "agent",
     "squad",
     "work_dispatcher",
+    "scheduler",
     "auto_integrate",
     "pr_manager",
     "oscillator",

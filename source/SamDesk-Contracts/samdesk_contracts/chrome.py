@@ -169,6 +169,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (32, 84, 140, 255),
         (52, 130, 204, 255),
     ),
+    "scheduler": NodeCostume(
+        "  SCHEDULER",
+        "12   queue",
+        (72, 40, 118, 255),
+        (118, 70, 180, 255),
+    ),
     "pulse": NodeCostume(
         "  PULSE",
         "06   timer",

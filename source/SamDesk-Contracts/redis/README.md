@@ -48,6 +48,10 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | Supervisor alive | string (TTL) | `SUPERVISOR:ALIVE` | [supervisor.md](supervisor.md#supervisoralive) |
 | `WORK` | hash | `WORK:<order_id>` | `samdesk_contracts.wire.work` |
 | `WORK` | pub/sub | `WORK:<sink_id>` | `samdesk_contracts.wire.work` |
+| Scheduler queue | list | `SCHEDULEQUEUE:<sink_id>` | `samdesk_contracts.wire.schedule` |
+| Scheduler mode | hash | `SCHEDULEMODE:<sink_id>` | `samdesk_contracts.wire.schedule` |
+| Scheduler targets | hash | `SCHEDULETARGET:<sink_id>` | `samdesk_contracts.wire.schedule` |
+| Scheduler job | hash | `SCHEDULEJOB:<order_id>` | `samdesk_contracts.wire.schedule` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `samdesk_contracts.wire.cloud` |
 | Cloud run | hash | `CLOUDRUN:<agent_id>` | `samdesk_contracts.wire.cloud` |
 | `AGENTTRACE` (db 1) | stream | `AGENTTRACE` | [Agent traces](#agent-traces-db-1) |

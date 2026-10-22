@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scheduler"
+version = "0.1.0"
+description = "SamDesk Scheduler: hold WORK and release it serially or in parallel"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+scheduler = "scheduler_node"
+
+[tool.setuptools]
+py-modules = ["scheduler_app", "scheduler_node"]
+
+[tool.setuptools.packages.find]
+include = ["SchedulerManager*"]

@@ -1,0 +1,2 @@
+- MODE # serial holds the next job; parallel forwards now
+- MAX_DEPTH # rows the queue shows before it scrolls

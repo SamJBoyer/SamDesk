@@ -17,12 +17,14 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
 ``wire.cloud`` is CloudFactory's run registry. ``wire.remote`` is CloudRemote's
 (REMOTERUN, plus the machine list and the selected target). Both failure
 paths write ``CLOUDFINISHED``. ``wire.factory`` holds statuses.
+``wire.schedule`` is the Scheduler queue (hold WORK, release to a factory).
 """
 
 from samdesk_contracts.wire import (
     cloud,
     factory,
     remote,
+    schedule,
     signal,
     work,
 )
@@ -36,6 +38,7 @@ __all__ = [
     "factory",
     "is_true",
     "remote",
+    "schedule",
     "signal",
     "work",
 ]

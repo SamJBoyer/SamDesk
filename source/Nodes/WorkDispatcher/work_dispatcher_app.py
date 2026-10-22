@@ -49,6 +49,7 @@ from samdesk_contracts.cables import (
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.schedule import parse_after
 from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 from samdesk_contracts.zoom import scaled_size
 
@@ -1036,6 +1037,9 @@ class WorkDispatcher:
             "pictures": pictures,
             "issue": issue,
         }
+        after = parse_after(ticket.body, ticket.name)
+        if after:
+            contract["after"] = after
 
         if self._redis is None:
             self._connect_redis()

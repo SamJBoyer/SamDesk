@@ -36,6 +36,7 @@ sys.path[:0] = [
         "Nodes/Git",
         "Nodes/Folder",
         "Nodes/GitIssueBuilder",
+        "Nodes/Scheduler",
         "Nodes/Agent",
     )
 ] + [str(SOURCE)]
