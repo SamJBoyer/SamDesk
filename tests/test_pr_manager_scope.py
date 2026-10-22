@@ -407,3 +407,59 @@ def test_a_raising_reject_does_not_stop_the_worker(monkeypatch) -> None:
         assert calls == [4, 5]
     finally:
         node.shutdown()
+
+
+def test_rate_limit_status_drops_the_request_id_and_logs_once(caplog) -> None:
+    """A GitHub 403 carries a new request id every poll.
+
+    Session logs then gained one ``pr_manager:`` line per poll, and the status
+    row drew the sentence until the node clipped the request id.
+    """
+    import logging
+
+    from pr_manager_app import COLOR_ERR, PRManager, _calm_status
+    from samdesk_contracts.node_logging import clear_fe_error
+
+    raw = (
+        "HTTP 403: API rate limit exceeded for user ID 169560958. "
+        "If you reach out to GitHub Support for help, please include the "
+        "request ID E7E1:113739:55E0BE:11B8C98:6A12 and timestamp "
+        "2026-10-22 15:30:00 UTC."
+    )
+    other = raw.replace("6A12", "99ZZ").replace("15:30:00", "15:31:07")
+    secondary = (
+        "HTTP 403: You have exceeded a secondary rate limit. Please wait a "
+        "few minutes before you try again. If you reach out to GitHub "
+        "Support for help, please include the request ID ABCD:1 and the "
+        "timestamp 2026-10-22 15:32:00 UTC."
+    )
+    assert _calm_status(raw) == "Rate limit exceeded"
+    assert _calm_status(other) == "Rate limit exceeded"
+    assert _calm_status(secondary) == "Rate limit exceeded"
+    assert "169560958" not in _calm_status(raw)
+    assert "E7E1" not in _calm_status(raw)
+    assert _calm_status("Pull failed: missing ref") == "Pull failed: missing ref"
+    assert _calm_status("HTTP 404: Not Found") == "HTTP 404: Not Found"
+    plain = (
+        "HTTP 401: Bad credentials. If you reach out to GitHub Support for "
+        "help, please include the request ID AAAA:1 and timestamp "
+        "2026-10-22 15:30:00 UTC."
+    )
+    assert _calm_status(plain) == "HTTP 401: Bad credentials."
+
+    dpg = _open_context()
+    try:
+        node = PRManager()
+        node._root_tag = "pr-rate-limit"
+        clear_fe_error("pr_manager", instance=node._root_tag)
+        with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
+            node._set_status(raw, COLOR_ERR)
+            node._set_status(other, COLOR_ERR)
+            node._set_status("Pull failed: missing ref", COLOR_ERR)
+        assert [record.getMessage() for record in caplog.records] == [
+            "pr_manager: Rate limit exceeded",
+            "pr_manager: Pull failed: missing ref",
+        ]
+        assert all("E7E1" not in record.getMessage() for record in caplog.records)
+    finally:
+        dpg.destroy_context()
