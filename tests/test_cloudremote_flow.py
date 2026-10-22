@@ -6,6 +6,8 @@ here talks to Cursor or opens a pull request.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from conftest import TEST_SINK_ID
 from samdesk_contracts.wire import cloud as cloud_wire
@@ -76,6 +78,49 @@ def test_worker_names_skip_blanks_ids_and_page() -> None:
 
     assert list_personal_machines(api_key="secret", fetch=fetch) == ["devbox", "laptop"]
     assert list_personal_machines(api_key="") == []
+
+
+def test_a_workers_timeout_is_one_line_and_keeps_the_last_list(caplog) -> None:
+    """A timed-out workers poll must not dump the urllib traceback.
+
+    Session 2026-10-10T21-18-33Z wrote about 40 lines each time
+    ``refresh_machines`` hit ``exc_info=True`` on that chained timeout.
+    """
+    from CloudRemoteManager.manager import CloudRemoteManager
+
+    class _Redis:
+        def __init__(self) -> None:
+            self.store: dict[tuple[str, str], str] = {}
+
+        def hset(self, key: str, mapping: dict | None = None, **_kwargs: object) -> None:
+            for field, value in (mapping or {}).items():
+                self.store[(key, str(field))] = str(value)
+
+        def hget(self, key: str, field: str) -> str | None:
+            return self.store.get((key, field))
+
+    manager = CloudRemoteManager(
+        redis=_Redis(),
+        runtime=object(),
+        sink_id=SINK,
+        machines=lambda: ["devbox"],
+        machine_poll_interval=0,
+    )
+    assert manager.refresh_machines(force=True) == ["devbox"]
+
+    def timed_out() -> list[str]:
+        raise RuntimeError("Cursor workers unreachable: timed out")
+
+    manager._list_machines = timed_out
+    with caplog.at_level(logging.WARNING, logger="cloud_remote.manager"):
+        assert manager.refresh_machines(force=True) == ["devbox"]
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.exc_info is None
+    assert record.getMessage() == (
+        "Could not list local machines: Cursor workers unreachable: timed out"
+    )
+    assert "Traceback" not in caplog.text
 
 
 @pytest.mark.redis
