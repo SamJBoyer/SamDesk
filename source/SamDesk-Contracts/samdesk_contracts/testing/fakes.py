@@ -1,7 +1,7 @@
 """Stand-ins for the parts of the chain that are not the seam under test.
 
-``FakeGh`` removes GitHub (network, auth, rate limits) from the human gates' and
-PRManager's poll loops by standing in for ``github_request``. ``FakeCloudFactory``
+``FakeGh`` removes GitHub (network, auth, rate limits) from the human gates'
+poll loops by standing in for ``github_request``. ``FakeCloudFactory``
 returns ``bc-`` agent ids and a canned PR URL instead of a Cursor-hosted VM,
 including both failure modes a factory must separate. It implements
 ``samdesk_contracts.factory.AgentFactory``.
@@ -51,7 +51,7 @@ class PullRequest:
 
 
 class FakeGh:
-    """Canned GitHub REST stand-in for the human gates and PRManager.
+    """Canned GitHub REST stand-in for the human gates.
 
     Answers the REST paths ``github_request`` uses: repo GET, labels, issues,
     issue label add/remove, and pulls. ``PATCH /pulls/{n}`` with ``state``

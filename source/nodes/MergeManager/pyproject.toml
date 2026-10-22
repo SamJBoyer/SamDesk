@@ -3,18 +3,18 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-node"
+name = "merge-manager"
 version = "0.1.0"
-description = "SamDesk Agent: a persistent teammate on the board, and a squad of them"
+description = "SamDesk human gate: send an agent at a pull request that no longer merges"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
+    "redis>=5.0.0",
     "samdesk-contracts",
 ]
 
 [project.entry-points."SamDesk.nodes"]
-agent = "agent_node"
-squad = "squad_node"
+merge_manager = "merge_manager_node"
 
 [tool.setuptools]
-py-modules = ["agent_faces", "agent_app", "agent_node", "squad_app", "squad_node"]
+py-modules = ["merge_manager_app", "merge_manager_node"]

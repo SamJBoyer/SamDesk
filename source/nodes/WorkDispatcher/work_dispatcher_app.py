@@ -82,7 +82,7 @@ PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
 ROW_H = layout.ROW_H
-# Same cap as Merge Manager (AutoIntegrate): default 2, hard limit 20.
+# Same cap as Merge Manager: default 2, hard limit 20.
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20

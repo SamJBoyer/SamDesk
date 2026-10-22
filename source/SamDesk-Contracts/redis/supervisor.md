@@ -13,7 +13,7 @@ Supervisor uses Redis for:
 4. **Alive** heartbeat key
 5. **Per-node session files** under worktree `metrics/{session}/` (not Redis)
 
-Node backends are discovered from `Nodes/**/pyproject.toml` (`SamDesk.nodes`
+Node backends are discovered from `nodes/**/pyproject.toml` (`SamDesk.nodes`
 manifest) via `get_be_spec()` → `BeSpec` (argv + optional cwd). Installed
 entry points fill names the tree does not declare. There are no YAML
 manifests. Launch `parameters` are a JSON object of the graph kvps the FE asked this BE to

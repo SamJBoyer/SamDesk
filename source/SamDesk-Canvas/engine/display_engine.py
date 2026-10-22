@@ -62,6 +62,25 @@ RING_PAD = 3.0
 RING_THICKNESS = 2.0
 # A click shorter than this is not a box. ImNodes still handles the click.
 BOX_DRAG_PX = 8.0
+# Screen pixels per second while an arrow is held. Middle-drag is the mouse
+# path; arrows are the trackpad stand-in. Dear PyGui does not expose the node
+# editor's own pan, so this shifts the same view offset wheel-zoom uses.
+ARROW_PAN_PX_PER_SEC = 640.0
+# Widgets that already use the arrows. Panning would steal the caret or the
+# highlighted row.
+_ARROW_WIDGETS = (
+    "InputText",
+    "InputInt",
+    "InputFloat",
+    "InputDouble",
+    "Slider",
+    "DragFloat",
+    "DragInt",
+    "DragDouble",
+    "Combo",
+    "Listbox",
+    "Menu",
+)
 
 
 class DisplayEngine:
@@ -761,10 +780,6 @@ class DisplayEngine:
         self.note(self.cables.clear_links())
         self._store_connections()
 
-    def rewire_demo(self) -> None:
-        self.note(self.cables.rewire_demo(self.model.members))
-        self._store_connections()
-
     def on_wheel(self, sender, app_data, user_data=None) -> None:
         try:
             if self._canvas_hovered():
@@ -896,9 +911,71 @@ class DisplayEngine:
         self.cables.apply_zoom_hooks(self.zoom)
 
     def tick(self, dt: float) -> None:
-        """Advance cable animation by the engine's frame time."""
+        """Advance cable animation and arrow-key panning by the frame time."""
+        self._pan_with_arrows(dt)
         self.cables.tick(dt)
         self._clamp_scroll()
+
+    def pan_by(self, dx: float, dy: float) -> None:
+        """Shift the view in screen pixels. Positive moves the graph right and down.
+
+        World positions stay put, so a saved graph does not keep the offset.
+        """
+        if dx == 0.0 and dy == 0.0:
+            return
+        self.pan[0] += float(dx)
+        self.pan[1] += float(dy)
+        for member in self.model.members.values():
+            tag = member.hosted_tag()
+            if not dpg.does_item_exist(tag):
+                continue
+            try:
+                dpg.set_item_pos(
+                    tag, world_to_display(member.position, self.zoom, self.pan)
+                )
+            except Exception:
+                pass
+
+    def _pan_with_arrows(self, dt: float) -> None:
+        """Pan while an arrow is held. Right and down reveal that side of the graph."""
+        if dt <= 0.0:
+            return
+        try:
+            dragging = bool(dpg.is_mouse_button_down(dpg.mvMouseButton_Left))
+        except Exception:
+            dragging = False
+        if dragging:
+            return
+        try:
+            focused = dpg.get_focused_item()
+        except Exception:
+            focused = None
+        if self._focus_wants_arrows(focused):
+            return
+        step = ARROW_PAN_PX_PER_SEC * float(dt)
+        dx = 0.0
+        dy = 0.0
+        try:
+            if dpg.is_key_down(dpg.mvKey_Left):
+                dx += step
+            if dpg.is_key_down(dpg.mvKey_Right):
+                dx -= step
+            if dpg.is_key_down(dpg.mvKey_Up):
+                dy += step
+            if dpg.is_key_down(dpg.mvKey_Down):
+                dy -= step
+        except Exception:
+            return
+        self.pan_by(dx, dy)
+
+    def _focus_wants_arrows(self, focused) -> bool:
+        if focused is None:
+            return False
+        try:
+            kind = str(dpg.get_item_type(focused))
+        except Exception:
+            return False
+        return any(token in kind for token in _ARROW_WIDGETS)
 
     def _clamp_scroll(self) -> None:
         if not dpg.does_item_exist(EDITOR_HOST_TAG):

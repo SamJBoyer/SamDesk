@@ -1,5 +1,0 @@
-- AGENT_NAME # display name of the agent (or the squad)
-- AGENT_LABEL # role chip: OFFICER, STAFF, SPECIALIST, MACHINE BOT
-- AVATAR_SHAPE # circle | pebble | hex | wedge | tablet | teardrop | cloud | squircle | triangle
-- AVATAR_COLOR # violet | cyan | red | yellow | green | orange | blue | pink | teal | indigo
-- SQUAD_SIZE # squad only: how many faces in the huddle (2-6)

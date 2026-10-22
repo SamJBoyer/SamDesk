@@ -33,21 +33,15 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "gate" in pulse.caption
     factory = costume_for("cloud_factory")
     assert "FACTORY" in factory.title
-    review = costume_for("pr_manager")
-    assert "review" in review.caption
+    merge = costume_for("merge_manager")
+    assert merge.title.strip() == "MERGEMANAGER"
+    assert "merge" in merge.caption
     git = costume_for("git")
     assert git.title.strip() == "GIT"
     assert "remote" in git.caption
     pulse = costume_for("pulse")
     assert pulse.title.strip() == "PULSE"
     assert "timer" in pulse.caption
-    oscillator = costume_for("oscillator")
-    assert oscillator.title.strip() == "OSCILLATOR"
-    assert "source" in oscillator.caption
-    chroma = costume_for("chroma")
-    assert "alchemy" in chroma.caption
-    stage = costume_for("stage")
-    assert stage.title.strip() == "STAGE"
 
 
 def test_unknown_node_still_gets_a_costume() -> None:

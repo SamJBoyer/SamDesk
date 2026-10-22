@@ -1,4 +1,4 @@
-"""Merge Manager (AutoIntegrate) — the board of pull requests that stopped merging.
+"""Merge Manager — the board of pull requests that stopped merging.
 
 Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
 conflicting row orders a factory to fix that PR *on its own branch*, which is
@@ -101,7 +101,7 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-_ROW_THEME = "auto_integrate::row_theme"
+_ROW_THEME = "merge_manager::row_theme"
 
 
 def _row_theme() -> str:
@@ -121,7 +121,7 @@ def _row_theme() -> str:
 
 
 # Keep live instances alive while their embed windows exist.
-_LIVE: dict[str, "AutoIntegrate"] = {}
+_LIVE: dict[str, "MergeManager"] = {}
 
 
 @dataclass
@@ -145,7 +145,7 @@ def _ticket_id(value: object) -> Optional[int]:
     return None
 
 
-class AutoIntegrate:
+class MergeManager:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
         self._stop = threading.Event()
@@ -200,12 +200,12 @@ class AutoIntegrate:
         poll_pin = add_poll_pin(
             tag_prefix,
             role="in",
-            node="auto_integrate",
+            node="merge_manager",
             on_pulse=self.poll_remote,
             caption="",
         )
-        git_pin = add_git_pin(tag_prefix, role="in", node="auto_integrate", caption="")
-        work_pin = add_work_pin(tag_prefix, role="out", node="auto_integrate", caption="")
+        git_pin = add_git_pin(tag_prefix, role="in", node="merge_manager", caption="")
+        work_pin = add_work_pin(tag_prefix, role="out", node="merge_manager", caption="")
         for pin in (poll_pin, git_pin, work_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
@@ -457,7 +457,7 @@ class AutoIntegrate:
         parsed = parse_github_repo(url)
         if not parsed:
             log_fe_error(
-                "auto_integrate", "Unsupported repo URL", instance=self._root_tag
+                "merge_manager", "Unsupported repo URL", instance=self._root_tag
             )
             self._ui_queue.put(("conn", False, url))
             self._ui_queue.put(
@@ -475,7 +475,7 @@ class AutoIntegrate:
         ok, rows, err, unscored = self._fetch_rows(owner, repo)
         if not ok:
             log_fe_error(
-                "auto_integrate",
+                "merge_manager",
                 err or "GitHub unreachable",
                 instance=self._root_tag,
             )
@@ -490,7 +490,7 @@ class AutoIntegrate:
                 )
             )
             return
-        clear_fe_error("auto_integrate", instance=self._root_tag)
+        clear_fe_error("merge_manager", instance=self._root_tag)
         self._ui_queue.put(("conn", True, url))
         self._ui_queue.put(("sync", rows, unscored, url))
 
@@ -747,7 +747,7 @@ class AutoIntegrate:
         branch = row.branch
         if not branch:
             log_fe_error(
-                "auto_integrate",
+                "merge_manager",
                 f"No PR branch on #{issue_id}",
                 instance=self._root_tag,
             )
@@ -760,7 +760,7 @@ class AutoIntegrate:
         parsed = parse_github_repo(url)
         if not parsed:
             log_fe_error(
-                "auto_integrate", "Unsupported repo URL", instance=self._root_tag
+                "merge_manager", "Unsupported repo URL", instance=self._root_tag
             )
             self._set_status("Unsupported repo URL", COLOR_CONFLICT, "GitHub https or SSH URL required")
             return
@@ -795,7 +795,7 @@ class AutoIntegrate:
             self._connect_redis()
         if self._redis is None:
             log_fe_error(
-                "auto_integrate", "Redis unavailable", instance=self._root_tag
+                "merge_manager", "Redis unavailable", instance=self._root_tag
             )
             self._set_status("Redis unavailable", COLOR_CONFLICT, "could not dispatch")
             return
@@ -805,12 +805,12 @@ class AutoIntegrate:
                 self._redis, self._root_tag, contract
             )
         except WorkUnrouted:
-            log_fe_error("auto_integrate", "no WORK sink", instance=self._root_tag)
+            log_fe_error("merge_manager", "no WORK sink", instance=self._root_tag)
             self._set_status("no WORK sink", COLOR_CONFLICT, "cable WORK out to a factory")
             return
         except ValueError as exc:
             log_fe_error(
-                "auto_integrate",
+                "merge_manager",
                 f"Cannot dispatch #{issue_id}: {exc}",
                 exc,
                 instance=self._root_tag,
@@ -819,7 +819,7 @@ class AutoIntegrate:
             return
         except redis.RedisError as exc:
             log_fe_error(
-                "auto_integrate",
+                "merge_manager",
                 f"Redis publish failed: {exc}",
                 exc,
                 instance=self._root_tag,
@@ -846,7 +846,7 @@ def build_ui(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Module-level builder for FeSpec / SamDesk graph hosting."""
-    AutoIntegrate(parameters).build_ui(
+    MergeManager(parameters).build_ui(
         parent,
         tag_prefix=tag_prefix,
         width=width,

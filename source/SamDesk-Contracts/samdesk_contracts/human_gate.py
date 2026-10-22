@@ -1,19 +1,18 @@
 """What every human gate reads off GitHub, defined once.
 
 A **human gate** is a node where a person decides that a step may proceed:
-WorkDispatcher hands an agent-ready ticket to a factory, AutoIntegrate sends an
+WorkDispatcher hands an agent-ready ticket to a factory, MergeManager sends an
 agent at a pull request that stopped merging. What pressing the button means is
 different enough that the two are separate nodes with separate wiring — see
-``Nodes/WorkDispatcher`` and ``Nodes/AutoIntegrate``. WorkDispatcher still reads issue labels.
-AutoIntegrate and PRManager read GitHub's own ``mergeable`` field on each
-open pull request: ``false`` is AutoIntegrate's queue, ``true`` is
-PRManager's. GitHub calculates that field whenever the head or the base
-moves, so this repo does not post a merge check of its own. The list
-endpoint leaves ``mergeable`` null; ``list_merge_prs`` reads it from
-``GET /pulls/{number}``. A pull GitHub has not scored yet stays off both
-queues until the field is ``true`` or ``false``. Callers that pass
-``unscored`` learn those numbers: null is not the same as leaving the
-queue. A failed read is an error, not an empty queue.
+``nodes/WorkDispatcher`` and ``nodes/MergeManager``. WorkDispatcher still reads issue labels.
+MergeManager reads GitHub's own ``mergeable`` field on each open pull request
+and queues the ones marked ``false``. GitHub calculates that field whenever
+the head or the base moves, so this repo does not post a merge check of its
+own. The list endpoint leaves ``mergeable`` null; ``list_merge_prs`` reads it
+from ``GET /pulls/{number}``. A pull GitHub has not scored yet stays off the
+queue until the field is ``false``. Callers that pass ``unscored`` learn those
+numbers: null is not the same as leaving the queue. A failed read is an error,
+not an empty queue.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
@@ -604,7 +603,7 @@ def github_issue_kind(
 ) -> str:
     """``issue``, ``pull``, or ``""`` when the number cannot be read.
 
-    Issue and pull numbers share one sequence. AutoIntegrate stores a pull
+    Issue and pull numbers share one sequence. MergeManager stores a pull
     number in the same ``issue`` field WorkDispatcher uses for a ticket, so
     callers have to tell them apart before writing a label or ``Closes #N``.
     """

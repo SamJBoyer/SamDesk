@@ -450,7 +450,7 @@ def test_a_fix_on_an_existing_pr_ignores_that_url_until_the_agent_finishes(
 ) -> None:
     """The branch already has a pull request. Its URL is not a handoff.
 
-    AutoIntegrate sets ``ref`` to the PR head. Cursor reports that URL as
+    MergeManager sets ``ref`` to the PR head. Cursor reports that URL as
     soon as the run exists, which used to cancel the fixer before it pushed.
     """
     branch = "cursor/weaponworkshop-formation-flight-ed2e"

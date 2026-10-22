@@ -19,24 +19,6 @@
         "node_name": "work_dispatcher"
       }
     },
-    "c4e5aa14-af24-4b6a-a436-d1e08524929b": {
-      "member_id": "c4e5aa14-af24-4b6a-a436-d1e08524929b",
-      "type": "samdesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        596.0,
-        172.0
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 560.0,
-        "height": 160.0,
-        "node_name": "pr_manager"
-      }
-    },
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
       "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
       "type": "samdesk",

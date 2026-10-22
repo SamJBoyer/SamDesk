@@ -1,9 +1,7 @@
 """Read-only repo clones for nodes that only need to look at code.
 
-PRManager pulls a tracked PR into a disposable Scope clone. That tree is for
-looking at the agent's work, not for sharing with a writing agent.
-
-``safe_repo_name`` here is the shared sanitizer for those checkout directories.
+A Scope checkout is for looking at the agent's work, not for sharing with a
+writing agent. ``safe_repo_name`` is the shared sanitizer for those directories.
 """
 
 from __future__ import annotations

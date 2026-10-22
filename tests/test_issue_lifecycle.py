@@ -131,7 +131,7 @@ def test_a_reject_writes_nothing_to_the_issue(
 def test_a_pull_request_number_is_not_linked(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
-    """AutoIntegrate stores a pull number in the same field as a ticket."""
+    """MergeManager stores a pull number in the same field as a ticket."""
     gh = FakeGh()
     gh.add_pull_request(12, title="stuck")
     cloud_factory.github = gh

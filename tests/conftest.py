@@ -26,19 +26,17 @@ sys.path[:0] = [
     for part in (
         "SamDesk-Contracts",
         "SamDesk-Canvas",
-        "Nodes/WorkDispatcher",
-        "Nodes/AutoIntegrate",
-        "Nodes/PRManager",
-        "Nodes/CloudFactory",
-        "Nodes/CloudRemote",
-        "Nodes/Pulse",
-        "Nodes/Demo",
-        "Nodes/Git",
-        "Nodes/Folder",
-        "Nodes/GitIssueBuilder",
-        "Nodes/Agent",
+        "SamDesk-Engine",
+        "nodes/WorkDispatcher",
+        "nodes/MergeManager",
+        "nodes/CloudFactory",
+        "nodes/CloudRemote",
+        "nodes/Pulse",
+        "nodes/Git",
+        "nodes/Folder",
+        "nodes/GitIssueBuilder",
     )
-] + [str(SOURCE)]
+]
 
 # Nothing in compose publishes this port, so flushing it cannot reach samdesk-redis.
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
@@ -154,10 +152,10 @@ def work_dispatcher_module() -> ModuleType:
 
 
 @pytest.fixture(scope="session")
-def auto_integrate_module() -> ModuleType:
-    import auto_integrate_app
+def merge_manager_module() -> ModuleType:
+    import merge_manager_app
 
-    return auto_integrate_app
+    return merge_manager_app
 
 
 @pytest.fixture(scope="session")
@@ -165,13 +163,6 @@ def cloud_factory_module() -> ModuleType:
     from cloud_factory_frontend import app
 
     return app
-
-
-@pytest.fixture(scope="session")
-def pr_manager_module() -> ModuleType:
-    import pr_manager_app
-
-    return pr_manager_app
 
 
 @pytest.fixture
@@ -267,14 +258,6 @@ def fake_gh(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
-def pr_scope_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Redirect PRManager's PR checkouts out of the node package."""
-    root = tmp_path / "PRScope"
-    monkeypatch.setenv("PR_SCOPE_ROOT", str(root))
-    return root
-
-
-@pytest.fixture
 def fake_cloud_factory():
     """``bc-`` ids and a canned PR URL instead of a Cursor-hosted VM."""
     from samdesk_contracts.testing import FakeCloudFactory
@@ -352,10 +335,8 @@ def attach_factory(harness, source, manager=None):
 def signal_poll(driver) -> None:
     """Fire a node's poll the way a POLL or WILDCARD cable would."""
     name = getattr(driver, "node_name", "")
-    if name == "auto_integrate":
-        from auto_integrate_app import poll_remote
-    elif name == "pr_manager":
-        from pr_manager_app import poll_remote
+    if name == "merge_manager":
+        from merge_manager_app import poll_remote
     else:
         from work_dispatcher_app import poll_remote
 

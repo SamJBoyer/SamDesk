@@ -72,14 +72,10 @@ def test_tree_manifest_lists_in_repo_nodes() -> None:
         "pulse",
         "cloud_factory",
         "cloud_remote",
-        "agent",
-        "squad",
         "work_dispatcher",
-        "auto_integrate",
-        "pr_manager",
-        "oscillator",
-        "chroma",
-        "stage",
+        "merge_manager",
+        "folder",
+        "git_issue_builder",
     } <= names
 
 

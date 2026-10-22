@@ -11,17 +11,13 @@ from engine.icons import ICON_PX, render_node_icon
 
 _NODES = (
     "git",
+    "folder",
     "pulse",
     "cloud_factory",
     "cloud_remote",
-    "agent",
-    "squad",
     "work_dispatcher",
-    "auto_integrate",
-    "pr_manager",
-    "oscillator",
-    "chroma",
-    "stage",
+    "merge_manager",
+    "git_issue_builder",
 )
 
 
@@ -73,12 +69,6 @@ def test_unknown_node_gets_its_own_monogram() -> None:
     assert ralph == _pixels("ralph")
 
 
-def test_squad_is_three_separate_people() -> None:
-    sheet = _bytes("squad")
-    bodies = [index for index, pixel in enumerate(sheet) if pixel == PAPER]
-    assert _components(bodies) == 3
-
-
 def _interior(index: int) -> bool:
     x, y = index % ICON_PX, index // ICON_PX
     return 8 <= x < ICON_PX - 8 and 8 <= y < ICON_PX - 8
@@ -123,7 +113,7 @@ def test_cloud_factory_stacks_meet_the_cloud() -> None:
 
 
 def test_dark_costumes_still_read_on_ink() -> None:
-    for name in ("git", "agent", "squad"):
+    for name in ("git", "folder"):
         colors = {pixel for pixel in _bytes(name)} - {NODE_BG, PAPER}
         assert colors, name
         for color in colors:
