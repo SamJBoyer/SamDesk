@@ -152,6 +152,18 @@ class IssueTicket:
     reason: str = ""
 
 
+def _ticket_id(value: object) -> Optional[int]:
+    """Issue number from LIST_TICKETS. ``None`` when it is not a positive id."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    text = str(value or "").strip().lstrip("#")
+    if text.isdigit() and int(text) > 0:
+        return int(text)
+    return None
+
+
 def _order_target(fields: Mapping[str, str]) -> Optional[tuple[tuple[str, str], int]]:
     """``((owner, repo), issue number)`` a WORK or run hash names, else ``None``."""
     raw = str(fields.get("issue") or fields.get("ticket") or "").strip().lstrip("#")
@@ -541,6 +553,40 @@ class WorkDispatcher:
             self._label = chosen
         self._clear_rows()
         self._ui_queue.put(("status", "Idle", MUTED))
+
+    def list_tickets(self) -> list[dict[str, str]]:
+        """Tickets on the board. ``id`` is what SEND_TICKET takes."""
+        return [
+            {
+                "id": str(ticket.id),
+                "title": ticket.name,
+                "url": ticket.url,
+                "failed": "1" if ticket.failed else "",
+                "reason": ticket.reason,
+            }
+            for ticket in self._tickets.values()
+        ]
+
+    def send_ticket(self, ticket_id: object) -> bool:
+        """Dispatch one id from LIST_TICKETS. Same path as the row button."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None or issue_id not in self._tickets:
+            return False
+        self._on_ticket_pressed(None, None, issue_id)
+        return issue_id not in self._tickets
+
+    def change_target_label(self, label: str) -> bool:
+        """Point the label combo at ``label``. The next poll fetches that queue."""
+        chosen = (label or "").strip() or DEFAULT_LABEL
+        self._on_label_changed(None, chosen)
+        tag = self._tag("label_combo")
+        if dpg.does_item_exist(tag):
+            items = list(dpg.get_item_configuration(tag).get("items") or [])
+            if chosen not in items:
+                items.append(chosen)
+                dpg.configure_item(tag, items=items)
+            dpg.set_value(tag, chosen)
+        return self._label == chosen
 
     def poll_remote(self) -> None:
         """Fetch labeled issues from the cabled git remote.
@@ -1067,6 +1113,24 @@ def poll_remote(tag_prefix: str) -> None:
     if node is None:
         return
     node.poll_remote()
+
+
+def list_tickets(tag_prefix: str) -> list[dict[str, str]]:
+    """LIST_TICKETS. Tickets on the hosted board. Empty when nothing is hosted."""
+    node = _LIVE.get(tag_prefix)
+    return [] if node is None else node.list_tickets()
+
+
+def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
+    """SEND_TICKET. Dispatch ``ticket_id`` from LIST_TICKETS."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.send_ticket(ticket_id)
+
+
+def change_target_label(tag_prefix: str, label: str) -> bool:
+    """CHANGE_TARGET_LABEL. Point the board at ``label``. The next poll fetches it."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.change_target_label(label)
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:

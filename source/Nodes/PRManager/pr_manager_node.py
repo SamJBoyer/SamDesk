@@ -7,7 +7,20 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from pr_manager_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
+from pr_manager_app import (
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    build_ui,
+    cursor,
+    dismiss,
+    list_tickets,
+    open_pr,
+    poll_remote,
+    pull,
+    read_parameters,
+    reject,
+    vscode,
+)
 
 _ICON = str(
     Path(__file__).resolve().parent / "Etc" / "Artwork" / "icon.png"
@@ -42,3 +55,17 @@ def get_fe_spec(
 
 def get_be_spec() -> BeSpec | None:
     return None
+
+
+__all__ = [
+    "cursor",
+    "dismiss",
+    "get_be_spec",
+    "get_fe_spec",
+    "list_tickets",
+    "open_pr",
+    "poll_remote",
+    "pull",
+    "reject",
+    "vscode",
+]

@@ -122,6 +122,18 @@ class GateRow:
     base: str
 
 
+def _ticket_id(value: object) -> Optional[int]:
+    """Pull number from LIST_TICKETS. ``None`` when it is not a positive id."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    text = str(value or "").strip().lstrip("#")
+    if text.isdigit() and int(text) > 0:
+        return int(text)
+    return None
+
+
 class AutoIntegrate:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self._ui_queue: queue.Queue = queue.Queue()
@@ -369,6 +381,28 @@ class AutoIntegrate:
             self._ensure_row(row)
         self._apply_layout()
         self._show_summary()
+
+    def list_tickets(self) -> list[dict[str, str]]:
+        """Conflicting pulls on the board. ``id`` is what SEND_TICKET takes."""
+        return [
+            {
+                "id": str(row.id),
+                "title": row.name,
+                "url": row.url,
+                "branch": row.branch,
+                "base": row.base,
+                "fixing": "1" if row.id in self._stale else "",
+            }
+            for row in self._rows.values()
+        ]
+
+    def send_ticket(self, ticket_id: object) -> bool:
+        """Send one id from LIST_TICKETS. Same path as the row button."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None or issue_id not in self._rows or issue_id in self._stale:
+            return False
+        self._on_row_pressed(None, None, issue_id)
+        return issue_id in self._stale
 
     def poll_remote(self) -> None:
         """Fetch conflicting pulls from the cabled git remote.
@@ -683,8 +717,8 @@ class AutoIntegrate:
         if self._zoom != 1.0:
             self._fit_row_widths()
         btn = self._tag(f"issue_btn_{row.id}")
-        state = self._row_state(row)
-        dpg.configure_item(btn, enabled=state == "conflict")
+        if dpg.does_item_exist(btn):
+            dpg.configure_item(btn, enabled=self._row_state(row) == "conflict")
         self._label_row(row)
         self._set_tip(btn, self._row_tip(row))
         self._set_row_light(row)
@@ -837,6 +871,18 @@ def poll_remote(tag_prefix: str) -> None:
     if node is None:
         return
     node.poll_remote()
+
+
+def list_tickets(tag_prefix: str) -> list[dict[str, str]]:
+    """LIST_TICKETS. Conflicting pulls on the hosted board. Empty when nothing is hosted."""
+    node = _LIVE.get(tag_prefix)
+    return [] if node is None else node.list_tickets()
+
+
+def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
+    """SEND_TICKET. Dispatch ``ticket_id`` from LIST_TICKETS."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.send_ticket(ticket_id)
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:
