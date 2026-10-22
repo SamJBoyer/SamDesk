@@ -10,12 +10,13 @@ anything else arrives or the stream stops.
 
 Session lines are for operating the run: ``status``, ``usage`` totals,
 stream errors, the ``replay`` and conversation-fallback marks, and
-``cost``. They go to ``cloud_factory.runtime``; Supervisor files that
-process's stdout into the session log, so CloudRemote lines land in
-``cloud_remote.md`` without a second file. A line is a short agent-id
-suffix, a kind, and text. The same lines, without the suffix, go to the
-trace's ``AGENTLOG`` stream. Token totals stay on the line; they are not
-stored on the node or on ``CLOUDRUN``.
+``cost``. They go to the factory's runtime logger (``cloud_factory.runtime``,
+or ``cloud_remote.runtime`` when the factory is CloudRemote). Supervisor
+files that process's stdout into the session log (``cloud_factory.md`` or
+``cloud_remote.md``). A line is a short agent-id suffix, a kind, and text.
+The same lines, without the suffix, go to the trace's ``AGENTLOG`` stream.
+Token totals stay on the line; they are not stored on the node or on
+``CLOUDRUN``.
 
 ``run.stream()`` drops the offset ``observe(after_offset=)`` needs, so a run
 that exposes ``events()`` is followed there — it is the same Send stream
@@ -39,8 +40,6 @@ import logging
 from typing import Any, Optional
 
 from samdesk_contracts.trace import TraceFile, to_plain
-
-log = logging.getLogger("cloud_factory.runtime")
 
 _TEXT_LIMIT = 160
 _SUFFIX_KEEP = 8
@@ -213,6 +212,9 @@ class Transcript:
         trace: Optional[TraceFile] = None,
     ) -> None:
         self.factory = factory
+        self.log = logging.getLogger(
+            str(getattr(factory, "log_name", "") or "cloud_factory.runtime")
+        )
         self.agent_id = agent_id
         self.run_id = run_id
         self.trace = trace
@@ -266,7 +268,7 @@ class Transcript:
     def _note_error(self, exc: BaseException) -> None:
         text = _one_line(exc)
         if text == self._last_error:
-            log.debug("%s stream %s", self.suffix, text)
+            self.log.debug("%s stream %s", self.suffix, text)
             return
         self._last_error = text
         self._say(logging.WARNING, f"stream {text}")
@@ -346,7 +348,7 @@ class Transcript:
         try:
             client = await self.factory._ensure_client()
         except Exception:  # noqa: BLE001 — observe reports the real failure
-            log.debug(
+            self.log.debug(
                 "%s could not open the bridge before observe",
                 self.suffix,
                 exc_info=True,
@@ -364,7 +366,7 @@ class Transcript:
                 )
             )
         except Exception:  # noqa: BLE001 — observe reports the real failure
-            log.debug(
+            self.log.debug(
                 "%s could not list cloud runs before observe",
                 self.suffix,
                 exc_info=True,
@@ -560,7 +562,7 @@ class Transcript:
         self._say(logging.INFO, f"{kind} {body}")
 
     def _say(self, level: int, text: str) -> None:
-        log.log(level, "%s %s", self.suffix, text)
+        self.log.log(level, "%s %s", self.suffix, text)
         if self.trace is not None:
             self.trace.log(text, level=logging.getLevelName(level))
 

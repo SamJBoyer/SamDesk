@@ -15,7 +15,6 @@ for the front end.
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any, Callable, Optional
 
@@ -25,8 +24,6 @@ from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 
 from CloudRemoteManager.machines import list_personal_machines
-
-log = logging.getLogger("cloud_remote.manager")
 
 MACHINE_POLL_INTERVAL_SEC = 15.0
 
@@ -66,7 +63,7 @@ class CloudRemoteManager(CloudFactoryManager):
         try:
             raw = self.redis.hget(remote_wire.cloudtarget_key(self.sink_id), "machine")
         except Exception:  # noqa: BLE001 - a missing Redis read holds the queue
-            log.debug("Could not read the selected machine", exc_info=True)
+            self.log.debug("Could not read the selected machine", exc_info=True)
             return ""
         return str(raw or "").strip()
 
@@ -74,7 +71,7 @@ class CloudRemoteManager(CloudFactoryManager):
         try:
             raw = self.redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
         except Exception:  # noqa: BLE001
-            log.debug("Could not read the machine list", exc_info=True)
+            self.log.debug("Could not read the machine list", exc_info=True)
             return []
         return remote_wire.parse_machine_names(raw)
 
@@ -87,7 +84,7 @@ class CloudRemoteManager(CloudFactoryManager):
         try:
             names = list(self._list_machines())
         except Exception:  # noqa: BLE001 - keep the last good list
-            log.warning("Could not list local machines", exc_info=True)
+            self.log.warning("Could not list local machines", exc_info=True)
             return self.machine_names()
         self.redis.hset(
             remote_wire.CLOUDMACHINES_KEY,
@@ -154,7 +151,7 @@ class CloudRemoteManager(CloudFactoryManager):
         try:
             raw = self.redis.lrange(remote_wire.cloudqueue_key(self.sink_id), 0, -1)
         except Exception:  # noqa: BLE001
-            log.debug("Could not read the held queue", exc_info=True)
+            self.log.debug("Could not read the held queue", exc_info=True)
             return []
         return remote_wire.parse_queue_ids(raw)
 
@@ -175,7 +172,7 @@ class CloudRemoteManager(CloudFactoryManager):
                 pipe.rpush(key, *ids)
             pipe.execute()
         except Exception:  # noqa: BLE001
-            log.debug("Could not remember the held queue", exc_info=True)
+            self.log.debug("Could not remember the held queue", exc_info=True)
 
     def _requeue_open_orders(self) -> None:
         """Pick up WORK still addressed here after a restart.
@@ -193,7 +190,7 @@ class CloudRemoteManager(CloudFactoryManager):
         try:
             rows = work_wire.list_work(self.redis, sink_id=self.sink_id)
         except Exception:  # noqa: BLE001
-            log.debug("Could not reread open WORK", exc_info=True)
+            self.log.debug("Could not reread open WORK", exc_info=True)
             return
         saved = self._queue_ids()
         rank = {order_id: index for index, order_id in enumerate(saved)}

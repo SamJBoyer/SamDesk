@@ -57,8 +57,6 @@ from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
-log = logging.getLogger("cloud_factory.manager")
-
 POLL_INTERVAL_SEC = 1.0
 # Cloud runs take minutes. Asking every second would spend the whole rate limit
 # on questions rather than work.
@@ -88,6 +86,7 @@ class CloudFactoryManager:
         self.redis_url = resolve_redis_url(redis_url)
         self.sink_id = str(sink_id or "").strip() or _sink_id_from_env()
         self.group = group
+        self.log = logging.getLogger(f"{self.group}.manager")
         self.consumer = consumer or f"{socket.gethostname()}-{os.getpid()}"
         self.poll_interval = float(poll_interval)
         self.run_poll_interval = float(run_poll_interval)
@@ -158,7 +157,7 @@ class CloudFactoryManager:
                 key = work_wire.parse_work_ref(ref)
                 fields = work_wire.load_work(self.redis, key)
             except ValueError as exc:
-                log.error("Unusable WORK reference: %s", exc)
+                self.log.error("Unusable WORK reference: %s", exc)
                 continue
             self._pending.append((key, fields))
 
@@ -248,13 +247,13 @@ class CloudFactoryManager:
         try:
             order = work_wire.cloud_order_from_work(fields)
         except ValueError as exc:
-            log.error("Unusable WORK %s: %s", entry_id, exc)
+            self.log.error("Unusable WORK %s: %s", entry_id, exc)
             return False
 
         order_id = order["order_id"]
         if self.run_for_order(order_id) is not None:
             # Already launched. Launching again would open a second pull request.
-            log.warning("Order %s already has a run; skipping", order_id)
+            self.log.warning("Order %s already has a run; skipping", order_id)
             return False
 
         if self.settled_order(order_id) is not None:
@@ -263,7 +262,7 @@ class CloudFactoryManager:
             # the retry or poll_orders keeps the order, and on CloudRemote the
             # rest of the line stays behind it.
             self._forget_retry(order_id)
-            log.info("Order %s already settled; skipping", order_id)
+            self.log.info("Order %s already settled; skipping", order_id)
             return False
 
         wait_until = self._blocked_until.get(order_id, 0.0)
@@ -293,7 +292,7 @@ class CloudFactoryManager:
                 self._drop_run(created[-1])
             return self._launch_failed(entry_id, order, exc)
         except AgentError as exc:
-            log.error("Order %s failed to launch: %s", order_id, exc)
+            self.log.error("Order %s failed to launch: %s", order_id, exc)
             if created:
                 self._drop_run(created[-1])
             self._finish_without_agent(order, str(exc))
@@ -316,12 +315,12 @@ class CloudFactoryManager:
             try:
                 self.runtime.cancel(handle.run_key)
             except AgentError as exc:
-                log.warning(
+                self.log.warning(
                     "Could not cancel rejected launch %s: %s", handle.run_key, exc
                 )
                 return False
             self._drop_run(handle.run_key)
-            log.info(
+            self.log.info(
                 "Order %s was rejected during launch; dropped agent %s",
                 order_id,
                 handle.run_key,
@@ -330,7 +329,7 @@ class CloudFactoryManager:
 
         self._attempts.pop(order_id, None)
         self._blocked_until.pop(order_id, None)
-        log.info("Order %s is agent %s", order_id, handle.run_key)
+        self.log.info("Order %s is agent %s", order_id, handle.run_key)
         return True
 
     def _forget_retry(self, order_id: str) -> None:
@@ -350,7 +349,7 @@ class CloudFactoryManager:
         if retryable and attempts < MAX_LAUNCH_ATTEMPTS:
             delay = float(getattr(exc, "retry_after", None) or self.retry_delay)
             self._blocked_until[order_id] = time.monotonic() + delay
-            log.warning(
+            self.log.warning(
                 "Order %s could not start (attempt %d/%d), retrying in %.1fs: %s",
                 order_id,
                 attempts,
@@ -360,7 +359,7 @@ class CloudFactoryManager:
             )
             return False
 
-        log.error("Order %s could not start: %s", order_id, exc)
+        self.log.error("Order %s could not start: %s", order_id, exc)
         self._finish_without_agent(order, str(exc))
         self._attempts.pop(order_id, None)
         return False
@@ -405,7 +404,7 @@ class CloudFactoryManager:
         try:
             self.redis.delete(key)
         except Exception:
-            log.warning("Could not drop run hash %s", agent_id, exc_info=True)
+            self.log.warning("Could not drop run hash %s", agent_id, exc_info=True)
 
     def _forget_ticket(self, source: Mapping[str, Any]) -> None:
         """The issue-kind cache is per ticket and must not grow for the process lifetime."""
@@ -422,7 +421,7 @@ class CloudFactoryManager:
         self._publish(
             order_id=order["order_id"], status=self.wire.STATUS_STARTUP_ERROR
         )
-        log.warning(
+        self.log.warning(
             "Order %s reported as %s: %s",
             order["order_id"],
             self.wire.STATUS_STARTUP_ERROR,
@@ -451,7 +450,7 @@ class CloudFactoryManager:
             try:
                 state = self.runtime.poll(agent_id)
             except AgentError as exc:
-                log.warning("Could not read agent %s: %s", agent_id, exc)
+                self.log.warning("Could not read agent %s: %s", agent_id, exc)
                 continue
             if self._apply_state(agent_id, run, state):
                 settled += 1
@@ -462,7 +461,7 @@ class CloudFactoryManager:
         try:
             self.runtime.cancel(agent_id)
         except AgentError as exc:
-            log.warning("Could not cancel rejected agent %s: %s", agent_id, exc)
+            self.log.warning("Could not cancel rejected agent %s: %s", agent_id, exc)
             return False
         # The reject already wrote the stream entry. Refresh the durable row
         # without appending a second one, then drop the live hash.
@@ -473,7 +472,7 @@ class CloudFactoryManager:
             stream=False,
         )
         self._drop_run(agent_id, run)
-        log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
+        self.log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
         return True
 
     def _apply_state(self, agent_id: str, run: dict[str, str], state: Any) -> bool:
@@ -519,9 +518,9 @@ class CloudFactoryManager:
             try:
                 self.runtime.cancel(agent_id)
             except AgentError as exc:
-                log.warning("Could not cancel handed-off agent %s: %s", agent_id, exc)
+                self.log.warning("Could not cancel handed-off agent %s: %s", agent_id, exc)
             if fixing:
-                log.info("Agent %s finished its fix on %s", agent_id, pr_url)
+                self.log.info("Agent %s finished its fix on %s", agent_id, pr_url)
             else:
                 self._publish(
                     order_id=run["order_id"],
@@ -531,7 +530,7 @@ class CloudFactoryManager:
                     stream=False,
                 )
                 self._drop_run(agent_id, run)
-                log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
+                self.log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
             return True
 
         if status == self.wire.STATUS_FINISHED:
@@ -559,7 +558,7 @@ class CloudFactoryManager:
             try:
                 self.runtime.cancel(agent_id)
             except AgentError as exc:
-                log.warning("Could not cancel failed agent %s: %s", agent_id, exc)
+                self.log.warning("Could not cancel failed agent %s: %s", agent_id, exc)
 
         self._publish(
             order_id=run["order_id"],
@@ -568,9 +567,9 @@ class CloudFactoryManager:
         )
         self._drop_run(agent_id, run)
         if status == self.wire.STATUS_CANCELLED:
-            log.info("Agent %s %s", agent_id, status)
+            self.log.info("Agent %s %s", agent_id, status)
         else:
-            log.warning(
+            self.log.warning(
                 "Agent %s %s: %s",
                 agent_id,
                 status,
@@ -619,12 +618,12 @@ class CloudFactoryManager:
         try:
             self.runtime.cancel(agent_id)
         except AgentError as exc:
-            log.warning("Could not cancel finished fix %s: %s", agent_id, exc)
+            self.log.warning("Could not cancel finished fix %s: %s", agent_id, exc)
         self.redis.hset(
             self.wire.cloudrun_key(agent_id),
             mapping={"status": self.wire.STATUS_FINISHED},
         )
-        log.info(
+        self.log.info(
             "Agent %s finished its fix on %s",
             agent_id,
             str(run.get("ref") or "") or "its branch",
@@ -646,7 +645,7 @@ class CloudFactoryManager:
         try:
             raw = self.redis.hgetall(self.wire.cloudrun_key(agent_id))
         except Exception:  # noqa: BLE001 — a missed read keeps the transcript
-            log.debug("Could not read %s for the transcript", agent_id, exc_info=True)
+            self.log.debug("Could not read %s for the transcript", agent_id, exc_info=True)
             return True
         if not raw:
             # The hash is written before the transcript starts. Missing means
@@ -685,7 +684,7 @@ class CloudFactoryManager:
             try:
                 follow(agent_id, run_id)
             except Exception as exc:  # noqa: BLE001 — status polls must still run
-                log.warning("Could not follow %s: %s", agent_id, exc)
+                self.log.warning("Could not follow %s: %s", agent_id, exc)
 
     def live_runs(self) -> list[tuple[str, dict[str, str]]]:
         """Runs still on a Cursor VM: not failed, not cancelled, not handed off."""
@@ -697,7 +696,7 @@ class CloudFactoryManager:
             try:
                 run = self.wire.parse_cloudrun(fields)
             except ValueError as exc:
-                log.warning("Unusable %s: %s", key, exc)
+                self.log.warning("Unusable %s: %s", key, exc)
                 continue
             if run["status"] in self.wire.TERMINAL_STATUSES or run["pr_url"]:
                 continue
@@ -736,7 +735,7 @@ class CloudFactoryManager:
                     count=page,
                 )
             except Exception:
-                log.debug("Could not read CLOUDFINISHED", exc_info=True)
+                self.log.debug("Could not read CLOUDFINISHED", exc_info=True)
                 break
             if not entries:
                 break
@@ -785,7 +784,7 @@ class CloudFactoryManager:
         if agent_id:
             return self.cancel(agent_id)
         self._publish(order_id=order_id, status=self.wire.STATUS_CANCELLED)
-        log.info("Order %s rejected", order_id)
+        self.log.info("Order %s rejected", order_id)
         return True
 
     def cancel(self, agent_id: str) -> bool:
@@ -795,7 +794,7 @@ class CloudFactoryManager:
         try:
             self.runtime.cancel(agent_id)
         except AgentError as exc:
-            log.warning("Could not cancel %s: %s", agent_id, exc)
+            self.log.warning("Could not cancel %s: %s", agent_id, exc)
             return False
         run = self.wire.parse_cloudrun(self.redis.hgetall(key))
         self._publish(
@@ -823,7 +822,7 @@ class CloudFactoryManager:
             return None
         number = int(raw)
         if not self._github_ready():
-            log.warning(
+            self.log.warning(
                 "Issue #%s not linked to its pull request: no GH_TOKEN or GITHUB_TOKEN",
                 number,
             )
@@ -837,7 +836,7 @@ class CloudFactoryManager:
         if kind is None:
             kind = github_issue_kind(owner, repo, number, api=self.github)
             if not kind:
-                log.warning(
+                self.log.warning(
                     "Issue #%s not linked to its pull request: %s/%s #%s could not be read",
                     number,
                     owner,
@@ -870,7 +869,7 @@ class CloudFactoryManager:
             owner, repo, int(match.group(1)), number, api=self.github
         )
         if not ok:
-            log.warning("Could not link PR %s to issue #%s: %s", pr_url, number, err)
+            self.log.warning("Could not link PR %s to issue #%s: %s", pr_url, number, err)
 
     # --- loop ---
 
@@ -878,7 +877,7 @@ class CloudFactoryManager:
         return self.poll_orders() + self.poll_runs()
 
     def run_forever(self) -> None:
-        log.info(
+        self.log.info(
             "%s up: listening on %s (WORK hashes are the contract)",
             type(self).__name__,
             work_wire.work_channel(self.sink_id) if self.sink_id else "(no sink)",
@@ -891,10 +890,10 @@ class CloudFactoryManager:
                     self.poll_once()
                     time.sleep(self.poll_interval)
                 except KeyboardInterrupt:
-                    log.info("Interrupted; shutting down")
+                    self.log.info("Interrupted; shutting down")
                     return
                 except Exception:  # noqa: BLE001 - a long-lived BE outlives Redis restarts
-                    log.exception("Poll failed; retrying in %.1fs", RECONNECT_WAIT_SEC)
+                    self.log.exception("Poll failed; retrying in %.1fs", RECONNECT_WAIT_SEC)
                     if self._inbox is not None:
                         self._inbox.close()
                         self._inbox = None

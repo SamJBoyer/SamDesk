@@ -10,7 +10,8 @@ the session log had the same two sentences as about 60 lines, one word each.
 `Transcript._log_message` joined fragments for the trace but also sent each
 one to `_emit`, which wrote the session line and the `AGENTLOG` line.
 
-Still open: CloudRemote's runtime subclasses CloudFactory's, so the lines in
-`cloud_remote.md` are tagged `cloud_factory.runtime`, and the startup line is
-`cloud_factory.manager: CloudRemoteManager up`. `cloud_factory.md` itself has
-no agent lines.
+Resolved: CloudRemote names its own loggers. Session lines in
+`cloud_remote.md` are tagged `cloud_remote.runtime`. The startup line is
+`cloud_remote.manager: CloudRemoteManager up`. CloudFactory stays
+`cloud_factory.runtime` and `cloud_factory.manager`. `cloud_factory.md`
+itself has no agent lines.
