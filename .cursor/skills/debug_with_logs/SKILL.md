@@ -1,6 +1,6 @@
 ---
 name: debug_with_logs
-description: Debug MegaDesk using worktree session transcripts under metrics/. Use when diagnosing node/canvas/supervisor failures, designing fixes from runtime evidence, or when the user mentions logs, CURRENT, agent transcripts, or debugging MegaDesk behavior.
+description: Debug SamDesk using worktree session transcripts under metrics/. Use when diagnosing node/canvas/supervisor failures, designing fixes from runtime evidence, or when the user mentions logs, CURRENT, agent transcripts, or debugging SamDesk behavior.
 ---
 
 # Debug with Logs

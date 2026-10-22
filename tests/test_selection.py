@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.cables import pin_tag
-from megadesk_contracts.hit_test import item_state, screen_rect
+from samdesk_contracts.cables import pin_tag
+from samdesk_contracts.hit_test import item_state, screen_rect
 
 pytestmark = pytest.mark.canvas
 

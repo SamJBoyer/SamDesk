@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "Nodes" / "Agent"))
+sys.path.insert(0, str(ROOT / "source" / "Nodes" / "Agent"))
 
 import agent_faces as faces  # noqa: E402
 

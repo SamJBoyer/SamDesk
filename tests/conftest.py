@@ -14,17 +14,18 @@ import os
 import sys
 from pathlib import Path
 from types import ModuleType
+from urllib.parse import urlparse
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "source"
 
 sys.path[:0] = [
-    str(ROOT / part)
+    str(SOURCE / part)
     for part in (
-        "MegaDesk-Contracts",
-        "MegaDesk-Engine",
-        "MegaDesk-Canvas",
+        "SamDesk-Contracts",
+        "SamDesk-Canvas",
         "Nodes/WorkDispatcher",
         "Nodes/AutoIntegrate",
         "Nodes/PRManager",
@@ -33,19 +34,20 @@ sys.path[:0] = [
         "Nodes/Pulse",
         "Nodes/Demo",
         "Nodes/Git",
+        "Nodes/Folder",
         "Nodes/GitIssueBuilder",
         "Nodes/Agent",
     )
-]
+] + [str(SOURCE)]
 
-from megadesk_contracts.supervisor_client import DEFAULT_REDIS_URL
-
-# Unreachable by default so ordinary tests cannot flush or XADD live compose Redis.
+# Nothing in compose publishes this port, so flushing it cannot reach samdesk-redis.
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
-# Captured before the fence; redis_client opts back into this DB and may flush it.
-_OPERATOR_REDIS_URL = (
-    (os.environ.get("REDIS_URL") or DEFAULT_REDIS_URL).strip() or DEFAULT_REDIS_URL
-)
+# Captured before the autouse fence. Empty means "unset", not the operator default.
+_EXPLICIT_REDIS_URL = (os.environ.get("REDIS_URL") or "").strip()
+# Hosts that name the compose bus. ``redis`` is the service DNS inside the
+# canvas container; the others are how a host process reaches the published port.
+_LIVE_COMPOSE_REDIS_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "redis"})
+_LIVE_COMPOSE_REDIS_PORT = 6379
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
 
@@ -64,6 +66,37 @@ def pytest_collection_modifyitems(config, items) -> None:
             item.add_marker(pytest.mark.forked)
 
 
+def _is_live_compose_redis(url: str) -> bool:
+    """True when ``url`` addresses the compose bus pytest must not FLUSHDB.
+
+    Any database index counts. Trace keys live on db 1 of that same server,
+    so a different path on the compose host is still the live instance.
+    """
+    text = (url or "").strip()
+    if not text:
+        return False
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    port = parsed.port or _LIVE_COMPOSE_REDIS_PORT
+    return host in _LIVE_COMPOSE_REDIS_HOSTS and port == _LIVE_COMPOSE_REDIS_PORT
+
+
+def redis_url_for_tests(explicit: str | None = None) -> str:
+    """Redis ``redis_client`` may flush.
+
+    An explicit ``REDIS_URL`` that is not the compose bus is used as-is so a
+    throwaway server still works. Unset, empty, and the live compose URL
+    (``127.0.0.1:6379`` or ``redis:6379``) stay on the fenced port.
+    """
+    raw = _EXPLICIT_REDIS_URL if explicit is None else explicit
+    text = (raw or "").strip()
+    if text and not _is_live_compose_redis(text):
+        return text
+    return FENCED_REDIS_URL
+
+
 @pytest.fixture(autouse=True)
 def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
     """Point REDIS_URL at an unreachable port unless a fixture opts back in."""
@@ -71,10 +104,10 @@ def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_megadesk_logs(tmp_path, monkeypatch):
+def _isolate_samdesk_logs(tmp_path, monkeypatch):
     """Keep Supervisor session transcripts out of the worktree ``metrics/``."""
-    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "metrics"))
-    monkeypatch.delenv("MEGADESK_LOGS_DIR", raising=False)
+    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "metrics"))
+    monkeypatch.delenv("SAMDESK_LOGS_DIR", raising=False)
 
 
 WORK_CONTRACT_FIELDS = frozenset(
@@ -102,6 +135,7 @@ CLOUDRUN_CANONICAL_FIELDS = frozenset(
         "run_id",
         "issue",
         "repo",
+        "ref",
     }
 )
 
@@ -142,17 +176,26 @@ def pr_manager_module() -> ModuleType:
 
 @pytest.fixture
 def redis_client(monkeypatch: pytest.MonkeyPatch):
-    """Opt back into the operator REDIS_URL and flush that DB. Skip if unreachable."""
+    """Flush a test Redis. Never the live compose bus. Skip if unreachable."""
     import redis as redis_lib
 
-    monkeypatch.setenv("REDIS_URL", _OPERATOR_REDIS_URL)
+    url = redis_url_for_tests()
+    if _is_live_compose_redis(url):
+        pytest.skip(f"refusing to flush the live compose Redis at {url}")
+
+    monkeypatch.setenv("REDIS_URL", url)
     client = redis_lib.Redis.from_url(
-        _OPERATOR_REDIS_URL, decode_responses=True, socket_connect_timeout=2
+        url, decode_responses=True, socket_connect_timeout=2
     )
     try:
         client.ping()
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Redis not reachable at {_OPERATOR_REDIS_URL}: {exc}")
+        reason = f"Redis not reachable at {url}: {exc}"
+        if _EXPLICIT_REDIS_URL and _is_live_compose_redis(_EXPLICIT_REDIS_URL):
+            reason += (
+                f"; refused to flush the live compose Redis at {_EXPLICIT_REDIS_URL}"
+            )
+        pytest.skip(reason)
 
     client.flushdb()
     try:
@@ -192,12 +235,12 @@ def harness(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A booted canvas on an isolated graph, torn down completely afterwards."""
-    from megadesk_contracts import frame_pump
-    from megadesk_contracts.testing import CanvasHarness
+    from samdesk_contracts import frame_pump
+    from samdesk_contracts.testing import CanvasHarness
 
     graphs_root = tmp_path / "Graphs"
     graphs_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("MEGADESK_GRAPHS_ROOT", str(graphs_root))
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
     canvas = CanvasHarness(
         graph_path=tmp_path / "graph.json",
@@ -215,8 +258,8 @@ def harness(
 @pytest.fixture
 def fake_gh(monkeypatch: pytest.MonkeyPatch):
     """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
-    import megadesk_contracts.human_gate as human_gate
-    from megadesk_contracts.testing import FakeGh
+    import samdesk_contracts.human_gate as human_gate
+    from samdesk_contracts.testing import FakeGh
 
     gh = FakeGh()
     monkeypatch.setattr(human_gate, "github_request", gh)
@@ -234,25 +277,24 @@ def pr_scope_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def fake_cloud_factory():
     """``bc-`` ids and a canned PR URL instead of a Cursor-hosted VM."""
-    from megadesk_contracts.testing import FakeCloudFactory
+    from samdesk_contracts.testing import FakeCloudFactory
 
     return FakeCloudFactory()
 
 
 @pytest.fixture
 def cloud_factory(redis_client, fake_cloud_factory):
-    """The real BE loop with a fake runtime: the registry and acks are real."""
+    """The real BE loop with a fake runtime: the registry and WORK listen are real."""
     from CloudFactoryManager.manager import CloudFactoryManager
 
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
         sink_id=TEST_SINK_ID,
-        consumer="test-cloud-factory",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 
@@ -260,7 +302,7 @@ def _published_orders(redis_client, channel: str):
     """Subscribe before the test body, then collect published field maps."""
     import time
 
-    from megadesk_contracts.wire.signal import FieldInbox
+    from samdesk_contracts.wire.signal import FieldInbox
 
     inbox = FieldInbox(redis_client, channel)
     inbox.listen()
@@ -279,7 +321,7 @@ def _published_orders(redis_client, channel: str):
 @pytest.fixture
 def workorders(redis_client):
     """WORK hashes posted by a dispatch, as (order_id, fields)."""
-    from megadesk_contracts.wire import work as work_wire
+    from samdesk_contracts.wire import work as work_wire
 
     def _read() -> list[tuple[str, dict[str, str]]]:
         rows = work_wire.list_work(redis_client)
@@ -290,7 +332,7 @@ def workorders(redis_client):
 
 def wire_work(harness, source, sink, manager=None):
     """Cable WORK out → WORK in. Optionally retarget a test factory manager."""
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     src = pin_tag(source.tag_prefix, "work", "out")
     dst = pin_tag(sink.tag_prefix, "work", "in")
@@ -322,7 +364,7 @@ def signal_poll(driver) -> None:
 
 def attach_git(harness, sink, url: str):
     """Drop a Git node, set its URL, and cable GIT out into ``sink``."""
-    from megadesk_contracts.cables import pin_tag
+    from samdesk_contracts.cables import pin_tag
 
     git = harness.drop("git")
     git.type_into("git_url", url)

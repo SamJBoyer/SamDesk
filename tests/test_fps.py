@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from megadesk_engine.fps import FpsMonitor, fps_report_path, target_hz
+from samdesk_engine.fps import FpsMonitor, fps_report_path, target_hz
 
 
 def _messages(path: Path) -> list[str]:
@@ -122,8 +122,30 @@ def test_the_report_stays_out_of_the_log(caplog, tmp_path: Path) -> None:
     assert "alert: dropped" in text
 
 
+def test_a_long_report_keeps_the_newest_half(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("samdesk_engine.fps.FPS_LOG_MAX_BYTES", 600)
+    report = tmp_path / "fps.log"
+    mon = FpsMonitor(report_path=report)
+    for i in range(8):
+        mon._write(f"mark {i:04d}")
+    assert _messages(report) == [f"mark {i:04d}" for i in range(8)]
+    for i in range(8, 40):
+        mon._write(f"mark {i:04d}")
+    text = report.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert "mark 0000" not in text
+    assert lines[-1].endswith("mark 0039")
+    assert len(lines) >= 3
+    assert report.stat().st_size <= 600
+    for line in lines:
+        stamp, _, message = line.partition(" ")
+        assert stamp.startswith("20")
+        assert message.startswith("mark ")
+    assert not report.with_name("fps.log.tmp").exists()
+
+
 def test_the_default_report_is_metrics_perf(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("MEGADESK_LOGS_ROOT", str(tmp_path / "metrics"))
+    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "metrics"))
     mon = FpsMonitor()
     mon.sample(1.0)
     path = fps_report_path()

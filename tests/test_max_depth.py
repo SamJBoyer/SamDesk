@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.layout import fitted_well_height, well_height
+from samdesk_contracts.layout import fitted_well_height, well_height
 
 pytestmark = pytest.mark.canvas
 

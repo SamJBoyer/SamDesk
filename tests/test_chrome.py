@@ -1,6 +1,6 @@
 """Node costume tokens — no DPG required."""
 
-from megadesk_contracts.chrome import (
+from samdesk_contracts.chrome import (
     BLUE,
     CHERRY,
     COLOR,

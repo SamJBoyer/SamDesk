@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from megadesk_contracts.chrome import NODE_BG, PAPER
+from samdesk_contracts.chrome import NODE_BG, PAPER
 
 from engine import icons
 from engine.icons import ICON_PX, render_node_icon
@@ -177,7 +177,7 @@ def test_texture_cache_does_not_keep_replaced_pixels(tmp_path: Path, monkeypatch
     try:
         path = tmp_path / "icon.png"
         path.write_bytes(b"fake")
-        suffix = "megadesk:git"
+        suffix = "samdesk:git"
         generated = icons.get_icon_texture_for_path(None, tag_suffix=suffix, name="git")
         assert fake.data[str(generated)] == render_node_icon("git")
 

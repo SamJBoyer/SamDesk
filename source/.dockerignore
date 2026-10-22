@@ -1,0 +1,32 @@
+# Build context is source/. The repo .dockerignore does not apply here.
+.git/
+metrics/
+tests/
+.cursor/
+docs/
+
+# Secrets never enter a build context.
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

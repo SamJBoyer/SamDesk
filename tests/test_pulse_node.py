@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from megadesk_contracts.cables import pin_tag
+from samdesk_contracts.cables import pin_tag
 
 pytestmark = pytest.mark.canvas
 
@@ -15,7 +15,7 @@ def _link_wildcard(harness, source, sink) -> None:
 
 
 def test_catalog_offers_pulse(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
     assert "pulse" in specs

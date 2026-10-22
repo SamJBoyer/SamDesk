@@ -75,19 +75,18 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["auto_pr"] == "true"
     assert fields["title"] == "add-widget-tests"
     assert fields["instructions"] == "Cover the widget module with tests."
-    assert fields["model"] == "grok-4.7-xhigh"
+    assert fields["model"] == "grok-4.7"
     assert fields["issue"] == "41"
-    # The click does not claim the ticket. CloudFactory moves the label when
-    # it accepts the order, so a launch that never starts can still be retried.
+    # Nothing is written to the issue. The WORK hash is the claim.
     issued = next(item for item in fake_gh.issues if item.number == 41)
-    assert "agent-ready" in issued.labels
-    assert "in-progress" not in issued.labels
+    assert issued.labels == ("agent-ready",)
+    assert all(method == "GET" for method, _path, _query, _body in fake_gh.calls)
 
 
 def test_t1d_issue_pictures_travel_on_the_work_hash(
     fake_gh, harness, workorders
 ) -> None:
-    from megadesk_contracts.wire.work import cloud_order_from_work
+    from samdesk_contracts.wire.work import cloud_order_from_work
 
     shot = "https://github.com/user-attachments/assets/demo-shot"
     fake_gh.add_issue(
@@ -127,7 +126,7 @@ def test_t2_per_row_model_combo_reaches_the_payload(
     dispatch(harness, dispatcher, 42, model="high")
 
     _order_id, fields = workorders()[0]
-    assert fields["model"] == "claude-opus-5-5-high"
+    assert fields["model"] == "claude-opus-5-5"
     assert fields["issue"] == "42"
 
 
@@ -179,9 +178,9 @@ def test_t4_mergeable_pr_populates_a_pr_row(fake_gh, harness) -> None:
     manager = connect_manager(harness)
 
     harness.wait_for_widget(manager, "name::4")
-    label = manager.get("name::4")
+    label = manager.label("name::4")
     assert "t4-ticket" in label
-    assert "pull/4" in label
+    assert "pull/4" in manager.get("name::4::tip_text")
     assert manager.exists("open_pr::4")
     assert manager.enabled("open_pr::4")
     assert manager.exists("pull::4")
@@ -229,9 +228,39 @@ def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
     manager = connect_manager(harness)
 
     harness.wait_for_widget(manager, "name::176")
-    label = manager.get("name::176")
+    label = manager.label("name::176")
     assert "faq.txt" in label
     assert manager.enabled("open_pr::176")
+
+
+def test_switching_repos_clears_pull_requests_before_the_next_poll(
+    fake_gh, harness
+) -> None:
+    """The old repo's rows leave when the cable moves, and a late poll cannot restore them."""
+    from pr_manager_app import MergeIssue, _LIVE
+
+    fake_gh.add_merge_success(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")
+    manager = harness.drop("pr_manager")
+    git = attach_git(harness, manager, REPO_URL)
+    signal_poll(manager)
+    harness.wait_for_widget(manager, "name::4")
+
+    other = "https://github.com/acme/other"
+    git.type_into("git_url", other)
+    inst = _LIVE[manager.tag_prefix]
+    inst._ui_queue.put(
+        (
+            "sync",
+            [MergeIssue(4, "t4-ticket", "https://github.com/acme/widgets/pull/4")],
+            [],
+            REPO_URL,
+        )
+    )
+    harness.pump(3)
+
+    assert inst._current_repo_url == other
+    assert not manager.exists("name::4")
+    assert manager.get("status_text") == "Idle"
 
 
 def test_t7_dismiss_hides_the_row(fake_gh, harness) -> None:
@@ -291,10 +320,10 @@ def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     GitHub only honors ``Closes #N`` on the default branch. The lifecycle
     helper is what actually closes the ticket, and only the one the body names.
     """
-    from megadesk_contracts.human_gate import apply_pull_lifecycle
+    from samdesk_contracts.human_gate import apply_pull_lifecycle
 
-    fake_gh.add_issue(41, "landed", labels=("in-review",))
-    fake_gh.add_issue(42, "still-open", labels=("in-progress",))
+    fake_gh.add_issue(41, "landed")
+    fake_gh.add_issue(42, "still-open")
     body = (
         "Shipped.\n\nCloses #41\n"
         "See https://github.com/acme/widgets/issues/42 and https://example.com/a#42\n"
@@ -306,9 +335,7 @@ def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:
     other = next(item for item in fake_gh.issues if item.number == 42)
     assert landed.state == "closed"
     assert landed.state_reason == "completed"
-    assert "in-review" not in landed.labels
     assert other.state == "open"
-    assert "in-progress" in other.labels
 
 
 def test_t8_full_chain_from_dispatch_to_mergeable_pr(
@@ -339,7 +366,7 @@ def test_t8_full_chain_from_dispatch_to_mergeable_pr(
     )
     assert not dispatcher.exists("ticket_btn_88")
 
-    label = manager.get("name::12")
+    label = manager.label("name::12")
     assert "t8-pr" in label
     assert manager.enabled("open_pr::12")
     assert manager.enabled("pull::12")

@@ -4,7 +4,7 @@ AutoIntegrate is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
 learn that branch: GitHub's ``mergeable`` field, the PR list in
-``megadesk_contracts.human_gate``, and the order that comes out the other side.
+``samdesk_contracts.human_gate``, and the order that comes out the other side.
 
 `FakeGh` stands in for GitHub. Everything else is real.
 
@@ -62,7 +62,7 @@ def test_h1_the_gate_offers_the_labels_the_repo_actually_has(
 
 
 def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
-    fake_gh, harness
+    fake_gh, harness, redis_client
 ) -> None:
     fake_gh.labels = ["agent-ready", "docs"]
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
@@ -81,7 +81,7 @@ def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
 
 
 def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
-    fake_gh, harness
+    fake_gh, harness, redis_client
 ) -> None:
     """Each pull is a snapshot; unlabeled issues are dead and must drop."""
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
@@ -92,7 +92,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
     harness.wait_for_widget(gate, "ticket_btn_50")
 
     dead = next(issue for issue in fake_gh.issues if issue.number == 50)
-    dead.labels = ("in-progress",)
+    dead.labels = ("some-other-label",)
     signal_poll(gate)
 
     harness.wait_until(
@@ -304,12 +304,12 @@ def test_h4_a_mergeable_pr_is_not_on_auto_integrate(fake_gh, harness) -> None:
 
 
 def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
-    from megadesk_contracts.human_gate import (
+    from samdesk_contracts.human_gate import (
         MERGE_CHECK_FAILURE,
         MERGE_CHECK_SUCCESS,
         list_merge_prs,
     )
-    from megadesk_contracts.testing import FakeGh
+    from samdesk_contracts.testing import FakeGh
 
     gh = FakeGh()
     gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)
@@ -354,8 +354,8 @@ def test_h5_work_dispatcher_leaves_the_ref_empty(
     fake_gh, harness, workorders
 ) -> None:
     """An empty ``ref`` lets CloudFactory choose the base. The dispatcher does not stamp one."""
-    from megadesk_contracts.wire.factory import DEFAULT_STARTING_REF
-    from megadesk_contracts.wire.work import cloud_order_from_work
+    from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
+    from samdesk_contracts.wire.work import cloud_order_from_work
 
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
 

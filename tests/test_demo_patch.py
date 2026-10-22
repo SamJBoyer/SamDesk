@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.cables import pin_tag
+from samdesk_contracts.cables import pin_tag
 
 pytestmark = pytest.mark.canvas
 
 
 def test_catalog_offers_the_aether_demo_nodes(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
     assert {"oscillator", "chroma", "stage"} <= names

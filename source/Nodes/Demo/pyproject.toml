@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-demo"
+version = "0.1.0"
+description = "SamDesk demo FEs ported from Aether: oscillator, chroma, stage"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+oscillator = "oscillator_node"
+chroma = "chroma_node"
+stage = "stage_node"
+
+[tool.setuptools]
+packages = ["demo"]
+py-modules = ["oscillator_node", "chroma_node", "stage_node"]

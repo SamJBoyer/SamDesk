@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from megadesk_contracts import AgentStartupError
+from samdesk_contracts import AgentStartupError
 
 from CloudFactoryManager.runtime import (
     BASE_BRANCH_CANDIDATES,

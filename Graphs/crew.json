@@ -2,7 +2,7 @@
   "members": {
     "35abd166-c7d7-4d9b-8470-ca98cfac9eb5": {
       "member_id": "35abd166-c7d7-4d9b-8470-ca98cfac9eb5",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
@@ -18,7 +18,7 @@
     },
     "55042bca-f6ff-4c67-ab02-43a1bab43800": {
       "member_id": "55042bca-f6ff-4c67-ab02-43a1bab43800",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -39,7 +39,7 @@
     },
     "ab81ab39-626b-49a3-a09f-be4bf40a48cd": {
       "member_id": "ab81ab39-626b-49a3-a09f-be4bf40a48cd",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -60,7 +60,7 @@
     },
     "aadc0858-d1df-4405-8d4f-f16d010c7a67": {
       "member_id": "aadc0858-d1df-4405-8d4f-f16d010c7a67",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -81,7 +81,7 @@
     },
     "8aeaa44d-5898-411f-b8dd-748aab8b888a": {
       "member_id": "8aeaa44d-5898-411f-b8dd-748aab8b888a",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -102,7 +102,7 @@
     },
     "54a4cb6f-281c-400a-aafb-4f07342d9f8a": {
       "member_id": "54a4cb6f-281c-400a-aafb-4f07342d9f8a",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -123,7 +123,7 @@
     },
     "a670a300-a7fd-43a0-b24c-33d084cac983": {
       "member_id": "a670a300-a7fd-43a0-b24c-33d084cac983",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -144,7 +144,7 @@
     },
     "f794bc3d-3145-4f3e-a60f-8f6604dcbe35": {
       "member_id": "f794bc3d-3145-4f3e-a60f-8f6604dcbe35",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -165,7 +165,7 @@
     },
     "5a0018e1-e4a3-4aef-903e-193ea9acf07c": {
       "member_id": "5a0018e1-e4a3-4aef-903e-193ea9acf07c",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -186,7 +186,7 @@
     },
     "65d0e384-eb81-426d-843c-dafbec27d71e": {
       "member_id": "65d0e384-eb81-426d-843c-dafbec27d71e",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -207,7 +207,7 @@
     },
     "cb182049-3d1a-4c13-96fd-7c965f8f43a0": {
       "member_id": "cb182049-3d1a-4c13-96fd-7c965f8f43a0",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "squad",
       "node_name": "squad",
       "position": [
@@ -229,7 +229,7 @@
     },
     "cffd4fe8-d058-44e8-82d9-f0217d10b32b": {
       "member_id": "cffd4fe8-d058-44e8-82d9-f0217d10b32b",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -250,7 +250,7 @@
     },
     "b84ade4a-1881-4667-ae88-851f6159a43e": {
       "member_id": "b84ade4a-1881-4667-ae88-851f6159a43e",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [
@@ -271,7 +271,7 @@
     },
     "e6293b79-4ab9-4e7c-ab70-3679da23daea": {
       "member_id": "e6293b79-4ab9-4e7c-ab70-3679da23daea",
-      "type": "megadesk",
+      "type": "samdesk",
       "nickname": "agent",
       "node_name": "agent",
       "position": [

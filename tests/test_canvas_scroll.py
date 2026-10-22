@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from engine.display_engine import EDITOR_HOST_TAG, NODE_EDITOR
-from megadesk_engine import Engine
+from samdesk_engine import Engine
 from panels.canvas import CanvasPanel
 from panels.catalog import CATALOG_TAG, CatalogPanel
 from panels.file_explorer import GRAPH_BAR_TAG, SELECT_TAG, FileExplorerPanel

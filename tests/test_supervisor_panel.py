@@ -6,8 +6,8 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from megadesk_contracts.log_session import begin_log_session, session_log_path
-from megadesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_contracts.log_session import begin_log_session, session_log_path
+from samdesk_contracts.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -23,7 +23,7 @@ SELECT_FRAMES = 3
 
 @pytest.fixture
 def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
-    from megadesk_contracts import frame_pump
+    from samdesk_contracts import frame_pump
 
     frame_pump.reset()
     canvas = CanvasHarness(
@@ -61,7 +61,7 @@ def _label(tag: str) -> str:
 
 def test_supervisor_is_docked_in_the_canvas_row(panel_harness) -> None:
     from engine.display_engine import EDITOR_HOST_TAG
-    from megadesk_engine.dock import ENGINE_ROW, ENGINE_WINDOW
+    from samdesk_engine.dock import ENGINE_ROW, ENGINE_WINDOW
     from panels.catalog import CATALOG_TAG
     from supervisor.panel import SUPERVISOR_PANEL_TAG
 
@@ -93,7 +93,7 @@ def test_supervisor_has_nodes_and_logs_tabs(panel_harness) -> None:
 
 
 def test_catalog_and_supervisor_collapse(panel_harness) -> None:
-    from megadesk_engine.dock import COLLAPSED_PANEL_WIDTH
+    from samdesk_engine.dock import COLLAPSED_PANEL_WIDTH
     from panels.catalog import (
         CATALOG_BODY_TAG,
         CATALOG_TAG as SIDEBAR_TAG,
@@ -156,8 +156,8 @@ def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> No
     )
 
     driver = panel_harness.drop("work_dispatcher")
-    hosted = f"megadesk::{driver.member_id}"
-    # Dear PyGui reports the numeric item id, not the megadesk:: alias.
+    hosted = f"samdesk::{driver.member_id}"
+    # Dear PyGui reports the numeric item id, not the samdesk:: alias.
     node_id = dpg.get_alias_id(hosted)
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
@@ -203,7 +203,7 @@ def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) ->
     monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
     monkeypatch.setattr(panel.client, "list_running", lambda: [dict(running)])
 
-    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(SELECT_FRAMES)
 
@@ -243,7 +243,7 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
     )
     assert dpg.get_value("supervisor_panel_window::running") == panel._running_labels[0]
 
-    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(SELECT_FRAMES)
 
@@ -390,7 +390,7 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
     monkeypatch.setattr(panel.client, "backend_ok", lambda: True)
     monkeypatch.setattr(panel.client, "list_running", lambda: [dict(running)])
 
-    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(SELECT_FRAMES)
@@ -508,7 +508,7 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
     session_log_path("work_dispatcher").write_text(line + "\n", encoding="utf-8")
 
     driver = panel_harness.drop("work_dispatcher")
-    node_id = dpg.get_alias_id(f"megadesk::{driver.member_id}")
+    node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
     panel_harness.pump(SELECT_FRAMES + 3)

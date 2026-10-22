@@ -6,10 +6,12 @@ here talks to Cursor or opens a pull request.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from conftest import TEST_SINK_ID
-from megadesk_contracts.wire import cloud as cloud_wire
-from megadesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import remote as remote_wire
 from test_cloudfactory_flow import (
     REPO_URL,
     TITLE,
@@ -32,11 +34,10 @@ def cloud_remote(redis_client, fake_cloud_factory):
         sink_id=SINK,
         machines=lambda: ["devbox", "laptop"],
         machine_poll_interval=0,
-        consumer="test-cloud-remote",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 
@@ -78,6 +79,49 @@ def test_worker_names_skip_blanks_ids_and_page() -> None:
     assert list_personal_machines(api_key="") == []
 
 
+def test_a_workers_timeout_is_one_line_and_keeps_the_last_list(caplog) -> None:
+    """A timed-out workers poll must not dump the urllib traceback.
+
+    Session 2026-10-10T21-18-33Z wrote about 40 lines each time
+    ``refresh_machines`` hit ``exc_info=True`` on that chained timeout.
+    """
+    from CloudRemoteManager.manager import CloudRemoteManager
+
+    class _Redis:
+        def __init__(self) -> None:
+            self.store: dict[tuple[str, str], str] = {}
+
+        def hset(self, key: str, mapping: dict | None = None, **_kwargs: object) -> None:
+            for field, value in (mapping or {}).items():
+                self.store[(key, str(field))] = str(value)
+
+        def hget(self, key: str, field: str) -> str | None:
+            return self.store.get((key, field))
+
+    manager = CloudRemoteManager(
+        redis=_Redis(),
+        runtime=object(),
+        sink_id=SINK,
+        machines=lambda: ["devbox"],
+        machine_poll_interval=0,
+    )
+    assert manager.refresh_machines(force=True) == ["devbox"]
+
+    def timed_out() -> list[str]:
+        raise RuntimeError("Cursor workers unreachable: timed out")
+
+    manager._list_machines = timed_out
+    with caplog.at_level(logging.WARNING, logger="cloud_remote.manager"):
+        assert manager.refresh_machines(force=True) == ["devbox"]
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.exc_info is None
+    assert record.getMessage() == (
+        "Could not list local machines: Cursor workers unreachable: timed out"
+    )
+    assert "Traceback" not in caplog.text
+
+
 @pytest.mark.redis
 def test_an_order_waits_until_a_machine_is_selected(
     cloud_remote, fake_cloud_factory, redis_client
@@ -112,7 +156,7 @@ def test_a_restart_launches_an_order_that_was_waiting(
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    first.ensure_group()
+    first.ensure_listen()
     assert first.poll_orders() == 0
     assert fake_cloud_factory.launches == []
 
@@ -226,14 +270,15 @@ def test_finishing_the_agent_launches_the_next_order(
 ) -> None:
     fake_cloud_factory.polls_before_finish = 0
     _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
     place_order(redis_client, sink_id=SINK, title="second ticket")
 
     assert cloud_remote.poll_orders() == 1
     assert cloud_remote.poll_runs() == 1
     first_id = fake_cloud_factory.launches[0]["agent_id"]
-    handed_off = redis_client.hgetall(remote_wire.remoterun_key(first_id))
-    assert handed_off["status"] == remote_wire.STATUS_RUNNING
+    assert not redis_client.exists(remote_wire.remoterun_key(first_id))
+    handed_off = redis_client.hgetall(remote_wire.cloudsettled_key(first))
+    assert handed_off["status"] == remote_wire.STATUS_FINISHED
     assert "/pull/" in handed_off["pr_url"]
 
     assert cloud_remote.poll_orders() == 1
@@ -252,14 +297,15 @@ def test_an_agent_error_launches_the_next_order(
     fake_cloud_factory.run_error = "the device did not answer"
     fake_cloud_factory.polls_before_finish = 0
     _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
     place_order(redis_client, sink_id=SINK, title="second ticket")
 
     assert cloud_remote.poll_orders() == 1
     assert cloud_remote.poll_runs() == 1
     first_id = fake_cloud_factory.launches[0]["agent_id"]
+    assert not redis_client.exists(remote_wire.remoterun_key(first_id))
     assert (
-        redis_client.hget(remote_wire.remoterun_key(first_id), "status")
+        redis_client.hget(remote_wire.cloudsettled_key(first), "status")
         == remote_wire.STATUS_ERROR
     )
 
@@ -274,14 +320,15 @@ def test_aborting_the_agent_launches_the_next_order(
     cloud_remote, fake_cloud_factory, redis_client
 ) -> None:
     _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
     place_order(redis_client, sink_id=SINK, title="second ticket")
 
     assert cloud_remote.poll_orders() == 1
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
     assert cloud_remote.cancel(agent_id) is True
+    assert not redis_client.exists(remote_wire.remoterun_key(agent_id))
     assert (
-        redis_client.hget(remote_wire.remoterun_key(agent_id), "status")
+        redis_client.hget(remote_wire.cloudsettled_key(first), "status")
         == remote_wire.STATUS_CANCELLED
     )
 
@@ -324,7 +371,7 @@ class _FailOnce:
     def launch(self, order):
         self.calls += 1
         if self.calls == 1:
-            from megadesk_contracts import AgentStartupError
+            from samdesk_contracts import AgentStartupError
 
             raise AgentStartupError("worker busy", retryable=True, retry_after=30)
         return self._inner.launch(order)
@@ -353,6 +400,36 @@ def test_a_retrying_order_keeps_its_place(
     assert cloud_remote.poll_orders() == 1
     assert [row["title"] for row in fake_cloud_factory.launches] == ["first ticket"]
     assert cloud_remote.pending_count == 1
+
+
+@pytest.mark.redis
+def test_cancelling_a_retrying_order_launches_the_next(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    """A cancel during backoff must leave the head, or the line never moves."""
+    cloud_remote._runtime = _FailOnce(fake_cloud_factory)
+    _target(redis_client, SINK, "devbox")
+    first = place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, sink_id=SINK, title="second ticket")
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 2
+
+    redis_client.xadd(
+        cloud_wire.CLOUDFINISHED_STREAM,
+        cloud_wire.cloudfinished_fields(
+            order_id=first, status=cloud_wire.STATUS_CANCELLED
+        ),
+    )
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.pending_count == 1
+
+    assert cloud_remote.poll_orders() == 1
+    assert [row["title"] for row in fake_cloud_factory.launches] == ["second ticket"]
+    assert cloud_remote.pending_count == 0
+    assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == []
 
 
 @pytest.mark.redis
@@ -409,7 +486,7 @@ def test_a_restart_keeps_arrival_order(
     redis_client, fake_cloud_factory, monkeypatch
 ) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
-    from megadesk_contracts.wire import work as work_wire
+    from samdesk_contracts.wire import work as work_wire
 
     ids = [
         place_order(redis_client, sink_id=SINK, title=title)
@@ -434,7 +511,7 @@ def test_a_restart_keeps_arrival_order(
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    waiting.ensure_group()
+    waiting.ensure_listen()
     assert waiting.poll_orders() == 0
     assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == ids
     assert fake_cloud_factory.launches == []
@@ -570,13 +647,82 @@ def test_the_queue_lists_cloudqueue_order(harness, redis_client) -> None:
     )
 
 
+@pytest.mark.redis
+def test_a_cancel_outside_the_stream_is_not_relaunched(
+    cloud_remote, fake_cloud_factory, redis_client
+) -> None:
+    _target(redis_client, SINK, "devbox")
+    order_id = place_order(redis_client, sink_id=SINK, title="already cancelled")
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(
+            order_id=order_id, status=remote_wire.STATUS_CANCELLED
+        ),
+        stream=False,
+    )
+
+    assert cloud_remote.poll_orders() == 0
+    assert fake_cloud_factory.launches == []
+    assert cloud_remote.settled_order(order_id)["status"] == remote_wire.STATUS_CANCELLED
+
+
+@pytest.mark.redis
+def test_registration_is_queued_until_the_run_id_exists(redis_client) -> None:
+    from samdesk_contracts.factory import RunHandle, RunStatus
+    from CloudRemoteManager.manager import CloudRemoteManager
+
+    class _Runtime:
+        def __init__(self) -> None:
+            self.during = ""
+            self._hook = None
+
+        def bind_on_agent(self, callback) -> None:
+            self._hook = callback
+
+        def launch(self, order):
+            _ = order
+            assert self._hook is not None
+            self._hook("bc-early", "")
+            self.during = redis_client.hget(
+                remote_wire.remoterun_key("bc-early"), "status"
+            )
+            return RunHandle(run_key="bc-early", run_id="run-1")
+
+        def poll(self, run_key: str) -> RunStatus:
+            _ = run_key
+            return RunStatus(status=remote_wire.STATUS_RUNNING)
+
+        def cancel(self, run_key: str) -> None:
+            _ = run_key
+
+    runtime = _Runtime()
+    manager = CloudRemoteManager(
+        redis=redis_client,
+        runtime=runtime,
+        sink_id=SINK,
+        machines=lambda: ["devbox"],
+        machine_poll_interval=0,
+        run_poll_interval=0.0,
+    )
+    manager.ensure_listen()
+    _target(redis_client, SINK, "devbox")
+    place_order(redis_client, sink_id=SINK, title="queued then running")
+
+    assert manager.poll_orders() == 1
+    assert runtime.during == remote_wire.STATUS_QUEUED
+    assert (
+        redis_client.hget(remote_wire.remoterun_key("bc-early"), "status")
+        == remote_wire.STATUS_RUNNING
+    )
+
+
 @pytest.mark.canvas
 @pytest.mark.redis
 def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) -> None:
     """The board repaints after the machine list is read. A failed read must stay offline."""
     import dearpygui.dearpygui as dpg
     from cloud_remote_frontend.app import _LIVE
-    from megadesk_contracts.chrome import STATUS_FAIL
+    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _MachineReadFails:

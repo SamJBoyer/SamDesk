@@ -1,7 +1,7 @@
 """Smoke tests for piloting the real canvas.
 
 These assert the harness itself reaches production code: the chrome the
-MegaDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, Delete
+SamDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, Delete
 on the selected node, and a readable screenshot. If any of these break, every scenario in
 `test_nodeflow.py` becomes untrustworthy rather than merely failing.
 """
@@ -13,7 +13,7 @@ import json
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import signal_poll
-from megadesk_contracts.testing import HarnessTimeout, WidgetMissing
+from samdesk_contracts.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
 
@@ -32,7 +32,7 @@ def _child_text(tag: str) -> list[str]:
 def test_boot_builds_the_engine_chrome(harness) -> None:
     assert harness.model.members == {}
     from engine.display_engine import NODE_EDITOR
-    from megadesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
+    from samdesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
     from panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
     from panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
     from panels.status import KEYMAP_TAG, STATUS_TAG
@@ -81,7 +81,7 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
-    from engine.megadesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
     assert {"work_dispatcher", "pr_manager", "cloud_factory", "cloud_remote", "git", "pulse", "oscillator", "chroma", "stage"} <= names
@@ -101,7 +101,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
-    assert member["type"] == "megadesk"
+    assert member["type"] == "samdesk"
     assert member["node_name"] == "work_dispatcher"
     assert "parameters" in member
     assert saved["connections"] == []

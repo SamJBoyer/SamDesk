@@ -11,8 +11,8 @@ from cloud_factory_frontend.app import (
     _LIVE,
 )
 from engine.theme import apply_theme_zoom
-from megadesk_contracts import layout
-from megadesk_contracts.zoom import scaled_size
+from samdesk_contracts import layout
+from samdesk_contracts.zoom import scaled_size
 
 pytestmark = pytest.mark.canvas
 
