@@ -36,7 +36,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import socket
 import time
 from typing import Any, Mapping, Optional
 
@@ -77,7 +76,6 @@ class CloudFactoryManager:
         runtime: Any = None,
         sink_id: Optional[str] = None,
         group: str = "cloud_factory",
-        consumer: Optional[str] = None,
         poll_interval: float = POLL_INTERVAL_SEC,
         run_poll_interval: float = RUN_POLL_INTERVAL_SEC,
         retry_delay: float = RECONNECT_WAIT_SEC,
@@ -87,7 +85,6 @@ class CloudFactoryManager:
         self.sink_id = str(sink_id or "").strip() or _sink_id_from_env()
         self.group = group
         self.log = logging.getLogger(f"{self.group}.manager")
-        self.consumer = consumer or f"{socket.gethostname()}-{os.getpid()}"
         self.poll_interval = float(poll_interval)
         self.run_poll_interval = float(run_poll_interval)
         self.retry_delay = float(retry_delay)
@@ -137,10 +134,6 @@ class CloudFactoryManager:
         if self._inbox is None:
             self._inbox = FieldInbox(self.redis, work_wire.work_channel(self.sink_id))
         self._inbox.listen()
-
-    def ensure_group(self) -> None:
-        """Subscribe for execution signals. Name kept for existing callers."""
-        self.ensure_listen()
 
     @property
     def pending_count(self) -> int:

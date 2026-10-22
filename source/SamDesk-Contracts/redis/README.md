@@ -85,4 +85,6 @@ there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 Supervisor keys/streams (Canvas-owned BE):
 
 - `SamDesk-Contracts/samdesk_contracts/supervisor_client.py` — stream names, `RUNNINGNODES`, `SupervisorClient`
-- `SamDesk-Canvas/supervisor/` — the BE that consumes those streams
+- `SamDesk-Contracts/samdesk_contracts/node_runtime.py` — `NODEHB`, `NODE:SHUTDOWN`
+- `SamDesk-Contracts/samdesk_contracts/trace.py` — `AGENTTRACE`, `AGENTLOG`, `TRACEMETA` (db 1)
+- `SamDesk-Canvas/supervisor/` — the BE that consumes the supervisor streams

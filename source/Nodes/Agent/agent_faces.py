@@ -1,7 +1,7 @@
 """Bot faces for the Agent and Squad nodes — body polygon, capsule eyes, halo.
 
-Ported from ``examples/grokbot_emoticon.py`` without the vacuum tube: no glass
-envelope, no base, no pins. A face sits directly on the node background.
+A face sits directly on the node background: a body polygon and capsule eyes,
+with no glass envelope, no base, and no pins.
 
 The module is split in two layers so the math can be tested without a display.
 The shape, palette, gaze and huddle helpers are pure — no ``dpg`` call, no

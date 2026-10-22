@@ -438,11 +438,10 @@ def _manager_for(redis_client, runtime: _ScriptedRuntime):
         redis=redis_client,
         runtime=runtime,
         sink_id=TEST_SINK_ID,
-        consumer="test-fix-orders",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 
@@ -2241,11 +2240,10 @@ def _manager_for(redis_client, runtime):
         redis=redis_client,
         runtime=runtime,
         sink_id=TEST_SINK_ID,
-        consumer="test-transcript",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 

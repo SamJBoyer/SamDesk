@@ -18,12 +18,15 @@ from samdesk_contracts.node_runtime import (
 from samdesk_contracts.supervisor_client import (
     CONTROL_STREAM_MAXLEN,
     NODEEXIT_STREAM,
+    RUNNINGNODES_PREFIX,
     running_nodes_key,
 )
 
 from supervisor.process_registry import ProcessRegistry, launch_spec
 
 log = logging.getLogger("samdesk.supervisor")
+
+_RUNNING_NODES_MATCH = f"{RUNNINGNODES_PREFIX}*"
 
 
 class NodeLaunchError(Exception):
@@ -156,7 +159,7 @@ class ExecutionEngine:
                 return entry.unique_id
             dead.add(entry.unique_id)
         try:
-            keys = list(self.redis.scan_iter(match="RUNNINGNODES:*", count=100))
+            keys = list(self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100))
         except Exception:
             return None
         for key in keys:
@@ -221,7 +224,7 @@ class ExecutionEngine:
                 pass
         # Also clear any exited Redis-only hashes left behind by the reaper.
         try:
-            for key in self.redis.scan_iter(match="RUNNINGNODES:*", count=100):
+            for key in self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100):
                 self.redis.delete(key)
         except Exception:
             pass
@@ -287,7 +290,7 @@ class ExecutionEngine:
         """
         dropped = 0
         try:
-            keys = list(self.redis.scan_iter(match="RUNNINGNODES:*", count=100))
+            keys = list(self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100))
         except Exception:
             return 0
         in_memory = set(self.registry.all_ids())
