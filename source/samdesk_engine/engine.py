@@ -71,7 +71,7 @@ class Engine:
 
     ``boot()`` builds everything and shows the viewport. ``step()`` is one
     frame; tests call it directly. ``run()`` boots, steps until the viewport
-    closes, and shuts down.
+    closes, sleeps the unused part of the frame pace, and shuts down.
     """
 
     def __init__(
@@ -301,13 +301,19 @@ class Engine:
         return True
 
     def run(self) -> None:
-        """Boot, step until the viewport closes, then shut down."""
+        """Boot, step until the viewport closes, then shut down.
+
+        ``SAMDESK_FRAME_PACE_MS`` is the time from one frame start to the next.
+        Sleep only the part of that budget this frame has not already spent.
+        """
         self.boot()
         pace = self._pace_seconds()
         try:
             while self.step():
                 if pace:
-                    time.sleep(pace)
+                    remaining = pace - (time.perf_counter() - self._last_tick)
+                    if remaining > 0:
+                        time.sleep(remaining)
         finally:
             self.shutdown()
 

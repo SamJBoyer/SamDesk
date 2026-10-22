@@ -5,7 +5,9 @@ the rate. A frame that runs past the refresh budget is a dropped frame and
 raises one alert for that second.
 
 The report is ``metrics/perf/fps.log`` (or ``$SAMDESK_LOGS_ROOT/perf/fps.log``).
-It is not written to the session log.
+It is not written to the session log. One file is shared by every session. A
+line a second is about 3 MB a day, so once the file passes a megabyte the
+oldest half is dropped.
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ _REPORT_S = 1.0
 _REPORT_SLOP_S = 1e-4
 PERF_DIRNAME = "perf"
 FPS_REPORT_NAME = "fps.log"
+# A line a second is about 3 MB a day. Past this size, keep the newest half so
+# the next trim is not the next second.
+FPS_LOG_MAX_BYTES = 1_048_576
 
 
 def target_hz(pace_seconds: float) -> float:
@@ -109,8 +114,24 @@ class FpsMonitor:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(f"{stamp} {message}\n")
+            self._trim(path)
         except OSError:
             return
+
+    def _trim(self, path: Path) -> None:
+        """Drop the oldest half once the report passes ``FPS_LOG_MAX_BYTES``."""
+        size = path.stat().st_size
+        if size <= FPS_LOG_MAX_BYTES:
+            return
+        with path.open("rb") as handle:
+            handle.seek(size - (FPS_LOG_MAX_BYTES // 2))
+            keep = handle.read()
+        newline = keep.find(b"\n")
+        if newline != -1:
+            keep = keep[newline + 1 :]
+        tmp = path.with_name(f"{path.name}.tmp")
+        tmp.write_bytes(keep)
+        tmp.replace(path)
 
     def _missed(self, elapsed: float) -> int:
         if elapsed <= self._budget * DROP_MULTIPLE:

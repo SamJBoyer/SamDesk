@@ -213,6 +213,82 @@ def test_reset_releases_the_claim() -> None:
     assert not frame_pump.claimed()
 
 
+def test_run_sleeps_only_the_unused_frame_pace(monkeypatch) -> None:
+    """A 33 ms pace is the interval from one frame start to the next."""
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=33)
+    clock = {"t": 1000.0}
+    sleeps: list[float] = []
+    frames = {"n": 0}
+
+    def perf_counter() -> float:
+        return clock["t"]
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["t"] += seconds
+
+    def step() -> bool:
+        frames["n"] += 1
+        # step() stamps the frame start, then spends 10 ms rendering.
+        engine._last_tick = clock["t"]
+        clock["t"] += 0.010
+        return frames["n"] < 3
+
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", perf_counter)
+    monkeypatch.setattr("samdesk_engine.engine.time.sleep", sleep)
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert frames["n"] == 3
+    assert sleeps == [pytest.approx(0.023), pytest.approx(0.023)]
+
+
+def test_run_does_not_sleep_when_the_frame_already_used_the_pace(monkeypatch) -> None:
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=33)
+    clock = {"t": 1000.0}
+    sleeps: list[float] = []
+    frames = {"n": 0}
+
+    def step() -> bool:
+        frames["n"] += 1
+        engine._last_tick = clock["t"]
+        clock["t"] += 0.040
+        return frames["n"] < 2
+
+    monkeypatch.setattr("samdesk_engine.engine.time.perf_counter", lambda: clock["t"])
+    monkeypatch.setattr(
+        "samdesk_engine.engine.time.sleep", lambda seconds: sleeps.append(seconds)
+    )
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert frames["n"] == 2
+    assert sleeps == []
+
+
+def test_run_without_a_pace_does_not_sleep(monkeypatch) -> None:
+    engine = _engine([Probe("canvas", CENTER)], frame_pace_ms=0)
+    frames = {"n": 0}
+    sleeps: list[float] = []
+
+    def step() -> bool:
+        frames["n"] += 1
+        engine._last_tick = 0.0
+        return frames["n"] < 2
+
+    monkeypatch.setattr("samdesk_engine.engine.time.sleep", lambda seconds: sleeps.append(seconds))
+    monkeypatch.setattr(engine, "boot", lambda: None)
+    monkeypatch.setattr(engine, "step", step)
+
+    engine.run()
+
+    assert sleeps == []
+
+
 # --- a booted engine ---
 
 

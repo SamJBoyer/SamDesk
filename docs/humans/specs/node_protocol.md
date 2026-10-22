@@ -339,7 +339,7 @@ Read `metrics/CURRENT`, then that folder. Older timestamp folders are previous g
 |------|----------------------|
 | **BE** | stdout/stderr → Supervisor file `metrics/{session}/{endpoint}.md` (one file per node per session, append; launch/exit banners carry `unique_id`); prefer `samdesk_contracts.configure_node_logging()` |
 | **FE / canvas** | Module logger. Canvas appends `canvas.md`. A failure an FE handles on the graph (status line, lamp, chat) is also written with `log_fe_error` on the `samdesk.canvas` logger, and an uncaught frame callback is logged the same way. The same node and message is written once until `clear_fe_error`. Host reports uncaught `FeSpec.build` / BE-launch failures instead of swallowing them silently. |
-| **FPS** | `metrics/perf/fps.log` only. The engine does not write `fps N` or `alert: dropped N frame(s)` into `canvas.md`. |
+| **FPS** | `metrics/perf/fps.log` only, one file for every session. Past a megabyte the oldest half is dropped. The engine does not write `fps N` or `alert: dropped N frame(s)` into `canvas.md`. |
 
 Helpers: `begin_log_session` / `attach_log_session` / `session_log_path` / `log_fe_error` / `clear_fe_error` in `samdesk_contracts`. Env: `SAMDESK_LOGS_ROOT` (`metrics/` home), `SAMDESK_LOGS_DIR` (live session folder).
 
