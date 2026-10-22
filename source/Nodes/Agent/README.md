@@ -7,9 +7,9 @@ lamp, and a token counter, plus a WILDCARD sink and source for the comms edge.
 
 ## Prototype scope
 
-This is the prototype from `Docs/journey.md` — "does a board of ten to fifteen
-agent nodes read well, stay legible through wheel-zoom, and keep the charm at
-node-body scale?" Everything behind the face is faked:
+The prototype question is whether a board of ten to fifteen agent nodes reads
+well, stays legible through wheel-zoom, and keeps the charm at node-body scale.
+Everything behind the face is faked:
 
 - No harness, no Redis, no backend process, no Bench import.
 - A wake starts a run of 1.5–3.5 s. Tokens accrue at a few hundred per second.

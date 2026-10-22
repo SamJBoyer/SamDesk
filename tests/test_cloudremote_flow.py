@@ -34,11 +34,10 @@ def cloud_remote(redis_client, fake_cloud_factory):
         sink_id=SINK,
         machines=lambda: ["devbox", "laptop"],
         machine_poll_interval=0,
-        consumer="test-cloud-remote",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 
@@ -157,7 +156,7 @@ def test_a_restart_launches_an_order_that_was_waiting(
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    first.ensure_group()
+    first.ensure_listen()
     assert first.poll_orders() == 0
     assert fake_cloud_factory.launches == []
 
@@ -512,7 +511,7 @@ def test_a_restart_keeps_arrival_order(
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    waiting.ensure_group()
+    waiting.ensure_listen()
     assert waiting.poll_orders() == 0
     assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == ids
     assert fake_cloud_factory.launches == []
@@ -705,7 +704,7 @@ def test_registration_is_queued_until_the_run_id_exists(redis_client) -> None:
         machine_poll_interval=0,
         run_poll_interval=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     _target(redis_client, SINK, "devbox")
     place_order(redis_client, sink_id=SINK, title="queued then running")
 

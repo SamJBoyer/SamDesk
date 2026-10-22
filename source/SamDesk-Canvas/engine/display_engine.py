@@ -298,7 +298,7 @@ class DisplayEngine:
         self._notify_graph_changed()
 
     def _backend_endpoints_for(self, members: Iterable[SamDeskMember]) -> set[str]:
-        """FeSpec.backends listed on graph members (not chrome like VoiceDeck)."""
+        """FeSpec.backends listed on graph members, not on chrome panels."""
         endpoints: set[str] = set()
         for member in members:
             spec = member.spec

@@ -284,18 +284,17 @@ def fake_cloud_factory():
 
 @pytest.fixture
 def cloud_factory(redis_client, fake_cloud_factory):
-    """The real BE loop with a fake runtime: the registry and acks are real."""
+    """The real BE loop with a fake runtime: the registry and WORK listen are real."""
     from CloudFactoryManager.manager import CloudFactoryManager
 
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
         sink_id=TEST_SINK_ID,
-        consumer="test-cloud-factory",
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    manager.ensure_group()
+    manager.ensure_listen()
     return manager
 
 

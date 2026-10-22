@@ -391,7 +391,7 @@ class CursorCloudFactory:
     # --- launching ---
 
     def launch(self, order: Mapping[str, Any]) -> RunHandle:
-        """Start a cloud agent for one parsed CLOUDORDER.
+        """Start a cloud agent for one parsed WORK order.
 
         Cursor mints the id. The manager's ``bind_on_agent`` hook runs as soon
         as that id exists, before the prompt is accepted, so a crash while

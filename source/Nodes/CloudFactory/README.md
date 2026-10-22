@@ -14,7 +14,7 @@ operator cancel only.
 | Half | What it does |
 |------|--------------|
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
-| BE (`CloudFactoryManager/`) | Consume `CLOUDORDER`, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
+| BE (`CloudFactoryManager/`) | Subscribe to `WORK:<sink_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 The column labels turn red when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.
@@ -40,7 +40,7 @@ after the ping does the same and leaves those rows on the board.
   and a failed run call that stop. A send that fails after `create` uses the
   same stop and does not call `close()`.
 
-WorkDispatcher publishes `CLOUDORDER`. This node does not take a GitHub URL
+WorkDispatcher writes a `WORK:<order_id>` hash and publishes that key on this node's sink. This node does not take a GitHub URL
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM. **abort** on the running column cancels the live
@@ -74,12 +74,15 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 
 | Where | Key | Carries |
 |-------|-----|---------|
-| db 0 stream | `CLOUDORDER` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue`, `graph` |
+| db 0 hash | `WORK:<order_id>` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `auto_pr`, `pictures`, `issue`, `graph` |
+| db 0 pub/sub | `WORK:<sink_id>` | the Redis key of that hash. A publish is what starts work; a leftover hash does not |
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
-| db 1 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`, `ref` |
+| db 0 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`, `ref` |
 
-All defined once in `samdesk_contracts.wire.cloud`, on the shared status
-vocabulary in `samdesk_contracts.wire.factory`, and imported by both halves.
+`WORK` is defined once in `samdesk_contracts.wire.work`. `CLOUDFINISHED` and
+`CLOUDRUN` are defined once in `samdesk_contracts.wire.cloud`, on the shared
+status vocabulary in `samdesk_contracts.wire.factory`. Both halves import those
+modules.
 
 The registry on Redis is the source of truth, not anything held in memory. Orders
 launch in under a second; the runs they start take minutes and outlive any process
@@ -234,7 +237,7 @@ build up to are. Nothing rotates or prunes `metrics/Traces/` yet.
 ## Testing
 
 `FakeCloudFactory` returns `bc-` ids and a canned PR URL, so
-`tests/test_cloudfactory_flow.py` exercises the real consumer group, the real
+`tests/test_cloudfactory_flow.py` exercises the real WORK subscription, the real
 registry and the real canvas without a VM or a pull request. The completing poll
 returns `running` plus that URL — not SamDesk `finished`. The cut for the launch
 options themselves is one level higher — `cloud_launch_options` / `CloudAgentOptions.to_json()`
