@@ -1,4 +1,7 @@
-- DRAFT # the chat text
+- DRAFT # the prompt text
 - PENDING # request an unchanged submit retries
 - SETTLED # 1 when submit on this draft should use PENDING
-- MODEL # model that writes the issue
+- MODEL # model that checks the prompt and writes the issue
+- FINDINGS # last check findings shown in the well
+- VERDICT # ok or gaps for the last check
+- CHECKED # prompt text the last check ran on

@@ -110,6 +110,21 @@ def test_wrap_is_stable() -> None:
     assert app._wrap(once) == once
 
 
+def test_review_prompt_reads_the_cabled_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    def ask(prompt: str, model: str, cwd: str, **_kwargs) -> str:
+        assert "fix the flicker" in prompt
+        assert cwd == "/tmp/widgets"
+        assert model == "grok-4.7"
+        return "VERDICT: gaps\nFINDINGS:\n- which login form\n"
+
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
+    monkeypatch.setattr(app, "_ask_model", ask)
+    review = app._review_prompt("fix the flicker", GIT_URL, model="grok-4.7")
+    assert review.verdict == "gaps"
+    assert review.findings == ("which login form",)
+    assert review.cwd == "/tmp/widgets"
+
+
 def test_chosen_model_falls_back() -> None:
     assert app._chosen_model("grok-4.7") == "grok-4.7"
     assert app._chosen_model("nope") == app.DEFAULT_MODEL
@@ -121,6 +136,8 @@ def test_lamp_blinks_while_filing_and_holds_when_open() -> None:
     assert on != off
     assert app.STATUS_PENDING in (on, off)
     assert app._lamp_color(app.LAMP_GOOD, 0.0) == app._lamp_color(app.LAMP_GOOD, 3.0)
+    assert app._lamp_color(app.LAMP_READY, 0.0) == app.COLOR_OK
+    assert app._lamp_color(app.LAMP_GAPS, 0.0) == app.STATUS_WARN
     assert app._lamp_color(app.LAMP_BAD, 0.0) == app.COLOR_ERR
     assert app._lamp_color(app.LAMP_IDLE, 0.0) == app.COLOR_DIM
 
@@ -131,13 +148,24 @@ def test_attachment_url_reads_the_upload_href() -> None:
     assert app._attachment_url({"payload": {"url": url}}) == url
 
 
+def test_parse_review_reads_ok_and_gaps() -> None:
+    assert app._parse_review("VERDICT: ok\nFINDINGS:\n(none)\n") == ("ok", ())
+    verdict, findings = app._parse_review(
+        "VERDICT: gaps\nFINDINGS:\n- which login form\n- what counts as fixed\n"
+    )
+    assert verdict == "gaps"
+    assert findings == ("which login form", "what counts as fixed")
+    assert app._parse_review("just a thought")[0] == "gaps"
+
+
 def test_file_request_opens_the_defined_issue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GH_TOKEN", "test-token")
     calls: list[tuple] = []
 
-    def define(request: str, model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(request: str, model: str = app.DEFAULT_MODEL, *, cwd: str = "") -> tuple[str, str]:
         assert request == "fix the flicker"
         assert model == "grok-4.7"
+        assert cwd == "/tmp/widgets"
         return "Login flicker", "The first frame paints early."
 
     def github(method: str, path: str, *, body=None, **_extra):
@@ -145,6 +173,7 @@ def test_file_request_opens_the_defined_issue(monkeypatch: pytest.MonkeyPatch) -
         return True, {"number": 12, "title": body["title"]}, ""
 
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "github_request", github)
 
     filed = app._file_request("fix the flicker", GIT_URL, model="grok-4.7")
@@ -165,13 +194,14 @@ def test_file_request_skips_github_when_the_model_fails(
 ) -> None:
     monkeypatch.setenv("GH_TOKEN", "test-token")
 
-    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(_request: str, _model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         raise RuntimeError("model")
 
     def github(*_args, **_kwargs):
         raise AssertionError("github")
 
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "github_request", github)
 
     with pytest.raises(RuntimeError, match="model"):
@@ -189,7 +219,7 @@ def test_file_request_skips_the_model_without_a_token(
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
 
-    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(_request: str, _model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         raise AssertionError("model")
 
     monkeypatch.setattr(app, "_define_issue", define)
@@ -205,7 +235,7 @@ def test_file_request_does_not_open_after_the_node_closes(
     calls: list[str] = []
     state = {"closed": False}
 
-    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(_request: str, _model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         state["closed"] = True
         return "Login flicker", "The first frame paints early."
 
@@ -214,6 +244,7 @@ def test_file_request_does_not_open_after_the_node_closes(
         return True, {"number": 12}, ""
 
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "github_request", github)
 
     with pytest.raises(app._Closed):
@@ -228,7 +259,7 @@ def test_file_request_does_not_open_if_the_node_closes_during_upload(
     state = {"closed": False}
     calls: list[str] = []
 
-    def define(_request: str, _model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(_request: str, _model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         return "Login flicker", "The first frame paints early."
 
     def attach(*_args, **_kwargs):
@@ -240,6 +271,7 @@ def test_file_request_does_not_open_if_the_node_closes_during_upload(
         return True, {"number": 12}, ""
 
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "_attach_pictures", attach)
     monkeypatch.setattr(app, "github_request", github)
 
@@ -283,7 +315,7 @@ def test_file_request_includes_pasted_photos(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("GH_TOKEN", "test-token")
     calls: list[tuple] = []
 
-    def define(request: str, model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(request: str, model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         assert request == "fix the flicker"
         return "Login flicker", "The first frame paints early."
 
@@ -297,6 +329,7 @@ def test_file_request_includes_pasted_photos(monkeypatch: pytest.MonkeyPatch) ->
         return True, {"number": 12}, ""
 
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "_attach_pictures", attach)
     monkeypatch.setattr(app, "github_request", github)
 
@@ -353,7 +386,13 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
     hold = threading.Event()
     calls: list[tuple] = []
 
-    def define(request: str, model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def review(request: str, repo_url: str, *, model: str = app.DEFAULT_MODEL, closed=None):
+        assert request == "fix the flicker"
+        assert repo_url == GIT_URL
+        assert model == "grok-4.7"
+        return app.Review("ok", (), request, "/tmp/widgets")
+
+    def define(request: str, model: str = app.DEFAULT_MODEL, **_kwargs) -> tuple[str, str]:
         assert request == "fix the flicker"
         assert model == "grok-4.7"
         hold.wait(timeout=3)
@@ -367,13 +406,21 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
         return True, {"number": 12}, ""
 
     monkeypatch.setenv("GH_TOKEN", "test-token")
+    monkeypatch.setattr(app, "_review_prompt", review)
     monkeypatch.setattr(app, "_define_issue", define)
+    monkeypatch.setattr(app, "_repo_cwd", lambda url: "/tmp/widgets")
     monkeypatch.setattr(app, "github_request", github)
 
     assert "grok-4.7" in node.items("model")
     node.select("model", "grok-4.7")
     node.set("chat", "fix the flicker")
-    node.fire("chat")
+    node.fire("check")
+    harness.wait_until(
+        lambda: node.user_data("stat") == app.LAMP_READY,
+        message="the light to show a clean check",
+    )
+    assert str(node.get("findings")) == "(none)"
+    node.fire("file")
     harness.wait_until(
         lambda: node.user_data("stat") == app.LAMP_WORKING,
         message="the light to blink while the issue is filing",

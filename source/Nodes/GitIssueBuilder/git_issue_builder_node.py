@@ -10,6 +10,7 @@ from git_issue_builder_app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     build_ui,
+    check_prompt,
     file_issue,
     read_parameters,
 )
@@ -27,7 +28,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="git_issue_builder",
-        description="Issue builder. A chat that defines a request and files it.",
+        description="Issue builder. Check a prompt against the repo, then file it.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -42,4 +43,4 @@ def get_be_spec() -> BeSpec | None:
     return None
 
 
-__all__ = ["file_issue", "get_be_spec", "get_fe_spec"]
+__all__ = ["check_prompt", "file_issue", "get_be_spec", "get_fe_spec"]

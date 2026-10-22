@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "git-issue-builder"
 version = "0.1.0"
-description = "SamDesk chat that defines a request and files a GitHub issue"
+description = "SamDesk dialog that checks a prompt against the repo, then files a GitHub issue"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",

@@ -21,13 +21,21 @@ from typing import Mapping, NamedTuple, Optional, Sequence
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import clear_fe_error, layout, log_fe_error
 from samdesk_contracts.cables import add_git_pin, connected_git_url, current_graph
-from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
+from samdesk_contracts.chrome import (
+    MUTED,
+    STATUS_FAIL,
+    STATUS_OK,
+    STATUS_PENDING,
+    STATUS_WARN,
+    scale_rgb,
+)
 from samdesk_contracts.human_gate import (
     github_request,
     parse_github_repo,
     resolve_github_token,
 )
 from samdesk_contracts.parameters import coerce_parameters
+from samdesk_contracts.repo import CloneError, clone_path, ensure_clone, is_clone
 
 # Dear PyGui segfaults if asked about items before create_context. Preview
 # fixtures run at import time, so the wrap path has to know the context
@@ -59,6 +67,9 @@ PARAM_DRAFT = "DRAFT"
 PARAM_PENDING = "PENDING"
 PARAM_SETTLED = "SETTLED"
 PARAM_MODEL = "MODEL"
+PARAM_FINDINGS = "FINDINGS"
+PARAM_VERDICT = "VERDICT"
+PARAM_CHECKED = "CHECKED"
 MODEL_OPTIONS = ("composer-2.5", "grok-4.7", "claude-opus-5-5")
 DEFAULT_MODEL = "composer-2.5"
 _TOKEN_MISSING = "GH_TOKEN or GITHUB_TOKEN is not set"
@@ -70,17 +81,26 @@ LAMP_IDLE = "idle"
 LAMP_WORKING = "working"
 LAMP_GOOD = "good"
 LAMP_BAD = "bad"
+LAMP_GAPS = "gaps"
+LAMP_READY = "ready"
 LAMP_BLINK_SEC = 0.4
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
 COLOR_DIM = MUTED
 
 TEXT_W = layout.W_XL
-# Four text rows. The old 300px well was a blank slab beside the other nodes.
-TEXT_H = layout.well_height(4)
+# Prompt plus a findings well: a dialog, not a single chat slab.
+PROMPT_H = layout.well_height(3)
+FINDINGS_H = layout.well_height(3)
+TEXT_H = PROMPT_H
 DEFAULT_WIDTH = TEXT_W + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = (
-    layout.ROW_H + layout.ITEM_SPACING[1] + TEXT_H + 2 * layout.NODE_PADDING[1]
+    layout.ROW_H
+    + PROMPT_H
+    + FINDINGS_H
+    + layout.ROW_H
+    + 3 * layout.ITEM_SPACING[1]
+    + 2 * layout.NODE_PADDING[1]
 )
 
 _LIVE: dict[str, "IssueBuilder"] = {}
@@ -94,7 +114,38 @@ BODY:
 
 Photos, if any, are attached to the issue separately. Do not invent image links.
 
+The working directory is the repository. Use it only to name real files and symbols.
+
 Request:
+{request}
+"""
+
+_CHECK_PROMPT = """\
+You are reviewing a work prompt before it is launched as a GitHub issue.
+The working directory is the repository. Read the code. Do not edit files.
+Do not address the user by name.
+
+Decide whether the prompt is ready to launch. Look for:
+- underspecified scope
+- missing acceptance criteria
+- ambiguous targets
+- references to files, symbols, or paths that do not exist
+- missing constraints (tests, branch, compatibility)
+
+Reply with text only, in exactly this shape:
+
+VERDICT: ok
+FINDINGS:
+(none)
+
+or
+
+VERDICT: gaps
+FINDINGS:
+- <one gap or question>
+- <another>
+
+Prompt:
 {request}
 """
 
@@ -126,6 +177,17 @@ class Filed(NamedTuple):
     body: str
     number: int
     request: str
+
+
+class Review(NamedTuple):
+    verdict: str
+    findings: tuple[str, ...]
+    request: str
+    cwd: str
+
+
+_VERDICT = re.compile(r"(?im)^\s*verdict\s*:\s*(ok|gaps|ready|yes|no)\s*$")
+_FINDINGS_HEAD = re.compile(r"(?im)^\s*findings\s*:\s*$")
 
 
 def _model_cwd() -> str:
@@ -212,24 +274,83 @@ def _chosen_model(value: str) -> str:
     return DEFAULT_MODEL
 
 
-def _define_issue(request: str, model: str = DEFAULT_MODEL) -> tuple[str, str]:
-    """Ask the model for a title and body. No tools, so it only returns text."""
-    request = (request or "").strip()
-    if not request:
-        raise RuntimeError("empty")
+def _repo_cache_root() -> Path:
+    path = Path(tempfile.gettempdir()) / "samdesk-issue-builder"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def _public_github_url(repo_url: str) -> str:
+    parsed = parse_github_repo(repo_url)
+    if parsed is None:
+        return (repo_url or "").strip()
+    owner, repo = parsed
+    return f"https://github.com/{owner}/{repo}.git"
+
+
+def _clone_url(repo_url: str) -> str:
+    """GitHub URL, with a token only when the clone needs one."""
+    public = _public_github_url(repo_url)
+    parsed = parse_github_repo(repo_url)
+    token = resolve_github_token()
+    if parsed is None or not token:
+        return public
+    owner, repo = parsed
+    return f"https://x-access-token:{token}@github.com/{owner}/{repo}.git"
+
+
+def _strip_clone_token(path: Path, repo_url: str) -> None:
+    public = _public_github_url(repo_url)
+    if not public or not is_clone(path):
+        return
+    try:
+        subprocess.run(
+            ["git", "-C", str(path), "remote", "set-url", "origin", public],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return
+
+
+def _repo_cwd(repo_url: str) -> str:
+    """Shallow clone of the cabled repo, reused across checks."""
+    url = (repo_url or "").strip()
+    if not url:
+        raise RuntimeError("unplugged")
+    public = _public_github_url(url)
+    root = _repo_cache_root()
+    dest = clone_path(public, root)
+    if is_clone(dest):
+        return str(dest)
+    try:
+        path = ensure_clone(url=_clone_url(url), root=root, name=dest.name)
+    except (CloneError, ValueError) as exc:
+        raise RuntimeError("unread") from exc
+    _strip_clone_token(path, url)
+    return str(path)
+
+
+def _ask_model(
+    prompt: str,
+    model: str,
+    cwd: str,
+    *,
+    tools: Optional[list] = None,
+) -> str:
     try:
         from cursor_sdk import Agent, AgentOptions, LocalAgentOptions
     except ImportError as exc:
         raise RuntimeError("no model") from exc
+    options: dict[str, object] = {
+        "model": _chosen_model(model),
+        "local": LocalAgentOptions(cwd=cwd),
+    }
+    if tools is not None:
+        options["tools"] = tools
     try:
-        result = Agent.prompt(
-            _PROMPT.format(request=request),
-            AgentOptions(
-                model=_chosen_model(model),
-                local=LocalAgentOptions(cwd=_model_cwd()),
-                tools=[],
-            ),
-        )
+        result = Agent.prompt(prompt, AgentOptions(**options))
     except RuntimeError:
         raise
     except Exception as exc:
@@ -237,7 +358,104 @@ def _define_issue(request: str, model: str = DEFAULT_MODEL) -> tuple[str, str]:
     status = str(getattr(result, "status", "") or "")
     if status and status != "finished":
         raise RuntimeError("model")
-    return _parse_issue(str(getattr(result, "result", "") or ""), request)
+    return str(getattr(result, "result", "") or "")
+
+
+def _define_issue(
+    request: str, model: str = DEFAULT_MODEL, *, cwd: str = ""
+) -> tuple[str, str]:
+    """Ask the model for a title and body. No tools, so it only returns text."""
+    request = (request or "").strip()
+    if not request:
+        raise RuntimeError("empty")
+    text = _ask_model(
+        _PROMPT.format(request=request),
+        model,
+        cwd or _model_cwd(),
+        tools=[],
+    )
+    return _parse_issue(text, request)
+
+
+def _finding_line(line: str) -> str:
+    text = (line or "").strip()
+    if not text or text.lower() in {"(none)", "none", "-", "n/a"}:
+        return ""
+    text = re.sub(r"^[-*•]\s+", "", text)
+    text = re.sub(r"^\d+[.)]\s+", "", text)
+    return text.strip()
+
+
+def _parse_review(text: str) -> tuple[str, tuple[str, ...]]:
+    """``(verdict, findings)`` from a model reply. Unknown text is gaps."""
+    raw = _strip_fence(text)
+    verdict = "gaps"
+    match = _VERDICT.search(raw)
+    if match:
+        token = match.group(1).lower()
+        verdict = "ok" if token in {"ok", "ready", "yes"} else "gaps"
+    findings: list[str] = []
+    headed = _FINDINGS_HEAD.search(raw)
+    body = raw[headed.end() :] if headed else raw
+    if headed:
+        for line in body.splitlines():
+            if _VERDICT.match(line):
+                continue
+            item = _finding_line(line)
+            if item:
+                findings.append(item)
+    elif not match:
+        for line in raw.splitlines():
+            item = _finding_line(line)
+            if item:
+                findings.append(item)
+    if verdict == "ok" and not findings:
+        return "ok", ()
+    if verdict == "ok" and findings:
+        return "gaps", tuple(findings)
+    return "gaps", tuple(findings) if findings else ("prompt needs more detail",)
+
+
+def _format_findings(findings: Sequence[str]) -> str:
+    items = [item for item in findings if item]
+    if not items:
+        return "(none)"
+    return "\n".join(f"· {item}" for item in items)
+
+
+def _review_prompt(
+    request: str,
+    repo_url: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    closed=None,
+) -> Review:
+    """Read the cabled repo and list gaps in ``request``."""
+    request = (request or "").strip()
+    if not request:
+        raise RuntimeError("empty")
+    if closed is not None and closed():
+        raise _Closed()
+    cwd = ""
+    clone_note = ""
+    try:
+        cwd = _repo_cwd(repo_url)
+    except RuntimeError as exc:
+        clone_note = str(exc) or "unread"
+        cwd = _model_cwd()
+    if closed is not None and closed():
+        raise _Closed()
+    text = _ask_model(_CHECK_PROMPT.format(request=request), model, cwd)
+    if closed is not None and closed():
+        raise _Closed()
+    verdict, findings = _parse_review(text)
+    extra: list[str] = list(findings)
+    if clone_note == "unplugged":
+        raise RuntimeError("unplugged")
+    if clone_note == "unread":
+        extra.insert(0, "could not open the repository")
+        verdict = "gaps"
+    return Review(verdict=verdict, findings=tuple(extra), request=request, cwd=cwd)
 
 
 def _short(err: str) -> str:
@@ -415,7 +633,13 @@ def _file_request(
         raise RuntimeError(_TOKEN_MISSING)
     if closed is not None and closed():
         raise _Closed()
-    title, body = _define_issue(request, model)
+    try:
+        cwd = _repo_cwd(repo_url)
+    except RuntimeError:
+        cwd = _model_cwd()
+    if closed is not None and closed():
+        raise _Closed()
+    title, body = _define_issue(request, model, cwd=cwd)
     if closed is not None and closed():
         raise _Closed()
     owner, repo = parsed
@@ -478,12 +702,14 @@ def _request_to_send(text: str, shown: str, pending: str, photos: int) -> str:
 
 
 def _lamp_color(state: str, now: float) -> tuple[int, int, int, int]:
-    """Idle is dim, filing blinks blue, an open issue stays green, a failure is red."""
+    """Idle is dim, work blinks blue, gaps are orange, ready/open stay green."""
     if state == LAMP_WORKING:
         on = int(now / LAMP_BLINK_SEC) % 2 == 0
         return STATUS_PENDING if on else scale_rgb(STATUS_PENDING, 0.28)
-    if state == LAMP_GOOD:
+    if state in (LAMP_GOOD, LAMP_READY):
         return COLOR_OK
+    if state == LAMP_GAPS:
+        return STATUS_WARN
     if state == LAMP_BAD:
         return COLOR_ERR
     return COLOR_DIM
@@ -761,6 +987,13 @@ class IssueBuilder:
         # PENDING is the request a failure retries; empty means it already filed.
         self._pending = values.get(PARAM_PENDING, "")
         self._shown = self._draft if values.get(PARAM_SETTLED, "") == "1" else ""
+        self._findings = values.get(PARAM_FINDINGS, "")
+        self._verdict = values.get(PARAM_VERDICT, "")
+        self._checked = values.get(PARAM_CHECKED, "")
+        if self._verdict == "ok" and self._checked:
+            self._lamp = LAMP_READY
+        elif self._verdict == "gaps" and self._checked:
+            self._lamp = LAMP_GAPS
         self._visual_wrap = False
 
     def _tag(self, suffix: str) -> str:
@@ -801,7 +1034,7 @@ class IssueBuilder:
                         {
                             "items": list(MODEL_OPTIONS),
                             "default_value": self._model_choice,
-                            "tooltip": "model that writes the issue",
+                            "tooltip": "model that checks the prompt and writes the issue",
                         },
                     ),
                     (
@@ -811,7 +1044,7 @@ class IssueBuilder:
                         {
                             "dot": self._tag("stat"),
                             "color": COLOR_DIM,
-                            "tooltip": "blinks while filing · solid when the issue is open",
+                            "tooltip": "check the prompt against the repo before filing",
                         },
                     ),
                 ],
@@ -825,17 +1058,59 @@ class IssueBuilder:
                     tag=self._tag("chat"),
                     multiline=True,
                     width=TEXT_W,
-                    height=TEXT_H,
+                    height=PROMPT_H,
                     default_value=self._draft,
-                    hint="request",
+                    hint="prompt",
                     on_enter=True,
                     no_horizontal_scroll=True,
                     callback=self._on_submit,
                 )
-                self._layout.record(self._tag("chat"), TEXT_W, TEXT_H)
+                self._layout.record(self._tag("chat"), TEXT_W, PROMPT_H)
                 layout.tooltip(
                     self._tag("chat"),
-                    "request. ctrl+enter files a git issue. paste a photo to include it",
+                    "prompt. ctrl+enter checks it against the repo",
+                )
+                dpg.add_input_text(
+                    parent=body,
+                    tag=self._tag("findings"),
+                    multiline=True,
+                    readonly=True,
+                    width=TEXT_W,
+                    height=FINDINGS_H,
+                    default_value=self._findings,
+                    hint="findings",
+                    no_horizontal_scroll=True,
+                )
+                self._layout.record(self._tag("findings"), TEXT_W, FINDINGS_H)
+                layout.tooltip(
+                    self._tag("findings"),
+                    "gaps the check found in the prompt",
+                )
+                layout.list_row(
+                    body,
+                    self._tag("actions"),
+                    [
+                        (
+                            "button",
+                            layout.W_S,
+                            self._tag("check"),
+                            {
+                                "label": "check",
+                                "tooltip": "read the repo and list gaps in the prompt",
+                                "callback": self._on_check,
+                            },
+                        ),
+                        (
+                            "button",
+                            layout.FLEX,
+                            self._tag("file"),
+                            {
+                                "label": "file",
+                                "tooltip": "file the prompt as a git issue",
+                                "callback": self._on_file,
+                            },
+                        ),
+                    ],
                 )
                 self._visual_wrap = _enable_visual_wrap(self._tag("chat"))
                 self._bind_paste(self._tag("chat"))
@@ -875,10 +1150,46 @@ class IssueBuilder:
         self._follow_text()
         self._paint_lamp()
 
-    def file_issue(self) -> None:
-        """FILE_ISSUE. Define the chat text and open it on the cabled repo.
+    def _ready_to_file(self) -> bool:
+        return (
+            self._verdict == "ok"
+            and bool(self._checked)
+            and _norm(self._read()) == _norm(self._checked)
+        )
 
-        The model does not write back into the chat. The status light blinks
+    def check_prompt(self) -> None:
+        """CHECK_PROMPT. Read the cabled repo and list gaps in the prompt."""
+        if self._busy:
+            return
+        self._apply_wrap()
+        text = self._read()
+        request = _request_to_send(text, self._shown, self._pending, len(self._photos))
+        if not request:
+            return
+        url = (connected_git_url(self._root_tag) or "").strip()
+        self._pending = request
+        self._shown = _norm(text)
+        if not url:
+            log_fe_error("git_issue_builder", "unplugged", instance=self._root_tag)
+            self._fail("unplugged")
+            return
+        self._busy = True
+        self._lamp = LAMP_WORKING
+        self._note = ""
+        self._paint_lamp()
+        self._write_findings("checking…")
+        self._worker = threading.Thread(
+            target=self._check_work,
+            args=(request, url, self._model()),
+            name="issue-check",
+            daemon=True,
+        )
+        self._worker.start()
+
+    def file_issue(self) -> None:
+        """FILE_ISSUE. Define the prompt and open it on the cabled repo.
+
+        The model does not write back into the prompt. The status light blinks
         until the issue is open, then stays lit.
         """
         if self._busy:
@@ -915,6 +1226,17 @@ class IssueBuilder:
         self._worker.start()
 
     def _on_submit(self, sender=None, app_data=None, user_data=None) -> None:
+        _ = sender, app_data, user_data
+        if self._ready_to_file():
+            self.file_issue()
+            return
+        self.check_prompt()
+
+    def _on_check(self, sender=None, app_data=None, user_data=None) -> None:
+        _ = sender, app_data, user_data
+        self.check_prompt()
+
+    def _on_file(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
         self.file_issue()
 
@@ -992,6 +1314,33 @@ class IssueBuilder:
             return
         self._ui_queue.put(("filed", request))
 
+    def _check_work(self, request: str, repo_url: str, model: str) -> None:
+        try:
+            review = _review_prompt(
+                request,
+                repo_url,
+                model=model,
+                closed=self._stop.is_set,
+            )
+        except _Closed:
+            return
+        except RuntimeError as exc:
+            if self._stop.is_set():
+                return
+            note = str(exc) or "failed"
+            log_fe_error("git_issue_builder", note, exc, instance=self._root_tag)
+            self._ui_queue.put(("error", request, note))
+            return
+        except Exception as exc:
+            if self._stop.is_set():
+                return
+            log_fe_error("git_issue_builder", "model", exc, instance=self._root_tag)
+            self._ui_queue.put(("error", request, "model"))
+            return
+        if self._stop.is_set():
+            return
+        self._ui_queue.put(("review", request, review.verdict, review.findings))
+
     def _drain(self) -> None:
         if self._stop.is_set():
             return
@@ -1001,9 +1350,14 @@ class IssueBuilder:
             except queue.Empty:
                 return
             self._busy = False
-            filed = item[0] == "filed"
+            kind = item[0]
+            if kind == "review":
+                self._settle_review(item[1], verdict=item[2], findings=item[3])
+                clear_fe_error("git_issue_builder", instance=self._root_tag)
+                continue
+            filed = kind == "filed"
             self._settle(item[1], ok=filed, note="" if filed else item[2])
-            if item[0] == "filed":
+            if filed:
                 clear_fe_error("git_issue_builder", instance=self._root_tag)
                 self._photos.clear()
                 self._refresh_photo_tip()
@@ -1027,11 +1381,37 @@ class IssueBuilder:
             self._note = _short(note)
         self._paint_lamp()
 
+    def _settle_review(
+        self, request: str, *, verdict: str, findings: Sequence[str]
+    ) -> None:
+        current = _norm(self._read())
+        request_n = _norm(request)
+        self._shown = current if current == request_n else request_n
+        self._pending = request
+        self._checked = request_n
+        self._verdict = "ok" if verdict == "ok" else "gaps"
+        self._findings = _format_findings(findings)
+        self._write_findings(self._findings)
+        if self._verdict == "ok":
+            self._lamp = LAMP_READY
+            self._note = ""
+        else:
+            self._lamp = LAMP_GAPS
+            self._note = "gaps"
+        self._paint_lamp()
+
     def _fail(self, note: str) -> None:
         self._busy = False
         self._lamp = LAMP_BAD
         self._note = _short(note)
         self._paint_lamp()
+
+    def _write_findings(self, text: str) -> None:
+        if not _DPG_LIVE:
+            return
+        tag = self._tag("findings")
+        if dpg.does_item_exist(tag):
+            dpg.set_value(tag, text)
 
     def _model(self) -> str:
         if not _DPG_LIVE:
@@ -1076,12 +1456,14 @@ class IssueBuilder:
         self._write(wrapped)
 
     def _follow_text(self) -> None:
-        if self._busy or self._lamp not in (LAMP_GOOD, LAMP_BAD):
+        if self._busy or self._lamp not in (LAMP_GOOD, LAMP_BAD, LAMP_GAPS, LAMP_READY):
             return
         if _norm(self._read()) == _norm(self._shown):
             return
         self._lamp = LAMP_IDLE
         self._note = ""
+        self._verdict = ""
+        self._checked = ""
 
     def _paint_lamp(self) -> None:
         if not _DPG_LIVE:
@@ -1095,21 +1477,25 @@ class IssueBuilder:
 
     def _lamp_tip(self) -> str:
         if self._lamp == LAMP_WORKING:
-            return "filing"
+            return "checking" if self._findings == "checking…" else "filing"
+        if self._lamp == LAMP_READY:
+            return "ready to file"
+        if self._lamp == LAMP_GAPS:
+            return "gaps in the prompt"
         if self._lamp == LAMP_GOOD:
             return "issue open"
         if self._lamp == LAMP_BAD:
             return self._note or "failed"
-        return "blinks while filing · solid when the issue is open"
+        return "check the prompt against the repo before filing"
 
     def _refresh_photo_tip(self) -> None:
         count = len(self._photos)
         if count == 1:
-            text = "1 photo. ctrl+enter files a git issue"
+            text = "1 photo. ctrl+enter checks the prompt"
         elif count:
-            text = f"{count} photos. ctrl+enter files a git issue"
+            text = f"{count} photos. ctrl+enter checks the prompt"
         else:
-            text = "request. ctrl+enter files a git issue. paste a photo to include it"
+            text = "prompt. ctrl+enter checks it against the repo. paste a photo to include it"
         self._set_tip(f"{self._tag('chat')}::tip", text)
 
     def _set_tip(self, tip: str, text: str) -> None:
@@ -1168,6 +1554,10 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
         if _norm(text) == _norm(node._shown):
             saved[PARAM_PENDING] = node._pending
             saved[PARAM_SETTLED] = "1"
+    if node._checked and _norm(text) == _norm(node._checked):
+        saved[PARAM_CHECKED] = node._checked
+        saved[PARAM_VERDICT] = node._verdict
+        saved[PARAM_FINDINGS] = node._findings
     return saved
 
 
@@ -1177,6 +1567,14 @@ def file_issue(tag_prefix: str) -> None:
     if node is None:
         return
     node.file_issue()
+
+
+def check_prompt(tag_prefix: str) -> None:
+    """CHECK_PROMPT for the hosted node ``tag_prefix``."""
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return
+    node.check_prompt()
 
 
 def preview_fixtures(state: str) -> Optional[dict]:
@@ -1193,4 +1591,11 @@ def preview_fixtures(state: str) -> Optional[dict]:
     draft = drafts.get(state)
     if draft is None:
         return None
-    return {"parameters": {PARAM_DRAFT: draft}}
+    saved = {"parameters": {PARAM_DRAFT: draft}}
+    if state == "long":
+        saved["parameters"][PARAM_FINDINGS] = (
+            "· which login form\n· what counts as fixed"
+        )
+        saved["parameters"][PARAM_VERDICT] = "gaps"
+        saved["parameters"][PARAM_CHECKED] = draft
+    return saved
