@@ -56,6 +56,10 @@ REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "SAMDESK_NODE"
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 SELECTION_LAYER = "graph_selection_layer"
+# Signal outline sits just outside the node border. The stroke is centered
+# on that path, so the board clip is inset by half the thickness.
+RING_PAD = 3.0
+RING_THICKNESS = 2.0
 # A click shorter than this is not a box. ImNodes still handles the click.
 BOX_DRAG_PX = 8.0
 
@@ -76,6 +80,9 @@ class DisplayEngine:
         self._last_node_display: dict[str, tuple[float, float]] = {}
         self._mouse_was_down = False
         self._drag_anchor: Optional[tuple[float, float]] = None
+        # Dear PyGui uuid -> ImNodes id. A drag breaks the position match, so
+        # the last good map is what locates the border until the node is still.
+        self._im_ids: dict[int, int] = {}
 
     def track_pointer(self, pointer) -> None:
         """Cache the viewport pointer so wheel zoom can follow the live cursor."""
@@ -535,24 +542,49 @@ class DisplayEngine:
         node_select.select_cables_for_nodes(NODE_EDITOR)
 
     def _draw_selection_rings(self) -> None:
-        """Signal outline around each selected node. The title tint is the theme."""
+        """Signal outline on the border ImNodes is about to draw.
+
+        The outline is a viewport drawlist, in front of every window, so it
+        is clipped to the board — a node parked under a side panel must not
+        leave its outline on that panel. Item rects lag a drag by a frame;
+        the ImNodes origin was committed after the previous draw and is where
+        this frame places the node.
+        """
         if not dpg.does_item_exist(SELECTION_LAYER):
             dpg.add_viewport_drawlist(tag=SELECTION_LAYER, front=True)
         else:
             dpg.delete_item(SELECTION_LAYER, children_only=True)
+        if dpg.does_item_exist(NODE_EDITOR):
+            node_select.refresh_node_ids(NODE_EDITOR, self._im_ids)
+        board = hit_test.screen_rect(hit_test.item_state(EDITOR_HOST_TAG))
+        if board is None:
+            return
+        clip = node_select.inset_rect(board, RING_THICKNESS / 2.0)
+        if clip is None:
+            return
+        color = (SIGNAL[0], SIGNAL[1], SIGNAL[2], 220)
         for tag in self._selected_node_ids():
-            rect = hit_test.screen_rect(hit_test.item_state(tag))
+            rect = node_select.border_rect(tag, self._im_ids)
             if rect is None:
                 continue
-            left, top, right, bottom = rect
-            pad = 3.0
-            dpg.draw_rectangle(
-                (left - pad, top - pad),
-                (right + pad, bottom + pad),
-                color=(SIGNAL[0], SIGNAL[1], SIGNAL[2], 220),
-                thickness=2.0,
-                parent=SELECTION_LAYER,
-            )
+            outline = node_select.expand_rect(rect, RING_PAD)
+            if node_select.rect_contains(clip, outline):
+                dpg.draw_rectangle(
+                    (outline[0], outline[1]),
+                    (outline[2], outline[3]),
+                    color=color,
+                    thickness=RING_THICKNESS,
+                    parent=SELECTION_LAYER,
+                )
+                continue
+            for start, end in node_select.ring_segments(rect, clip, RING_PAD):
+                dpg.draw_line(
+                    start,
+                    end,
+                    color=color,
+                    thickness=RING_THICKNESS,
+                    parent=SELECTION_LAYER,
+                )
 
     # --- graph file operations (driven by the file explorer) ---
 
