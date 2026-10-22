@@ -269,19 +269,25 @@ def _head_names_from_ls_remote(stdout: str) -> set[str]:
     return names
 
 
-def resolve_starting_ref(repo_url: str, ref: str = "") -> str:
+def resolve_starting_ref(
+    repo_url: str,
+    ref: str = "",
+    *,
+    logger: Optional[logging.Logger] = None,
+) -> str:
     """Branch a cloud agent clones. An explicit ``ref`` is used as given.
 
     An empty ``ref`` is the first of ``dev``, ``agents``, ``master``, ``main``
     that exists on the remote. The chosen name is logged. None of those heads
-    is a startup failure.
+    is a startup failure. ``logger`` is the caller's runtime logger so a
+    CloudRemote launch is tagged ``cloud_remote.runtime``.
     """
     explicit = str(ref or "").strip()
     if explicit:
         return explicit
     url, _name = canonical_github_repo(repo_url)
     chosen = choose_base_branch(fetch_remote_head_names(url), repo_url=url)
-    log.info(
+    (logger or log).info(
         "Selected base branch %s for %s (priority %s)",
         chosen,
         url,
@@ -296,6 +302,7 @@ def cloud_launch_options(
     auto_pr: bool = True,
     ref: str = "",
     machine: str = "",
+    logger: Optional[logging.Logger] = None,
 ) -> dict[str, Any]:
     """Kwargs for ``CloudAgentOptions``. ``repos`` must be ``{url, ...}`` mappings.
 
@@ -318,7 +325,7 @@ def cloud_launch_options(
     url, _name = canonical_github_repo(repo_url)
     repo: dict[str, Any] = {
         "url": url,
-        "startingRef": resolve_starting_ref(url, ref),
+        "startingRef": resolve_starting_ref(url, ref, logger=logger),
     }
     options: dict[str, Any] = {
         "repos": [repo],
@@ -361,9 +368,12 @@ def _first_attr(obj: Any, *names: str) -> str:
 class CursorCloudFactory:
     """Launch and follow Cursor cloud agents."""
 
+    log_name = "cloud_factory.runtime"
+
     def __init__(
         self, *, api_key: Optional[str] = None, model: str = DEFAULT_MODEL
     ) -> None:
+        self.log = logging.getLogger(self.log_name)
         self.api_key = (
             api_key if api_key is not None else get_secret("CURSOR_API_KEY") or None
         )
@@ -402,7 +412,7 @@ class CursorCloudFactory:
                 issue=str(order.get("issue") or ""),
             )
             for raw in dropped:
-                log.warning("Omitting picture Cursor cannot fetch: %s", raw)
+                self.log.warning("Omitting picture Cursor cannot fetch: %s", raw)
         machine = str(order.get("machine") or "").strip()
         chosen = str(order.get("model") or self.model).strip() or DEFAULT_MODEL
         try:
@@ -413,9 +423,13 @@ class CursorCloudFactory:
             self._run(self._confirm_repo_connected(url))
             CloudAgentOptions = self._options_cls()
             options = cloud_launch_options(
-                repo_url=url, auto_pr=auto_pr, ref=ref, machine=machine
+                repo_url=url,
+                auto_pr=auto_pr,
+                ref=ref,
+                machine=machine,
+                logger=self.log,
             )
-            log.info(
+            self.log.info(
                 "Launching cloud agent model=%s name=%s url=%s ref=%s%s",
                 chosen,
                 name,
@@ -501,7 +515,7 @@ class CursorCloudFactory:
 
         run_id = _first_attr(run, "id", "run_id", "runId")
         self._notify_agent(agent_id, run_id)
-        log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
+        self.log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
         header = dict(trace_fields or {})
         trace = TraceFile.open(
             agent_id, graph=header.get("graph", ""), issue=header.get("issue", "")
@@ -509,7 +523,7 @@ class CursorCloudFactory:
         trace.write(
             "run", run_id=run_id, prompt=text, pictures=len(pictures or ()), **header
         )
-        log.info("Cloud agent %s trace %s", agent_id, trace.path)
+        self.log.info("Cloud agent %s trace %s", agent_id, trace.path)
         # The Send stream stays open for the life of the VM. Waiting on it
         # here would hold the manager thread until the agent finished.
         self._schedule_follow(
@@ -528,7 +542,7 @@ class CursorCloudFactory:
         if listed is None:
             return
         if repo_is_connected(repo_url, listed):
-            log.info(
+            self.log.info(
                 "Cursor lists %s (%d connected repo(s))", repo_url, len(listed)
             )
             return
@@ -659,7 +673,7 @@ class CursorCloudFactory:
             result = method(run_id, agent_id=agent_id)
             if asyncio.iscoroutine(result):
                 await result
-            log.info(
+            self.log.info(
                 "Cancelled cloud agent %s (run=%s) via cancel_run()", agent_id, run_id
             )
             return
@@ -668,7 +682,7 @@ class CursorCloudFactory:
             result = cancel()
             if asyncio.iscoroutine(result):
                 await result
-            log.info("Cancelled cloud agent %s via cancel()", agent_id)
+            self.log.info("Cancelled cloud agent %s via cancel()", agent_id)
             return
         raise AgentRunError(f"Cursor agent {agent_id} cannot be cancelled")
 
@@ -684,7 +698,7 @@ class CursorCloudFactory:
         try:
             return self._run(self._async_models())
         except Exception:  # noqa: BLE001
-            log.debug("Could not list models", exc_info=True)
+            self.log.debug("Could not list models", exc_info=True)
             return []
 
     async def _async_models(self) -> list[str]:
@@ -790,7 +804,7 @@ class CursorCloudFactory:
         try:
             return bool(predicate(agent_id))
         except Exception:  # noqa: BLE001 — a bad read must not drop the transcript
-            log.debug("Could not tell if %s is still open", agent_id, exc_info=True)
+            self.log.debug("Could not tell if %s is still open", agent_id, exc_info=True)
             return True
 
     def follow(self, agent_id: str, run_id: str) -> None:
@@ -833,7 +847,7 @@ class CursorCloudFactory:
                 return
             exc = finished.exception()
             if exc is not None:
-                log.warning("Transcript follow for %s stopped: %s", agent_id, exc)
+                self.log.warning("Transcript follow for %s stopped: %s", agent_id, exc)
 
         task.add_done_callback(_done)
 
@@ -859,7 +873,7 @@ class CursorCloudFactory:
             if self._loop is not None and (self._client is not None or self._follows):
                 self._run(_shutdown())
         except Exception:  # noqa: BLE001
-            log.debug("SDK client close failed", exc_info=True)
+            self.log.debug("SDK client close failed", exc_info=True)
             self._client = None
         loop = self._loop
         thread = self._loop_thread
@@ -922,4 +936,4 @@ class CursorCloudFactory:
             run = await self._async_latest_run(agent_id)
             await self._stop_run(client, agent_id, run)
         except Exception:  # noqa: BLE001
-            log.debug("Could not clean up a half-started agent", exc_info=True)
+            self.log.debug("Could not clean up a half-started agent", exc_info=True)

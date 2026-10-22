@@ -16,6 +16,8 @@ from samdesk_contracts import AgentStartupError, RunHandle
 class CursorRemoteFactory(CursorCloudFactory):
     """Launch only when the order names a local machine."""
 
+    log_name = "cloud_remote.runtime"
+
     def launch(self, order: Mapping[str, Any]) -> RunHandle:
         if not str(order.get("machine") or "").strip():
             raise AgentStartupError("no local machine selected")

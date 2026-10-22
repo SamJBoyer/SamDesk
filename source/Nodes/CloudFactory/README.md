@@ -138,7 +138,9 @@ appended if Cursor still returns the branch-verification error.
 While a run is `running` and has no `pr_url`, short lines are written to the
 process logger `cloud_factory.runtime`. Supervisor already stores that
 process's stdout in `metrics/{session}/cloud_factory.md`. CloudRemote uses the
-same follow task, so its lines land in `cloud_remote.md`. A line is a short
+same follow task with logger `cloud_remote.runtime` (startup is
+`cloud_remote.manager`), and its lines land in `cloud_remote.md` under those
+names. A line is a short
 agent-id suffix, a kind (`status`, `usage`, `cost`, or a follow event such
 as `replay` or a stream error), and text. Agent dialogue — assistant text,
 thinking, and tool calls — is not logged; it goes only to the run's trace
