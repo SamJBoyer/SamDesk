@@ -50,7 +50,7 @@ from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
-from samdesk_contracts.zoom import scaled_size
+from samdesk_contracts.zoom import scaled_size, snap_style
 
 DEFAULT_LABEL = LABEL_AGENT_READY
 
@@ -127,6 +127,24 @@ def resolve_model(value: str) -> str:
     if lowered in aliases:
         return aliases[lowered]
     return MODEL_LEVEL_IDS[DEFAULT_MODEL_LEVEL]
+
+
+def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
+    """Height of the blank under ``filled`` rows inside a ``shown``-row well.
+
+    Zero when every reserved row is occupied. The theme's gap ahead of the
+    blank is not part of this height, so the well does not grow a scrollbar.
+    """
+    shown = max(1, int(shown))
+    filled = max(0, int(filled))
+    if filled >= shown:
+        return 0
+    gap = int(snap_style(layout.ITEM_SPACING[1] * float(zoom), layout.ITEM_SPACING[1]))
+    row_h = layout.fitted_row_height(zoom)
+    inner = shown * row_h + (shown - 1) * gap
+    if filled <= 0:
+        return max(1, inner)
+    return max(0, inner - filled * row_h - filled * gap)
 
 
 def _clamp_depth(value: object) -> int:
@@ -444,15 +462,15 @@ class WorkDispatcher:
 
             body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
             dpg.bind_item_theme(body, layout.node_body_theme())
-            # Sized by hand in _apply_layout: as many rows as tickets, up to
-            # the depth field, and hidden while the queue is empty.
+            # Reserved at MAX_DEPTH in _apply_layout so the node does not
+            # resize as tickets arrive. Extra tickets scroll.
             layout.list_well(
                 body,
                 self._tag("ticket_scroll"),
                 self._max_depth,
                 scope=layout.LayoutScope(),
             )
-            dpg.configure_item(self._tag("ticket_scroll"), show=False, no_scrollbar=True)
+            dpg.configure_item(self._tag("ticket_scroll"), no_scrollbar=True)
 
         dpg.set_item_user_data(parent, self._attach())
         self._apply_layout()
@@ -770,12 +788,13 @@ class WorkDispatcher:
         dpg.set_value(tag, self._label)
 
     def _visible_rows(self) -> int:
-        """Rows the well shows. Never more than MAX_DEPTH; fewer tickets shrink it.
+        """Rows the well reserves. MAX_DEPTH is claimed up front.
 
-        Same policy as Merge Manager: a submission larger than the cap is
-        still seated, and the list scrolls. Nothing is dropped or rejected.
+        A submission larger than the cap is still seated, and the list
+        scrolls. Nothing is dropped or rejected. Fewer tickets do not shrink
+        the node.
         """
-        return min(self._max_depth, max(1, len(self._tickets)))
+        return self._max_depth
 
     def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
         _ = user_data
@@ -790,14 +809,38 @@ class WorkDispatcher:
     def _apply_layout(self) -> None:
         scroll = self._tag("ticket_scroll")
         if dpg.does_item_exist(scroll):
-            # The well is not on ``self._layout`` (its visible row count
-            # changes). Fit the snapped row height or the list scrolls.
+            # The well is not on ``self._layout``. Its height is MAX_DEPTH,
+            # which changes only when the depth field does.
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
                 height=layout.fitted_well_height(self._visible_rows(), self._zoom),
-                show=bool(self._tickets),
+                show=True,
             )
+        self._hold_depth()
+
+    def _hold_depth(self) -> None:
+        """Fill the rows MAX_DEPTH reserved that no ticket is using.
+
+        A child window publishes no screen rect, so the unused part of the
+        queue would not hold the node open. The filler sits under the tickets.
+        """
+        scroll = self._tag("ticket_scroll")
+        pad = self._tag("depth_pad")
+        if not dpg.does_item_exist(scroll):
+            return
+        height = _reserved_pad_height(len(self._tickets), self._visible_rows(), self._zoom)
+        if height <= 0:
+            if dpg.does_item_exist(pad):
+                dpg.delete_item(pad)
+            return
+        pad_x = int(snap_style(layout.FRAME_PADDING[0] * self._zoom, layout.FRAME_PADDING[0]))
+        width = max(1, scaled_size(layout.W_XL, self._zoom) - 2 * pad_x)
+        if dpg.does_item_exist(pad):
+            dpg.configure_item(pad, width=width, height=height)
+            dpg.move_item(pad, parent=scroll)
+            return
+        dpg.add_drawlist(parent=scroll, tag=pad, width=width, height=height)
 
     def _fit_row_widths(self) -> None:
         """Match each ticket row to the well's inner width after pixel snapping.

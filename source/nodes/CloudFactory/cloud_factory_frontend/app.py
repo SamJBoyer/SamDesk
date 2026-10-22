@@ -53,8 +53,8 @@ LAMP_PULSE_SEC = 1.1
 # Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
 DEFAULT_SLOTS = 2
-# Graph parameter; declared in parameters.yaml. The queue grows up to this
-# many rows, then scrolls. Default matches the two-slot board.
+# Graph parameter; declared in parameters.yaml. Both wells reserve this many
+# rows, then scroll. Default matches the two-slot board.
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 DEFAULT_DEPTH = DEFAULT_SLOTS
 MAX_DEPTH_LIMIT = 20
@@ -386,7 +386,7 @@ class CloudFactoryFE:
             well = layout.list_well(
                 col,
                 self._tag(list_tag),
-                DEFAULT_SLOTS,
+                self._shown_slots(),
                 width=COL_W,
                 scope=self._layout,
             )
@@ -594,24 +594,22 @@ class CloudFactoryFE:
         return True
 
     def _shown_slots(self) -> int:
-        """Rows both wells show. The queue grows up to MAX_DEPTH, then scrolls.
+        """Rows both wells reserve. MAX_DEPTH is claimed up front, then they scroll.
 
         The running column uses the same height so the abort buttons stay
-        aligned. Fewer rows than the two-slot board do not shrink it, unless
-        MAX_DEPTH itself is set lower.
+        aligned. Orders arriving or leaving do not resize the node.
+        CloudRemote keeps the fixed two-slot board.
         """
         if not self._depth_enabled:
             return DEFAULT_SLOTS
-        occupied = max(len(self._orders), len(self._live))
-        floor = 1 if self._max_depth < DEFAULT_SLOTS else DEFAULT_SLOTS
-        return min(self._max_depth, max(floor, occupied))
+        return self._max_depth
 
     def _apply_depth(self) -> None:
         if not self._depth_enabled:
             return
         slots = self._shown_slots()
-        # list_well recorded two rows. A later apply_zoom fits that count
-        # unless the scope is told how many rows are showing now.
+        # apply_zoom refits the recorded row count. A depth change has to
+        # update that count or the wells snap back.
         self._remember_well_rows(slots)
         height = layout.fitted_well_height(slots, self._zoom)
         for suffix in ("queue_list", "live_list"):

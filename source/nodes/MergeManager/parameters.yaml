@@ -1,1 +1,1 @@
-- MAX_DEPTH # how many PRs the list fits without scrolling
+- MAX_DEPTH # rows the list reserves; extra PRs scroll

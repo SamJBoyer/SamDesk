@@ -29,9 +29,9 @@ holds it until its hash is gone. Merging closes the issue through
 `.github/workflows/issue-lifecycle.yml`.
 
 `MAX_DEPTH` is the same setting Merge Manager uses (default 2, limit 20).
-The ticket well grows with the labeled issues up to that many rows, then
-scrolls. A poll that returns more issues than the cap still seats every
-issue; nothing is dropped, blocked, or rejected. The depth field on the
-label row is what Capture writes back.
+The ticket well reserves that many rows, so the node keeps its height as
+issues arrive and leave, then scrolls. A poll that returns more issues than
+the cap still seats every issue; nothing is dropped, blocked, or rejected.
+The depth field on the label row is what Capture writes back.
 
 GitHub reads live in `samdesk_contracts.human_gate`.

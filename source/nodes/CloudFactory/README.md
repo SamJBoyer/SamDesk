@@ -13,7 +13,7 @@ operator cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` grows both wells with the longer list, then they scroll |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` reserves that many rows in both wells; further orders scroll |
 | BE (`CloudFactoryManager/`) | Subscribe to `WORK:<sink_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 The column labels turn red when Redis cannot be reached. A read that fails
