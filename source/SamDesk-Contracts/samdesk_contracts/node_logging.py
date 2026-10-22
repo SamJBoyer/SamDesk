@@ -27,6 +27,11 @@ def configure_node_logging(name: Optional[str] = None) -> logging.Logger:
     identify the instance. Calling this from a BE ``__main__`` makes structured
     logs land in that file, with every secret value it can read redacted.
 
+    ``httpx`` and ``httpcore`` are held at WARNING. cursor-sdk logs every
+    request at INFO, and a live run polls often enough that those lines
+    would be most of the transcript. Their warnings and errors still pass.
+    ``LOG_LEVEL`` does not lower them.
+
     Returns a logger named after ``SAMDESK_NODE`` or ``name``.
     """
     node = (name or os.environ.get(ENV_NODE) or "samdesk_contracts.node").strip() or "samdesk_contracts.node"
@@ -39,6 +44,12 @@ def configure_node_logging(name: Optional[str] = None) -> logging.Logger:
             level=os.environ.get("LOG_LEVEL", "INFO"),
             format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         )
+    # cursor-sdk's bridge logs ``HTTP Request: POST …`` at INFO on these
+    # names. One ListRuns poll is about every 11 seconds per live run, so
+    # the request lines bury status, launch, and handoff. Held at WARNING
+    # even when LOG_LEVEL is DEBUG: a request is not a session event.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     redact_log_handlers(root)
 
     logger = logging.getLogger(node)
