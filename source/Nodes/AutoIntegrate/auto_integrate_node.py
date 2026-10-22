@@ -7,7 +7,15 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from auto_integrate_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
+from auto_integrate_app import (
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    build_ui,
+    list_tickets,
+    poll_remote,
+    read_parameters,
+    send_ticket,
+)
 
 # Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
@@ -37,3 +45,12 @@ def get_fe_spec(
 
 def get_be_spec() -> BeSpec | None:
     return None
+
+
+__all__ = [
+    "get_be_spec",
+    "get_fe_spec",
+    "list_tickets",
+    "poll_remote",
+    "send_ticket",
+]

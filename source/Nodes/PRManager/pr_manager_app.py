@@ -116,6 +116,18 @@ class MergeIssue:
     repo_url: str = ""
 
 
+def _ticket_id(value: object) -> Optional[int]:
+    """Pull number from LIST_TICKETS. ``None`` when it is not a positive id."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    text = str(value or "").strip().lstrip("#")
+    if text.isdigit() and int(text) > 0:
+        return int(text)
+    return None
+
+
 def _clamp_depth(value: object) -> int:
     try:
         depth = int(value)
@@ -358,6 +370,63 @@ class PRManager:
         if fetched_for is None:
             return True
         return str(fetched_for) == self._current_repo_url
+
+    def list_tickets(self) -> list[dict[str, str]]:
+        """Mergeable pulls on the board. ``id`` is the pull number."""
+        with self._items_lock:
+            items = list(self._items.values())
+        return [
+            {
+                "id": str(item.id),
+                "title": item.name,
+                "pr_url": item.pr_url,
+                "repo_url": item.repo_url,
+                "pulled": "1" if item.clone_path else "",
+            }
+            for item in items
+        ]
+
+    def open_pr(self, ticket_id: object) -> bool:
+        """OPEN_PR. Open this pull request in the browser."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_open_pr("", None, issue_id)
+
+    def pull(self, ticket_id: object) -> bool:
+        """PULL. Clone this pull request into Scope."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_pull("", None, issue_id)
+
+    def vscode(self, ticket_id: object) -> bool:
+        """VSCODE. Open the checkout in VS Code, pulling first when needed."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_vscode("", None, issue_id)
+
+    def cursor(self, ticket_id: object) -> bool:
+        """CURSOR. Open the checkout in Cursor, pulling first when needed."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_cursor("", None, issue_id)
+
+    def reject(self, ticket_id: object) -> bool:
+        """REJECT. Close this pull request on GitHub."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_reject("", None, issue_id)
+
+    def dismiss(self, ticket_id: object) -> bool:
+        """DISMISS. Hide this pull request on the board."""
+        issue_id = _ticket_id(ticket_id)
+        if issue_id is None:
+            return False
+        return self._on_dismiss_row("", None, issue_id)
 
     def poll_remote(self) -> None:
         """Refresh mergeable PRs once from the cabled git remote.
@@ -809,49 +878,53 @@ class PRManager:
             scope.apply_zoom(self._zoom)
         self._paint_row(issue)
 
-    def _on_open_pr(self, _sender: str, _app_data: object, issue_id: int) -> None:
+    def _on_open_pr(self, _sender: str, _app_data: object, issue_id: int) -> bool:
         item = self._items.get(issue_id)
         if item is None:
-            return
+            return False
         ok, msg = open_pr_url(item.pr_url, instance=self._root_tag)
         self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
         self._mark_row(issue_id, ok)
+        return ok
 
-    def _on_pull(self, _sender: str, _app_data: object, issue_id: int) -> None:
+    def _on_pull(self, _sender: str, _app_data: object, issue_id: int) -> bool:
         if self._items.get(issue_id) is None:
-            return
+            return False
         self._set_status("Pulling PR…", STATUS_PENDING)
         self._jobs.put((issue_id, None))
         self._wake.set()
+        return True
 
-    def _on_vscode(self, _sender: str, _app_data: object, issue_id: int) -> None:
-        self._open_or_pull(issue_id, "vscode")
+    def _on_vscode(self, _sender: str, _app_data: object, issue_id: int) -> bool:
+        return self._open_or_pull(issue_id, "vscode")
 
-    def _on_cursor(self, _sender: str, _app_data: object, issue_id: int) -> None:
-        self._open_or_pull(issue_id, "cursor")
+    def _on_cursor(self, _sender: str, _app_data: object, issue_id: int) -> bool:
+        return self._open_or_pull(issue_id, "cursor")
 
-    def _on_reject(self, _sender: str, _app_data: object, issue_id: int) -> None:
+    def _on_reject(self, _sender: str, _app_data: object, issue_id: int) -> bool:
         item = self._items.get(issue_id)
         if item is None:
-            return
+            return False
         repo_url = self._repo_of(item)
         self._rejected.add(issue_id)
         self._set_status("Rejecting PR…", STATUS_PENDING)
         self._reject_jobs.put((issue_id, repo_url))
         self._wake.set()
+        return True
 
-    def _open_or_pull(self, issue_id: int, editor: str) -> None:
+    def _open_or_pull(self, issue_id: int, editor: str) -> bool:
         item = self._items.get(issue_id)
         if item is None:
-            return
+            return False
         if item.clone_path is not None and is_clone(item.clone_path):
             ok, msg = open_in_editor(editor, item.clone_path)
             self._set_status(msg, COLOR_OK if ok else COLOR_ERR)
             self._mark_row(issue_id, ok)
-            return
+            return ok
         self._set_status(f"Pulling PR for {editor}…", STATUS_PENDING)
         self._jobs.put((issue_id, editor))
         self._wake.set()
+        return True
 
     def _do_pull(self, issue_id: int, *, then_open: Optional[str] = None) -> None:
         item = self._copy_item(issue_id)
@@ -942,11 +1015,13 @@ class PRManager:
         self._set_status(status, color)
         self._apply_layout()
 
-    def _on_dismiss_row(self, _sender: str, _app_data: object, issue_id: int) -> None:
+    def _on_dismiss_row(self, _sender: str, _app_data: object, issue_id: int) -> bool:
         item = self._items.get(issue_id)
-        name = item.name if item else str(issue_id)
+        if item is None:
+            return False
         self._dismissed.add(issue_id)
-        self._hide_row(issue_id, f"Dismissed {name}", COLOR_OK)
+        self._hide_row(issue_id, f"Dismissed {item.name}", COLOR_OK)
+        return issue_id not in self._items
 
     def build_ui(
         self,
@@ -1105,6 +1180,48 @@ def poll_remote(tag_prefix: str) -> None:
     if node is None:
         return
     node.poll_remote()
+
+
+def list_tickets(tag_prefix: str) -> list[dict[str, str]]:
+    """LIST_TICKETS. Mergeable pulls on the hosted board. Empty when nothing is hosted."""
+    node = _LIVE.get(tag_prefix)
+    return [] if node is None else node.list_tickets()
+
+
+def open_pr(tag_prefix: str, ticket_id: object) -> bool:
+    """OPEN_PR. Open the pull from LIST_TICKETS in the browser."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.open_pr(ticket_id)
+
+
+def pull(tag_prefix: str, ticket_id: object) -> bool:
+    """PULL. Clone the pull from LIST_TICKETS into Scope."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.pull(ticket_id)
+
+
+def vscode(tag_prefix: str, ticket_id: object) -> bool:
+    """VSCODE. Open the checkout in VS Code."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.vscode(ticket_id)
+
+
+def cursor(tag_prefix: str, ticket_id: object) -> bool:
+    """CURSOR. Open the checkout in Cursor."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.cursor(ticket_id)
+
+
+def reject(tag_prefix: str, ticket_id: object) -> bool:
+    """REJECT. Close the pull from LIST_TICKETS on GitHub."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.reject(ticket_id)
+
+
+def dismiss(tag_prefix: str, ticket_id: object) -> bool:
+    """DISMISS. Hide the pull from LIST_TICKETS on the board."""
+    node = _LIVE.get(tag_prefix)
+    return False if node is None else node.dismiss(ticket_id)
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:

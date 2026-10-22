@@ -7,7 +7,16 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
+from work_dispatcher_app import (
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    build_ui,
+    change_target_label,
+    list_tickets,
+    poll_remote,
+    read_parameters,
+    send_ticket,
+)
 
 _ICON = str(
     Path(__file__).resolve().parent / "Etc" / "Artwork" / "ticket.png"
@@ -42,3 +51,13 @@ def get_fe_spec(
 
 def get_be_spec() -> BeSpec | None:
     return None
+
+
+__all__ = [
+    "change_target_label",
+    "get_be_spec",
+    "get_fe_spec",
+    "list_tickets",
+    "poll_remote",
+    "send_ticket",
+]
