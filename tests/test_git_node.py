@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import signal_poll
 from samdesk_contracts.cables import pin_tag
-from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
+from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 
 pytestmark = pytest.mark.canvas
 
@@ -98,6 +98,20 @@ def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     radius = dpg.get_item_configuration(f"{git.tag_prefix}::conn_light")["radius"]
     assert width == scaled_size(fit_width(LAMP), zoom)
     assert radius == pytest.approx(LAMP_RADIUS * zoom)
+
+
+def test_git_enter_paints_pending_before_the_check(harness) -> None:
+    """Red means unreachable. Enter has not checked yet, so the lamp is pending."""
+    git = harness.drop("git")
+
+    def color():
+        return tuple(git.user_data("conn_light") or ())
+
+    git.type_into("git_url", GIT_URL)
+    assert color()[:3] == STATUS_PENDING[:3]
+
+    git.type_into("git_url", "   ")
+    assert color()[:3] == MUTED[:3]
 
 
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
