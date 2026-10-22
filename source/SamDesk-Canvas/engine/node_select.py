@@ -96,6 +96,123 @@ def nodes_in_box(rects: Mapping[str, Rect], box: Rect) -> list[str]:
     return [tag for tag, rect in rects.items() if rects_overlap(rect, box)]
 
 
+Segment = tuple[tuple[float, float], tuple[float, float]]
+
+
+def content_rect_to_border(state: Mapping) -> Optional[Rect]:
+    """Visual node border from a Dear PyGui node state.
+
+    ``rect_min`` / ``rect_max`` are the content box, already inside the node
+    padding. After the editor draws, ``rect_size`` is the padded border. The
+    border is that size shifted back by half the difference.
+    """
+    rect_min = state.get("rect_min")
+    rect_max = state.get("rect_max")
+    size = state.get("rect_size")
+    if (
+        not rect_min
+        or not rect_max
+        or not size
+        or len(rect_min) < 2
+        or len(rect_max) < 2
+        or len(size) < 2
+    ):
+        return None
+    content_w = float(rect_max[0]) - float(rect_min[0])
+    content_h = float(rect_max[1]) - float(rect_min[1])
+    width = float(size[0])
+    height = float(size[1])
+    if width <= 0.0 or height <= 0.0 or content_w <= 0.0 or content_h <= 0.0:
+        return None
+    pad_x = max(0.0, (width - content_w) / 2.0)
+    pad_y = max(0.0, (height - content_h) / 2.0)
+    left = float(rect_min[0]) - pad_x
+    top = float(rect_min[1]) - pad_y
+    return (left, top, left + width, top + height)
+
+
+def expand_rect(rect: Rect, pad: float) -> Rect:
+    """Grow ``rect`` by ``pad`` on every side."""
+    left, top, right, bottom = rect
+    return (left - pad, top - pad, right + pad, bottom + pad)
+
+
+def inset_rect(rect: Rect, margin: float) -> Optional[Rect]:
+    """Shrink ``rect`` by ``margin`` on every side, or None when it vanishes."""
+    left, top, right, bottom = rect
+    left += margin
+    top += margin
+    right -= margin
+    bottom -= margin
+    if right <= left or bottom <= top:
+        return None
+    return (left, top, right, bottom)
+
+
+def rect_contains(outer: Rect, inner: Rect) -> bool:
+    """True when ``inner`` lies entirely inside the closed ``outer`` rect."""
+    return (
+        outer[0] <= inner[0]
+        and outer[1] <= inner[1]
+        and inner[2] <= outer[2]
+        and inner[3] <= outer[3]
+    )
+
+
+def clip_segment(
+    start: tuple[float, float], end: tuple[float, float], bounds: Rect
+) -> Optional[Segment]:
+    """The part of the segment inside the closed ``bounds``, or None."""
+    x0, y0 = float(start[0]), float(start[1])
+    x1, y1 = float(end[0]), float(end[1])
+    left, top, right, bottom = bounds
+    dx = x1 - x0
+    dy = y1 - y0
+    # Liang-Barsky against the four edges. A zero component that starts
+    # outside rejects the whole segment.
+    params = ((-dx, x0 - left), (dx, right - x0), (-dy, y0 - top), (dy, bottom - y0))
+    u0, u1 = 0.0, 1.0
+    for pi, qi in params:
+        if pi == 0.0:
+            if qi < 0.0:
+                return None
+            continue
+        ratio = qi / pi
+        if pi < 0.0:
+            if ratio > u1:
+                return None
+            if ratio > u0:
+                u0 = ratio
+        else:
+            if ratio < u0:
+                return None
+            if ratio < u1:
+                u1 = ratio
+    if u0 > u1:
+        return None
+    ax, ay = x0 + u0 * dx, y0 + u0 * dy
+    bx, by = x0 + u1 * dx, y0 + u1 * dy
+    if abs(bx - ax) + abs(by - ay) < 0.5:
+        return None
+    return (ax, ay), (bx, by)
+
+
+def ring_segments(rect: Rect, bounds: Rect, pad: float = 0.0) -> list[Segment]:
+    """Outline of ``rect`` expanded by ``pad``, clipped to ``bounds``.
+
+    Sides that leave the board are cut off. The clip edge itself is not
+    stroked, so the outline does not draw a line along a panel.
+    """
+    left, top, right, bottom = expand_rect(rect, pad)
+    corners = ((left, top), (right, top), (right, bottom), (left, bottom))
+    segments: list[Segment] = []
+    for index in range(4):
+        clipped = clip_segment(corners[index], corners[(index + 1) % 4], bounds)
+        if clipped is not None:
+            segments.append(clipped)
+    return segments
+
+
 def _bind():
     global _lib
     if _lib is not None:
@@ -366,3 +483,132 @@ def select_cables_for_nodes(editor: str, minimum: int = 2) -> bool:
         _warn_once("cable selection could not be applied")
         return False
     return True
+
+
+class _ImVec2(ctypes.Structure):
+    _fields_ = (("x", ctypes.c_float), ("y", ctypes.c_float))
+
+
+_screen = None
+
+
+def _screen_api():
+    """ImNodes queries for the border the next draw will use.
+
+    ``GetNodeScreenSpacePos`` returns the origin committed at the end of the
+    last frame, which is where the coming frame lays the node out. The item
+    rect Dear PyGui publishes was captured before that commit.
+    """
+    global _screen
+    if _screen is not None:
+        return _screen
+    import dearpygui._dearpygui as raw
+
+    lib = ctypes.CDLL(raw.__file__)
+    screen = lib._ZN7ImNodes21GetNodeScreenSpacePosEi
+    size = lib._ZN7ImNodes17GetNodeDimensionsEi
+    for fn in (screen, size):
+        fn.argtypes = [ctypes.c_int]
+        fn.restype = _ImVec2
+    _screen = {"screen": screen, "size": size}
+    return _screen
+
+
+def _live_im_ids() -> Optional[set[int]]:
+    """ImNodes ids currently in the editor pool, or None when it cannot be read."""
+    try:
+        editor_ptr = _editor_ptr()
+        if not editor_ptr:
+            return None
+        base = int(editor_ptr)
+        node_pool = _vector(base)
+        if node_pool is None or not node_pool.Data or not (0 <= node_pool.Size <= 10_000):
+            return None
+        flags = _in_use(base, node_pool.Size)
+        if flags is None:
+            return None
+        ids: set[int] = set()
+        for index in range(node_pool.Size):
+            if not flags[index]:
+                continue
+            rec = node_pool.Data + index * _NODE_STRIDE
+            ids.add(int(ctypes.c_int.from_address(rec).value))
+        return ids
+    except Exception:
+        _warn_once("node border pool could not be read")
+        return None
+
+
+def node_im_ids(editor: str) -> dict[int, int]:
+    """Map Dear PyGui node uuids to ImNodes ids when the pool matches the board.
+
+    An empty map means the match failed — during a drag the item position
+    still shows the previous frame, so the caller keeps the last good map.
+    """
+    layout = _read_layout(editor)
+    if layout is None:
+        return {}
+    by_index = {rec.index: rec.im_id for rec in layout.nodes}
+    return {
+        uuid: by_index[index]
+        for uuid, index in layout.uuid_to_index.items()
+        if index in by_index
+    }
+
+
+def refresh_node_ids(editor: str, cache: dict[int, int]) -> None:
+    """Replace ``cache`` when the board matches; otherwise drop dead ids."""
+    fresh = node_im_ids(editor)
+    if fresh:
+        cache.clear()
+        cache.update(fresh)
+        return
+    alive = _live_im_ids()
+    if alive is None:
+        cache.clear()
+        return
+    for uuid in [key for key, im_id in cache.items() if im_id not in alive]:
+        del cache[uuid]
+
+
+def visual_screen_rect(im_id: int) -> Optional[Rect]:
+    """Border rectangle ImNodes will draw for ``im_id`` this frame."""
+    alive = _live_im_ids()
+    if not alive or im_id not in alive:
+        return None
+    try:
+        api = _screen_api()
+        origin = api["screen"](int(im_id))
+        size = api["size"](int(im_id))
+    except Exception:
+        _warn_once("node border could not be read")
+        return None
+    width = float(size.x)
+    height = float(size.y)
+    if width <= 0.0 or height <= 0.0:
+        return None
+    left = float(origin.x)
+    top = float(origin.y)
+    return (left, top, left + width, top + height)
+
+
+def border_rect(tag, cache: Mapping[int, int]) -> Optional[Rect]:
+    """Screen border for a hosted node.
+
+    Prefers the ImNodes border, which already includes the drag committed
+    last frame. The item-state border is the fallback and lags that drag.
+    """
+    uuid = _item_id(tag)
+    if uuid is not None:
+        im_id = cache.get(uuid)
+        if im_id is not None:
+            rect = visual_screen_rect(int(im_id))
+            if rect is not None:
+                return rect
+    if not dpg.does_item_exist(tag):
+        return None
+    try:
+        state = dpg.get_item_state(tag) or {}
+    except Exception:
+        return None
+    return content_rect_to_border(state)
