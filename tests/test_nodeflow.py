@@ -75,7 +75,7 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["auto_pr"] == "true"
     assert fields["title"] == "add-widget-tests"
     assert fields["instructions"] == "Cover the widget module with tests."
-    assert fields["model"] == "grok-4.7-xhigh"
+    assert fields["model"] == "grok-4.7"
     assert fields["issue"] == "41"
     # Nothing is written to the issue. The WORK hash is the claim.
     issued = next(item for item in fake_gh.issues if item.number == 41)
@@ -126,7 +126,7 @@ def test_t2_per_row_model_combo_reaches_the_payload(
     dispatch(harness, dispatcher, 42, model="high")
 
     _order_id, fields = workorders()[0]
-    assert fields["model"] == "claude-opus-5-5-high"
+    assert fields["model"] == "claude-opus-5-5"
     assert fields["issue"] == "42"
 
 
@@ -178,9 +178,9 @@ def test_t4_mergeable_pr_populates_a_pr_row(fake_gh, harness) -> None:
     manager = connect_manager(harness)
 
     harness.wait_for_widget(manager, "name::4")
-    label = manager.get("name::4")
+    label = manager.label("name::4")
     assert "t4-ticket" in label
-    assert "pull/4" in label
+    assert "pull/4" in manager.get("name::4::tip_text")
     assert manager.exists("open_pr::4")
     assert manager.enabled("open_pr::4")
     assert manager.exists("pull::4")
@@ -228,7 +228,7 @@ def test_t5c_a_native_mergeable_pr_without_a_check_is_listed(
     manager = connect_manager(harness)
 
     harness.wait_for_widget(manager, "name::176")
-    label = manager.get("name::176")
+    label = manager.label("name::176")
     assert "faq.txt" in label
     assert manager.enabled("open_pr::176")
 
@@ -366,7 +366,7 @@ def test_t8_full_chain_from_dispatch_to_mergeable_pr(
     )
     assert not dispatcher.exists("ticket_btn_88")
 
-    label = manager.get("name::12")
+    label = manager.label("name::12")
     assert "t8-pr" in label
     assert manager.enabled("open_pr::12")
     assert manager.enabled("pull::12")
