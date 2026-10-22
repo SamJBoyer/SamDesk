@@ -103,6 +103,7 @@ __all__ = [
     "close_completed_issue",
     "extract_issue_pictures",
     "github_issue_kind",
+    "GitHubResult",
     "github_request",
     "link_pr_to_issue",
     "list_labeled_issues",
@@ -153,6 +154,46 @@ def resolve_github_token() -> str:
     return get_secret("GH_TOKEN")
 
 
+class GitHubResult(tuple):
+    """``(ok, payload, error)`` or ``(ok, error)`` plus rate-limit fields.
+
+    ``github_request`` unpacks as three values, ``check_repo`` as two. Callers
+    that only unpack keep working. ``not_modified`` is a conditional 304,
+    which does not spend the token's primary rate limit. ``remaining`` is
+    ``X-RateLimit-Remaining`` (``None`` when GitHub did not send it).
+    ``reset_at`` is ``X-RateLimit-Reset`` in unix seconds. ``retry_after`` is
+    a ``Retry-After`` delay in seconds. ``rate_limited`` is set when the
+    status is 429, the body says rate limit, or a 403 reports remaining 0.
+    """
+
+    etag: str
+    remaining: Optional[int]
+    reset_at: Optional[int]
+    retry_after: Optional[float]
+    not_modified: bool
+    rate_limited: bool
+
+    def __new__(
+        cls,
+        values: tuple,
+        *,
+        etag: str = "",
+        remaining: Optional[int] = None,
+        reset_at: Optional[int] = None,
+        retry_after: Optional[float] = None,
+        not_modified: bool = False,
+        rate_limited: bool = False,
+    ) -> "GitHubResult":
+        self = tuple.__new__(cls, values)
+        self.etag = etag or ""
+        self.remaining = remaining
+        self.reset_at = reset_at
+        self.retry_after = retry_after
+        self.not_modified = bool(not_modified)
+        self.rate_limited = bool(rate_limited)
+        return self
+
+
 def github_request(
     method: str,
     path: str,
@@ -160,16 +201,23 @@ def github_request(
     query: Optional[Mapping[str, Any]] = None,
     body: Any = None,
     accept: str = "",
-) -> tuple[bool, Any, str]:
+    if_none_match: str = "",
+) -> GitHubResult:
     """One GitHub REST call. ``(ok, parsed_json, error)``; never raises.
 
     ``path`` is the API path including the leading slash
     (``/repos/acme/widgets/issues``). ``parsed_json`` is ``None`` on empty
-    bodies (204) and on failure.
+    bodies (204), on a conditional 304, and on failure.
+
+    ``if_none_match`` is sent as ``If-None-Match``. A 304 is success with
+    ``not_modified`` set and does not count against the primary rate limit.
+    The result carries ``ETag`` and the rate-limit headers GitHub sent. A
+    rate-limited 403 or 429 sets ``rate_limited`` and the error is
+    ``HTTP <code>: Rate limit exceeded``.
     """
     token = resolve_github_token()
     if not token:
-        return False, None, "GH_TOKEN or GITHUB_TOKEN is not set"
+        return _github_result(False, None, "GH_TOKEN or GITHUB_TOKEN is not set")
 
     url = f"{GITHUB_API_URL}{path}"
     if query:
@@ -189,6 +237,9 @@ def github_request(
         "User-Agent": "SamDesk",
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
     }
+    match = (if_none_match or "").strip()
+    if match:
+        headers["If-None-Match"] = match
     data = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")
@@ -200,22 +251,37 @@ def github_request(
     try:
         with urllib.request.urlopen(request, timeout=GH_TIMEOUT_SEC) as response:
             raw = response.read().decode("utf-8")
+            meta = _rate_meta(getattr(response, "headers", None))
     except urllib.error.HTTPError as exc:
-        return False, None, _github_http_error(exc)
+        meta = _rate_meta(getattr(exc, "headers", None))
+        if exc.code == 304:
+            try:
+                exc.read()
+            except Exception:
+                pass
+            if not meta["etag"]:
+                meta["etag"] = match
+            meta["not_modified"] = True
+            return _github_result(True, None, "", **meta)
+        err = _github_http_error(exc)
+        if _is_rate_limited(exc.code, err, meta["remaining"], meta["retry_after"]):
+            meta["rate_limited"] = True
+            err = f"HTTP {exc.code}: Rate limit exceeded"
+        return _github_result(False, None, err, **meta)
     except urllib.error.URLError as exc:
         reason = exc.reason
         if _is_timeout(reason):
-            return False, None, "GitHub API timed out"
-        return False, None, str(reason or exc)
+            return _github_result(False, None, "GitHub API timed out")
+        return _github_result(False, None, str(reason or exc))
     except TimeoutError:
-        return False, None, "GitHub API timed out"
+        return _github_result(False, None, "GitHub API timed out")
 
     if not raw.strip():
-        return True, None, ""
+        return _github_result(True, None, "", **meta)
     try:
-        return True, json.loads(raw), ""
+        return _github_result(True, json.loads(raw), "", **meta)
     except json.JSONDecodeError as exc:
-        return False, None, f"Invalid GitHub JSON: {exc}"
+        return _github_result(False, None, f"Invalid GitHub JSON: {exc}", **meta)
 
 
 def parse_github_repo(git_url: str) -> Optional[tuple[str, str]]:
@@ -414,11 +480,26 @@ def _image_mime(header: str, data: bytes) -> str:
 
 
 def check_repo(
-    owner: str, repo: str, *, api: Optional[GitHubRequest] = None
-) -> tuple[bool, str]:
-    """Whether REST can see this repo at all. ``(ok, error)``."""
-    ok, _payload, err = _client(api)("GET", _api_path("repos", owner, repo))
-    return (True, "") if ok else (False, err or "Connection failed")
+    owner: str,
+    repo: str,
+    *,
+    api: Optional[GitHubRequest] = None,
+    if_none_match: str = "",
+) -> GitHubResult:
+    """Whether REST can see this repo. ``(ok, error)``.
+
+    ``if_none_match`` is forwarded as ``If-None-Match`` when it is non-empty.
+    A 304 is success (``not_modified``) and does not spend the primary rate
+    limit. Budget fields from ``github_request`` are copied onto the result.
+    """
+    kwargs: dict[str, Any] = {}
+    match = (if_none_match or "").strip()
+    if match:
+        kwargs["if_none_match"] = match
+    result = _client(api)("GET", _api_path("repos", owner, repo), **kwargs)
+    ok, _payload, err = result
+    text = "" if ok else (err or "Connection failed")
+    return GitHubResult((bool(ok), text), **_meta_from(result))
 
 
 def list_repo_labels(
@@ -802,6 +883,88 @@ def _pull_native_merge_verdict(
     if not isinstance(payload, dict):
         return None, "Invalid GitHub JSON", False
     return _native_merge_verdict(payload), "", False
+
+
+def _github_result(ok: bool, payload: Any, error: str, **meta: Any) -> GitHubResult:
+    return GitHubResult((ok, payload, error), **meta)
+
+
+def _meta_from(result: Any) -> dict[str, Any]:
+    return {
+        "etag": str(getattr(result, "etag", "") or ""),
+        "remaining": getattr(result, "remaining", None),
+        "reset_at": getattr(result, "reset_at", None),
+        "retry_after": getattr(result, "retry_after", None),
+        "not_modified": bool(getattr(result, "not_modified", False)),
+        "rate_limited": bool(getattr(result, "rate_limited", False)),
+    }
+
+
+def _rate_meta(headers: Any) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "etag": "",
+        "remaining": None,
+        "reset_at": None,
+        "retry_after": None,
+        "not_modified": False,
+        "rate_limited": False,
+    }
+    if headers is None:
+        return meta
+    meta["etag"] = _header(headers, "ETag")
+    meta["remaining"] = _optional_int(_header(headers, "X-RateLimit-Remaining"))
+    meta["reset_at"] = _optional_int(_header(headers, "X-RateLimit-Reset"))
+    meta["retry_after"] = _optional_float(_header(headers, "Retry-After"))
+    return meta
+
+
+def _header(headers: Any, name: str) -> str:
+    getter = getattr(headers, "get", None)
+    if getter is None:
+        return ""
+    try:
+        value = getter(name)
+    except Exception:
+        return ""
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _optional_int(text: str) -> Optional[int]:
+    if not text:
+        return None
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_float(text: str) -> Optional[float]:
+    if not text:
+        return None
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_rate_limited(
+    code: int,
+    message: str,
+    remaining: Optional[int],
+    retry_after: Optional[float],
+) -> bool:
+    """A 403 that still has budget is a permissions error, not a spent token."""
+    if code == 429:
+        return True
+    if "rate limit" in (message or "").lower():
+        return True
+    if code == 403 and remaining == 0:
+        return True
+    if code == 403 and retry_after is not None:
+        return True
+    return False
 
 
 def _github_http_error(exc: urllib.error.HTTPError) -> str:

@@ -91,6 +91,135 @@ def test_github_request_surfaces_http_json_message(monkeypatch) -> None:
     assert err == "HTTP 404: Not Found"
 
 
+def _headers(fields: dict[str, str]):
+    from email.message import Message
+
+    message = Message()
+    for key, value in fields.items():
+        message[key] = value
+    return message
+
+
+class _HeaderResponse:
+    def __init__(self, raw: bytes, headers) -> None:
+        self._raw = raw
+        self.headers = headers
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> "_HeaderResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def test_github_request_sends_if_none_match_and_keeps_the_etag(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    captured: dict[str, str] = {}
+
+    def fake_urlopen(request, timeout=None):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        captured["match"] = headers.get("if-none-match", "")
+        return _HeaderResponse(
+            b'{"id": 1}',
+            _headers({"ETag": 'W/"abc"', "X-RateLimit-Remaining": "4999"}),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = github_request(
+        "GET", "/repos/acme/widgets", if_none_match='W/"abc"'
+    )
+    ok, payload, err = result
+    assert ok and err == ""
+    assert payload == {"id": 1}
+    assert captured["match"] == 'W/"abc"'
+    assert result.etag == 'W/"abc"'
+    assert result.remaining == 4999
+    assert result.not_modified is False
+    assert result.rate_limited is False
+
+
+def test_conditional_304_is_success_and_does_not_look_like_a_failure(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            304,
+            "Not Modified",
+            hdrs=_headers(
+                {
+                    "ETag": 'W/"abc"',
+                    "X-RateLimit-Remaining": "5000",
+                    "X-RateLimit-Reset": "1700000000",
+                }
+            ),
+            fp=BytesIO(b""),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = check_repo("acme", "widgets", if_none_match='W/"abc"')
+    assert result == (True, "")
+    assert result.not_modified is True
+    assert result.etag == 'W/"abc"'
+    assert result.remaining == 5000
+    assert result.reset_at == 1700000000
+    assert result.rate_limited is False
+
+
+def test_rate_limited_403_is_not_a_missing_repo(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    body = {
+        "message": (
+            "API rate limit exceeded for user ID 1. "
+            "If you reach out to GitHub Support for help, please include the request ID ABCD."
+        )
+    }
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            hdrs=_headers(
+                {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700003600"}
+            ),
+            fp=BytesIO(json.dumps(body).encode()),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = check_repo("acme", "widgets")
+    assert result == (False, "HTTP 403: Rate limit exceeded")
+    assert result.rate_limited is True
+    assert result.remaining == 0
+    assert result.reset_at == 1700003600
+
+
+def test_forbidden_with_budget_left_is_not_a_rate_limit(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            hdrs=_headers({"X-RateLimit-Remaining": "4000"}),
+            fp=BytesIO(
+                json.dumps({"message": "Resource not accessible by integration"}).encode()
+            ),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = github_request("GET", "/repos/acme/widgets")
+    ok, payload, err = result
+    assert not ok and payload is None
+    assert err == "HTTP 403: Resource not accessible by integration"
+    assert result.rate_limited is False
+    assert result.remaining == 4000
+
+
 def test_list_labeled_issues_uses_one_rest_list() -> None:
     gh = FakeGh()
     gh.add_issue(41, "first", "Do the thing.")
