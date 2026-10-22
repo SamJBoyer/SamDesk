@@ -27,6 +27,9 @@ _STATUS_POLL_S = 1.0
 # Newest lines only. A kept line is shown in full (wrapped to the pane); the
 # cut is by line count so a trailing error is not dropped for older lines.
 _PROCESS_LOG_TAIL = 200
+# Nodes-tab action strip. Distinct from the Logs-tab process tail above;
+# both keep the newest 200 lines.
+_EVENT_STRIP_LINES = 200
 # Child padding plus a vertical scrollbar. Wrapped lines stay inside the pane
 # instead of running off the right edge.
 _LOG_WRAP_INSET = 36
@@ -72,7 +75,7 @@ class SupervisorPanel(Panel):
 
     def _append_log(self, text: str) -> None:
         self._log_lines.append(text)
-        self._log_lines = self._log_lines[-80:]
+        self._log_lines = self._log_lines[-_EVENT_STRIP_LINES:]
         tag = self._tag("log")
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, "\n".join(self._log_lines))

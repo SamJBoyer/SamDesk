@@ -71,6 +71,31 @@ def test_factory_url_prefers_the_dedicated_env(monkeypatch) -> None:
     assert resolve_factory_redis_url().endswith("/0")
 
 
+def test_control_streams_are_capped() -> None:
+    from samdesk_contracts.supervisor_client import (
+        CONTROL_STREAM_MAXLEN,
+        SupervisorClient,
+    )
+
+    class _Bus:
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        def xadd(self, stream, fields, **kwargs):
+            _ = stream, fields
+            self.calls.append(kwargs)
+            return "1-0"
+
+    client = SupervisorClient.__new__(SupervisorClient)
+    client.redis = _Bus()
+    client.launch_node("pulse")
+    client.kill_node("pulse", "uid")
+    assert client.redis.calls == [
+        {"maxlen": CONTROL_STREAM_MAXLEN, "approximate": True},
+        {"maxlen": CONTROL_STREAM_MAXLEN, "approximate": True},
+    ]
+
+
 def test_supervisor_on_wire_key_names() -> None:
     from samdesk_contracts.supervisor_client import (
         KILLREQUEST_STREAM,

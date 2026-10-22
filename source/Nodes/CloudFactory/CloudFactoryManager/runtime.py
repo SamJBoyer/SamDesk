@@ -373,6 +373,7 @@ class CursorCloudFactory:
         self._loop_thread: Optional[threading.Thread] = None
         self._follows: dict[str, asyncio.Task[Any]] = {}
         self._run_open: Optional[Callable[[str], bool]] = None
+        self._on_agent: Optional[Callable[[str, str], None]] = None
         # Observe retries and the conversation fallback. Tests shrink these.
         self.transcript_retry_sec = 2.0
         self.transcript_poll_sec = 3.0
@@ -382,9 +383,9 @@ class CursorCloudFactory:
     def launch(self, order: Mapping[str, Any]) -> RunHandle:
         """Start a cloud agent for one parsed CLOUDORDER.
 
-        Cursor mints the id, so unlike the machine factory there is nothing to
-        register until this returns — which is why ``order`` carries no
-        ``run_key`` and the manager writes CLOUDRUN afterwards.
+        Cursor mints the id. The manager's ``bind_on_agent`` hook runs as soon
+        as that id exists, before the prompt is accepted, so a crash while
+        ``send`` is in flight still leaves a ``CLOUDRUN`` row.
         """
         repo_url = str(order["repo_url"])
         instructions = str(order["instructions"])
@@ -469,6 +470,7 @@ class CursorCloudFactory:
         agent_id = _first_attr(agent, "agent_id", "agentId", "id")
         if not agent_id:
             raise AgentStartupError("Cursor returned an agent with no id")
+        self._notify_agent(agent_id, "")
 
         try:
             text = prompt_for(instructions=instructions, title=title)
@@ -484,6 +486,7 @@ class CursorCloudFactory:
             raise self._startup_error(exc, f"agent {agent_id} would not accept work")
 
         run_id = _first_attr(run, "id", "run_id", "runId")
+        self._notify_agent(agent_id, run_id)
         log.info("Cloud agent %s running (run=%s)", agent_id, run_id or "?")
         header = dict(trace_fields or {})
         trace = TraceFile.open(
@@ -736,6 +739,21 @@ class CursorCloudFactory:
         self._ensure_loop()
         assert self._loop is not None
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+
+    def bind_on_agent(self, callback: Optional[Callable[[str, str], None]]) -> None:
+        """Register ``(agent_id, run_id)`` the moment Cursor mints the agent.
+
+        ``run_id`` is empty until the prompt is accepted. The manager writes
+        ``queued`` for that first call and ``running`` for the second. ``None``
+        clears the hook so a later launch cannot reuse the previous order.
+        """
+        self._on_agent = callback
+
+    def _notify_agent(self, agent_id: str, run_id: str) -> None:
+        hook = self._on_agent
+        if hook is None:
+            return
+        hook(str(agent_id), str(run_id or ""))
 
     def bind_run_open(self, predicate: Callable[[str], bool]) -> None:
         """How a dead stream tells a live run from one already handed off.

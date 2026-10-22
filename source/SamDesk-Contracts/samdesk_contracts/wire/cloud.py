@@ -43,12 +43,21 @@ from samdesk_contracts.wire.factory import (
 from samdesk_contracts.wire.work import new_order_id
 
 CLOUDFINISHED_STREAM = "CLOUDFINISHED"
+# Approximate cap. Settlement does not live on this stream: ``CLOUDSETTLED``
+# is the record ``settled_order`` reads, so trimming cannot relaunch a cancel.
+CLOUDFINISHED_MAXLEN = 10_000
 CLOUDRUN_PREFIX = "CLOUDRUN:"
+CLOUDSETTLED_PREFIX = "CLOUDSETTLED:"
+# Counter, not a hash. The name must not match ``CLOUDSETTLED:*``.
+CLOUDSETTLED_SEQ = "CLOUDSETTLED_SEQ"
 CLOUD_AGENT_ID_PREFIX = "bc-"
 
 __all__ = [
+    "CLOUDFINISHED_MAXLEN",
     "CLOUDFINISHED_STREAM",
     "CLOUDRUN_PREFIX",
+    "CLOUDSETTLED_PREFIX",
+    "CLOUDSETTLED_SEQ",
     "CLOUD_AGENT_ID_PREFIX",
     "DEFAULT_MODEL",
     "DEFAULT_STARTING_REF",
@@ -61,6 +70,7 @@ __all__ = [
     "STATUS_STARTUP_ERROR",
     "TERMINAL_STATUSES",
     "agent_id_from_key",
+    "cloudsettled_key",
     "cloudfinished_fields",
     "cloudrun_fields",
     "cloudrun_key",
@@ -70,6 +80,7 @@ __all__ = [
     "normalize_status",
     "parse_cloudfinished",
     "parse_cloudrun",
+    "publish_finished",
 ]
 
 
@@ -140,6 +151,45 @@ def parse_cloudfinished(fields: Mapping[str, Any]) -> dict[str, str]:
     require("CLOUDFINISHED", parsed, ("order_id", "status"))
     one_of("CLOUDFINISHED", "status", parsed["status"], TERMINAL_STATUSES)
     return parsed
+
+
+def cloudsettled_key(order_id: str) -> str:
+    """Durable outcome for one order. Survives ``CLOUDFINISHED`` trimming."""
+    text = stripped(order_id)
+    if not text:
+        raise ValueError("CLOUDSETTLED requires an order_id")
+    return f"{CLOUDSETTLED_PREFIX}{text}"
+
+
+def publish_finished(
+    redis: Any,
+    fields: Mapping[str, str],
+    *,
+    stream: bool = True,
+) -> None:
+    """Remember an outcome, and append ``CLOUDFINISHED`` unless ``stream`` is false.
+
+    Handoff stores ``finished`` plus the pull URL here and does not touch the
+    stream. Failure and cancel do both. ``seq`` is only on the hash, so a
+    reader can tell which of two outcomes for one ticket is newer after the
+    stream has been trimmed.
+    """
+    order_id = stripped(fields.get("order_id"))
+    if not order_id:
+        raise ValueError("CLOUDSETTLED requires an order_id")
+    seq = redis.incr(CLOUDSETTLED_SEQ)
+    stored = {str(key): "" if value is None else str(value) for key, value in fields.items()}
+    stored["order_id"] = order_id
+    stored["seq"] = str(seq)
+    redis.hset(cloudsettled_key(order_id), mapping=stored)
+    if not stream:
+        return
+    redis.xadd(
+        CLOUDFINISHED_STREAM,
+        {key: value for key, value in stored.items() if key != "seq"},
+        maxlen=CLOUDFINISHED_MAXLEN,
+        approximate=True,
+    )
 
 
 # --- CLOUDRUN:<agent_id> --------------------------------------------------

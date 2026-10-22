@@ -19,7 +19,7 @@ import re
 import subprocess
 import threading
 import webbrowser
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -283,6 +283,8 @@ class PRManager:
         self._polls = 0
         self._poll_thread: Optional[threading.Thread] = None
         self._url_lock = threading.Lock()
+        # The worker reads rows while the UI thread replaces them.
+        self._items_lock = threading.Lock()
         values = coerce_parameters(parameters)
         # Repo URL comes only from the GIT sink, copied in on each frame.
         self._current_repo_url = ""
@@ -331,10 +333,18 @@ class PRManager:
             return
         self._clear_board()
 
+    def _copy_item(self, issue_id: int) -> Optional[MergeIssue]:
+        """A snapshot the worker can use without holding the UI lock."""
+        with self._items_lock:
+            item = self._items.get(issue_id)
+            return None if item is None else replace(item)
+
     def _clear_board(self) -> None:
-        for rid in list(self._items):
-            dropped = self._items.pop(rid)
-            self._forget_row(rid, dropped.row_tag)
+        with self._items_lock:
+            dropped = list(self._items.items())
+            self._items.clear()
+        for rid, item in dropped:
+            self._forget_row(rid, item.row_tag)
         self._dismissed.clear()
         self._rejected.clear()
         self._apply_layout()
@@ -517,10 +527,14 @@ class PRManager:
         hidden = self._dismissed | self._rejected
         visible = [issue for issue in issues if issue.id not in hidden]
         seen = {issue.id for issue in visible}
-        for rid in list(self._items):
-            if rid not in seen:
-                dropped = self._items.pop(rid)
-                self._forget_row(rid, dropped.row_tag)
+        with self._items_lock:
+            stale = [
+                (rid, self._items.pop(rid))
+                for rid in list(self._items)
+                if rid not in seen
+            ]
+        for rid, dropped in stale:
+            self._forget_row(rid, dropped.row_tag)
         for issue in visible:
             self._add_row(issue)
         self._apply_layout()
@@ -629,7 +643,9 @@ class PRManager:
     def _forget_row(self, issue_id: int, row_tag: str) -> None:
         if row_tag and dpg.does_item_exist(row_tag):
             dpg.delete_item(row_tag)
-        self._row_layouts.pop(issue_id, None)
+        scope = self._row_layouts.pop(issue_id, None)
+        if scope is not None:
+            scope.release()
         self._failed.discard(issue_id)
 
     def _mark_row(self, issue_id: int, ok: bool) -> None:
@@ -717,12 +733,14 @@ class PRManager:
     def _add_row(self, issue: MergeIssue) -> None:
         if issue.clone_path is None:
             issue.clone_path = self._existing_checkout(issue)
-        if issue.id in self._items:
-            previous = self._items[issue.id]
+        with self._items_lock:
+            previous = self._items.get(issue.id)
+        if previous is not None:
             issue.row_tag = previous.row_tag
             if issue.clone_path is None:
                 issue.clone_path = previous.clone_path
-            self._items[issue.id] = issue
+            with self._items_lock:
+                self._items[issue.id] = issue
             self._paint_row(issue)
             return
 
@@ -784,7 +802,8 @@ class PRManager:
         for pair in _ACTION_PAIRS:
             for suffix, _label, _tip in pair:
                 self._quiet(self._tag(f"{suffix}::{issue.id}"))
-        self._items[issue.id] = issue
+        with self._items_lock:
+            self._items[issue.id] = issue
         self._row_layouts[issue.id] = scope
         if self._zoom != 1.0:
             scope.apply_zoom(self._zoom)
@@ -835,7 +854,7 @@ class PRManager:
         self._wake.set()
 
     def _do_pull(self, issue_id: int, *, then_open: Optional[str] = None) -> None:
-        item = self._items.get(issue_id)
+        item = self._copy_item(issue_id)
         if item is None:
             return
         pr_number = pr_number_from_url(item.pr_url)
@@ -871,7 +890,7 @@ class PRManager:
         self._ui_queue.put(("pulled", issue_id, path, then_open, url))
 
     def _do_reject(self, issue_id: int, repo_url: str = "") -> None:
-        item = self._items.get(issue_id)
+        item = self._copy_item(issue_id)
         name = item.name if item else f"PR #{issue_id}"
         if not repo_url:
             repo_url = self._repo_of(item)
@@ -916,7 +935,8 @@ class PRManager:
     def _hide_row(
         self, issue_id: int, status: str, color: tuple[int, int, int, int]
     ) -> None:
-        item = self._items.pop(issue_id, None)
+        with self._items_lock:
+            item = self._items.pop(issue_id, None)
         if item is not None:
             self._forget_row(issue_id, item.row_tag)
         self._set_status(status, color)

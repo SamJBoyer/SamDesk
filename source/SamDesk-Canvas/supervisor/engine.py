@@ -15,7 +15,11 @@ from samdesk_contracts.node_runtime import (
     is_reported_node_alive,
     request_shutdown,
 )
-from samdesk_contracts.supervisor_client import NODEEXIT_STREAM, running_nodes_key
+from samdesk_contracts.supervisor_client import (
+    CONTROL_STREAM_MAXLEN,
+    NODEEXIT_STREAM,
+    running_nodes_key,
+)
 
 from supervisor.process_registry import ProcessRegistry, launch_spec
 
@@ -204,6 +208,11 @@ class ExecutionEngine:
 
     def kill_all(self) -> None:
         ids = self.registry.all_ids()
+        for unique_id in ids:
+            try:
+                request_shutdown(self.redis, unique_id)
+            except Exception:
+                log.warning("request_shutdown failed for %s", unique_id, exc_info=True)
         self.registry.kill_all()
         for unique_id in ids:
             try:
@@ -248,6 +257,8 @@ class ExecutionEngine:
                             "log_path": entry.log_path,
                             "exited_at": exited_at,
                         },
+                        maxlen=CONTROL_STREAM_MAXLEN,
+                        approximate=True,
                     )
                     self.redis.delete(key)
                 reaped += 1

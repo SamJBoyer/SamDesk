@@ -25,6 +25,17 @@ from supervisor.redis_bus import (
 log = logging.getLogger("samdesk.supervisor")
 
 _REAP_INTERVAL_S = 1.0
+# A handler that keeps failing is acked after this many deliveries so one
+# poison message cannot pin the consumer. A crash before XACK stays pending
+# and is retried on the next read.
+_MAX_HANDLER_ATTEMPTS = 5
+
+
+def _batch_has_messages(results) -> bool:
+    for _stream_name, messages in results or ():
+        if messages:
+            return True
+    return False
 
 
 def iter_control_messages(results):
@@ -59,6 +70,7 @@ class SupervisorServer:
         self.consumer_name = consumer_name
         self.singleton_owner = singleton_owner or str(os.getpid())
         self._stop = threading.Event()
+        self._handler_attempts: dict[tuple[str, str], int] = {}
         self._thread: Optional[threading.Thread] = None
         self._heartbeat: Optional[threading.Thread] = None
         self._reaper: Optional[threading.Thread] = None
@@ -117,19 +129,9 @@ class SupervisorServer:
             self._stop.wait(_REAP_INTERVAL_S)
 
     def _listen_loop(self) -> None:
-        streams = {
-            LAUNCHREQUEST_STREAM: ">",
-            KILLREQUEST_STREAM: ">",
-        }
         while not self._stop.is_set():
             try:
-                results = self.redis.xreadgroup(
-                    CONSUMER_GROUP,
-                    self.consumer_name,
-                    streams,
-                    count=10,
-                    block=500,
-                )
+                results = self._next_batch()
             except redis.ResponseError as exc:
                 if "NOGROUP" in str(exc):
                     ensure_consumer_groups(self.redis)
@@ -145,7 +147,9 @@ class SupervisorServer:
             if not results:
                 continue
 
+            retry = False
             for stream_name, msg_id, fields in iter_control_messages(results):
+                key = (str(stream_name), str(msg_id))
                 try:
                     self._handle_message(stream_name, fields)
                 except Exception:
@@ -155,10 +159,59 @@ class SupervisorServer:
                         msg_id,
                         fields,
                     )
-                try:
-                    self.redis.xack(stream_name, CONSUMER_GROUP, msg_id)
-                except Exception as exc:
-                    log.warning("xack failed for %s %s: %s", stream_name, msg_id, exc)
+                    attempts = self._handler_attempts.get(key, 0) + 1
+                    self._handler_attempts[key] = attempts
+                    if attempts >= _MAX_HANDLER_ATTEMPTS:
+                        log.error(
+                            "Dropping %s %s after %d failed deliveries",
+                            stream_name,
+                            msg_id,
+                            attempts,
+                        )
+                        self._ack(stream_name, msg_id)
+                        self._handler_attempts.pop(key, None)
+                    else:
+                        retry = True
+                    continue
+                self._handler_attempts.pop(key, None)
+                self._ack(stream_name, msg_id)
+            if retry:
+                self._stop.wait(0.5)
+
+    def _next_batch(self):
+        """Pending deliveries first (``0``), then new ones (``>``).
+
+        ``>`` never returns a message that was delivered and not acked. A
+        crash between delivery and XACK used to lose that LAUNCH or KILL.
+        """
+        pending_ids = {
+            LAUNCHREQUEST_STREAM: "0",
+            KILLREQUEST_STREAM: "0",
+        }
+        pending = self.redis.xreadgroup(
+            CONSUMER_GROUP,
+            self.consumer_name,
+            pending_ids,
+            count=10,
+        )
+        if _batch_has_messages(pending):
+            return pending
+        return self.redis.xreadgroup(
+            CONSUMER_GROUP,
+            self.consumer_name,
+            {
+                LAUNCHREQUEST_STREAM: ">",
+                KILLREQUEST_STREAM: ">",
+            },
+            count=10,
+            block=500,
+        )
+
+    def _ack(self, stream_name: str, msg_id: str) -> None:
+        try:
+            self.redis.xack(stream_name, CONSUMER_GROUP, msg_id)
+        except Exception as exc:
+            log.warning("xack failed for %s %s: %s", stream_name, msg_id, exc)
 
     def _handle_message(self, stream_name: str, fields: dict) -> None:
         if stream_name == LAUNCHREQUEST_STREAM:

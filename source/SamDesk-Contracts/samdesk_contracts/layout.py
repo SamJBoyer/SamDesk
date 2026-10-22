@@ -139,6 +139,28 @@ def is_flex(tag: Any) -> bool:
     return str(tag) in _FLEX_TAGS
 
 
+def forget_prefix(prefix: str) -> None:
+    """Drop zoom-map entries for a deleted node.
+
+    Widget tags are ``{node tag}`` or ``{node tag}::…``. Anything else stays,
+    including another node's tags that merely share a prefix substring.
+    """
+    text = str(prefix or "")
+    if not text:
+        return
+    head = text if text.endswith("::") else f"{text}::"
+
+    def owned(tag: str) -> bool:
+        return tag == text or tag.startswith(head)
+
+    for tag in [item for item in _FLEX_TAGS if owned(item)]:
+        _FLEX_TAGS.discard(tag)
+    for tag in [item for item in list(_WELL_INNER) if owned(item)]:
+        _WELL_INNER.pop(tag, None)
+    for tag in [item for item in list(_WELL_OUTER) if owned(item)]:
+        _WELL_OUTER.pop(tag, None)
+
+
 class LayoutScope:
     """Records every ``(tag, base_w, base_h)`` the builders create for one node.
 
@@ -218,6 +240,23 @@ class LayoutScope:
                 flex_tag, width=fitted_flex_width(fixed, outer, zoom)
             )
         apply_theme_zoom(zoom)
+
+    def release(self) -> None:
+        """Drop this scope's zoom-map entries. Deleted rows and nodes call this.
+
+        ``_FLEX_TAGS``, ``_WELL_INNER``, and ``_WELL_OUTER`` are process-wide
+        so a row can refit a well built by another scope. They do not notice
+        when Dear PyGui deletes the widgets.
+        """
+        for tag, _base_w, _base_h in self._items:
+            _FLEX_TAGS.discard(tag)
+        for flex_tag, _fixed, _well in self._flex_rows:
+            _FLEX_TAGS.discard(flex_tag)
+        for tag, _outer, _rows, _row_h in self._wells:
+            _WELL_INNER.pop(tag, None)
+            _WELL_OUTER.pop(tag, None)
+        self._flex_rows.clear()
+        self._wells.clear()
 
 
 def _box_height(base_h: float, zoom: float) -> int:
