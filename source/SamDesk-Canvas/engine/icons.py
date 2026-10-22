@@ -142,9 +142,9 @@ def _mix(color: _Color, t: float) -> _Color:
 def _on_ink(color: _Color, minimum: float = 3.0) -> _Color:
     """Lighten a costume color until it reads on the ink tile.
 
-    Git, Agent, and Squad hover colors sit under 3:1 on ``NODE_BG``, so commit
-    dots and heads disappear into the tile. Marks drawn on ``PAPER`` keep the
-    original color when it already clears the floor.
+    A dark hover disappears into ``NODE_BG``, so a ring or a dot drawn in that
+    color is lifted toward ``PAPER`` until it clears the floor. A color that
+    already clears it is kept.
     """
     if _contrast(color, NODE_BG) >= minimum:
         return color
@@ -190,6 +190,14 @@ def _git(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.disc(17, 34, 3.3, accent)
     icon.disc(17, 13, 3.3, PAPER)
     icon.disc(32, 13, 3.3, accent)
+
+
+def _git_issue_builder(icon: _Icon, mark: _Color, _accent: _Color, _name: str) -> None:
+    """An open issue: a bullet and three lines, same stamp color as the branch."""
+    icon.disc(15, 24, 4.6, mark)
+    icon.fill_rect(23, 15, 38, 18, mark)
+    icon.fill_rect(23, 22, 38, 25, mark)
+    icon.fill_rect(23, 29, 34, 32, mark)
 
 
 def _folder(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
@@ -311,20 +319,30 @@ _MARKS: dict[str, _Mark] = {
     "cloud_remote": _cloud_remote,
     "work_dispatcher": _work_dispatcher,
     "merge_manager": _merge_manager,
+    "git_issue_builder": _git_issue_builder,
 }
+
+# Git, the issue builder, and Pulse paint the tile with the class color.
+# Cloud nodes keep a purple ring, dispatch and merge an orange ring, on ink.
+_FILLED = frozenset({"git", "git_issue_builder", "pulse"})
 
 
 def render_node_icon(name: str, size: int = ICON_PX) -> list[float]:
     """RGBA floats in ``[0, 1]`` for one catalog button.
 
-    Known nodes get a mark (branch, pulse, cloud, person, …). Anything else
-    gets a two-letter monogram in that node's costume color.
+    Known nodes get a mark in that node's class color. A filled class paints
+    the tile and stamps the mark in paper. A ring class keeps an ink field,
+    a class-colored border, and paper plus that color for the drawing.
+    Anything else gets a two-letter monogram in its costume color.
     """
     icon = _Icon(size)
     accent = _on_ink(costume_for(name or "").hover_color)
     icon.round_rect(1, 8, accent)
-    icon.round_rect(3, 6, NODE_BG)
-    _MARKS.get(name, _monogram)(icon, PAPER, accent, name)
+    if name in _FILLED:
+        _MARKS.get(name, _monogram)(icon, PAPER, PAPER, name)
+    else:
+        icon.round_rect(3, 6, NODE_BG)
+        _MARKS.get(name, _monogram)(icon, PAPER, accent, name)
     return icon.floats()
 
 
