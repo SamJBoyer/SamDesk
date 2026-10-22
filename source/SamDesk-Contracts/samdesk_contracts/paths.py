@@ -52,7 +52,7 @@ def resolve_canvas_root() -> Path:
 
 
 def resolve_source_root() -> Path:
-    """Directory that holds ``Nodes/``, ``SamDesk-Canvas/``, and ``SamDesk-Contracts/``.
+    """Directory that holds ``nodes/``, ``SamDesk-Canvas/``, and ``SamDesk-Contracts/``.
 
     That directory is ``source/`` in this checkout. A canvas parked directly
     in a temporary worktree (tests) uses that worktree instead.

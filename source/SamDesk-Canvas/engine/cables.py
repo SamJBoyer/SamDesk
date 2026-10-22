@@ -10,7 +10,6 @@ from typing import Any, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts.cables import (
-    DEMO_PATCH,
     EvaluateFn,
     ZoomFn,
     Zoomable,
@@ -441,29 +440,6 @@ class CableGraph:
                 else "no saved cables to seat"
             )
         return seated
-
-    def rewire_demo(self, members: dict) -> str:
-        """Seat the Aether demo patch across the first oscillator / chroma / stage."""
-        self.clear_links()
-        by_name: dict[str, Any] = {}
-        for member in members.values():
-            by_name.setdefault(member.name, member)
-        seated = 0
-        for src_n, src_name, src_role, dst_n, dst_name, dst_role in DEMO_PATCH:
-            src_m = by_name.get(src_n)
-            dst_m = by_name.get(dst_n)
-            if src_m is None or dst_m is None:
-                continue
-            src = pin_tag(src_m.hosted_tag(), src_name, src_role)
-            dst = pin_tag(dst_m.hosted_tag(), dst_name, dst_role)
-            if dpg.does_item_exist(src) and dpg.does_item_exist(dst):
-                self.on_link(self.editor, (src, dst))
-                seated += 1
-        if seated:
-            self.last_note = "demo patch seated — twist OSCILLATOR and watch STAGE"
-        else:
-            self.last_note = "drop oscillator, chroma, and stage to rewire"
-        return self.last_note
 
     def apply_zoom_hooks(self, zoom: float) -> None:
         for hooks in self.hooks.values():

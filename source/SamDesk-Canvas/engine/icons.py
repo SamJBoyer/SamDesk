@@ -8,15 +8,11 @@ for that node name, so the palette can be read without opening a tooltip.
 from __future__ import annotations
 
 import logging
-import math
 from typing import Callable
 
 from samdesk_contracts.chrome import (
-    COLOR,
-    GATE,
     NODE_BG,
     PAPER,
-    SIGNAL,
     costume_for,
 )
 
@@ -188,12 +184,6 @@ def _cloud(icon: _Icon, cx: float, cy: float, color: _Color, scale: float = 1.0)
     icon.fill_rect(int(cx - 8 * scale), int(cy + 1 * scale), int(cx + 9 * scale), int(cy + 6 * scale), color)
 
 
-def _bust(icon: _Icon, x: float, y: float, mark: _Color, accent: _Color, scale: float = 1.0) -> None:
-    icon.fill_rect(int(x - 7 * scale), int(y + 6 * scale), int(x + 7 * scale), int(y + 16 * scale), mark)
-    icon.disc(x, y + 8 * scale, 7 * scale, mark)
-    icon.disc(x, y, 4.2 * scale, accent)
-
-
 def _git(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(17, 34, 17, 13, mark, 2.2)
     icon.line(17, 24, 32, 13, mark, 2.2)
@@ -231,17 +221,6 @@ def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     _cloud(icon, 24, 12, accent, 0.55)
 
 
-def _agent(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    _bust(icon, 24, 15, mark, accent, 1.35)
-
-
-def _squad(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    # scale 0.85 at x = 12, 24, 36 made the shoulder discs touch, so three
-    # people rendered as one body.
-    for x in (13, 24, 35):
-        _bust(icon, x, 20, mark, accent, 0.62)
-
-
 def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
@@ -251,41 +230,11 @@ def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> N
     icon.line(25, 29, 31, 24, accent, 2.2)
 
 
-def _auto_integrate(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+def _merge_manager(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(13, 13, 24, 25, mark, 2.4)
     icon.line(35, 13, 24, 25, mark, 2.4)
     icon.line(24, 25, 24, 33, accent, 2.4)
     icon.tri((18, 31), (30, 31), (24, 38), accent)
-
-
-def _pr_manager(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    icon.ring(16, 14, 4.6, mark, 1.8)
-    icon.line(16, 19, 16, 34, mark, 2.2)
-    icon.disc(16, 36, 2.6, accent)
-    icon.line(16, 27, 30, 16, accent, 2.2)
-    icon.tri((26, 12), (26, 20), (34, 16), accent)
-
-
-def _oscillator(icon: _Icon, _mark: _Color, accent: _Color, _name: str) -> None:
-    points: list[tuple[float, float]] = []
-    for i in range(29):
-        x = 10 + i
-        y = 24 + math.sin(i / 28 * math.tau * 1.5) * 10
-        points.append((x, y))
-    icon.polyline(points, accent, 2.2)
-
-
-def _chroma(icon: _Icon, _mark: _Color, _accent: _Color, _name: str) -> None:
-    icon.disc(15, 30, 6.2, COLOR)
-    icon.disc(33, 30, 6.2, GATE)
-    icon.disc(24, 17, 6.2, SIGNAL)
-
-
-def _stage(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    icon.round_inset(9, 12, 39, 33, 3, mark)
-    icon.round_inset(12, 15, 36, 30, 2, NODE_BG)
-    icon.tri((20, 18), (20, 27), (30, 22.5), accent)
-    icon.fill_rect(16, 35, 32, 37, accent)
 
 
 # 5×7 bitmaps, top row first. Unknown nodes get a monogram instead of a blank tile.
@@ -360,14 +309,8 @@ _MARKS: dict[str, _Mark] = {
     "pulse": _pulse,
     "cloud_factory": _cloud_factory,
     "cloud_remote": _cloud_remote,
-    "agent": _agent,
-    "squad": _squad,
     "work_dispatcher": _work_dispatcher,
-    "auto_integrate": _auto_integrate,
-    "pr_manager": _pr_manager,
-    "oscillator": _oscillator,
-    "chroma": _chroma,
-    "stage": _stage,
+    "merge_manager": _merge_manager,
 }
 
 

@@ -1,4 +1,4 @@
-# AutoIntegrate
+# MergeManager
 
 A person sends CloudFactory at an open pull request GitHub marks
 `mergeable: false`.
@@ -13,7 +13,6 @@ so that row stays fixing until the score lands. The mark drops when GitHub
 scores the pull mergeable, or when the pull is gone.
 
 `list_merge_prs` in `samdesk_contracts.human_gate` reads GitHub's
-`mergeable` field. `false` is this queue; `true` is PRManager's. A pull
-GitHub has not scored yet stays off both queues. Callers that pass
-`unscored` can tell that gap from a pull that left. A failed read is an
-error, not an empty queue.
+`mergeable` field. `false` is this queue. A pull GitHub has not scored yet
+stays off the board. Callers that pass `unscored` can tell that gap from a
+pull that left. A failed read is an error, not an empty queue.

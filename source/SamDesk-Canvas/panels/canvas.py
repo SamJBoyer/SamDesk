@@ -42,9 +42,6 @@ class CanvasPanel(Panel):
         if dpg.get_item_children(graph, slot=1):
             dpg.add_separator(parent=graph)
         dpg.add_menu_item(
-            label="Rewire demo patch", parent=graph, callback=self.board.rewire_demo
-        )
-        dpg.add_menu_item(
             label="Clear cables", parent=graph, callback=self.board.clear_cables
         )
         dpg.add_menu_item(

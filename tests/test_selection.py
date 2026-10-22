@@ -37,7 +37,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
 
     git = harness.drop("git", position=(40, 40))
     near = harness.drop("work_dispatcher", position=(460, 40))
-    far = harness.drop("pr_manager", position=(40, 920))
+    far = harness.drop("merge_manager", position=(40, 920))
     harness.board.on_link(
         NODE_EDITOR,
         (
