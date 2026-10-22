@@ -60,10 +60,13 @@ agent = await client.agents.create(
 )
 ```
 
-An empty `ref` is resolved at launch. CloudFactory lists remote heads and clones
-from the first of `dev`, `agents`, `master`, and `main` that exists, in that
-order. The choice is logged (`Selected base branch <name> for <url>`). If none
-of those branches exist, launch fails with a startup error that names the
+An empty `ref` is resolved at launch. CloudFactory asks Cursor which repos
+this account can see, then lists remote heads and clones from the first of
+`dev`, `agents`, `master`, and `main` that exists, in that order. The
+connection check is logged first (`Cursor lists …`); the branch choice is
+logged after (`Selected base branch <name> for <url>`). A repo Cursor cannot
+see fails here as a GitHub-app problem, not as "Could not list branches". If
+none of those branches exist, launch fails with a startup error that names the
 candidates — it does not assume `dev`. An order that already carries a `ref`
 (a conflict fix on the PR branch, for example) uses that ref and does not probe.
 

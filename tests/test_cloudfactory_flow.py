@@ -44,6 +44,20 @@ def _remote_has(monkeypatch: pytest.MonkeyPatch, *heads: str) -> None:
     )
 
 
+def _refuse_branch_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disconnected repo must fail before ``git ls-remote``."""
+
+    def _boom(repo_url: str) -> set[str]:
+        raise AssertionError(
+            f"branch lookup ran before the Cursor repo check ({repo_url})"
+        )
+
+    monkeypatch.setattr(
+        "CloudFactoryManager.runtime.fetch_remote_head_names",
+        _boom,
+    )
+
+
 # --- helpers ---------------------------------------------------------------
 
 
@@ -712,6 +726,11 @@ def test_the_cloud_runtime_asks_for_a_pr_and_never_runs_locally(
 
     runtime = CursorCloudFactory(api_key="key")
     _remote_has(monkeypatch, "main", "dev")
+
+    async def _connected(_url: str) -> None:
+        return None
+
+    monkeypatch.setattr(runtime, "_confirm_repo_connected", _connected)
     monkeypatch.setattr(runtime, "_options_cls", lambda: _StubOptions)
     monkeypatch.setattr(runtime, "_async_launch", fake_launch)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
@@ -1283,6 +1302,7 @@ def test_launch_refuses_when_cursor_cannot_see_the_repo(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _refuse_branch_lookup(monkeypatch)
 
     with pytest.raises(AgentStartupError, match="empty repository list") as caught:
         runtime.launch(
@@ -1328,6 +1348,7 @@ def test_launch_refuses_when_the_repo_is_missing_from_cursors_list(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _refuse_branch_lookup(monkeypatch)
 
     with pytest.raises(AgentStartupError, match="not connected to Cursor") as caught:
         runtime.launch(
@@ -1379,6 +1400,7 @@ def test_launch_proceeds_when_the_repo_is_on_cursors_list(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     handle = runtime.launch(
         {
@@ -1430,6 +1452,7 @@ def test_launch_attaches_order_pictures_to_the_prompt(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     handle = runtime.launch(
         {
@@ -1493,6 +1516,7 @@ def test_launch_inlines_private_pictures_and_still_sends_when_they_are_omitted(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
     monkeypatch.setattr(runtime, "_options_cls", lambda: SimpleNamespace)
+    _remote_has(monkeypatch, "dev")
 
     def inline(urls, **kwargs):
         return [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")], []
@@ -2062,6 +2086,7 @@ def _install_runtime(monkeypatch: pytest.MonkeyPatch, runtime, run_for) -> _Scri
     async def _client():
         return client
 
+    _remote_has(monkeypatch, "dev")
     monkeypatch.setattr(runtime, "_options_cls", lambda: _Opts)
     monkeypatch.setattr(runtime, "_ensure_client", _client)
     return client
