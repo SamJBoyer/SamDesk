@@ -34,7 +34,7 @@ def _open_context():
 
 
 def test_below_capacity_submission_seats_every_ticket() -> None:
-    """Fewer tickets than MAX_DEPTH all land, and the well shrinks to them."""
+    """Fewer tickets than MAX_DEPTH all land, and the well keeps the reserved depth."""
     from work_dispatcher_app import IssueTicket
 
     dpg = _open_context()
@@ -44,7 +44,7 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
         )
         assert sorted(node._tickets) == [1, 2, 3]
-        assert node._visible_rows() == 3
+        assert node._visible_rows() == 5
     finally:
         dpg.destroy_context()
 

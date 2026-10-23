@@ -1,4 +1,4 @@
-"""PRManager, AutoIntegrate, CloudFactory, and WorkDispatcher size their lists from MAX_DEPTH."""
+"""MergeManager, CloudFactory, and WorkDispatcher size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
@@ -9,40 +9,11 @@ from samdesk_contracts.layout import fitted_well_height, well_height
 pytestmark = pytest.mark.canvas
 
 
-def test_depth_extrudes_the_list_to_fit_rows(harness) -> None:
-    """The board grows with the pull requests, up to MAX_DEPTH of them, then scrolls."""
-    from pr_manager_app import TICKET_ROWS, _LIVE, MergeIssue
+def test_merge_manager_depth_caps_the_rows_shown(harness) -> None:
+    """The board reserves MAX_DEPTH rows and scrolls past that."""
+    from merge_manager_app import _LIVE, GateRow
 
-    gate = harness.drop("pr_manager")
-    inst = _LIVE[gate.tag_prefix]
-    inst._stop.set()
-    inst._sync_rows(
-        [
-            MergeIssue(n, f"pr {n}", f"https://github.com/acme/widgets/pull/{n}")
-            for n in range(1, 7)
-        ]
-    )
-    harness.pump(2)
-
-    def height() -> int:
-        return dpg.get_item_configuration(gate.require("issue_scroll"))["height"]
-
-    assert height() == well_height(2 * TICKET_ROWS)
-    gate.set("max_depth", 5)
-    gate.fire("max_depth", 5)
-    assert height() == well_height(5 * TICKET_ROWS)
-    gate.set("max_depth", 9)
-    gate.fire("max_depth", 9)
-    assert height() == well_height(6 * TICKET_ROWS), (
-        "the list never reserves rows nothing fills"
-    )
-
-
-def test_auto_integrate_depth_caps_the_rows_shown(harness) -> None:
-    """The board grows with the conflicts, up to MAX_DEPTH rows, then scrolls."""
-    from auto_integrate_app import _LIVE, GateRow
-
-    gate = harness.drop("auto_integrate")
+    gate = harness.drop("merge_manager")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
     inst._sync_rows(
@@ -59,11 +30,14 @@ def test_auto_integrate_depth_caps_the_rows_shown(harness) -> None:
     assert height() == well_height(5)
     gate.set("max_depth", 9)
     gate.fire("max_depth", 9)
-    assert height() == well_height(6), "the list never reserves rows nothing fills"
+    assert height() == well_height(9), "the list reserves the depth, filled or not"
+    inst._sync_rows([])
+    harness.pump(1)
+    assert height() == well_height(9), "clearing the board does not shrink it"
 
 
 def test_factory_queue_grows_up_to_max_depth(harness) -> None:
-    """The queue grows with orders, up to MAX_DEPTH, then scrolls."""
+    """Both wells reserve MAX_DEPTH rows and scroll past that."""
     from cloud_factory_frontend.app import OrderRow, _LIVE, read_parameters
 
     gate = harness.drop("cloud_factory")
@@ -88,9 +62,13 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
     assert height("live_list") == height()
     gate.set("max_depth", 9)
     gate.fire("max_depth", 9)
-    assert height() == fitted_well_height(6, 1.0), (
-        "the list never reserves rows nothing fills"
-    )
+    assert height() == fitted_well_height(9, 1.0), "the wells reserve the depth"
+    assert height("live_list") == height()
+    inst._orders = []
+    inst._live = []
+    inst._refresh_widgets()
+    harness.pump(1)
+    assert height() == fitted_well_height(9, 1.0), "an empty queue does not shrink"
     assert height("live_list") == height()
     assert read_parameters(gate.tag_prefix) == {"MAX_DEPTH": "9"}
 
@@ -119,14 +97,14 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     def height(suffix: str = "queue_list") -> int:
         return dpg.get_item_configuration(gate.require(suffix))["height"]
 
-    assert height() == fitted_well_height(6, zoom)
+    assert height() == fitted_well_height(9, zoom)
     assert height("live_list") == height()
 
     inst._orders.append(OrderRow("ord-7", "order 7", ""))
     inst._refresh_widgets()
     harness.pump(1)
 
-    assert height() == fitted_well_height(7, zoom)
+    assert height() == fitted_well_height(9, zoom)
     assert height("live_list") == height()
     assert abs(
         dpg.get_item_pos(gate.tag("abort_btn"))[1]
@@ -134,8 +112,8 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     ) <= 1
 
 
-def test_work_dispatcher_below_capacity_shrinks_to_the_tickets(harness) -> None:
-    """A submission under MAX_DEPTH seats every ticket and the well follows."""
+def test_work_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
+    """A submission under MAX_DEPTH seats every ticket and the well stays at the cap."""
     from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
     gate = harness.drop("work_dispatcher")
@@ -152,7 +130,7 @@ def test_work_dispatcher_below_capacity_shrinks_to_the_tickets(harness) -> None:
     def height() -> int:
         return dpg.get_item_configuration(gate.require("ticket_scroll"))["height"]
 
-    assert height() == fitted_well_height(3, 1.0)
+    assert height() == fitted_well_height(5, 1.0)
     for n in range(1, 4):
         assert gate.exists(f"ticket_btn_{n}")
     assert len(inst._tickets) == 3
@@ -164,7 +142,7 @@ def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None
 
     Merge Manager seats every row and scrolls. It does not drop, block, or
     reject the overflow. WorkDispatcher uses that same policy. Raising the
-    cap above the submission shrinks the well back to the tickets that exist.
+    cap reserves the new depth even when fewer tickets exist.
     """
     from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
@@ -188,9 +166,7 @@ def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None
         assert gate.exists(f"ticket_btn_{n}")
     gate.set("max_depth", 9)
     gate.fire("max_depth", 9)
-    assert height() == fitted_well_height(6, 1.0), (
-        "the list never reserves rows nothing fills"
-    )
+    assert height() == fitted_well_height(9, 1.0), "the list reserves the depth"
     assert read_parameters(gate.tag_prefix) == {
         "ISSUE_LABEL": "agent-ready",
         "MAX_DEPTH": "9",

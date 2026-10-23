@@ -33,21 +33,38 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert "gate" in pulse.caption
     factory = costume_for("cloud_factory")
     assert "FACTORY" in factory.title
-    review = costume_for("pr_manager")
-    assert "review" in review.caption
+    merge = costume_for("merge_manager")
+    assert merge.title.strip() == "MERGEMANAGER"
+    assert "merge" in merge.caption
     git = costume_for("git")
     assert git.title.strip() == "GIT"
     assert "remote" in git.caption
     pulse = costume_for("pulse")
     assert pulse.title.strip() == "PULSE"
     assert "timer" in pulse.caption
-    oscillator = costume_for("oscillator")
-    assert oscillator.title.strip() == "OSCILLATOR"
-    assert "source" in oscillator.caption
-    chroma = costume_for("chroma")
-    assert "alchemy" in chroma.caption
-    stage = costume_for("stage")
-    assert stage.title.strip() == "STAGE"
+
+
+def test_node_classes_share_one_hue() -> None:
+    """Cloud is purple, dispatch and merge are orange, git is blue, pulse is red."""
+    pairs = (
+        ("cloud_factory", "cloud_remote"),
+        ("work_dispatcher", "merge_manager"),
+        ("git", "git_issue_builder"),
+    )
+    for left_name, right_name in pairs:
+        left, right = costume_for(left_name), costume_for(right_name)
+        assert left.title_color == right.title_color
+        assert left.hover_color == right.hover_color
+    cloud = costume_for("cloud_factory").hover_color
+    gate = costume_for("work_dispatcher").hover_color
+    git = costume_for("git").hover_color
+    pulse = costume_for("pulse").hover_color
+    assert cloud[2] > cloud[0] > cloud[1]
+    assert gate[0] > gate[1] > gate[2]
+    assert git[2] > git[0] and git[2] > git[1]
+    assert pulse[0] > pulse[1] and pulse[0] > pulse[2]
+    assert costume_for("pulse").title_color != costume_for("work_dispatcher").title_color
+    assert costume_for("folder").hover_color != git
 
 
 def test_unknown_node_still_gets_a_costume() -> None:

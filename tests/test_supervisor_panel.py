@@ -12,6 +12,7 @@ from samdesk_contracts.testing import CanvasHarness, invoke_callback
 pytestmark = pytest.mark.canvas
 
 PROCESS_LOG = "supervisor_panel_window::process_log"
+LOG_HOST = "supervisor_panel_window::log_host"
 TABS = "supervisor_panel_window::tabs"
 TAB_NODES = "supervisor_panel_window::tab_nodes"
 TAB_LOGS = "supervisor_panel_window::tab_logs"
@@ -521,8 +522,7 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
     assert "Text" in kind
     assert "Input" not in kind
 
-    host = "supervisor_panel_window::log_host"
-    host_w = int(dpg.get_item_rect_size(host)[0])
+    host_w = int(dpg.get_item_rect_size(LOG_HOST)[0])
     wrap = int(dpg.get_item_configuration(PROCESS_LOG).get("wrap") or 0)
     assert host_w > 80
     assert 80 <= wrap < host_w
@@ -532,6 +532,45 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
     assert float(text_w) <= host_w + 1
     line_h = float(dpg.get_text_size("Ag")[1])
     assert float(text_h) > line_h * 1.5
+
+
+def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
+    """Wrapping makes each kept line taller, so a 200-line tail no longer fits.
+
+    The child must sit on the newest error. A later poll that does not change
+    the file must not jump the scroll back to the top.
+    """
+    from supervisor.panel import live_panel
+
+    begin_log_session()
+    newest = "newest-error-must-stay-in-view"
+    lines = [
+        f"2026-09-27 20:42:{i:02d},000 [INFO] cloud_factory: filler line {i}"
+        for i in range(80)
+    ]
+    lines.append(f"2026-09-27 20:43:00,000 [ERROR] cloud_factory: {newest}")
+    session_log_path("work_dispatcher").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+    driver = panel_harness.drop("work_dispatcher")
+    node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
+    assert isinstance(node_id, int)
+    monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
+    panel_harness.pump(SELECT_FRAMES + 4)
+
+    shown = str(dpg.get_value(PROCESS_LOG) or "")
+    assert newest in shown
+    max_y = float(dpg.get_y_scroll_max(LOG_HOST) or 0)
+    assert max_y > 0
+    assert float(dpg.get_y_scroll(LOG_HOST) or 0) >= max_y - 2
+
+    dpg.set_y_scroll(LOG_HOST, 0)
+    panel = live_panel()
+    assert panel is not None
+    panel._poll_status(force=True)
+    panel_harness.pump(2)
+    assert float(dpg.get_y_scroll(LOG_HOST) or 0) <= 2
 
 
 def test_notify_member_clicked_uses_the_same_log_path(panel_harness) -> None:

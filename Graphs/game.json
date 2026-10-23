@@ -75,8 +75,8 @@
     "eaeed4cf-d423-462e-a796-ac18eb47417a": {
       "member_id": "eaeed4cf-d423-462e-a796-ac18eb47417a",
       "type": "samdesk",
-      "nickname": "auto_integrate",
-      "node_name": "auto_integrate",
+      "nickname": "merge_manager",
+      "node_name": "merge_manager",
       "position": [
         802.0,
         104.0
@@ -85,7 +85,7 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "auto_integrate"
+        "node_name": "merge_manager"
       }
     }
   },

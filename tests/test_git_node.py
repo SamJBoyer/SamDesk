@@ -43,8 +43,8 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     work_in = pin_tag(factory.tag_prefix, "work", "in")
 
     assert dispatcher.exists("git.in")
-    assert harness.drop("pr_manager").exists("git.in")
-    assert harness.drop("auto_integrate").exists("git.in")
+    assert harness.drop("merge_manager").exists("git.in")
+    assert harness.drop("git_issue_builder").exists("git.in")
     harness.board.on_link("graph_editor", (src, git_in))
     assert harness.board.cables.connected(git_in)
     assert "linked" in harness.board.cables.last_note
@@ -59,25 +59,20 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
 def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> None:
     git = harness.drop("git")
     dispatcher = harness.drop("work_dispatcher")
-    manager = harness.drop("pr_manager")
-    splice = harness.drop("auto_integrate")
+    splice = harness.drop("merge_manager")
     git.type_into("git_url", GIT_URL)
     _link_git(harness, git, dispatcher)
-    _link_git(harness, git, manager)
     _link_git(harness, git, splice)
     signal_poll(dispatcher)
-    signal_poll(manager)
     signal_poll(splice)
 
     assert not dispatcher.exists("git_url")
-    assert not manager.exists("git_url")
     assert not splice.exists("git_url")
     assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "git", "out")) == GIT_URL
 
     def _fed() -> bool:
         return (
             dispatcher.get("status_text").startswith("Connected")
-            and manager.get("status_text").startswith("Connected")
             and splice.get("status_text").startswith("Connected")
         )
 

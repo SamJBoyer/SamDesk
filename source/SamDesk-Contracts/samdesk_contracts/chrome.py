@@ -119,43 +119,49 @@ class NodeCostume:
     hover_color: tuple[int, int, int, int]
 
 
-# Dark / bright pairs in one hue. Full SIGNAL/COLOR/GATE/WORK stay off title bars.
+# Class hues. Two nodes in a class share the pair so the header, outline, and
+# catalog icon read as one color. Title is the dark header (paper text sits on
+# it). Hover is the bright color: a purple or orange ring, or a blue or red
+# icon fill. Full SIGNAL/COLOR/GATE/WORK stay off title bars.
+_PURPLE_TITLE = (78, 40, 132, 255)
+_PURPLE_HOVER = (160, 90, 236, 255)
+_ORANGE_TITLE = (124, 58, 16, 255)
+_ORANGE_HOVER = (200, 96, 28, 255)
+_BLUE_TITLE = (24, 70, 150, 255)
+_BLUE_HOVER = (56, 112, 214, 255)
+_RED_TITLE = (132, 40, 54, 255)
+_RED_HOVER = (210, 72, 90, 255)
+
 _COSTUMES: dict[str, NodeCostume] = {
     "work_dispatcher": NodeCostume(
         "  WORKDISPATCHER",
         "01   gate",
-        (18, 92, 110, 255),
-        (28, 130, 150, 255),
+        _ORANGE_TITLE,
+        _ORANGE_HOVER,
     ),
     "cloud_factory": NodeCostume(
         "  CLOUDFACTORY",
         "02   factory",
-        (36, 48, 118, 255),
-        (72, 92, 190, 255),
+        _PURPLE_TITLE,
+        _PURPLE_HOVER,
     ),
     "cloud_remote": NodeCostume(
         "  CLOUDREMOTE",
         "09   machine",
-        (24, 72, 88, 255),
-        (40, 118, 140, 255),
+        _PURPLE_TITLE,
+        _PURPLE_HOVER,
     ),
-    "auto_integrate": NodeCostume(
+    "merge_manager": NodeCostume(
         "  MERGEMANAGER",
         "03   merge",
-        (110, 72, 28, 255),
-        (168, 118, 48, 255),
-    ),
-    "pr_manager": NodeCostume(
-        "  PRMANAGER",
-        "04   review",
-        (112, 36, 92, 255),
-        (168, 58, 132, 255),
+        _ORANGE_TITLE,
+        _ORANGE_HOVER,
     ),
     "git": NodeCostume(
         "  GIT",
         "05   remote",
-        (20, 96, 74, 255),
-        (34, 150, 116, 255),
+        _BLUE_TITLE,
+        _BLUE_HOVER,
     ),
     "folder": NodeCostume(
         "  FOLDER",
@@ -166,34 +172,14 @@ _COSTUMES: dict[str, NodeCostume] = {
     "git_issue_builder": NodeCostume(
         "  ISSUEBUILDER",
         "10   issue",
-        (32, 84, 140, 255),
-        (52, 130, 204, 255),
+        _BLUE_TITLE,
+        _BLUE_HOVER,
     ),
     "pulse": NodeCostume(
         "  PULSE",
         "06   timer",
-        (18, 92, 110, 255),
-        (28, 130, 150, 255),
-    ),
-    "agent": NodeCostume("  AGENT", "07   agent", (58, 40, 110, 255), (96, 70, 170, 255)),
-    "squad": NodeCostume("  SQUAD", "08   squad", (44, 34, 96, 255), (80, 62, 150, 255)),
-    "oscillator": NodeCostume(
-        "  OSCILLATOR",
-        "01   source",
-        (18, 92, 110, 255),
-        (28, 130, 150, 255),
-    ),
-    "chroma": NodeCostume(
-        "  CHROMA",
-        "02   alchemy",
-        (112, 36, 92, 255),
-        (168, 58, 132, 255),
-    ),
-    "stage": NodeCostume(
-        "  STAGE",
-        "03   cinema",
-        (36, 48, 118, 255),
-        (72, 92, 190, 255),
+        _RED_TITLE,
+        _RED_HOVER,
     ),
 }
 

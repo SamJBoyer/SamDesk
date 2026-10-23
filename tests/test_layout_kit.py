@@ -273,21 +273,23 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     dpg.add_child_window(parent="kit_window", tag="board::ticket_scroll", width=10, height=10)
     node._apply_layout()
     cfg = dpg.get_item_configuration("board::ticket_scroll")
-    assert cfg["height"] == layout.fitted_well_height(3, node._zoom)
+    assert cfg["height"] == layout.fitted_well_height(5, node._zoom)
     assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
     assert cfg["show"] is True
     node._tickets = {}
     node._apply_layout()
-    assert dpg.get_item_configuration("board::ticket_scroll")["show"] is False
+    empty = dpg.get_item_configuration("board::ticket_scroll")
+    assert empty["show"] is True
+    assert empty["height"] == cfg["height"]
 
 
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from auto_integrate_app import AutoIntegrate
+    from merge_manager_app import MergeManager
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
-    node = AutoIntegrate.__new__(AutoIntegrate)
+    node = MergeManager.__new__(MergeManager)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5
@@ -295,12 +297,14 @@ def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     dpg.add_child_window(parent="kit_window", tag="board::issue_scroll", width=10, height=10)
     node._apply_layout()
     cfg = dpg.get_item_configuration("board::issue_scroll")
-    assert cfg["height"] == layout.fitted_well_height(3, node._zoom)
+    assert cfg["height"] == layout.fitted_well_height(5, node._zoom)
     assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
     assert cfg["show"] is True
     node._rows = {}
     node._apply_layout()
-    assert dpg.get_item_configuration("board::issue_scroll")["show"] is False
+    empty = dpg.get_item_configuration("board::issue_scroll")
+    assert empty["show"] is True
+    assert empty["height"] == cfg["height"]
 
 
 def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:

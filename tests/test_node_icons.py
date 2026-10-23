@@ -11,17 +11,13 @@ from engine.icons import ICON_PX, render_node_icon
 
 _NODES = (
     "git",
+    "folder",
     "pulse",
     "cloud_factory",
     "cloud_remote",
-    "agent",
-    "squad",
     "work_dispatcher",
-    "auto_integrate",
-    "pr_manager",
-    "oscillator",
-    "chroma",
-    "stage",
+    "merge_manager",
+    "git_issue_builder",
 )
 
 
@@ -73,12 +69,6 @@ def test_unknown_node_gets_its_own_monogram() -> None:
     assert ralph == _pixels("ralph")
 
 
-def test_squad_is_three_separate_people() -> None:
-    sheet = _bytes("squad")
-    bodies = [index for index, pixel in enumerate(sheet) if pixel == PAPER]
-    assert _components(bodies) == 3
-
-
 def _interior(index: int) -> bool:
     x, y = index % ICON_PX, index // ICON_PX
     return 8 <= x < ICON_PX - 8 and 8 <= y < ICON_PX - 8
@@ -122,8 +112,41 @@ def test_cloud_factory_stacks_meet_the_cloud() -> None:
     assert touches == 3
 
 
+def _at(sheet: list[tuple[int, int, int, int]], x: int, y: int) -> tuple[int, int, int, int]:
+    return sheet[y * ICON_PX + x]
+
+
+def test_icon_colors_follow_the_node_class() -> None:
+    from samdesk_contracts.chrome import costume_for
+
+    purple = costume_for("cloud_factory").hover_color
+    orange = costume_for("work_dispatcher").hover_color
+    blue = costume_for("git").hover_color
+    red = costume_for("pulse").hover_color
+    for name in ("cloud_factory", "cloud_remote"):
+        sheet = _bytes(name)
+        assert _at(sheet, 2, 24) == purple
+        assert _at(sheet, 8, 42) == NODE_BG
+    for name in ("work_dispatcher", "merge_manager"):
+        sheet = _bytes(name)
+        assert _at(sheet, 2, 24) == orange
+        assert _at(sheet, 8, 42) == NODE_BG
+    for name in ("git", "git_issue_builder"):
+        sheet = _bytes(name)
+        assert _at(sheet, 2, 24) == blue
+        assert _at(sheet, 40, 10) == blue
+        assert PAPER in sheet
+    pulse = _bytes("pulse")
+    assert _at(pulse, 2, 24) == red
+    assert _at(pulse, 40, 10) == red
+    assert PAPER in pulse
+    assert set(icons._MARKS) == set(_NODES)
+    assert "agent" not in icons._MARKS
+    assert "squad" not in icons._MARKS
+
+
 def test_dark_costumes_still_read_on_ink() -> None:
-    for name in ("git", "agent", "squad"):
+    for name in ("git", "folder"):
         colors = {pixel for pixel in _bytes(name)} - {NODE_BG, PAPER}
         assert colors, name
         for color in colors:

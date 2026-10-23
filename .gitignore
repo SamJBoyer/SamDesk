@@ -63,9 +63,6 @@ Logs/*
 # Last-open graph pointer (local preference; graphs/*.json stay tracked)
 graphs/CURRENT
 
-# PRManager disposable PR checkouts (override with PR_SCOPE_ROOT)
-source/Nodes/PRManager/Scope/
-
 # Local clone of the public smoke-test repo (not part of SamDesk)
 SMOKETESTREPO/
 

@@ -1,0 +1,2 @@
+- ISSUE_LABEL # the issue label this gate tracks (default agent-ready)
+- MAX_DEPTH # rows the queue reserves; extra issues scroll (default 2, limit 20)

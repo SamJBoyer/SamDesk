@@ -31,18 +31,16 @@ SOURCE = ROOT / "source"
 NODE_SOURCE_DIRS = (
     "SamDesk-Contracts",
     "SamDesk-Canvas",
-    "Nodes/WorkDispatcher",
-    "Nodes/AutoIntegrate",
-    "Nodes/PRManager",
-    "Nodes/CloudFactory",
-    "Nodes/CloudRemote",
-    "Nodes/Pulse",
-    "Nodes/Demo",
-    "Nodes/Git",
-    "Nodes/GitIssueBuilder",
-    "Nodes/Agent",
+    "SamDesk-Engine",
+    "nodes/WorkDispatcher",
+    "nodes/MergeManager",
+    "nodes/CloudFactory",
+    "nodes/CloudRemote",
+    "nodes/Pulse",
+    "nodes/Git",
+    "nodes/GitIssueBuilder",
 )
-sys.path.insert(0, str(SOURCE))
+sys.path.insert(0, str(SOURCE / "SamDesk-Engine"))
 for _part in reversed(NODE_SOURCE_DIRS):
     _path = str(SOURCE / _part)
     if _path not in sys.path:

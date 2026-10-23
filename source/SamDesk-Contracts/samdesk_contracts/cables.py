@@ -1,7 +1,7 @@
 """Typed graph cables: signal / color / gate / work / git / folder / wildcard / poll.
 
-The canvas host implements ``GraphBus``. Native-graph FEs (the Aether demo
-nodes, and any later pin-bearing FE) read and write through ``current_graph()``.
+The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
+through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
 WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
@@ -31,15 +31,6 @@ from typing import Any, Callable, Optional, Protocol, runtime_checkable
 from samdesk_contracts.folders import FolderGrant, resolve_folder
 
 PIN_KINDS = ("signal", "color", "gate", "work", "git", "folder", "wildcard", "poll")
-
-# (src_node, src_pin, src_role, dst_node, dst_pin, dst_role)
-DEMO_PATCH: tuple[tuple[str, str, str, str, str, str], ...] = (
-    ("oscillator", "signal", "out", "chroma", "signal", "in"),
-    ("oscillator", "gate", "out", "chroma", "flash", "in"),
-    ("chroma", "color", "out", "stage", "color", "in"),
-    ("oscillator", "signal", "out", "stage", "signal", "in"),
-    ("oscillator", "gate", "out", "stage", "gate", "in"),
-)
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
@@ -284,8 +275,8 @@ def add_poll_pin(
     """Attach a POLL source (out) or sink (in).
 
     A sink may bind ``on_pulse``. The canvas calls that callable when a cabled
-    POLL source emits. WorkDispatcher, AutoIntegrate, and PRManager bind this
-    to poll the git remote. The caller owns the schedule.
+    POLL source emits. WorkDispatcher and MergeManager bind this to poll the
+    git remote. The caller owns the schedule.
     """
     tag = _add_kind_pin(
         node_tag,
