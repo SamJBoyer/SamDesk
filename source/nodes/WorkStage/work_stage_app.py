@@ -1,10 +1,12 @@
 """Work stage — who, what, when, and why leave as a package for a factory.
 
-Who arrives on MODEL and when on WILDCARD (always ``now``). What and why
-arrive together on WHATWHY: the repo and the request WorkDispatcher and
-MergeManager publish. The stage has no git sink. WHERE names the factory,
-which is the computer the files are edited on. That factory receives the
-whole package.
+The rows read trigger, model, and ticket. Each row keeps the card's measure
+and a hover tooltip, with no button face, no hover highlight, and no click.
+Who arrives on MODEL and when on WILDCARD (the package field stays ``now``).
+What and why arrive together on WHATWHY: the repo and the request
+WorkDispatcher and MergeManager publish. The stage has no git sink. WHERE
+names the factory, which is the computer the files are edited on. That
+factory receives the whole package.
 """
 
 from __future__ import annotations
@@ -24,27 +26,25 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import BUTTON, GATE
+from samdesk_contracts.chrome import GATE, PAPER
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
 WHEN_NOW = "now"
-_LABEL_LIMIT = 16
+
+# Face words. The package fields stay who / what / when / where / why.
+FACE_ROWS = (
+    ("trigger", "trigger", "a pulse starts the stage"),
+    ("model", "model", "model on the cable"),
+    ("ticket", "ticket", "request and repo"),
+)
 
 BTN_W = layout.W_S
 DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "WorkStage"] = {}
-
-
-def _brief(text: str, fallback: str) -> str:
-    raw = str(text or "").strip()
-    if not raw:
-        return fallback
-    if len(raw) <= _LABEL_LIMIT:
-        return raw
-    return raw[: _LABEL_LIMIT - 1] + "…"
+_CLEAR = (0, 0, 0, 0)
 
 
 def assemble_package(
@@ -109,66 +109,48 @@ class WorkStage:
         self._root_tag = tag_prefix
         self._member_id = member_id_from_node(tag_prefix)
         _ = parent, width, height
-        self._idle_theme = self._pad_theme(BUTTON)
-        self._hot_theme = self._pad_theme(GATE)
+        self._idle_theme = self._flat_theme(PAPER)
+        self._hot_theme = self._flat_theme(GATE)
 
         pins = (
-            (
-                add_wildcard_pin(
-                    tag_prefix,
-                    role="in",
-                    node="work_stage",
-                    on_pulse=self.stamp,
-                    caption="",
-                ),
-                "when_btn",
-                WHEN_NOW,
-                "when",
+            add_wildcard_pin(
+                tag_prefix,
+                role="in",
+                node="work_stage",
+                on_pulse=self.stamp,
+                caption="",
             ),
-            (
-                add_model_pin(tag_prefix, role="in", node="work_stage", caption=""),
-                "who_btn",
-                "who",
-                "who",
-            ),
-            (
-                add_whatwhy_pin(tag_prefix, role="in", node="work_stage", caption=""),
-                "whatwhy_btn",
-                "whatwhy",
-                "whatwhy",
-            ),
+            add_model_pin(tag_prefix, role="in", node="work_stage", caption=""),
+            add_whatwhy_pin(tag_prefix, role="in", node="work_stage", caption=""),
         )
         where_pin = add_where_pin(tag_prefix, role="out", node="work_stage", caption="")
-        for pin, _suffix, _label, tip in pins:
+        for pin in (*pins, where_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
-            layout.tooltip(pin, tip)
-        for spacer in dpg.get_item_children(where_pin, 1) or ():
-            dpg.configure_item(spacer, show=False)
         layout.tooltip(where_pin, "where")
 
         with self._layout:
-            for pin, suffix, label, tip in pins:
-                layout.button(
-                    pin,
-                    self._tag(suffix),
-                    label,
-                    BTN_W,
-                    tooltip=tip,
-                    scope=self._layout,
-                )
-        if self._idle_theme is not None:
-            dpg.bind_item_theme(self._tag("when_btn"), self._idle_theme)
+            for pin, (suffix, label, tip) in zip(pins, FACE_ROWS, strict=True):
+                tag = self._tag(suffix)
+                layout.button(pin, tag, label, BTN_W, scope=self._layout)
+                with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
+                    dpg.add_text(tip, wrap=layout.W_XL, tag=f"{tag}::tip_text")
+                dpg.bind_item_theme(tag, self._idle_theme)
         dpg.set_item_user_data(parent, self.attach())
         self._start()
         _LIVE[tag_prefix] = self
 
-    def _pad_theme(self, face):
+    def _flat_theme(self, text):
+        """Label row. Same slot as a button, with no face and no hover plate."""
         with dpg.theme() as theme:
             with dpg.theme_component(dpg.mvButton):
-                dpg.add_theme_color(dpg.mvThemeCol_Button, face)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, face)
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, face)
+                dpg.add_theme_color(dpg.mvThemeCol_Button, _CLEAR)
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, _CLEAR)
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, _CLEAR)
+                dpg.add_theme_color(dpg.mvThemeCol_Text, text)
+                dpg.add_theme_color(dpg.mvThemeCol_Border, _CLEAR)
+                dpg.add_theme_color(dpg.mvThemeCol_NavHighlight, _CLEAR)
+                dpg.add_theme_style(dpg.mvStyleVar_FrameBorderSize, 0)
         return theme
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
@@ -200,23 +182,20 @@ class WorkStage:
         self._flash = max(0.0, self._flash - dt / 0.16)
         self._paint()
         who = connected_model(self._root_tag)
-        self._label("who_btn", _brief(who, "who"), who or "who")
+        self._set_tip("model", who or "model on the cable")
 
     def stamp(self) -> None:
         """WILDCARD arrival. When stays now."""
         self._flash = 1.0
         self._paint()
 
-    def _label(self, suffix: str, label: str, tip: str) -> None:
-        tag = self._tag(suffix)
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, label=label)
-        tip_tag = f"{tag}::tip_text"
-        if dpg.does_item_exist(tip_tag):
-            dpg.set_value(tip_tag, tip)
+    def _set_tip(self, suffix: str, text: str) -> None:
+        tip_tag = f"{self._tag(suffix)}::tip_text"
+        if dpg.does_item_exist(tip_tag) and dpg.get_value(tip_tag) != text:
+            dpg.set_value(tip_tag, text)
 
     def _paint(self) -> None:
-        tag = self._tag("when_btn")
+        tag = self._tag("trigger")
         theme = self._hot_theme if self._flash > 0.12 else self._idle_theme
         if theme is not None and dpg.does_item_exist(tag):
             dpg.bind_item_theme(tag, theme)
