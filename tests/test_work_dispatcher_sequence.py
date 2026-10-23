@@ -14,7 +14,6 @@ from samdesk_contracts.wire import work as work_wire
 from work_dispatcher_app import (
     WorkDispatcher,
     poll_remote,
-    resolve_model,
 )
 
 REPO_URL = "https://github.com/acme/widgets"
@@ -77,14 +76,6 @@ def test_poll_remote_wakes_the_fetch() -> None:
     node.poll_remote()
     assert node._wake.is_set()
     poll_remote("missing")
-
-
-def test_model_levels_map_onto_wire_ids() -> None:
-    assert resolve_model("low") == "composer-2.5"
-    assert resolve_model("medium") == "grok-4.7"
-    assert resolve_model("high") == "claude-opus-5-5"
-    assert resolve_model("opus-5") == "claude-opus-5"
-    assert resolve_model("grok-4.7") == "grok-4.7"
 
 
 def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory") -> str:
@@ -200,7 +191,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     assert gate.exists("ticket_scroll")
     assert gate.exists("git.in")
     assert gate.exists("poll.in")
-    assert gate.exists("work.out")
+    assert gate.exists("why.out")
     assert not gate.exists("sequence_scroll")
     assert gate.exists("max_depth")
 

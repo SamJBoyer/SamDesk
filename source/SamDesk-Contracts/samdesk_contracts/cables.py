@@ -1,13 +1,18 @@
-"""Typed graph cables: signal / color / gate / work / git / folder / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / why / where / model / git / folder / wildcard / poll.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
-WORK pins are addressing, not a live value. Cabling a WORK source to a WORK
-sink tells the source to publish on that sink's member id. A WORK sink accepts
-every cabled source. Each cable is a source that can publish a contract there.
-Dragging that same pair again does not add a second cable.
+WHY, WHERE, and WORK pins are addressing, not a live value. Cabling a source
+to a sink tells the source to publish on that sink's member id. The sink
+accepts every cabled source. Each cable is a source that can publish a
+contract there. Dragging that same pair again does not add a second cable.
+WHY carries the request. WHERE names the factory that will edit the files.
+WORK remains so older graphs still load.
+
+MODEL pins carry a model string (the who), including parameter text such as
+``effort=xhigh``. A MODEL source writes it; a MODEL sink reads it.
 
 GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
 and uses that string as its repository. Sinks do not keep a URL field.
@@ -30,13 +35,31 @@ from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 from samdesk_contracts.folders import FolderGrant, resolve_folder
 
-PIN_KINDS = ("signal", "color", "gate", "work", "git", "folder", "wildcard", "poll")
+PIN_KINDS = (
+    "signal",
+    "color",
+    "gate",
+    "work",
+    "why",
+    "where",
+    "model",
+    "git",
+    "folder",
+    "wildcard",
+    "poll",
+)
+
+# Addressing cables name a sink. They do not carry a live value.
+ADDRESSING_KINDS = frozenset({"work", "why", "where"})
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
     "color": None,
     "gate": None,
     "work": None,
+    "why": None,
+    "where": None,
+    "model": None,
     "git": None,
     "folder": None,
     "wildcard": None,
@@ -65,6 +88,9 @@ def pin_shape(kind: str):
         _PIN_SHAPES["color"] = dpg.mvNode_PinShape_TriangleFilled
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["why"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["where"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
@@ -75,8 +101,8 @@ def pin_shape(kind: str):
 def pin_label_color(kind: str):
     """Label color for a pin kind.
 
-    WORK is its own accent. Git and folder reuse SIGNAL. WILDCARD and POLL
-    reuse GATE.
+    WORK is the addressing accent (work, why, and where). MODEL reuses COLOR.
+    Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
     """
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
@@ -85,6 +111,9 @@ def pin_label_color(kind: str):
         "color": COLOR,
         "gate": GATE,
         "work": WORK,
+        "why": WORK,
+        "where": WORK,
+        "model": COLOR,
         "git": SIGNAL,
         "folder": SIGNAL,
         "wildcard": WILDCARD,
@@ -208,6 +237,33 @@ def add_work_pin(
     )
 
 
+def add_why_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a WHY source (out) or sink (in). The request, without a model."""
+    return _add_kind_pin(
+        node_tag, name="why", role=role, kind="why", node=node, caption=caption
+    )
+
+
+def add_where_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a WHERE source (out) or sink (in). The factory is the computer."""
+    return _add_kind_pin(
+        node_tag, name="where", role=role, kind="where", node=node, caption=caption
+    )
+
+
+def add_model_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a MODEL source (out) or sink (in). The value is the who string."""
+    return _add_kind_pin(
+        node_tag, name="model", role=role, kind="model", node=node, caption=caption
+    )
+
+
 def add_git_pin(
     node_tag: str, *, role: str, node: str, caption: str | None = None
 ) -> str:
@@ -304,11 +360,32 @@ def emit_poll(source_node_tag: str) -> None:
 
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
     """Sink member ids (and graphtype) currently cabled to this node's WORK out."""
+    return connected_addressed_sinks(source_node_tag, "work")
+
+
+def connected_addressed_sinks(
+    source_node_tag: str, pin_name: str
+) -> list[dict[str, str]]:
+    """Sink member ids cabled to this node's addressing out pin (``why``, ``where``, ``work``)."""
     bus = current_graph()
-    getter = getattr(bus, "work_sinks", None)
-    if bus is None or not callable(getter):
+    if bus is None:
         return []
-    return list(getter(pin_tag(source_node_tag, "work", "out")))
+    pin = pin_tag(source_node_tag, pin_name, "out")
+    getter = getattr(bus, "addressed_sinks", None)
+    if not callable(getter):
+        getter = getattr(bus, "work_sinks", None)
+    if not callable(getter):
+        return []
+    return list(getter(pin))
+
+
+def connected_model(sink_node_tag: str) -> str:
+    """Cabled MODEL string into this node's ``model.in``, or ``""`` if unset."""
+    bus = current_graph()
+    pin = pin_tag(sink_node_tag, "model", "in")
+    if bus is None or not bus.connected(pin):
+        return ""
+    return str(bus.read(pin, "") or "").strip()
 
 
 def connected_git_url(sink_node_tag: str) -> str | None:

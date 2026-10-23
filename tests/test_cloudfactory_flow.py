@@ -22,6 +22,7 @@ from conftest import (
     attach_factory,
     attach_git,
     signal_poll,
+    wait_delivered,
 )
 from samdesk_contracts import AgentRunError, AgentStartupError, RunHandle, RunStatus
 from samdesk_contracts.wire import cloud as wire
@@ -1588,9 +1589,7 @@ def test_work_dispatcher_publishes_a_work_hash(
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
-    orders = workorders()
-    assert len(orders) == 1
-    _order_id, order = orders[0]
+    _order_id, order = wait_delivered(harness, workorders, factory)
     assert WORK_CONTRACT_FIELDS <= set(order)
     assert order["repo_url"] == REPO_URL
     assert order["instructions"] == INSTRUCTIONS
@@ -1630,7 +1629,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
     assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
-    assert fe.exists("work.in")
+    assert fe.exists("where.in")
     assert not fe.exists("draft_list")
     assert not fe.exists("docker_list")
     assert not fe.exists("send_btn")

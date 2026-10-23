@@ -73,6 +73,8 @@ Examples in-repo:
 | Git (`Nodes/Git`) | `git` | FE only, GIT source |
 | GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
+| Model (`Nodes/Model`) | `model` | FE only, MODEL source |
+| WorkStage (`Nodes/WorkStage`) | `work_stage` | FE only, joins who / what / when / why |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 
@@ -282,7 +284,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 
 `icon` lives on `FeSpec`, not on the member record. A missing file is drawn as that node's generated mark.
 
-`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `signal`, `color`, `gate`, `folder`, `wildcard`, `poll`):
+`connections` is a list of typed cables. Each entry names both pin ends by member id + pin `name` + `role`, plus the cable `kind` (`git`, `work`, `why`, `where`, `model`, `signal`, `color`, `gate`, `folder`, `wildcard`, `poll`):
 
 ```json
 {
@@ -292,7 +294,7 @@ Members and cables are serialized into a graph `.json` (default `Graphs/default.
 }
 ```
 
-A WORK sink accepts every cable into it. Each cable is a source that can publish a contract on that sink. Dragging that same pair again does not add a second cable.
+A WHY or WHERE sink accepts every cable into it. Each cable is a source that can publish a contract on that sink. Dragging that same pair again does not add a second cable. WHY is the request from WorkDispatcher or MergeManager. WHERE is the factory the work stage hands the package to. MODEL carries the model string. WORK is the older name and still loads.
 
 WILDCARD and POLL cables are discrete events. `CableGraph.emit` on a source calls the callable bound to each cabled sink (`add_wildcard_pin` / `add_poll_pin` with `on_pulse=…`). A sink accepts its own kind. A WILDCARD source may also feed a POLL sink; a POLL source does not feed a WILDCARD sink. Pulse binds its WILDCARD sink to `PULSE`; `PULSE` emits on the WILDCARD source. WorkDispatcher, AutoIntegrate, and PRManager each bind their POLL sink to `poll_remote`. WorkDispatcher fetches labeled issues; AutoIntegrate fetches conflicting pulls; PRManager fetches mergeable pulls. None of them polls on a timer; the cable is the only clock. Callers own when that pulse runs. A WorkDispatcher label change waits for the next pulse. Downstream methods are whoever those sinks bound — the source does not name them.
 

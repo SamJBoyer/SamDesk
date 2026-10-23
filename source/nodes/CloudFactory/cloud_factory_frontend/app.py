@@ -17,7 +17,7 @@ from samdesk_contracts import (
     redis_connect,
     resolve_redis_url,
 )
-from samdesk_contracts.cables import add_work_pin, current_graph, member_id_from_node
+from samdesk_contracts.cables import add_where_pin, current_graph, member_id_from_node
 from samdesk_contracts.chrome import (
     BUTTON,
     FRAME,
@@ -250,9 +250,9 @@ class CloudFactoryFE:
         self._measure(width, height)
         self._ensure_theme()
 
-        # The WORK sink shares the top control row. An unlabeled pin avoids a
-        # spare line that only says "work" between the caption and the board.
-        pin = add_work_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
+        # The WHERE sink shares the top control row. An unlabeled pin avoids a
+        # spare line that only says "where" between the caption and the board.
+        pin = add_where_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         self._top_parent = pin

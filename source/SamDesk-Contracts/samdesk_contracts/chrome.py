@@ -183,6 +183,18 @@ _COSTUMES: dict[str, NodeCostume] = {
         _RED_TITLE,
         _RED_HOVER,
     ),
+    "model": NodeCostume(
+        "  MODEL",
+        "07   who",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
+    "work_stage": NodeCostume(
+        "  WORKSTAGE",
+        "08   stage",
+        _ORANGE_TITLE,
+        _ORANGE_HOVER,
+    ),
     "vision_board": NodeCostume(
         "  VISIONBOARD",
         "07   board",

@@ -42,7 +42,7 @@ from samdesk_contracts.human_gate import (
 from samdesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
-    add_work_pin,
+    add_why_pin,
     connected_git_url,
     current_graph,
 )
@@ -64,14 +64,6 @@ _FAILURE_REASONS = {
     cloud_wire.STATUS_ERROR: "run failed",
 }
 
-MODEL_LEVELS = ("low", "medium", "high")
-MODEL_LEVEL_IDS = {
-    "low": "composer-2.5",
-    "medium": "grok-4.7",
-    "high": "claude-opus-5-5",
-}
-DEFAULT_MODEL_LEVEL = "medium"
-
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -81,7 +73,6 @@ ROW_H = layout.ROW_H
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-MODEL_W = layout.W_XS
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
@@ -107,26 +98,6 @@ def _row_theme() -> str:
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
     return _ROW_THEME
-
-
-def resolve_model(value: str) -> str:
-    """Map a level (low/medium/high) or a known model id onto a wire model id."""
-    raw = (value or "").strip()
-    lowered = raw.lower()
-    if lowered in MODEL_LEVEL_IDS:
-        return MODEL_LEVEL_IDS[lowered]
-    ids = {item.lower(): item for item in MODEL_LEVEL_IDS.values()}
-    if lowered in ids:
-        return ids[lowered]
-    aliases = {
-        "opus-5": "claude-opus-5",
-        "opus5": "claude-opus-5",
-        "composer2.5": "composer-2.5",
-        "composer-2.5": "composer-2.5",
-    }
-    if lowered in aliases:
-        return aliases[lowered]
-    return MODEL_LEVEL_IDS[DEFAULT_MODEL_LEVEL]
 
 
 def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
@@ -383,7 +354,7 @@ class WorkDispatcher:
         _ = width, height
 
         # The GIT sink sits on the row whose lamp reports that cable, and the
-        # WORK source on the row that picks the label. The poll jack shares
+        # WHY source on the row that picks the label. The poll jack shares
         # the title row so it does not open a blank band. Same seating as
         # Merge Manager: content lives on the pin attributes, not in a
         # scrolling content window.
@@ -397,15 +368,15 @@ class WorkDispatcher:
         git_pin = add_git_pin(
             tag_prefix, role="in", node="work_dispatcher", caption=""
         )
-        work_pin = add_work_pin(
+        why_pin = add_why_pin(
             tag_prefix, role="out", node="work_dispatcher", caption=""
         )
-        for pin in (poll_pin, git_pin, work_pin):
+        for pin in (poll_pin, git_pin, why_pin):
             _hide_pin_spacer(pin)
         self._seat_poll_pin(poll_pin)
         layout.tooltip(git_pin, "git sink")
         layout.tooltip(poll_pin, "poll the remote")
-        layout.tooltip(work_pin, "work source")
+        layout.tooltip(why_pin, "why")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)
@@ -426,7 +397,7 @@ class WorkDispatcher:
                     tooltip="labeled issues on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=work_pin)
+            controls = dpg.add_group(parent=why_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -845,13 +816,10 @@ class WorkDispatcher:
     def _fit_row_widths(self) -> None:
         """Match each ticket row to the well's inner width after pixel snapping.
 
-        Scaling the lamp, the label, and the model combo independently is a
-        pixel wider than the padded well at some wheel steps, which scrolls
-        the row sideways.
+        Scaling the lamp and the label independently is a pixel wider than
+        the padded well at some wheel steps, which scrolls the row sideways.
         """
-        flex = layout.fitted_flex_width(
-            (layout.LAMP, MODEL_W), layout.W_XL, self._zoom
-        )
+        flex = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, self._zoom)
         for ticket_id in self._tickets:
             btn = self._tag(f"ticket_btn_{ticket_id}")
             if dpg.does_item_exist(btn):
@@ -935,16 +903,6 @@ class WorkDispatcher:
                         "label": "",
                         "callback": self._on_ticket_pressed,
                         "user_data": ticket.id,
-                    },
-                ),
-                (
-                    "combo",
-                    MODEL_W,
-                    self._tag(f"ticket_model_{ticket.id}"),
-                    {
-                        "items": list(MODEL_LEVELS),
-                        "default_value": DEFAULT_MODEL_LEVEL,
-                        "tooltip": "model",
                     },
                 ),
             ],
@@ -1061,11 +1019,6 @@ class WorkDispatcher:
             owner, repo = parsed
             repo_url = normalize_repo_url(repo_url, owner, repo)
 
-        model = resolve_model(DEFAULT_MODEL_LEVEL)
-        model_tag = self._tag(f"ticket_model_{issue_id}")
-        if dpg.does_item_exist(model_tag):
-            model = resolve_model(dpg.get_value(model_tag) or "")
-
         status = self._tag("status_text")
         instructions = ticket.body or ticket.name
         pictures = extract_issue_pictures(ticket.body)
@@ -1074,7 +1027,6 @@ class WorkDispatcher:
             "repo_url": repo_url,
             "title": ticket.name,
             "instructions": instructions,
-            "model": model,
             "auto_pr": True,
             "pictures": pictures,
             "issue": issue,
@@ -1095,14 +1047,14 @@ class WorkDispatcher:
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract
+                self._redis, self._root_tag, contract, pin="why"
             )
             with self._state_lock:
                 self._session_orders.update(order_ids)
         except WorkUnrouted:
-            log_fe_error("work_dispatcher", "no WORK sink", instance=self._root_tag)
+            log_fe_error("work_dispatcher", "no WHY sink", instance=self._root_tag)
             if dpg.does_item_exist(status):
-                self._set_status("no WORK sink", STATUS_FAIL)
+                self._set_status("no WHY sink", STATUS_FAIL)
             return
         except ValueError as exc:
             log_fe_error(

@@ -14,7 +14,7 @@ which happened.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 DEFAULT_MODEL = "auto"
 # First name CloudFactory tries when an order leaves ``ref`` empty. The factory
@@ -47,6 +47,54 @@ TERMINAL_STATUSES = frozenset(
 def is_terminal(status: str) -> bool:
     """Whether a run has stopped moving, so a graph can stop watching it."""
     return str(status).strip() in TERMINAL_STATUSES
+
+
+def format_model(model_id: str, params: Sequence[tuple[str, str]] = ()) -> str:
+    """Wire string for a Cursor model and its parameters.
+
+    A bare id stays bare (``grok-4.7``). Parameters follow as ``key=value``
+    tokens (``grok-4.7 effort=xhigh``). That string is what a MODEL pin carries.
+    """
+    model_id = str(model_id or "").strip()
+    bits: list[str] = []
+    for key, value in params:
+        name = str(key or "").strip()
+        text = str(value or "").strip()
+        if name and text:
+            bits.append(f"{name}={text}")
+    if not model_id:
+        return ""
+    if not bits:
+        return model_id
+    return f"{model_id} {' '.join(bits)}"
+
+
+def model_selection(text: str) -> str | dict[str, Any]:
+    """``agents.create(model=...)`` argument for a MODEL wire string.
+
+    A bare id is returned unchanged. ``id key=value`` becomes the SDK
+    selection dict ``{"id", "params"}``. Anything that is not that shape
+    is returned as the original string.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    bits = raw.split()
+    if len(bits) == 1:
+        return raw
+    params: list[dict[str, str]] = []
+    for bit in bits[1:]:
+        if "=" not in bit:
+            return raw
+        key, value = bit.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or not value:
+            return raw
+        params.append({"id": key, "value": value})
+    if not params:
+        return bits[0]
+    return {"id": bits[0], "params": params}
 
 
 # Cursor's own status vocabulary, mapped onto ours. CloudFactory drives agents

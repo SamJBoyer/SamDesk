@@ -92,7 +92,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
     # Tags the FE derives from the tag_prefix the host handed to FeSpec.build.
-    for suffix in ("status_text", "ticket_scroll", "label_combo", "git.in", "poll.in", "work.out"):
+    for suffix in ("status_text", "ticket_scroll", "label_combo", "git.in", "poll.in", "why.out"):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
     assert not driver.exists("sequence_scroll")
     assert driver.exists("max_depth")

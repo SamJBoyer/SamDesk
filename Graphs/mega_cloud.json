@@ -125,6 +125,22 @@
         "height": 120.0,
         "node_name": "pulse"
       }
+    },
+    "5d3a3994-2442-4dd4-9757-ab53e02d175e": {
+      "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+      "type": "samdesk",
+      "nickname": "work_stage",
+      "node_name": "work_stage",
+      "position": [
+        860.7711882004994,
+        -176.55331086449974
+      ],
+      "parameters": {},
+      "data": {
+        "width": 190.0,
+        "height": 140.0,
+        "node_name": "work_stage"
+      }
     }
   },
   "connections": [
@@ -182,16 +198,29 @@
     },
     {
       "src": {
-        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "work",
+        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+        "name": "where",
         "role": "out"
       },
       "dst": {
         "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "work",
+        "name": "where",
         "role": "in"
       },
-      "kind": "work"
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
+        "name": "why",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+        "name": "why",
+        "role": "in"
+      },
+      "kind": "why"
     },
     {
       "src": {
@@ -209,15 +238,15 @@
     {
       "src": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "work",
+        "name": "why",
         "role": "out"
       },
       "dst": {
-        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "work",
+        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+        "name": "why",
         "role": "in"
       },
-      "kind": "work"
+      "kind": "why"
     }
   ]
 }

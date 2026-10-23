@@ -36,17 +36,27 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
 
 
 def test_work_pins_only_patch_work() -> None:
-    src = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
-    dst = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+    src = pin_meta(node="work_dispatcher", name="why", role="out", kind="why")
+    dst = pin_meta(node="work_stage", name="why", role="in", kind="why")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
+    where = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
+    assert kinds_compatible(src, where) is False
+
+
+def test_model_pins_only_patch_model() -> None:
+    src = pin_meta(node="model", name="model", role="out", kind="model")
+    dst = pin_meta(node="work_stage", name="model", role="in", kind="model")
+    git = pin_meta(node="git", name="git", role="in", kind="git")
+    assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(src, git) is False
 
 
 def test_git_pins_only_patch_git() -> None:
     src = pin_meta(node="git", name="git", role="out", kind="git")
     dst = pin_meta(node="work_dispatcher", name="git", role="in", kind="git")
-    work = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+    work = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, work) is False
 
@@ -67,7 +77,7 @@ def test_poll_sink_accepts_poll_and_wildcard() -> None:
     src = pin_meta(node="pulse", name="poll", role="out", kind="poll")
     dst = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
     git = pin_meta(node="git", name="git", role="out", kind="git")
-    work = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
+    work = pin_meta(node="work_dispatcher", name="why", role="out", kind="why")
     wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(git, dst) is False
@@ -89,11 +99,14 @@ def test_wildcard_pins_only_patch_wildcard() -> None:
 
 
 def test_work_labels_are_purple_and_git_stays_cyan() -> None:
-    from samdesk_contracts.chrome import SIGNAL, WORK
+    from samdesk_contracts.chrome import COLOR, SIGNAL, WORK
     from samdesk_contracts.cables import pin_label_color
 
     assert WORK == (176, 96, 255, 255)
     assert pin_label_color("work") == WORK
+    assert pin_label_color("why") == WORK
+    assert pin_label_color("where") == WORK
+    assert pin_label_color("model") == COLOR
     assert pin_label_color("git") == SIGNAL
     assert pin_label_color("signal") == SIGNAL
     assert pin_label_color("wildcard") == pin_label_color("poll")

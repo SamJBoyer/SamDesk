@@ -11,7 +11,14 @@ Scenario numbers match the table in `Docs/integration_testing.md`.
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git, signal_poll
+from conftest import (
+    WORK_CONTRACT_FIELDS,
+    attach_factory,
+    attach_git,
+    attach_model,
+    signal_poll,
+    wait_delivered,
+)
 
 pytestmark = [pytest.mark.canvas, pytest.mark.redis]
 
@@ -28,17 +35,9 @@ def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
     return dispatcher
 
 
-def dispatch(
-    harness,
-    dispatcher,
-    issue_id: int,
-    *,
-    model: str | None = None,
-) -> None:
-    """Wait for the issue row to appear, optionally pick a model, then press it."""
+def dispatch(harness, dispatcher, issue_id: int) -> None:
+    """Wait for the issue row to appear, then press it."""
     harness.wait_for_widget(dispatcher, f"ticket_btn_{issue_id}")
-    if model is not None:
-        dispatcher.select(f"ticket_model_{issue_id}", model)
     dispatcher.click(f"ticket_btn_{issue_id}")
 
 
@@ -49,11 +48,11 @@ def test_t1_dispatch_writes_the_work_contract(
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
 
     dispatcher = connect_dispatcher(harness, factory=True)
+    stage = harness.driver_for("work_stage")
+    attach_model(harness, stage, "grok-4.7")
     dispatch(harness, dispatcher, 41)
 
-    entries = workorders()
-    assert len(entries) == 1, f"expected one WORK hash, got {entries}"
-    _order_id, fields = entries[0]
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
 
     assert WORK_CONTRACT_FIELDS <= set(fields), (
         "WORK hash must carry the contract names; "
@@ -63,7 +62,12 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["auto_pr"] == "true"
     assert fields["title"] == "add-widget-tests"
     assert fields["instructions"] == "Cover the widget module with tests."
+    assert fields["who"] == "grok-4.7"
     assert fields["model"] == "grok-4.7"
+    assert fields["what"] == REPO_URL
+    assert fields["when"] == "now"
+    assert fields["where"] == "cloud_factory"
+    assert fields["why"] == "Cover the widget module with tests."
     assert fields["issue"] == "41"
     # Nothing is written to the issue. The WORK hash is the claim.
     issued = next(item for item in fake_gh.issues if item.number == 41)
@@ -86,9 +90,8 @@ def test_t1d_issue_pictures_travel_on_the_work_hash(
     dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 41)
 
-    entries = workorders()
-    assert len(entries) == 1
-    parsed = cloud_order_from_work(entries[0][1])
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
+    parsed = cloud_order_from_work(fields)
     assert parsed["pictures"] == [shot]
 
 
@@ -104,17 +107,18 @@ def test_t1b_issue_without_a_body_falls_back_to_its_title(
     assert fields["instructions"] == "bodyless-ticket"
 
 
-def test_t2_per_row_model_combo_reaches_the_payload(
-    fake_gh, harness, workorders
-) -> None:
-    """Catches per-row widget → payload wiring."""
+def test_t2_model_node_reaches_the_payload(fake_gh, harness, workorders) -> None:
+    """The model cable, including a parameter, is the who on the package."""
     fake_gh.add_issue(42, "pick-a-model", "Use the fast model.")
+    chosen = "claude-opus-5-5 effort=xhigh"
 
     dispatcher = connect_dispatcher(harness, factory=True)
-    dispatch(harness, dispatcher, 42, model="high")
+    attach_model(harness, harness.driver_for("work_stage"), chosen)
+    dispatch(harness, dispatcher, 42)
 
-    _order_id, fields = workorders()[0]
-    assert fields["model"] == "claude-opus-5-5"
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
+    assert fields["who"] == chosen
+    assert fields["model"] == chosen
     assert fields["issue"] == "42"
 
 
@@ -127,7 +131,7 @@ def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> Non
     assert workorders() == []
     assert dispatcher.exists("ticket_btn_41")
     harness.wait_until(
-        lambda: "no WORK sink" in dispatcher.get("status_text"),
+        lambda: "no WHY sink" in dispatcher.get("status_text"),
         message="an unrouted dispatch to say so",
     )
 

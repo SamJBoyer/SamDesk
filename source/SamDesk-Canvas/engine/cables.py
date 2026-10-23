@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts.cables import (
+    ADDRESSING_KINDS,
     EvaluateFn,
     ZoomFn,
     Zoomable,
@@ -41,6 +42,9 @@ _KIND_COLOR = {
     "color": COLOR,
     "gate": GATE,
     "work": WORK,
+    "why": WORK,
+    "where": WORK,
+    "model": COLOR,
     "git": SIGNAL,
     "folder": SIGNAL,
     "wildcard": WILDCARD,
@@ -102,6 +106,9 @@ class CableGraph:
         self.pin_themes["color"] = self._pin_theme(COLOR)
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(WORK)
+        self.pin_themes["why"] = self._pin_theme(WORK)
+        self.pin_themes["where"] = self._pin_theme(WORK)
+        self.pin_themes["model"] = self._pin_theme(COLOR)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
@@ -141,13 +148,17 @@ class CableGraph:
         return self.values.get(src, default)
 
     def work_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """WORK sinks cabled from ``src_pin``: sink member id + graphtype."""
+        """Addressed sinks cabled from ``src_pin``. Kept for older callers."""
+        return self.addressed_sinks(src_pin)
+
+    def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
+        """WHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype."""
         from samdesk_contracts.cables import member_id_from_pin
 
         out: list[dict[str, str]] = []
         for item in list(self.outgoing.get(src_pin, [])):
             link = self.links.get(item)
-            if link is None or link.kind != "work":
+            if link is None or link.kind not in ADDRESSING_KINDS:
                 continue
             # A vanished widget must not keep publishing. The record is stale.
             if not dpg.does_item_exist(item):
@@ -276,11 +287,11 @@ class CableGraph:
             f"{src_meta.get('node')}.{src_meta.get('name')}  →  "
             f"{dst_meta.get('node')}.{dst_meta.get('name')}"
         )
-        if kind == "work" and self._has_pair(src, dst):
+        if kind in ADDRESSING_KINDS and self._has_pair(src, dst):
             note = f"already linked  {ends}"
             self.last_note = note
             return note
-        if kind != "work" and self.incoming.get(dst):
+        if kind not in ADDRESSING_KINDS and self.incoming.get(dst):
             self._drop_link_to(dst)
         self._make_link(src, dst, kind)
         note = f"linked  {ends}"
@@ -495,8 +506,11 @@ class CableGraph:
             elif link.kind == "gate":
                 on = 1.0 if (value or 0) > 0.5 else 0.0
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
-            elif link.kind == "work":
+            elif link.kind in ADDRESSING_KINDS:
                 color = WORK
+            elif link.kind == "model":
+                live = 1.0 if str(value or "").strip() else 0.0
+                color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
             elif link.kind in _NAME_KINDS:
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)

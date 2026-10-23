@@ -157,37 +157,57 @@ def list_work(redis: Any, *, sink_id: str = "") -> list[dict[str, str]]:
 
 
 def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """The mapping CloudFactory.launch needs. Extra hash keys are ignored here."""
+    """The mapping CloudFactory.launch needs. Extra hash keys are ignored here.
+
+    ``who`` is the model string (it wins over a leftover ``model`` field).
+    ``what`` is the repo. ``why`` is the request. ``when`` defaults to
+    ``now``. ``where`` is the factory the package was handed to.
+    """
+    who = stripped(fields.get("who"))
+    what = stripped(fields.get("what"))
+    why = text_field(fields.get("why")) if stripped(fields.get("why")) else ""
+    repo = what or stripped(fields.get("repo_url") or fields.get("repo"))
+    instructions = why or text_field(fields.get("instructions"))
+    model = who or stripped(fields.get("model")) or DEFAULT_MODEL
     parsed = {
         "order_id": stripped(fields.get("order_id")),
-        "repo_url": stripped(fields.get("repo_url") or fields.get("repo")),
+        "repo_url": repo,
         "ref": stripped(fields.get("ref")),
         "title": stripped(fields.get("title")),
-        "instructions": text_field(fields.get("instructions")),
-        "model": stripped(fields.get("model")) or DEFAULT_MODEL,
+        "instructions": instructions,
+        "model": model,
         "auto_pr": is_true(fields.get("auto_pr", True)),
         "pictures": parse_pictures(fields.get("pictures")),
         "issue": stripped(fields.get("issue") or fields.get("ticket")),
         "graphtype": stripped(fields.get("graphtype")),
         "graph": stripped(fields.get("graph")),
+        "who": who or model,
+        "what": repo,
+        "when": stripped(fields.get("when")) or "now",
+        "where": stripped(fields.get("where") or fields.get("graphtype")),
+        "why": why or instructions,
     }
     require("WORK", parsed, ("order_id", "repo_url", "title", "instructions"))
     return parsed
 
 
 def dispatch_to_connected_sinks(
-    redis: Any, source_node_tag: str, contract: Mapping[str, Any]
+    redis: Any,
+    source_node_tag: str,
+    contract: Mapping[str, Any],
+    *,
+    pin: str = "why",
 ) -> list[str]:
     """Post one WORK hash per cabled sink and publish each Redis reference."""
     from samdesk_contracts.cables import (
-        connected_work_sinks,
+        connected_addressed_sinks,
         current_graph_name,
         member_id_from_node,
     )
 
-    sinks = connected_work_sinks(source_node_tag)
+    sinks = connected_addressed_sinks(source_node_tag, pin)
     if not sinks:
-        raise WorkUnrouted("no WORK sink connected")
+        raise WorkUnrouted(f"no {pin.upper()} sink connected")
     source_id = member_id_from_node(source_node_tag)
     graph = current_graph_name()
     order_ids: list[str] = []
