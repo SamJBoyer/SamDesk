@@ -40,22 +40,19 @@ Planned nodes:
 
 
 Individual modules:
-- SamDesk Engine (`source/samdesk_engine/`): the base of the program. One `Engine` per process owns the Dear PyGui context, viewport, menu bar, and a five-slot dock, plus the frame loop and Supervisor start-up. It never imports a panel; `source/SamDesk-Canvas/main.py` hands it the panels.
-- SamDesk canvas (`source/SamDesk-Canvas/`): endless Dear PyGui canvas hosted as engine panels. Discovers FE nodes from `source/Nodes/**/pyproject.toml` (`SamDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. The operator image installs `source/requirements.txt` into `/opt/samdesk` and bind-mounts this worktree; it does not `pip install` nodes. Host run: `python source/run_canvas.py`.
+- SamDesk Engine (`source/SamDesk-Engine/samdesk_engine/`): the base of the program. One `Engine` per process owns the Dear PyGui context, viewport, menu bar, and a five-slot dock, plus the frame loop and Supervisor start-up. It never imports a panel; `source/SamDesk-Canvas/main.py` hands it the panels.
+- SamDesk canvas (`source/SamDesk-Canvas/`): endless Dear PyGui canvas hosted as engine panels. Discovers FE nodes from `source/nodes/**/pyproject.toml` (`SamDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. The operator image installs `source/requirements.txt` into `/opt/samdesk` and bind-mounts this worktree; it does not `pip install` nodes. Host run: `python source/run_canvas.py`.
   - Supervisor (`source/SamDesk-Canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
 
-- Nodes (`source/Nodes/`): one folder per node. `apply_import_path()` puts those directories, `source/SamDesk-Contracts/`, and the canvas/engine roots on `sys.path` and `PYTHONPATH`. Node packages are imported from the worktree. They are not pip-installed.
-  - Git (`source/Nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
-  - Folder (`source/Nodes/Folder`): FE-only FOLDER source — broadcasts a folder grant’s name on a FOLDER pin.
-  - Pulse (`source/Nodes/Pulse`): FE-only WILDCARD timer and tap.
-  - Agent / Squad (`source/Nodes/Agent`): FE-only prototype of a persistent agent as a compact node — bot face, status lamp, token counter, WILDCARD in/out. No backend, no Redis.
-  - Demo (`source/Nodes/Demo`): one package (`aether-demo`) with three catalog entries — `oscillator`, `chroma`, `stage`.
-  - CloudFactory (`source/Nodes/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or AutoIntegrate; this panel does not take a GitHub URL or issue text. See [`source/Nodes/CloudFactory/README.md`](source/Nodes/CloudFactory/README.md).
-  - CloudRemote (`source/Nodes/CloudRemote`): FE + BE node — the same cloud agent, launched onto a local machine chosen in the dropdown. See [`source/Nodes/CloudRemote/README.md`](source/Nodes/CloudRemote/README.md).
-  - GitIssueBuilder (`source/Nodes/GitIssueBuilder`): FE-only chat that files a GitHub issue on the cabled repo.
-  - PRManager (`source/Nodes/PRManager`): FE-only Dear PyGui tool that lists open PRs whose merge-check `mergeable` status succeeded, pulls the tracked PR into a gitignored `Scope/`, and opens it in the browser, VS Code, or Cursor.
-  - WorkDispatcher (`source/Nodes/WorkDispatcher`): FE-only tool that lists `agent-ready` GitHub issues and publishes a `WORK:<order_id>` hash, then PUBLISHes that key on `WORK:<sink_id>`. See [`source/Nodes/WorkDispatcher/README.md`](source/Nodes/WorkDispatcher/README.md).
-  - AutoIntegrate (`source/Nodes/AutoIntegrate`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch. See [`source/Nodes/AutoIntegrate/README.md`](source/Nodes/AutoIntegrate/README.md).
+- Nodes (`source/nodes/`): one folder per node. `apply_import_path()` puts those directories, `source/SamDesk-Contracts/`, and the canvas/engine roots on `sys.path` and `PYTHONPATH`. Node packages are imported from the worktree. They are not pip-installed.
+  - Git (`source/nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
+  - Folder (`source/nodes/Folder`): FE-only FOLDER source — broadcasts a folder grant’s name on a FOLDER pin.
+  - Pulse (`source/nodes/Pulse`): FE-only WILDCARD timer and tap.
+  - CloudFactory (`source/nodes/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or MergeManager; this panel does not take a GitHub URL or issue text. See [`source/nodes/CloudFactory/README.md`](source/nodes/CloudFactory/README.md).
+  - CloudRemote (`source/nodes/CloudRemote`): FE + BE node — the same cloud agent, launched onto a local machine chosen in the dropdown. See [`source/nodes/CloudRemote/README.md`](source/nodes/CloudRemote/README.md).
+  - GitIssueBuilder (`source/nodes/GitIssueBuilder`): FE-only chat that files a GitHub issue on the cabled repo.
+  - WorkDispatcher (`source/nodes/WorkDispatcher`): FE-only tool that lists `agent-ready` GitHub issues and publishes a `WORK:<order_id>` hash, then PUBLISHes that key on `WORK:<sink_id>`. See [`source/nodes/WorkDispatcher/README.md`](source/nodes/WorkDispatcher/README.md).
+  - MergeManager (`source/nodes/MergeManager`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch. Catalog id `merge_manager`, title MERGEMANAGER. See [`source/nodes/MergeManager/README.md`](source/nodes/MergeManager/README.md).
 
 Shared contract: `samdesk-contracts` package in `source/SamDesk-Contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `source/SamDesk-Contracts/` on `PYTHONPATH` (`apply_import_path()` does this).
 
