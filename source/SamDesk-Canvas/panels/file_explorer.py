@@ -16,6 +16,7 @@ import dearpygui.dearpygui as dpg
 from samdesk_contracts.chrome import MUTED, PAPER
 from samdesk_contracts.panel import TOP, Panel, Pointer
 from samdesk_contracts.pubsub import CANVAS_GRAPH, STATUS, TONE_NOTE, TONE_OK, TONE_WARN
+from samdesk_contracts.scroll_box import combo_popup_rect, register_combo
 
 from engine.display_engine import DisplayEngine
 from engine.graph_model import (
@@ -42,13 +43,9 @@ SAVE_AS_TAG = f"{GRAPH_BAR_TAG}::save_as"
 CAPTURE_TAG = f"{GRAPH_BAR_TAG}::capture"
 DELETE_TAG = f"{GRAPH_BAR_TAG}::delete"
 
-# Dear ImGui's small combo popup shows at most four rows. The list is an ImGui
-# popup, so its height is CalcMaxPopupHeightFromItemCount on the global theme:
-# font_body 16, ItemSpacing.y 5, WindowPadding.y 8.
+# Dear ImGui's small combo popup shows at most four rows. The list itself is
+# measured by samdesk_contracts.scroll_box, the same helper every node combo uses.
 _GRAPH_SELECT_ROWS = 4
-_GRAPH_SELECT_FONT = 16.0
-_GRAPH_SELECT_SPACING = 5.0
-_GRAPH_SELECT_PAD = 8.0
 
 
 class FileExplorerPanel(Panel):
@@ -89,6 +86,7 @@ class FileExplorerPanel(Panel):
                 height_mode=dpg.mvComboHeight_Small,
                 callback=self._on_select,
             )
+            register_combo(SELECT_TAG, max_rows=_GRAPH_SELECT_ROWS)
             dpg.add_button(label="…", width=24, tag=BROWSE_TAG, callback=self._on_browse)
             with dpg.tooltip(BROWSE_TAG):
                 dpg.add_text("open any .json as a graph")
@@ -168,42 +166,10 @@ class FileExplorerPanel(Panel):
         Dear PyGui draws the combo list as an ImGui popup, not as a child of
         ``graph_bar``. While that popup is open the combo's rect collapses to
         a zero-height line along the button's bottom edge; the list hangs
-        below it, over the canvas.
+        below it, over the canvas. ``scroll_box`` measures that list for every
+        combo, this one included.
         """
-        if not dpg.does_item_exist(SELECT_TAG):
-            return None
-        try:
-            state = dpg.get_item_state(SELECT_TAG) or {}
-        except Exception:
-            return None
-        rect_min = state.get("rect_min")
-        rect_max = state.get("rect_max")
-        if not rect_min or not rect_max or len(rect_min) < 2 or len(rect_max) < 2:
-            return None
-        left, top = float(rect_min[0]), float(rect_min[1])
-        right, bottom = float(rect_max[0]), float(rect_max[1])
-        if right <= left or bottom - top > 0.5:
-            return None
-        rows = self._graph_select_rows()
-        if rows <= 0:
-            return None
-        height = (
-            (_GRAPH_SELECT_FONT + _GRAPH_SELECT_SPACING) * rows
-            - _GRAPH_SELECT_SPACING
-            + _GRAPH_SELECT_PAD * 2
-        )
-        return left, top, right, top + height
-
-    def _graph_select_rows(self) -> int:
-        """Visible rows in the open graph list, capped at ImGui's small height."""
-        try:
-            cfg = dpg.get_item_configuration(SELECT_TAG) or {}
-        except Exception:
-            return _GRAPH_SELECT_ROWS
-        items = cfg.get("items")
-        if not isinstance(items, (list, tuple)):
-            return _GRAPH_SELECT_ROWS
-        return max(0, min(len(items), _GRAPH_SELECT_ROWS))
+        return combo_popup_rect(SELECT_TAG, max_rows=_GRAPH_SELECT_ROWS)
 
     # --- callbacks ---
 

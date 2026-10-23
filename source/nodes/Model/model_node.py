@@ -30,7 +30,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="model",
-        description="MODEL source. Picks a Cursor model and broadcasts it.",
+        description="MODEL source. Search the catalog, queue a model, click a row to broadcast it.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

@@ -106,6 +106,10 @@ def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
         "kit_row_btn": (layout.W_XS, layout.ROW_H),
         "kit_lamp": (layout.LAMP, layout.ROW_H),
     }
+    from samdesk_contracts import scroll_box
+
+    assert "kit_combo" in scroll_box._COMBOS
+    assert "kit_well" in scroll_box._WELLS
     assert layout.is_flex("kit_flex") and not layout.is_flex("kit_row_btn")
     assert dpg.get_item_configuration("kit_flex")["width"] == flex_w
     assert dpg.does_item_exist("kit_btn::tip")
@@ -363,9 +367,16 @@ def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
             "gone::row",
             [("input", layout.FLEX, "gone::flex")],
         )
+    from samdesk_contracts import scroll_box
+
+    assert "gone::well" in scroll_box._WELLS
+    assert "kept::well" in scroll_box._WELLS
     layout.forget_prefix("gone")
     assert layout.is_flex("kept::flex")
     assert "kept::well" in layout._WELL_OUTER
     assert not layout.is_flex("gone::flex")
     assert "gone::well" not in layout._WELL_INNER
+    assert "gone::well" not in scroll_box._WELLS
+    assert "kept::well" in scroll_box._WELLS
     layout.forget_prefix("kept")
+    assert "kept::well" not in scroll_box._WELLS

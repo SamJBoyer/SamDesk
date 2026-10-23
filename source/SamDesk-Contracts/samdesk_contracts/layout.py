@@ -159,6 +159,9 @@ def forget_prefix(prefix: str) -> None:
         _WELL_INNER.pop(tag, None)
     for tag in [item for item in list(_WELL_OUTER) if owned(item)]:
         _WELL_OUTER.pop(tag, None)
+    from samdesk_contracts.scroll_box import forget_prefix as forget_scroll_boxes
+
+    forget_scroll_boxes(text)
 
 
 class LayoutScope:
@@ -415,6 +418,11 @@ def combo(
         callback=callback,
     )
     _record(scope, tag, width)
+    # The open list is an ImGui popup. Register it so the wheel scrolls the
+    # list instead of zooming the canvas. See samdesk_contracts.scroll_box.
+    from samdesk_contracts.scroll_box import register_combo
+
+    register_combo(tag)
     if tooltip:
         _attach_tooltip(tag, tooltip)
     return tag
@@ -505,6 +513,9 @@ def list_well(
     key = str(tag)
     _WELL_INNER[key] = well_inner_width(width)
     _WELL_OUTER[key] = int(width)
+    from samdesk_contracts.scroll_box import register_well
+
+    register_well(key)
     _record(scope, tag, width, height)
     active = _scope(scope)
     if active is not None:

@@ -244,6 +244,69 @@ def test_wheel_does_not_zoom_over_the_open_graph_list(monkeypatch):
     rig.board.zoom_by.assert_not_called()
 
 
+def test_wheel_does_not_zoom_over_an_open_node_combo(monkeypatch):
+    """A combo list is an ImGui popup, not a child of the node.
+
+    The graph bar used to be the only combo whose open list kept the wheel.
+    A node combo hangs the same popup over empty canvas, so the scroll box
+    has to claim it or the wheel zooms the graph.
+    """
+    from samdesk_contracts import scroll_box
+
+    rects = {}
+    _place_editor(rects)
+    rects["model::catalog"] = ([400, 120], [570, 120])
+    board = _rig(monkeypatch, rects=rects, mouse=(450, 180)).board
+    scroll_box.register_combo("model::catalog")
+    try:
+        assert scroll_box.claims_wheel((450.0, 180.0)) is True
+        board.on_wheel(None, 1)
+        board.zoom_by.assert_not_called()
+
+        board._pointer = [700.0, 180.0]
+        board.on_wheel(None, 1)
+        board.zoom_by.assert_called_once_with(1.0)
+    finally:
+        scroll_box.forget_prefix("model")
+
+
+def test_a_closed_combo_does_not_steal_the_canvas_wheel(monkeypatch):
+    from samdesk_contracts import scroll_box
+
+    rects = {}
+    _place_editor(rects)
+    rects["model::catalog"] = ([400, 100], [570, 122])
+    board = _rig(monkeypatch, rects=rects, mouse=(450, 180)).board
+    scroll_box.register_combo("model::catalog")
+    try:
+        assert scroll_box.combo_popup_rect("model::catalog") is None
+        board.on_wheel(None, 1)
+        board.zoom_by.assert_called_once_with(1.0)
+    finally:
+        scroll_box.forget_prefix("model")
+
+
+def test_a_scroll_well_keeps_the_wheel_off_the_canvas(monkeypatch):
+    """A list well that is not inside a hosted node still owns the wheel."""
+    from samdesk_contracts import scroll_box
+
+    rects = {}
+    _place_editor(rects)
+    board = _rig(
+        monkeypatch,
+        rects=rects,
+        mouse=(450, 300),
+        hovered={"orphan::well"},
+    ).board
+    scroll_box.register_well("orphan::well")
+    try:
+        assert scroll_box.claims_wheel((450.0, 300.0)) is True
+        board.on_wheel(None, 1)
+        board.zoom_by.assert_not_called()
+    finally:
+        scroll_box.forget_prefix("orphan")
+
+
 def test_wheel_zooms_beside_an_open_graph_list(monkeypatch):
     rects = {}
     _place_editor(rects)
