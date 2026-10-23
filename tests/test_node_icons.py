@@ -18,6 +18,7 @@ _NODES = (
     "work_dispatcher",
     "merge_manager",
     "git_issue_builder",
+    "vision_board",
 )
 
 
