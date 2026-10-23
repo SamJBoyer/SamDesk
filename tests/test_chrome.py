@@ -39,6 +39,9 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     git = costume_for("git")
     assert git.title.strip() == "GIT"
     assert "remote" in git.caption
+    hook = costume_for("git_webhook")
+    assert hook.title.strip() == "GITWEBHOOK"
+    assert "hook" in hook.caption
     pulse = costume_for("pulse")
     assert pulse.title.strip() == "PULSE"
     assert "timer" in pulse.caption
@@ -50,6 +53,7 @@ def test_node_classes_share_one_hue() -> None:
         ("cloud_factory", "cloud_remote"),
         ("work_dispatcher", "merge_manager"),
         ("git", "git_issue_builder"),
+        ("git", "git_webhook"),
     )
     for left_name, right_name in pairs:
         left, right = costume_for(left_name), costume_for(right_name)

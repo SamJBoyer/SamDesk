@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / wildcard / poll / json.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
@@ -28,6 +28,12 @@ API method bound to every cabled sink. A sink accepts its own kind. A
 WILDCARD source may also feed a POLL sink, so a wildcard pulse fires
 ``poll_remote``. A POLL source does not feed a WILDCARD sink. What the
 method does downstream is arranged by the cables, not by the emitter.
+
+JSON pins carry one JSON object. A JSON source publishes that object, the
+same object on every cable. A JSON sink accepts only a JSON source. The
+sink names a dotted path; delivery hands it the value at that path and
+keeps the JSON type. A blank path or a missing path hands nothing. The
+path does not index into a list.
 """
 
 from __future__ import annotations
@@ -49,6 +55,7 @@ PIN_KINDS = (
     "folder",
     "wildcard",
     "poll",
+    "json",
 )
 
 # Addressing cables name a sink. They do not carry a live value.
@@ -67,12 +74,14 @@ _PIN_SHAPES: dict[str, Any] = {
     "folder": None,
     "wildcard": None,
     "poll": None,
+    "json": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
 
 EvaluateFn = Callable[[float], None]
 WildcardFn = Callable[[], None]
+JsonFn = Callable[[Any], None]
 ZoomFn = Callable[[float], None]
 Zoomable = list[tuple[str, float, float | None]]
 
@@ -99,6 +108,8 @@ def pin_shape(kind: str):
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["poll"] = dpg.mvNode_PinShape_Circle
+        # Filled square. MODEL is the hollow square in the same accent.
+        _PIN_SHAPES["json"] = dpg.mvNode_PinShape_QuadFilled
     return _PIN_SHAPES[kind]
 
 
@@ -106,7 +117,7 @@ def pin_label_color(kind: str):
     """Label color for a pin kind.
 
     WORK is the addressing accent (work, why, whatwhy, and where). MODEL reuses COLOR.
-    Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
+    Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE. JSON reuses COLOR.
     """
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
@@ -123,6 +134,7 @@ def pin_label_color(kind: str):
         "folder": SIGNAL,
         "wildcard": WILDCARD,
         "poll": WILDCARD,
+        "json": COLOR,
     }.get(kind, SIGNAL)
 
 
@@ -381,6 +393,90 @@ def emit_poll(source_node_tag: str) -> None:
         emit(pin_tag(source_node_tag, "poll", "out"))
 
 
+def lookup_json_path(payload: Any, path: str) -> tuple[bool, Any]:
+    """The value at a dotted path, and whether that path is present.
+
+    A blank path is absent. A missing key is absent. JSON ``null`` is
+    present and the value is ``None``. A step that lands on an array or
+    object returns that array or object. A later step does not index a list.
+    """
+    text = (path or "").strip()
+    if not text:
+        return False, None
+    current = payload
+    for part in text.split("."):
+        part = part.strip()
+        if not part or not isinstance(current, dict) or part not in current:
+            return False, None
+        current = current[part]
+    return True, current
+
+
+def _remember_json_path(sender: Any, app_data: Any, user_data: Any) -> None:
+    _ = sender
+    bus = current_graph()
+    setter = getattr(bus, "set_json_path", None)
+    if callable(setter):
+        setter(str(user_data or ""), str(app_data or ""))
+
+
+def add_json_pin(
+    node_tag: str,
+    *,
+    role: str,
+    node: str,
+    on_value: JsonFn | None = None,
+    caption: str | None = None,
+) -> str:
+    """Attach a JSON source (out) or sink (in).
+
+    A sink carries one text field: the dotted path into the payload. The
+    canvas calls ``on_value`` with the value at that path when a cabled
+    source publishes. A blank path or a missing path does not call it.
+    """
+    tag = _add_kind_pin(
+        node_tag, name="json", role=role, kind="json", node=node, caption=caption
+    )
+    if role == "in":
+        from samdesk_contracts import layout
+
+        layout.text_input(
+            tag,
+            f"{tag}::path",
+            layout.W_M,
+            hint="body.action",
+            callback=_remember_json_path,
+            user_data=tag,
+            tooltip="dotted path into the JSON payload",
+        )
+        if on_value is not None:
+            bus = current_graph()
+            bind = getattr(bus, "bind_json", None)
+            if callable(bind):
+                bind(tag, on_value)
+    return tag
+
+
+def emit_json(source_node_tag: str, payload: Any) -> None:
+    """Publish one JSON object from this node's ``json.out``.
+
+    Every cabled sink receives this same object. The sink's path picks the
+    field. The source does not trim per sink.
+    """
+    bus = current_graph()
+    emit = getattr(bus, "emit_json", None)
+    if callable(emit):
+        emit(pin_tag(source_node_tag, "json", "out"), payload)
+
+
+def set_json_path(sink_node_tag: str, path: str) -> None:
+    """Set the dotted path on this node's ``json.in``."""
+    bus = current_graph()
+    setter = getattr(bus, "set_json_path", None)
+    if callable(setter):
+        setter(pin_tag(sink_node_tag, "json", "in"), path)
+
+
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
     """Sink member ids (and graphtype) currently cabled to this node's WORK out."""
     return connected_addressed_sinks(source_node_tag, "work")
@@ -468,6 +564,12 @@ class GraphBus(Protocol):
     def bind_poll(self, pin: str, handler: WildcardFn) -> None: ...
 
     def emit(self, pin: str) -> None: ...
+
+    def bind_json(self, pin: str, handler: JsonFn) -> None: ...
+
+    def set_json_path(self, pin: str, path: str) -> None: ...
+
+    def emit_json(self, pin: str, payload: Any) -> None: ...
 
 
 def current_graph() -> GraphBus | None:

@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 import dearpygui.dearpygui as dpg
+from samdesk_contracts.dpg_live import dpg_live
 from samdesk_contracts.cables import (
     ADDRESSING_KINDS,
     EvaluateFn,
     ZoomFn,
     Zoomable,
     kinds_compatible,
+    lookup_json_path,
     orient_ends,
     pin_tag,
     split_pin_tag,
@@ -65,6 +67,7 @@ _KIND_COLOR = {
     "folder": SIGNAL,
     "wildcard": WILDCARD,
     "poll": WILDCARD,
+    "json": COLOR,
 }
 
 # Discrete cables: emitting on the source calls the sink's bound method.
@@ -104,6 +107,8 @@ class CableGraph:
     hooks: dict[str, MemberHooks] = field(default_factory=dict)
     pin_themes: dict = field(default_factory=dict)
     pulse_handlers: dict = field(default_factory=dict)
+    json_handlers: dict = field(default_factory=dict)
+    json_paths: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
     graph_path: Optional[Callable[[], Any]] = None
@@ -130,6 +135,7 @@ class CableGraph:
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
         self.pin_themes["poll"] = self._pin_theme(WILDCARD)
+        self.pin_themes["json"] = self._pin_theme(COLOR)
 
     def _pin_theme(self, color):
         with dpg.theme() as theme:
@@ -238,6 +244,59 @@ class CableGraph:
     def bind_poll(self, pin: str, handler) -> None:
         """Call ``handler`` when a POLL or WILDCARD source emits into ``pin``."""
         self.pulse_handlers[str(pin)] = handler
+
+    def bind_json(self, pin: str, handler) -> None:
+        """Call ``handler(value)`` when a JSON source publishes into ``pin``."""
+        self.json_handlers[str(pin)] = handler
+
+    def set_json_path(self, pin: str, path: str) -> None:
+        """Dotted path this sink reads. A blank path accepts nothing."""
+        text = "" if path is None else str(path)
+        self.json_paths[str(pin)] = text
+        if not dpg_live():
+            return
+        widget = f"{pin}::path"
+        if dpg.does_item_exist(widget) and str(dpg.get_value(widget) or "") != text:
+            dpg.set_value(widget, text)
+
+    def _json_path(self, pin: str) -> str:
+        """The sink's text field when it is on screen, otherwise the stored path."""
+        if dpg_live():
+            widget = f"{pin}::path"
+            if dpg.does_item_exist(widget):
+                return str(dpg.get_value(widget) or "")
+        return str(self.json_paths.get(str(pin), "") or "")
+
+    def emit_json(self, pin: str, payload: Any) -> None:
+        """Publish ``payload`` from ``pin`` into every cabled JSON sink.
+
+        Each sink is handed the value at its own path. The object on the
+        cable is ``payload`` for every sink. A blank or missing path skips
+        that sink and does not invent a value. Re-entry on the same source
+        in one cascade is ignored.
+        """
+        src = str(pin)
+        self.values[src] = payload
+        if src in self._emitting:
+            return
+        self._emitting.add(src)
+        try:
+            for item in list(self.outgoing.get(src, ())):
+                link = self.links.get(item)
+                if link is None or link.kind != "json":
+                    continue
+                found, value = lookup_json_path(payload, self._json_path(str(link.dst)))
+                if not found:
+                    continue
+                handler = self.json_handlers.get(str(link.dst))
+                if handler is None:
+                    continue
+                try:
+                    handler(value)
+                except Exception:
+                    log.exception("json handler failed for %s", link.dst)
+        finally:
+            self._emitting.discard(src)
 
     def emit(self, pin: str) -> None:
         """Fire a WILDCARD or POLL pulse from ``pin`` into every cabled sink.
@@ -405,6 +464,12 @@ class CableGraph:
         for pin in list(self.pulse_handlers):
             if str(pin).startswith(prefix):
                 self.pulse_handlers.pop(pin, None)
+        for pin in list(self.json_handlers):
+            if str(pin).startswith(prefix):
+                self.json_handlers.pop(pin, None)
+        for pin in list(self.json_paths):
+            if str(pin).startswith(prefix):
+                self.json_paths.pop(pin, None)
 
     def export_connections(self) -> list[dict]:
         """Snapshot live cables as graph ``connections`` records."""
@@ -529,6 +594,9 @@ class CableGraph:
                 except (TypeError, ValueError):
                     mag = 0.0
                 color = mix_rgba(scale_rgb(WILDCARD, 0.32), WILDCARD, mag)
+            elif link.kind == "json":
+                live = 1.0 if isinstance(value, dict) and value else 0.0
+                color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
             else:
                 rgb = value if isinstance(value, tuple) else COLOR
                 color = (*as_rgb(rgb), 255)
@@ -549,6 +617,8 @@ class CableGraph:
         self.values.clear()
         self.hooks.clear()
         self.pulse_handlers.clear()
+        self.json_handlers.clear()
+        self.json_paths.clear()
         self._emitting.clear()
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

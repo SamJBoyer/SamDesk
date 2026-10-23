@@ -21,6 +21,10 @@ Secrets, from 1Password, never from the shell:
 A reserved name is optional. Put ``{"domain": "bar.ngrok.dev"}`` in
 ``ngrok.json`` inside this computer's SamDesk config folder. Without it,
 ngrok assigns a new name each start. The GitHub hook is not edited from here.
+
+A signed ``pull_request`` delivery is written whole — event, delivery id,
+and the GitHub body — where the Git Webhook node can read it. Ping is not
+a pull_request packet. A failed signature is not written.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ from typing import Mapping
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "source" / "SamDesk-Contracts"))
 
+from samdesk_contracts.ingress_mail import append_packet, delivery_packet  # noqa: E402
 from samdesk_contracts.secret_store import config_dir, resolve_launch_secrets  # noqa: E402
 from samdesk_contracts.secrets import looks_like_credential  # noqa: E402
 
@@ -323,29 +328,13 @@ def _url_from_log(line: str) -> str:
     return tunnel_url(found, reserved_domain())
 
 
-def _remember_delivery(event: str, body: bytes) -> None:
-    """Keep the fields a later pulse needs. The raw body is not stored."""
-    try:
-        payload = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
-    pull = payload.get("pull_request")
-    pull = pull if isinstance(pull, dict) else {}
-    base = pull.get("base")
-    base = base if isinstance(base, dict) else {}
-    record = {
-        "event": event,
-        "action": payload.get("action"),
-        "number": payload.get("number"),
-        "merged": pull.get("merged"),
-        "base": base.get("ref"),
-    }
-    path = config_dir() / "ingress-events.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record) + "\n")
+def hand_delivery(event: str, delivery: str, body: bytes) -> bool:
+    """Hand one signed pull_request packet to the node. Anything else is skipped."""
+    packet = delivery_packet(event, delivery, body)
+    if packet is None:
+        return False
+    append_packet(packet)
+    return True
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -365,7 +354,14 @@ class _Handler(BaseHTTPRequestHandler):
             type(self).webhook_secret,
         )
         if status == 204:
-            _remember_delivery(self.headers.get("X-GitHub-Event") or "", body)
+            try:
+                hand_delivery(
+                    self.headers.get("X-GitHub-Event") or "",
+                    self.headers.get("X-GitHub-Delivery") or "",
+                    body,
+                )
+            except OSError as exc:
+                _log(f"could not hand pull_request packet: {exc}")
         self.send_response(status)
         if payload:
             self.send_header("Content-Type", "application/json" if payload[:1] == b"{" else "text/plain")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import sys
 from pathlib import Path
 
@@ -92,3 +93,85 @@ def test_canvas_image_does_not_install_ngrok() -> None:
     assert "8090" not in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
+
+
+def _pull_body() -> bytes:
+    return json.dumps(
+        {
+            "action": "closed",
+            "number": 343,
+            "pull_request": {
+                "title": "Show deliveries",
+                "merged": False,
+                "merge_commit_sha": "abc123",
+                "labels": [{"name": "agent-ready"}],
+            },
+            "repository": {"full_name": "SamJBoyer/SamDesk"},
+            "sender": {"login": "octocat"},
+            "extra": {"kept": True},
+        }
+    ).encode("utf-8")
+
+
+def test_signed_pull_request_is_handed_over_whole() -> None:
+    from ingress import hand_delivery
+    from samdesk_contracts.ingress_mail import read_packets
+
+    body = _pull_body()
+    assert hand_delivery("pull_request", "delivery-343", body) is True
+    packets = read_packets()
+    assert len(packets) == 1
+    packet = packets[0]
+    assert packet["event"] == "pull_request"
+    assert packet["delivery"] == "delivery-343"
+    assert packet["body"]["action"] == "closed"
+    assert packet["body"]["number"] == 343
+    assert packet["body"]["pull_request"]["merged"] is False
+    assert packet["body"]["pull_request"]["merge_commit_sha"] == "abc123"
+    assert packet["body"]["pull_request"]["labels"] == [{"name": "agent-ready"}]
+    assert packet["body"]["repository"]["full_name"] == "SamJBoyer/SamDesk"
+    assert packet["body"]["sender"]["login"] == "octocat"
+    assert packet["body"]["extra"] == {"kept": True}
+    assert "sha256" not in json.dumps(packet)
+
+
+def test_ping_and_a_bad_body_are_not_handed_over() -> None:
+    from ingress import hand_delivery
+    from samdesk_contracts.ingress_mail import log_path, read_packets
+
+    assert hand_delivery("ping", "delivery-ping", b'{"zen": "hello"}') is False
+    assert hand_delivery("pull_request", "delivery-bad", b"not-json") is False
+    assert hand_delivery("pull_request", "delivery-list", b"[1]") is False
+    assert hand_delivery("push", "delivery-push", _pull_body()) is False
+    assert read_packets() == []
+    assert not log_path().exists()
+
+
+def test_a_failed_signature_does_not_hand_the_body_over() -> None:
+    """``route`` refuses the post. The handler only hands off a 204."""
+    body = _pull_body()
+    status, _payload = route("POST", "/github/webhook", "sha256=00", body, "secret")
+    assert status == 401
+    signed = _sign(body, "secret")
+    assert route("POST", "/github/webhook", signed, body, "secret") == (204, b"")
+
+
+def test_the_same_delivery_is_stored_once_and_old_ones_drop() -> None:
+    from ingress import hand_delivery
+    from samdesk_contracts.ingress_mail import append_packet, read_packets
+
+    body = _pull_body()
+    assert hand_delivery("pull_request", "same", body) is True
+    assert hand_delivery("pull_request", "same", body) is True
+    assert len(read_packets()) == 1
+    for number in range(4):
+        append_packet(
+            {
+                "event": "pull_request",
+                "delivery": f"n-{number}",
+                "body": {"action": "opened", "number": number},
+            },
+            keep=2,
+        )
+    packets = read_packets()
+    assert [item["delivery"] for item in packets] == ["n-3", "n-2"]

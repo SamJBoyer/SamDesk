@@ -68,6 +68,7 @@ uses green for `ok` and orange for `warn`.
 | Git | `  GIT` | `05   remote` | blue |
 | GitIssueBuilder | `  ISSUEBUILDER` | `10   issue` | blue |
 | Folder | `  FOLDER` | `11   local` | olive |
+| Git Webhook | `  GITWEBHOOK` | `12   hook` | blue |
 
 Cloud Factory and Cloud Remote share a purple ring. WorkDispatcher and MergeManager share an orange ring. Git and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
 

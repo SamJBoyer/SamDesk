@@ -177,6 +177,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
+    "git_webhook": NodeCostume(
+        "  GITWEBHOOK",
+        "12   hook",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
     "pulse": NodeCostume(
         "  PULSE",
         "06   timer",

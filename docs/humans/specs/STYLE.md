@@ -231,6 +231,7 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 | git | hollow square | `SIGNAL` |
 | wildcard | hollow triangle | `GATE` (method trigger; reuses gate) |
 | poll | hollow circle | `GATE` (polls a remote; same accent as wildcard) |
+| json | filled square | `COLOR` (one JSON object; MODEL is the hollow square) |
 
 Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work and poll are both hollow circles; purple is work, amber is poll. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
 
@@ -248,6 +249,7 @@ Cables are the most visible design element. Treat them as the brand.
   - **work** — full `WORK`. Addressing has no magnitude
   - **git** — mix `SIGNAL × 0.32` → full `SIGNAL` when the URL is non-empty
   - **wildcard / poll** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
+  - **json** — mix `COLOR × 0.32` → full `COLOR` while the source holds an object
 - Hover: RGB × 1.25. Selected: white.
 - One input, many outputs. Crossing is fine; spaghetti is the look of a patch, not a problem to “fix” with orthogonal routing.
 

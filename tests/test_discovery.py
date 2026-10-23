@@ -76,6 +76,7 @@ def test_tree_manifest_lists_in_repo_nodes() -> None:
         "merge_manager",
         "folder",
         "git_issue_builder",
+        "git_webhook",
     } <= names
 
 
