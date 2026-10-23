@@ -428,6 +428,69 @@ def combo(
     return tag
 
 
+# Delete, Backspace, and the arrows. ``get_focused_item`` names the outermost
+# group when a field inside it is editing, so the type of that one item is
+# not enough to tell a text box from the canvas.
+_KEY_TOKENS = ("InputText", "InputInt", "InputFloat")
+
+
+def _item_kind(item: Any) -> str:
+    import dearpygui.dearpygui as dpg
+
+    try:
+        return str(dpg.get_item_type(item))
+    except Exception:
+        return ""
+
+
+def _kind_matches(kind: str, tokens: Sequence[str]) -> bool:
+    return any(token in kind for token in tokens)
+
+
+def claims_keyboard(*tokens: str) -> bool:
+    """True when a text field, not the canvas, should take the key.
+
+    A field built with :func:`text_input` or :func:`int_input` sits in the
+    groups a node uses for rows and columns. Dear PyGui marks those groups
+    focused and ``get_focused_item`` returns the outermost one, whose type is
+    ``mvGroup``. The input under it is still the widget being edited. A field
+    parented straight to a node attribute is named directly and matches the
+    same way.
+    """
+    import dearpygui.dearpygui as dpg
+
+    wanted = tokens or _KEY_TOKENS
+    try:
+        focused = dpg.get_focused_item()
+    except Exception:
+        return False
+    if not focused:
+        return False
+    if _kind_matches(_item_kind(focused), wanted):
+        return True
+    return _descendant_claims(focused, wanted)
+
+
+def _descendant_claims(root: Any, tokens: Sequence[str]) -> bool:
+    import dearpygui.dearpygui as dpg
+
+    try:
+        children = dpg.get_item_children(root, 1) or []
+    except Exception:
+        return False
+    for child in children:
+        if _kind_matches(_item_kind(child), tokens):
+            try:
+                state = dpg.get_item_state(child) or {}
+            except Exception:
+                state = {}
+            if state.get("active") or state.get("focused"):
+                return True
+        if _descendant_claims(child, tokens):
+            return True
+    return False
+
+
 def text_input(
     parent: Any,
     tag: str,
@@ -437,7 +500,10 @@ def text_input(
     scope: Optional[LayoutScope] = None,
     **kwargs: Any,
 ) -> str:
-    """Single-line input. ``kwargs`` pass through (``default_value``, ``hint``, …)."""
+    """Single-line input. ``kwargs`` pass through (``default_value``, ``hint``, …).
+
+    Delete and Backspace stay in the field. See :func:`claims_keyboard`.
+    """
     import dearpygui.dearpygui as dpg
 
     dpg.add_input_text(parent=parent, tag=tag, width=width, **kwargs)
@@ -456,7 +522,10 @@ def int_input(
     scope: Optional[LayoutScope] = None,
     **kwargs: Any,
 ) -> str:
-    """Integer input with +/- steps. ``kwargs`` pass through (``min_value``, …)."""
+    """Integer input with +/- steps. ``kwargs`` pass through (``min_value``, …).
+
+    Delete and Backspace stay in the field. See :func:`claims_keyboard`.
+    """
     import dearpygui.dearpygui as dpg
 
     dpg.add_input_int(parent=parent, tag=tag, width=width, **kwargs)

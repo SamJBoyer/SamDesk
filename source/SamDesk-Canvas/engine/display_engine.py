@@ -16,6 +16,7 @@ from typing import Callable, Iterable, Optional
 import dearpygui.dearpygui as dpg
 
 from samdesk_contracts import hit_test, pubsub
+from samdesk_contracts.layout import claims_keyboard
 from samdesk_contracts.scroll_box import claims_wheel
 from samdesk_contracts.cables import bind_graph
 from samdesk_contracts.chrome import SIGNAL
@@ -241,21 +242,10 @@ class DisplayEngine:
     def on_key_press(self, sender, app_data, user_data=None) -> None:
         if app_data not in (dpg.mvKey_Delete, dpg.mvKey_Back):
             return
-        # Don't delete nodes while typing in an input.
-        try:
-            focused = dpg.get_focused_item()
-        except Exception:
-            focused = None
-        if focused is not None:
-            try:
-                itype = str(dpg.get_item_type(focused))
-                if any(
-                    token in itype
-                    for token in ("InputText", "InputInt", "InputFloat")
-                ):
-                    return
-            except Exception:
-                pass
+        # Groups around a text field report as the focused item. The field
+        # underneath still owns Delete and Backspace.
+        if claims_keyboard("InputText", "InputInt", "InputFloat"):
+            return
         self.delete_selected()
 
     # --- Catalog drop ---
@@ -951,11 +941,7 @@ class DisplayEngine:
             dragging = False
         if dragging:
             return
-        try:
-            focused = dpg.get_focused_item()
-        except Exception:
-            focused = None
-        if self._focus_wants_arrows(focused):
+        if claims_keyboard(*_ARROW_WIDGETS):
             return
         step = ARROW_PAN_PX_PER_SEC * float(dt)
         dx = 0.0
@@ -972,15 +958,6 @@ class DisplayEngine:
         except Exception:
             return
         self.pan_by(dx, dy)
-
-    def _focus_wants_arrows(self, focused) -> bool:
-        if focused is None:
-            return False
-        try:
-            kind = str(dpg.get_item_type(focused))
-        except Exception:
-            return False
-        return any(token in kind for token in _ARROW_WIDGETS)
 
     def _clamp_scroll(self) -> None:
         if not dpg.does_item_exist(EDITOR_HOST_TAG):

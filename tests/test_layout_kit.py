@@ -380,3 +380,34 @@ def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
     assert "kept::well" in scroll_box._WELLS
     layout.forget_prefix("kept")
     assert "kept::well" not in scroll_box._WELLS
+
+
+def test_a_text_field_inside_a_focused_group_keeps_the_key(monkeypatch) -> None:
+    """Delete must see the input Dear PyGui hides under the group's focus."""
+    import dearpygui.dearpygui as dpg
+
+    kinds = {
+        "body": "mvAppItemType::mvGroup",
+        "col": "mvAppItemType::mvGroup",
+        "search": "mvAppItemType::mvInputText",
+        "depth": "mvAppItemType::mvInputInt",
+    }
+    children = {"body": ["col"], "col": ["search", "depth"]}
+    state = {
+        "search": {"active": True, "focused": True},
+        "depth": {"active": False, "focused": False},
+    }
+    monkeypatch.setattr(dpg, "get_focused_item", lambda: "body")
+    monkeypatch.setattr(dpg, "get_item_type", lambda item: kinds.get(item, ""))
+    monkeypatch.setattr(
+        dpg, "get_item_children", lambda item, slot=1: children.get(item, [])
+    )
+    monkeypatch.setattr(dpg, "get_item_state", lambda item: dict(state.get(item, {})))
+
+    assert layout.claims_keyboard("InputText", "InputInt", "InputFloat")
+
+    state["search"] = {"active": False, "focused": False}
+    assert not layout.claims_keyboard("InputText", "InputInt", "InputFloat")
+
+    monkeypatch.setattr(dpg, "get_focused_item", lambda: "search")
+    assert layout.claims_keyboard("InputText", "InputInt", "InputFloat")

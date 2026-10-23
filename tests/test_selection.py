@@ -101,3 +101,24 @@ def test_backspace_deletes_a_selected_node_but_not_while_typing(harness, monkeyp
     harness.board.on_key_press(None, dpg.mvKey_Back)
     harness.pump(2)
     assert git.member_id not in harness.model.members
+
+
+def test_delete_twice_in_a_grouped_text_field_keeps_the_node(harness) -> None:
+    """Model search and the git url field both sit in groups.
+
+    Dear PyGui names the group, not the input. Two Deletes must edit that
+    field and leave the selected node on the board.
+    """
+    git = harness.drop("git", position=(40, 40))
+    model = harness.drop("model", position=(40, 280))
+    for node, suffix in ((git, "git_url"), (model, "search")):
+        harness.board.select_member(node.member_id)
+        field = node.tag(suffix)
+        dpg.set_value(field, "composer")
+        dpg.focus_item(field)
+        harness.pump(3)
+        harness.board.on_key_press(None, dpg.mvKey_Delete)
+        harness.board.on_key_press(None, dpg.mvKey_Delete)
+        harness.pump(1)
+        assert node.member_id in harness.model.members
+        assert dpg.does_item_exist(field)
