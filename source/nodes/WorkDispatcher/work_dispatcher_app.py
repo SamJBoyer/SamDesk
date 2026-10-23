@@ -42,7 +42,7 @@ from samdesk_contracts.human_gate import (
 from samdesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
-    add_why_pin,
+    add_whatwhy_pin,
     connected_git_url,
     current_graph,
 )
@@ -354,7 +354,7 @@ class WorkDispatcher:
         _ = width, height
 
         # The GIT sink sits on the row whose lamp reports that cable, and the
-        # WHY source on the row that picks the label. The poll jack shares
+        # WHATWHY source on the row that picks the label. The poll jack shares
         # the title row so it does not open a blank band. Same seating as
         # Merge Manager: content lives on the pin attributes, not in a
         # scrolling content window.
@@ -368,15 +368,15 @@ class WorkDispatcher:
         git_pin = add_git_pin(
             tag_prefix, role="in", node="work_dispatcher", caption=""
         )
-        why_pin = add_why_pin(
+        whatwhy_pin = add_whatwhy_pin(
             tag_prefix, role="out", node="work_dispatcher", caption=""
         )
-        for pin in (poll_pin, git_pin, why_pin):
+        for pin in (poll_pin, git_pin, whatwhy_pin):
             _hide_pin_spacer(pin)
         self._seat_poll_pin(poll_pin)
         layout.tooltip(git_pin, "git sink")
         layout.tooltip(poll_pin, "poll the remote")
-        layout.tooltip(why_pin, "why")
+        layout.tooltip(whatwhy_pin, "whatwhy")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)
@@ -397,7 +397,7 @@ class WorkDispatcher:
                     tooltip="labeled issues on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=why_pin)
+            controls = dpg.add_group(parent=whatwhy_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -1047,14 +1047,14 @@ class WorkDispatcher:
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract, pin="why"
+                self._redis, self._root_tag, contract, pin="whatwhy"
             )
             with self._state_lock:
                 self._session_orders.update(order_ids)
         except WorkUnrouted:
-            log_fe_error("work_dispatcher", "no WHY sink", instance=self._root_tag)
+            log_fe_error("work_dispatcher", "no WHATWHY sink", instance=self._root_tag)
             if dpg.does_item_exist(status):
-                self._set_status("no WHY sink", STATUS_FAIL)
+                self._set_status("no WHATWHY sink", STATUS_FAIL)
             return
         except ValueError as exc:
             log_fe_error(

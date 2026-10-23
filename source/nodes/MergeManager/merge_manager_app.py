@@ -32,7 +32,7 @@ from samdesk_contracts import (
 from samdesk_contracts.cables import (
     add_git_pin,
     add_poll_pin,
-    add_why_pin,
+    add_whatwhy_pin,
     connected_git_url,
     current_graph,
 )
@@ -200,7 +200,7 @@ class MergeManager:
         _ = width, height
 
         # The GIT sink sits on the row whose lamp reports that cable, and the
-        # WHY source on the row that picks what gets dispatched. The poll
+        # WHATWHY source on the row that picks what gets dispatched. The poll
         # jack shares the title row so it does not open a blank band.
         poll_pin = add_poll_pin(
             tag_prefix,
@@ -210,13 +210,15 @@ class MergeManager:
             caption="",
         )
         git_pin = add_git_pin(tag_prefix, role="in", node="merge_manager", caption="")
-        why_pin = add_why_pin(tag_prefix, role="out", node="merge_manager", caption="")
-        for pin in (poll_pin, git_pin, why_pin):
+        whatwhy_pin = add_whatwhy_pin(
+            tag_prefix, role="out", node="merge_manager", caption=""
+        )
+        for pin in (poll_pin, git_pin, whatwhy_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         self._seat_poll_pin(poll_pin)
         layout.tooltip(poll_pin, "poll the remote")
-        layout.tooltip(why_pin, "why")
+        layout.tooltip(whatwhy_pin, "whatwhy")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)
@@ -231,7 +233,7 @@ class MergeManager:
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
-            controls = dpg.add_group(parent=why_pin)
+            controls = dpg.add_group(parent=whatwhy_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -839,11 +841,17 @@ class MergeManager:
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract, pin="why"
+                self._redis, self._root_tag, contract, pin="whatwhy"
             )
         except WorkUnrouted:
-            log_fe_error("merge_manager", "no WHY sink", instance=self._root_tag)
-            self._set_status("no WHY sink", COLOR_CONFLICT, "cable WHY out to a work stage")
+            log_fe_error(
+                "merge_manager", "no WHATWHY sink", instance=self._root_tag
+            )
+            self._set_status(
+                "no WHATWHY sink",
+                COLOR_CONFLICT,
+                "cable WHATWHY out to a work stage",
+            )
             return
         except ValueError as exc:
             log_fe_error(

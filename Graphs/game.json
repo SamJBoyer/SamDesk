@@ -122,15 +122,15 @@
     {
       "src": {
         "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
-        "name": "why",
+        "name": "whatwhy",
         "role": "out"
       },
       "dst": {
         "member_id": "a89d4650-5901-4ff5-94ea-5f9223638f29",
-        "name": "why",
+        "name": "whatwhy",
         "role": "in"
       },
-      "kind": "why"
+      "kind": "whatwhy"
     },
     {
       "src": {

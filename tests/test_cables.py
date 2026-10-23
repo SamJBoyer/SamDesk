@@ -35,14 +35,16 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
     assert pin_tag("samdesk::abc", "signal", "out") == "samdesk::abc::signal.out"
 
 
-def test_work_pins_only_patch_work() -> None:
-    src = pin_meta(node="work_dispatcher", name="why", role="out", kind="why")
-    dst = pin_meta(node="work_stage", name="why", role="in", kind="why")
+def test_whatwhy_pins_only_patch_whatwhy() -> None:
+    src = pin_meta(node="work_dispatcher", name="whatwhy", role="out", kind="whatwhy")
+    dst = pin_meta(node="work_stage", name="whatwhy", role="in", kind="whatwhy")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     where = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
+    why = pin_meta(node="work_stage", name="why", role="in", kind="why")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
     assert kinds_compatible(src, where) is False
+    assert kinds_compatible(src, why) is False
 
 
 def test_model_pins_only_patch_model() -> None:
@@ -77,7 +79,7 @@ def test_poll_sink_accepts_poll_and_wildcard() -> None:
     src = pin_meta(node="pulse", name="poll", role="out", kind="poll")
     dst = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
     git = pin_meta(node="git", name="git", role="out", kind="git")
-    work = pin_meta(node="work_dispatcher", name="why", role="out", kind="why")
+    work = pin_meta(node="work_dispatcher", name="whatwhy", role="out", kind="whatwhy")
     wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(git, dst) is False
@@ -105,6 +107,7 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     assert WORK == (176, 96, 255, 255)
     assert pin_label_color("work") == WORK
     assert pin_label_color("why") == WORK
+    assert pin_label_color("whatwhy") == WORK
     assert pin_label_color("where") == WORK
     assert pin_label_color("model") == COLOR
     assert pin_label_color("git") == SIGNAL

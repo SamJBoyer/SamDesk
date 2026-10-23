@@ -37,12 +37,28 @@ log = logging.getLogger("samdesk.canvas")
 
 NODE_EDITOR = "graph_editor"
 
+
+def _saved_pin(end: dict, default_role: str) -> str:
+    """Pin tag for a saved cable end. A WHY end seats on WHATWHY."""
+    host = hosted_node_tag(str(end.get("member_id") or ""))
+    name = str(end.get("name") or "")
+    role = str(end.get("role") or default_role)
+    tag = pin_tag(host, name, role)
+    if name != "why" or dpg.does_item_exist(tag):
+        return tag
+    renamed = pin_tag(host, "whatwhy", role)
+    if dpg.does_item_exist(renamed):
+        return renamed
+    return tag
+
+
 _KIND_COLOR = {
     "signal": SIGNAL,
     "color": COLOR,
     "gate": GATE,
     "work": WORK,
     "why": WORK,
+    "whatwhy": WORK,
     "where": WORK,
     "model": COLOR,
     "git": SIGNAL,
@@ -107,6 +123,7 @@ class CableGraph:
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(WORK)
         self.pin_themes["why"] = self._pin_theme(WORK)
+        self.pin_themes["whatwhy"] = self._pin_theme(WORK)
         self.pin_themes["where"] = self._pin_theme(WORK)
         self.pin_themes["model"] = self._pin_theme(COLOR)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
@@ -152,7 +169,7 @@ class CableGraph:
         return self.addressed_sinks(src_pin)
 
     def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """WHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype."""
+        """WHATWHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype."""
         from samdesk_contracts.cables import member_id_from_pin
 
         out: list[dict[str, str]] = []
@@ -428,16 +445,8 @@ class CableGraph:
         for rec in records or ():
             src_end = rec.get("src") or {}
             dst_end = rec.get("dst") or {}
-            src = pin_tag(
-                hosted_node_tag(str(src_end.get("member_id") or "")),
-                str(src_end.get("name") or ""),
-                str(src_end.get("role") or "out"),
-            )
-            dst = pin_tag(
-                hosted_node_tag(str(dst_end.get("member_id") or "")),
-                str(dst_end.get("name") or ""),
-                str(dst_end.get("role") or "in"),
-            )
+            src = _saved_pin(src_end, "out")
+            dst = _saved_pin(dst_end, "in")
             if not (dpg.does_item_exist(src) and dpg.does_item_exist(dst)):
                 log.warning("Skipping saved cable %s → %s (pin missing)", src, dst)
                 continue

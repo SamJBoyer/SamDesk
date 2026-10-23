@@ -7,9 +7,8 @@ A WILDCARD arrival. The when field on the package stays "now".
 <connections>
 
 Sink for MODEL
-Sink for GIT
 Sink for WILDCARD
-Sink for WHY
+Sink for WHATWHY
 Source for WHERE
 
 </connections>

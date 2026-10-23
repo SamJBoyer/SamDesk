@@ -14,7 +14,7 @@ def get_fe_spec(parameters=None) -> FeSpec | None:
 
     return FeSpec(
         name="work_stage",
-        description="Work stage. Joins who, what, when, and why, and hands where to a factory.",
+        description="Work stage. Joins who, whatwhy, and when, and hands where to a factory.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

@@ -74,7 +74,7 @@ Examples in-repo:
 | GitIssueBuilder (`Nodes/GitIssueBuilder`) | `git_issue_builder` | FE only, GIT sink, chat that files an issue |
 | Pulse (`Nodes/Pulse`) | `pulse` | FE only, WILDCARD timer / tap |
 | Model (`Nodes/Model`) | `model` | FE only, MODEL source |
-| WorkStage (`Nodes/WorkStage`) | `work_stage` | FE only, joins who / what / when / why |
+| WorkStage (`Nodes/WorkStage`) | `work_stage` | FE only, joins who / whatwhy / when |
 | Oscillator / Chroma / Stage (`Nodes/Demo`) | `oscillator`, `chroma`, `stage` | FE only, native-graph demos |
 | Agent / Squad (`Nodes/Agent`) | `agent`, `squad` | FE only, WILDCARD wake / done |
 

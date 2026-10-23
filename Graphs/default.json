@@ -69,15 +69,15 @@
     {
       "src": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "why",
+        "name": "whatwhy",
         "role": "out"
       },
       "dst": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "why",
+        "name": "whatwhy",
         "role": "in"
       },
-      "kind": "why"
+      "kind": "whatwhy"
     }
   ]
 }

@@ -255,15 +255,15 @@
     {
       "src": {
         "member_id": "41efc2d9-5309-4824-8c02-757c15020864",
-        "name": "why",
+        "name": "whatwhy",
         "role": "out"
       },
       "dst": {
         "member_id": "3046493a-0de7-4b6f-8d66-3b2c7c3ab59b",
-        "name": "why",
+        "name": "whatwhy",
         "role": "in"
       },
-      "kind": "why"
+      "kind": "whatwhy"
     },
     {
       "src": {
@@ -307,15 +307,15 @@
     {
       "src": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "why",
+        "name": "whatwhy",
         "role": "out"
       },
       "dst": {
         "member_id": "a5529ac4-ae75-416c-a47e-1afbf43476ce",
-        "name": "why",
+        "name": "whatwhy",
         "role": "in"
       },
-      "kind": "why"
+      "kind": "whatwhy"
     },
     {
       "src": {

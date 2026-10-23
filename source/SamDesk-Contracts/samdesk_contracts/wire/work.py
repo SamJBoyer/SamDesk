@@ -196,7 +196,7 @@ def dispatch_to_connected_sinks(
     source_node_tag: str,
     contract: Mapping[str, Any],
     *,
-    pin: str = "why",
+    pin: str = "whatwhy",
 ) -> list[str]:
     """Post one WORK hash per cabled sink and publish each Redis reference."""
     from samdesk_contracts.cables import (
