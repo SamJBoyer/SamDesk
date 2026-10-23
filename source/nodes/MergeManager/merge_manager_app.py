@@ -46,7 +46,7 @@ from samdesk_contracts.human_gate import (
 )
 from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
 from samdesk_contracts.wire.factory import DEFAULT_MODEL, DEFAULT_STARTING_REF
-from samdesk_contracts.zoom import scaled_size
+from samdesk_contracts.zoom import scaled_size, snap_style
 
 MODEL_OPTIONS = ("auto", "grok-4.6", "claude-opus-5")
 
@@ -76,6 +76,24 @@ change nothing the conflict does not require. Run the tests the conflicting \
 files touch before you push.
 
 {detail}"""
+
+
+def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
+    """Height of the blank under ``filled`` rows inside a ``shown``-row well.
+
+    Zero when every reserved row is occupied. The theme's gap ahead of the
+    blank is not part of this height, so the well does not grow a scrollbar.
+    """
+    shown = max(1, int(shown))
+    filled = max(0, int(filled))
+    if filled >= shown:
+        return 0
+    gap = int(snap_style(layout.ITEM_SPACING[1] * float(zoom), layout.ITEM_SPACING[1]))
+    row_h = layout.fitted_row_height(zoom)
+    inner = shown * row_h + (shown - 1) * gap
+    if filled <= 0:
+        return max(1, inner)
+    return max(0, inner - filled * row_h - filled * gap)
 
 
 def _clamp_depth(value: object) -> int:
@@ -248,12 +266,12 @@ class MergeManager:
             )
             body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
             dpg.bind_item_theme(body, layout.node_body_theme())
-            # Sized by hand in _apply_layout: as many rows as conflict, up to the
-            # depth field, and hidden while nothing conflicts. The wheel scrolls it.
+            # Reserved at MAX_DEPTH in _apply_layout so the node does not
+            # resize as conflicts arrive. Extra rows scroll.
             layout.list_well(
                 body, self._tag("issue_scroll"), self._max_depth, scope=layout.LayoutScope()
             )
-            dpg.configure_item(self._tag("issue_scroll"), show=False, no_scrollbar=True)
+            dpg.configure_item(self._tag("issue_scroll"), no_scrollbar=True)
 
         dpg.set_item_user_data(parent, self._attach())
         self._start_services()
@@ -567,19 +585,44 @@ class MergeManager:
             dpg.set_value(tip_text, text)
 
     def _visible_rows(self) -> int:
-        return min(self._max_depth, max(1, len(self._rows)))
+        """Rows the well reserves. MAX_DEPTH is claimed up front."""
+        return self._max_depth
 
     def _apply_layout(self) -> None:
         scroll = self._tag("issue_scroll")
         if dpg.does_item_exist(scroll):
-            # The well is not on ``self._layout`` (its visible row count
-            # changes). Fit the snapped row height or the list scrolls.
+            # The well is not on ``self._layout``. Its height is MAX_DEPTH,
+            # which changes only when the depth field does.
             dpg.configure_item(
                 scroll,
                 width=scaled_size(layout.W_XL, self._zoom),
                 height=layout.fitted_well_height(self._visible_rows(), self._zoom),
-                show=bool(self._rows),
+                show=True,
             )
+        self._hold_depth()
+
+    def _hold_depth(self) -> None:
+        """Fill the rows MAX_DEPTH reserved that no conflict is using.
+
+        A child window publishes no screen rect, so the unused part of the
+        queue would not hold the node open. The filler sits under the rows.
+        """
+        scroll = self._tag("issue_scroll")
+        pad = self._tag("depth_pad")
+        if not dpg.does_item_exist(scroll):
+            return
+        height = _reserved_pad_height(len(self._rows), self._visible_rows(), self._zoom)
+        if height <= 0:
+            if dpg.does_item_exist(pad):
+                dpg.delete_item(pad)
+            return
+        pad_x = int(snap_style(layout.FRAME_PADDING[0] * self._zoom, layout.FRAME_PADDING[0]))
+        width = max(1, scaled_size(layout.W_XL, self._zoom) - 2 * pad_x)
+        if dpg.does_item_exist(pad):
+            dpg.configure_item(pad, width=width, height=height)
+            dpg.move_item(pad, parent=scroll)
+            return
+        dpg.add_drawlist(parent=scroll, tag=pad, width=width, height=height)
 
     def _fit_row_widths(self) -> None:
         """Match each row to the well's inner width after pixel snapping.
