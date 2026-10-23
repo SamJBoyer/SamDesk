@@ -21,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 
+from ingress import start as start_ingress
 from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_URL = "http://127.0.0.1:8082"
@@ -71,6 +72,8 @@ def main() -> int:
         env=env,
         check=False,
     )
+    for line in start_ingress():
+        print(line)
     if result.returncode != 0:
         print("error: docker compose up --build failed", file=sys.stderr)
         return result.returncode

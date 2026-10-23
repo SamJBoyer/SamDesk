@@ -31,7 +31,7 @@ that the runtime cannot enforce.
 3. **Least privilege.** The Supervisor gives each back-end only the secrets it
    declares (`scoped_env`). It withholds:
    - every name any node declares
-   - the platform secrets `CURSOR_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `REDIS_PASSWORD` and `OP_SERVICE_ACCOUNT_TOKEN`
+   - the platform secrets `CURSOR_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `REDIS_PASSWORD`, `OP_SERVICE_ACCOUNT_TOKEN`, `NGROK_AUTHTOKEN` and `GITHUB_WEBHOOK_SECRET`
    - any variable named like a credential (`*_TOKEN`, `*_API_KEY`, `*_SECRET*`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_CREDENTIALS`)
    - `SAMDESK_SECRETS_DIR` itself
 

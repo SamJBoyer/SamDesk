@@ -20,6 +20,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from ingress import start as start_ingress
 from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_HOST = "127.0.0.1"
@@ -232,6 +233,8 @@ def main() -> int:
         return 1
     if not _ensure_stack():
         return 1
+    for line in start_ingress():
+        print(line)
     print(f"Opening {CANVAS_URL}")
     webbrowser.open(CANVAS_URL, new=2)
     return 0

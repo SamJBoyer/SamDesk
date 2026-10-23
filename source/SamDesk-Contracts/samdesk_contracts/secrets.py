@@ -45,6 +45,9 @@ PLATFORM_SECRETS = (
     "GITHUB_TOKEN",
     "REDIS_PASSWORD",
     "OP_SERVICE_ACCOUNT_TOKEN",
+    # Host ingress only. The canvas container never receives these.
+    "NGROK_AUTHTOKEN",
+    "GITHUB_WEBHOOK_SECRET",
 )
 
 # Other spellings a declared name accepts, tried in order after the name itself.
