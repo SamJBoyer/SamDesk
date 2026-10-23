@@ -16,6 +16,7 @@ from typing import Callable, Iterable, Optional
 import dearpygui.dearpygui as dpg
 
 from samdesk_contracts import hit_test, pubsub
+from samdesk_contracts.scroll_box import claims_wheel
 from samdesk_contracts.cables import bind_graph
 from samdesk_contracts.chrome import SIGNAL
 
@@ -794,10 +795,14 @@ class DisplayEngine:
 
         Hover lands on the inner log or list, not on the pane or node that
         owns it, so a wheel notch there used to zoom the whole graph. Those
-        surfaces keep the wheel and scroll themselves. Other panels, and what
-        they hang over the board (the graph list), come from ``pointer_elsewhere``.
+        surfaces keep the wheel and scroll themselves. A combo list is an
+        ImGui popup, not a child of its node — ``claims_wheel`` is the scroll
+        box that catches it. Other panels, and what they hang over the board
+        (the graph list), come from ``pointer_elsewhere``.
         """
         pointer = self._viewport_pointer()
+        if claims_wheel(pointer):
+            return False
         elsewhere = self.pointer_elsewhere
         if elsewhere is not None and elsewhere(pointer):
             return False
