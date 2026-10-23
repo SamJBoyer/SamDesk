@@ -120,17 +120,19 @@ class NodeCostume:
 
 
 # Class hues. Two nodes in a class share the pair so the header, outline, and
-# catalog icon read as one color. Title is the dark header (paper text sits on
-# it). Hover is the bright color: a purple or orange ring, or a blue or red
-# icon fill. Full SIGNAL/COLOR/GATE/WORK stay off title bars.
-_PURPLE_TITLE = (78, 40, 132, 255)
-_PURPLE_HOVER = (160, 90, 236, 255)
-_ORANGE_TITLE = (124, 58, 16, 255)
-_ORANGE_HOVER = (200, 96, 28, 255)
-_BLUE_TITLE = (24, 70, 150, 255)
-_BLUE_HOVER = (56, 112, 214, 255)
-_RED_TITLE = (132, 40, 54, 255)
-_RED_HOVER = (210, 72, 90, 255)
+# catalog icon read as one color. Titles are the clear mid-tones of the
+# instrument headers, bright enough that paper text still sits on them.
+# Hover is the bright half: a purple or orange ring, or a blue or red icon
+# fill. Orange is the amber header. Blue is the steel-blue header.
+# Full SIGNAL/COLOR/GATE/WORK stay off title bars.
+_PURPLE_TITLE = (112, 46, 164, 255)
+_PURPLE_HOVER = (148, 70, 214, 255)
+_ORANGE_TITLE = (110, 72, 28, 255)
+_ORANGE_HOVER = (168, 118, 48, 255)
+_BLUE_TITLE = (32, 84, 140, 255)
+_BLUE_HOVER = (52, 130, 204, 255)
+_RED_TITLE = (156, 44, 54, 255)
+_RED_HOVER = (208, 68, 80, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
     "work_dispatcher": NodeCostume(
