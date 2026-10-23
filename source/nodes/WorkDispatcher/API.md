@@ -23,6 +23,6 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 
 Sink for GIT
 Sink for POLL
-Source for WHY 
+Source for WHATWHY 
 
 </connections>

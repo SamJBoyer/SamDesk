@@ -350,14 +350,14 @@ def wait_delivered(harness, workorders, factory):
 
 
 def attach_factory(harness, source, manager=None):
-    """Drop a work stage and CloudFactory, and cable why → where.
+    """Drop a work stage and CloudFactory, and cable whatwhy → where.
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
     from work_stage_app import ensure_listen
 
     stage = harness.drop("work_stage")
-    wire_pins(harness, source, "why", stage, "why")
+    wire_pins(harness, source, "whatwhy", stage, "whatwhy")
     factory = harness.drop("cloud_factory")
     wire_pins(harness, stage, "where", factory, "where")
     assert ensure_listen(stage.tag_prefix)

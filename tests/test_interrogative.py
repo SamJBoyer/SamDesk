@@ -74,13 +74,12 @@ def test_assemble_package_drops_a_model_the_gate_no_longer_sends() -> None:
     package = assemble_package(
         fields,
         who="claude-opus-5-5 effort=xhigh",
-        what="https://github.com/acme/other",
         where="cloud_factory",
         graphtype="cloud_factory",
     )
     assert package["who"] == "claude-opus-5-5 effort=xhigh"
     assert package["model"] == package["who"]
-    assert package["what"] == "https://github.com/acme/other"
+    assert package["what"] == "https://github.com/acme/widgets"
     assert package["repo_url"] == package["what"]
     assert package["when"] == WHEN_NOW
     assert package["where"] == "cloud_factory"
@@ -90,11 +89,10 @@ def test_assemble_package_drops_a_model_the_gate_no_longer_sends() -> None:
     assert package["order_id"] == "o-1"
 
 
-def test_assemble_package_keeps_the_request_repo_when_git_is_silent() -> None:
+def test_assemble_package_keeps_the_request_repo() -> None:
     package = assemble_package(
         {"repo_url": "https://github.com/acme/widgets", "instructions": "do it"},
         who="",
-        what="",
         where="cloud_remote",
         graphtype="cloud_remote",
     )

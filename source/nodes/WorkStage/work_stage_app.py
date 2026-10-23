@@ -1,7 +1,8 @@
 """Work stage — who, what, when, and why leave as a package for a factory.
 
-Who arrives on MODEL, what on GIT, when on WILDCARD (always ``now``), and why
-on the cable WorkDispatcher and MergeManager publish. WHERE names the factory,
+Who arrives on MODEL and when on WILDCARD (always ``now``). What and why
+arrive together on WHATWHY: the repo and the request WorkDispatcher and
+MergeManager publish. The stage has no git sink. WHERE names the factory,
 which is the computer the files are edited on. That factory receives the
 whole package.
 """
@@ -14,13 +15,11 @@ from typing import Any, Mapping, Optional
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import layout, redis_connect, resolve_redis_url
 from samdesk_contracts.cables import (
-    add_git_pin,
     add_model_pin,
+    add_whatwhy_pin,
     add_where_pin,
-    add_why_pin,
     add_wildcard_pin,
     connected_addressed_sinks,
-    connected_git_url,
     connected_model,
     current_graph,
     member_id_from_node,
@@ -34,7 +33,7 @@ _LABEL_LIMIT = 16
 
 BTN_W = layout.W_S
 DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
-DEFAULT_HEIGHT = 4 * layout.ROW_H + 3 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
+DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "WorkStage"] = {}
 
@@ -52,18 +51,19 @@ def assemble_package(
     fields: Mapping[str, Any],
     *,
     who: str,
-    what: str,
     where: str,
     graphtype: str,
 ) -> dict[str, Any]:
     """The factory package: who, what, when, where, and why.
 
-    ``model`` is copied from who so a factory launch reads the same string.
-    An empty who does not invent a model.
+    What and why arrive together on the whatwhy cable. The repo is the
+    hash's ``what`` or ``repo_url``. ``model`` is copied from who so a
+    factory launch reads the same string. An empty who does not invent a
+    model.
     """
     payload = {key: value for key, value in dict(fields).items() if key != "model"}
     why = str(payload.get("why") or payload.get("instructions") or "")
-    repo = (what or str(payload.get("repo_url") or "")).strip()
+    repo = str(payload.get("what") or payload.get("repo_url") or "").strip()
     place = (where or graphtype or "").strip()
     payload["who"] = str(who or "").strip()
     payload["what"] = repo
@@ -132,16 +132,10 @@ class WorkStage:
                 "who",
             ),
             (
-                add_git_pin(tag_prefix, role="in", node="work_stage", caption=""),
-                "what_btn",
-                "what",
-                "what",
-            ),
-            (
-                add_why_pin(tag_prefix, role="in", node="work_stage", caption=""),
-                "why_btn",
-                "why",
-                "why",
+                add_whatwhy_pin(tag_prefix, role="in", node="work_stage", caption=""),
+                "whatwhy_btn",
+                "whatwhy",
+                "whatwhy",
             ),
         )
         where_pin = add_where_pin(tag_prefix, role="out", node="work_stage", caption="")
@@ -206,9 +200,7 @@ class WorkStage:
         self._flash = max(0.0, self._flash - dt / 0.16)
         self._paint()
         who = connected_model(self._root_tag)
-        what = connected_git_url(self._root_tag) or ""
         self._label("who_btn", _brief(who, "who"), who or "who")
-        self._label("what_btn", _brief(what, "what"), what or "what")
 
     def stamp(self) -> None:
         """WILDCARD arrival. When stays now."""
@@ -277,12 +269,10 @@ class WorkStage:
         if not sinks:
             return
         who = connected_model(self._root_tag)
-        what = connected_git_url(self._root_tag) or ""
         first, *rest = sinks
         payload = assemble_package(
             fields,
             who=who,
-            what=what,
             where=str(first.get("graphtype") or ""),
             graphtype=str(first.get("graphtype") or ""),
         )
@@ -334,6 +324,6 @@ def stamp(tag_prefix: str) -> None:
 
 
 def ensure_listen(tag_prefix: str, timeout: float = 3.0) -> bool:
-    """Block until this stage is subscribed to its WHY channel."""
+    """Block until this stage is subscribed to its WHATWHY channel."""
     node = _LIVE.get(tag_prefix)
     return False if node is None else node.ensure_listen(timeout)

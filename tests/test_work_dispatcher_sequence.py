@@ -191,7 +191,8 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     assert gate.exists("ticket_scroll")
     assert gate.exists("git.in")
     assert gate.exists("poll.in")
-    assert gate.exists("why.out")
+    assert gate.exists("whatwhy.out")
+    assert not gate.exists("why.out")
     assert not gate.exists("sequence_scroll")
     assert gate.exists("max_depth")
 

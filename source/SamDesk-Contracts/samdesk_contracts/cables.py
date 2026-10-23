@@ -1,15 +1,16 @@
-"""Typed graph cables: signal / color / gate / work / why / where / model / git / folder / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / wildcard / poll.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
-WHY, WHERE, and WORK pins are addressing, not a live value. Cabling a source
-to a sink tells the source to publish on that sink's member id. The sink
-accepts every cabled source. Each cable is a source that can publish a
+WHATWHY, WHY, WHERE, and WORK pins are addressing, not a live value. Cabling
+a source to a sink tells the source to publish on that sink's member id. The
+sink accepts every cabled source. Each cable is a source that can publish a
 contract there. Dragging that same pair again does not add a second cable.
-WHY carries the request. WHERE names the factory that will edit the files.
-WORK remains so older graphs still load.
+WHATWHY carries the request and the target repo together. WHY remains so
+older graphs still load; a saved WHY end seats on WHATWHY. WHERE names the
+factory that will edit the files. WORK remains so older graphs still load.
 
 MODEL pins carry a model string (the who), including parameter text such as
 ``effort=xhigh``. A MODEL source writes it; a MODEL sink reads it.
@@ -41,6 +42,7 @@ PIN_KINDS = (
     "gate",
     "work",
     "why",
+    "whatwhy",
     "where",
     "model",
     "git",
@@ -50,7 +52,7 @@ PIN_KINDS = (
 )
 
 # Addressing cables name a sink. They do not carry a live value.
-ADDRESSING_KINDS = frozenset({"work", "why", "where"})
+ADDRESSING_KINDS = frozenset({"work", "why", "whatwhy", "where"})
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
@@ -58,6 +60,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "gate": None,
     "work": None,
     "why": None,
+    "whatwhy": None,
     "where": None,
     "model": None,
     "git": None,
@@ -89,6 +92,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["why"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["whatwhy"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["where"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
@@ -101,7 +105,7 @@ def pin_shape(kind: str):
 def pin_label_color(kind: str):
     """Label color for a pin kind.
 
-    WORK is the addressing accent (work, why, and where). MODEL reuses COLOR.
+    WORK is the addressing accent (work, why, whatwhy, and where). MODEL reuses COLOR.
     Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
     """
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
@@ -112,6 +116,7 @@ def pin_label_color(kind: str):
         "gate": GATE,
         "work": WORK,
         "why": WORK,
+        "whatwhy": WORK,
         "where": WORK,
         "model": COLOR,
         "git": SIGNAL,
@@ -240,9 +245,27 @@ def add_work_pin(
 def add_why_pin(
     node_tag: str, *, role: str, node: str, caption: str | None = None
 ) -> str:
-    """Attach a WHY source (out) or sink (in). The request, without a model."""
+    """Attach a WHY source (out) or sink (in). Kept so older graphs still load."""
     return _add_kind_pin(
         node_tag, name="why", role=role, kind="why", node=node, caption=caption
+    )
+
+
+def add_whatwhy_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a WHATWHY source (out) or sink (in).
+
+    The request and the target repo travel on this one cable. The source
+    already knows the repo from its own GIT sink.
+    """
+    return _add_kind_pin(
+        node_tag,
+        name="whatwhy",
+        role=role,
+        kind="whatwhy",
+        node=node,
+        caption=caption,
     )
 
 
@@ -366,7 +389,7 @@ def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
 def connected_addressed_sinks(
     source_node_tag: str, pin_name: str
 ) -> list[dict[str, str]]:
-    """Sink member ids cabled to this node's addressing out pin (``why``, ``where``, ``work``)."""
+    """Sink member ids cabled to this node's addressing out pin (``whatwhy``, ``where``, ``work``)."""
     bus = current_graph()
     if bus is None:
         return []
