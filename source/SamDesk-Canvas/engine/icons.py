@@ -238,6 +238,14 @@ def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> N
     icon.line(25, 29, 31, 24, accent, 2.2)
 
 
+def _vision_board(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    """Two stickies: a paper note behind a gold one with two lines."""
+    icon.round_inset(11, 16, 29, 36, 2, mark)
+    icon.round_inset(18, 12, 38, 34, 2, accent)
+    icon.fill_rect(22, 18, 34, 20, NODE_BG)
+    icon.fill_rect(22, 23, 31, 25, NODE_BG)
+
+
 def _merge_manager(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(13, 13, 24, 25, mark, 2.4)
     icon.line(35, 13, 24, 25, mark, 2.4)
@@ -320,6 +328,7 @@ _MARKS: dict[str, _Mark] = {
     "work_dispatcher": _work_dispatcher,
     "merge_manager": _merge_manager,
     "git_issue_builder": _git_issue_builder,
+    "vision_board": _vision_board,
 }
 
 # Git, the issue builder, and Pulse paint the tile with the class color.
