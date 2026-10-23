@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "model-node"
+version = "0.1.0"
+description = "SamDesk MODEL source: a Cursor model string on a MODEL pin"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "cursor-sdk>=0.1.0",
+]
+
+[project.entry-points."SamDesk.nodes"]
+model = "model_node"
+
+[tool.setuptools]
+py-modules = ["model_app", "model_node"]

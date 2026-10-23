@@ -2,6 +2,18 @@
 
 The abstractions implemented in this repo. Keep this file accurate so it remains a reliable orientation while the repo changes.
 
+## The interrogative model
+
+Every ticket a factory receives answers five questions. They arrive on separate cables and meet on the work stage, which hands the factory one package.
+
+- **Who** is the model, including parameters such as `effort=xhigh`. The model node reads the list from the Cursor SDK, keeps a short list (a depth queue), and broadcasts the one model in use as a string on the model cable.
+- **What** is the git repo, from the git cable.
+- **Where** is the factory the work stage is cabled to. That factory is the computer the files are edited on, and the package names it.
+- **When** is `now`. A wildcard cable can reach the work stage the same way it reaches pulse. The value stays `now`.
+- **Why** is the request: what the user wants, and the pictures and other context on the ticket. WorkDispatcher and MergeManager publish it. They do not choose a model. The cable that used to be called work is this why cable.
+
+The factory reads who as the model it launches, what as the repo, and why as the instructions. Pictures stay on the package with the request.
+
 ## Tickets and runs
 
 A **ticket** is a GitHub issue a person wants an agent to do. A **run** is a cloud agent working on one. They live in two different places, and the repo keeps them apart on purpose.

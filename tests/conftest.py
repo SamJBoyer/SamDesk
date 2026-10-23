@@ -35,6 +35,8 @@ sys.path[:0] = [
         "nodes/Git",
         "nodes/Folder",
         "nodes/GitIssueBuilder",
+        "nodes/Model",
+        "nodes/WorkStage",
     )
 ]
 
@@ -114,7 +116,6 @@ WORK_CONTRACT_FIELDS = frozenset(
         "repo_url",
         "issue",
         "title",
-        "model",
         "instructions",
         "graphtype",
         "sink_id",
@@ -313,23 +314,56 @@ def workorders(redis_client):
     return _read
 
 
-def wire_work(harness, source, sink, manager=None):
-    """Cable WORK out → WORK in. Optionally retarget a test factory manager."""
+def wire_pins(harness, source, source_pin: str, sink, sink_pin: str):
+    """Cable ``source_pin.out`` into ``sink_pin.in``."""
     from samdesk_contracts.cables import pin_tag
 
-    src = pin_tag(source.tag_prefix, "work", "out")
-    dst = pin_tag(sink.tag_prefix, "work", "in")
+    src = pin_tag(source.tag_prefix, source_pin, "out")
+    dst = pin_tag(sink.tag_prefix, sink_pin, "in")
     harness.board.on_link("graph_editor", (src, dst))
-    if manager is not None:
-        manager.set_sink_id(sink.member_id)
-        manager.ensure_listen()
     return sink
 
 
+def attach_model(harness, sink, model: str):
+    """Drop a Model node, put ``model`` on the short list, and cable it into ``sink``."""
+    from model_app import select_model, use_model
+
+    node = harness.drop("model")
+    assert select_model(node.tag_prefix, model)
+    assert use_model(node.tag_prefix, model)
+    return wire_pins(harness, node, "model", sink, "model")
+
+
+def wait_delivered(harness, workorders, factory):
+    """Wait until the work stage has handed the one order to ``factory``."""
+
+    def _ready() -> bool:
+        rows = workorders()
+        if len(rows) != 1:
+            return False
+        fields = rows[0][1]
+        return fields.get("sink_id") == factory.member_id and fields.get("when") == "now"
+
+    harness.wait_until(_ready, message="the work stage to deliver the package")
+    return workorders()[0]
+
+
 def attach_factory(harness, source, manager=None):
-    """Drop CloudFactory, cable WORK, and optionally rebind the test manager."""
+    """Drop a work stage and CloudFactory, and cable why → where.
+
+    The stage subscribes before this returns, so a later dispatch is not lost.
+    """
+    from work_stage_app import ensure_listen
+
+    stage = harness.drop("work_stage")
+    wire_pins(harness, source, "why", stage, "why")
     factory = harness.drop("cloud_factory")
-    return wire_work(harness, source, factory, manager=manager)
+    wire_pins(harness, stage, "where", factory, "where")
+    assert ensure_listen(stage.tag_prefix)
+    if manager is not None:
+        manager.set_sink_id(factory.member_id)
+        manager.ensure_listen()
+    return factory
 
 
 def signal_poll(driver) -> None:

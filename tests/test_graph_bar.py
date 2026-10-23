@@ -127,9 +127,9 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     from panels.file_explorer import CAPTURE_TAG
 
     dispatcher = harness.drop("work_dispatcher")
-    factory = harness.drop("cloud_factory")
-    src = pin_tag(dispatcher.tag_prefix, "work", "out")
-    dst = pin_tag(factory.tag_prefix, "work", "in")
+    stage = harness.drop("work_stage")
+    src = pin_tag(dispatcher.tag_prefix, "why", "out")
+    dst = pin_tag(stage.tag_prefix, "why", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
     callback = dpg.get_item_callback(CAPTURE_TAG)
@@ -139,9 +139,9 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     assert saved["connections"] == [
         {
-            "src": {"member_id": dispatcher.member_id, "name": "work", "role": "out"},
-            "dst": {"member_id": factory.member_id, "name": "work", "role": "in"},
-            "kind": "work",
+            "src": {"member_id": dispatcher.member_id, "name": "why", "role": "out"},
+            "dst": {"member_id": stage.member_id, "name": "why", "role": "in"},
+            "kind": "why",
         }
     ]
     assert "cable" in _status(harness)
@@ -170,13 +170,13 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     "cf-1": {
                         "member_id": "cf-1",
                         "type": "samdesk",
-                        "node_name": "cloud_factory",
+                        "node_name": "work_stage",
                         "position": [360.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "cloud_factory",
+                            "node_name": "work_stage",
                         },
                     },
                 },
@@ -184,15 +184,15 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     {
                         "src": {
                             "member_id": "td-1",
-                            "name": "work",
+                            "name": "why",
                             "role": "out",
                         },
                         "dst": {
                             "member_id": "cf-1",
-                            "name": "work",
+                            "name": "why",
                             "role": "in",
                         },
-                        "kind": "work",
+                        "kind": "why",
                     }
                 ],
             }
@@ -202,8 +202,8 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
 
     harness.load_graph(other)
 
-    factory = harness.driver_for("cloud_factory")
-    dst = pin_tag(factory.tag_prefix, "work", "in")
+    factory = harness.driver_for("work_stage")
+    dst = pin_tag(factory.tag_prefix, "why", "in")
     assert harness.board.cables.connected(dst)
     assert len(harness.board.cables.links) == 1
 
@@ -215,9 +215,9 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     from samdesk_contracts.cables import pin_tag
 
     dispatcher = harness.drop("work_dispatcher")
-    factory = harness.drop("cloud_factory")
-    src = pin_tag(dispatcher.tag_prefix, "work", "out")
-    dst = pin_tag(factory.tag_prefix, "work", "in")
+    factory = harness.drop("work_stage")
+    src = pin_tag(dispatcher.tag_prefix, "why", "out")
+    dst = pin_tag(factory.tag_prefix, "why", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert len(harness.board.cables.links) == 1
 
@@ -240,10 +240,10 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
     from samdesk_contracts.cables import pin_tag
 
     dispatcher = harness.drop("work_dispatcher")
-    factory = harness.drop("cloud_factory")
+    factory = harness.drop("work_stage")
     member_id = dispatcher.member_id
-    src = pin_tag(dispatcher.tag_prefix, "work", "out")
-    dst = pin_tag(factory.tag_prefix, "work", "in")
+    src = pin_tag(dispatcher.tag_prefix, "why", "out")
+    dst = pin_tag(factory.tag_prefix, "why", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert len(harness.board.cables.links) == 1
 

@@ -52,7 +52,7 @@ from samdesk_contracts.human_gate import resolve_github_token, resolve_issue_pic
 from samdesk_contracts.trace import TraceFile
 from samdesk_contracts.wire._fields import parse_pictures
 from samdesk_contracts.wire import cloud as wire
-from samdesk_contracts.wire.factory import normalize_status
+from samdesk_contracts.wire.factory import model_selection, normalize_status
 
 from CloudFactoryManager.transcript import Transcript
 
@@ -414,7 +414,9 @@ class CursorCloudFactory:
             for raw in dropped:
                 self.log.warning("Omitting picture Cursor cannot fetch: %s", raw)
         machine = str(order.get("machine") or "").strip()
-        chosen = str(order.get("model") or self.model).strip() or DEFAULT_MODEL
+        chosen = str(
+            order.get("who") or order.get("model") or self.model
+        ).strip() or DEFAULT_MODEL
         try:
             # Repository list before ``git ls-remote``. A private repo with no
             # token otherwise dies as "Could not list branches" and never says
@@ -486,7 +488,7 @@ class CursorCloudFactory:
             await self._ensure_repo_connected(client, repo_url)
         try:
             agent = await client.agents.create(
-                model=model,
+                model=model_selection(model) or model,
                 api_key=self.api_key,
                 # Always explicit: with neither runtime set the SDK quietly runs
                 # locally, which would run a "cloud" job on this machine.

@@ -191,7 +191,6 @@ harness.board.on_link(
     (pin_tag(git.tag_prefix, "git", "out"), pin_tag(d.tag_prefix, "git", "in")),
 )
 harness.wait_for_widget(d, f"ticket_btn_{issue_id}")
-d.select(f"ticket_model_{issue_id}", "high")
 d.click(f"ticket_btn_{issue_id}")
 ```
 
@@ -224,7 +223,7 @@ container's `redis://redis:6379/0`.
 | # | Scenario | Catches |
 |---|---|---|
 | G1 | Cable GIT out to WorkDispatcher and PRManager. Type a URL on Git. Both sinks show that URL and lock their fields. | GIT source does not fan out |
-| G2 | GIT out refuses a WORK in | Kind check inverted |
+| G2 | GIT out refuses a WHERE in | Kind check inverted |
 | G3 | Git lamp goes live on a reachable repo and warns when `check_repo` fails | Status light stuck / swallowed errors |
 
 
@@ -232,9 +231,9 @@ container's `redis://redis:6379/0`.
 
 | # | Scenario | Catches |
 |---|---|---|
-| T1 | Cable WORK to CloudFactory. Click a ticket row. Assert a `WORK:<order_id>` hash carries the contract (`repo_url`, `issue`, `title`, `model`, `instructions`, `graphtype`, `sink_id`). The click does not relabel the issue. | Unrouted dispatch / field drops; a click claiming the ticket before the factory accepts it |
+| T1 | Cable WHY through the work stage to CloudFactory, and a model node for who. Click a ticket row. The delivered hash carries the contract plus who, what, when, where, and why. The click does not relabel the issue. | Unrouted dispatch / field drops; a click claiming the ticket before the factory accepts it |
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
-| T2 | Row model combo `high` → payload `model` `claude-opus-5` | Per-row widget → payload |
+| T2 | Model node `claude-opus-5-5 effort=xhigh` → package `who` and `model` | Model cable → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
 | T4 | Seed a mergeable PR, send one poll. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
 | T4p | Cable git and pump with no poll. The board stays Idle, then one poll lists the PR | PRManager fetching on its own |

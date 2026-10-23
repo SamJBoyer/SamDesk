@@ -1,0 +1,3 @@
+- MAX_DEPTH # short-list depth; the oldest model leaves once the queue is past this (default 2, limit 20)
+- SHORT_LIST # models on the short list, separated by |
+- CHOSEN # the model string the MODEL pin broadcasts
