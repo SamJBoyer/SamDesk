@@ -3,14 +3,14 @@
 SamDesk's breakage is usually at a seam between two modules: a Redis field
 renamed on one side, a consumer group that never acks, a widget callback that
 stops firing. Unit tests on either side of that seam pass while the seam is
-broken. The suite in [`tests/`](../tests/) boots the real canvas, presses the
+broken. The suite in [`tests/`](../../../tests/) boots the real canvas, presses the
 real widgets, and asserts the real payloads.
 
-Related: [`Docs/node_protocol.md`](node_protocol.md),
-[`SamDesk-Contracts/redis/README.md`](../SamDesk-Contracts/redis/README.md).
+Related: [`docs/humans/specs/node_protocol.md`](node_protocol.md),
+[`source/SamDesk-Contracts/redis/README.md`](../../../source/SamDesk-Contracts/redis/README.md).
 
 The harness lives in
-[`SamDesk-Contracts/samdesk_contracts/testing/`](../SamDesk-Contracts/samdesk_contracts/testing/).
+[`source/SamDesk-Contracts/samdesk_contracts/testing/`](../../../source/SamDesk-Contracts/samdesk_contracts/testing/).
 It imports nothing from any node — node-specific pieces (which wire helpers to
 build payloads with) are injected by `conftest`. GitHub REST is swapped on
 `samdesk_contracts.human_gate.github_request`.
@@ -25,12 +25,13 @@ Canvas tests need a display (`DISPLAY`) and Redis, and must not share the live
 
 ```bash
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
-.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pip install -r source/requirements.txt -r source/requirements-dev.txt
+.venv\Scripts\python -m pytest tests
 ```
 
 On Linux or macOS the interpreter is `.venv/bin/python`. Canvas tests need
-`DISPLAY` and Redis. Run pytest from the repo root.
+`DISPLAY` and Redis. Run pytest from the repo root so `tests/pytest.ini` is
+the config (`testpaths` and the `canvas` / `redis` markers).
 
 Redis tests flush `redis://127.0.0.1:6390/0` unless `REDIS_URL` names another
 server that is not the compose bus. Roughly 30 seconds.
@@ -52,12 +53,13 @@ pytest -m "not canvas"               # everything that needs no display
 pytest tests/test_nodeflow.py -k t7  # one seam
 ```
 
-`pytest.ini` sets `testpaths` and declares the `canvas` / `redis`
+`tests/pytest.ini` sets `testpaths` and declares the `canvas` / `redis`
 markers. Never add `pytest-xdist`: one DPG context per process means canvas
-tests stay serial.
+tests stay serial. On POSIX, `conftest` marks each canvas test `forked`
+(`pytest-forked`) so each boot gets its own process.
 
 The suite runs against **this checkout**, not whatever the editable installs
-point at: `conftest` puts the repo's source directories at the front of
+point at: `conftest` puts the repo's `source/` directories at the front of
 `sys.path`.
 
 ---
@@ -88,43 +90,45 @@ dpg.show_viewport()
 it is claimed at boot and ticked exactly once per `Engine.step()`; without an
 engine it arms relative to `get_frame_count() + 1`. Call `frame_pump.reset()`
 when destroying a DPG context (`Engine.shutdown()` does). Coverage:
-[`tests/test_frame_pump.py`](../tests/test_frame_pump.py),
-[`tests/test_engine.py`](../tests/test_engine.py), plus
+[`tests/test_frame_pump.py`](../../../tests/test_frame_pump.py),
+[`tests/test_engine.py`](../../../tests/test_engine.py), plus
 `test_first_node_on_an_empty_board_still_updates` in
-[`tests/test_canvas_harness.py`](../tests/test_canvas_harness.py).
+[`tests/test_canvas_harness.py`](../../../tests/test_canvas_harness.py).
 
 Panels talk over local pub/sub (`samdesk_contracts.pubsub`), drained at the
 start of each `step()`. A message published during frame N is handled in
 frame N+1, so a test pumps before it asserts on the status strip
 (`panels.status.STATUS_TAG`) or the Supervisor log. A node_editor selection
 reaches the Supervisor's Logs tab in three frames (publish, deliver, ImGui's
-one-frame tab switch). Coverage: [`tests/test_pubsub.py`](../tests/test_pubsub.py).
+one-frame tab switch). Coverage: [`tests/test_pubsub.py`](../../../tests/test_pubsub.py).
 
 ---
 
 ## Cloud pipeline under test
 
-WorkDispatcher → CloudFactory → PRManager. Factory pipeline traffic is on
-the same Redis database as Supervisor keys (`REDIS_URL`).
-PRManager does not read Redis: it lists open PRs GitHub marks mergeable.
+WorkDispatcher (or MergeManager) → WorkStage → CloudFactory. Factory pipeline
+traffic is on the same Redis database as Supervisor keys (`REDIS_URL`).
+MergeManager does not read Redis: it lists open PRs GitHub marks
+`mergeable: false`.
 
 The middle of the chain is not testable in a fast loop: `CloudFactoryManager`
 talks to Cursor's cloud API. **Cut at the VM boundary.** `FakeCloudFactory`
-returns `bc-` ids and a canned PR URL. WorkDispatcher posts a `WORK` hash and
-publishes that Redis key on the cabled factory sink. PRManager is fed
-mergeable PRs through `FakeGh`, not `CLOUDFINISHED`. Everything on both sides
-of that cut stays real.
+returns `bc-` ids and a canned PR URL. WorkDispatcher and MergeManager post a
+WHATWHY hash; WorkStage delivers the `WORK` hash and publishes that Redis key
+on the cabled factory sink. MergeManager is fed conflicting PRs through
+`FakeGh`, not `CLOUDFINISHED`. Everything on both sides of that cut stays real.
 
 The real CloudFactory BE is never launched from the dispatcher tests: with no
 Supervisor alive, `DisplayEngine._maybe_launch_backend` logs and skips.
 
 WORK hashes keep extra keys. Tests assert the contract names are present — see
-[`tests/test_wire_contract.py`](../tests/test_wire_contract.py).
+[`tests/test_wire_contract.py`](../../../tests/test_wire_contract.py).
 
 `WORK` contract names: `order_id`, `repo_url`, `issue`, `title`, `model`,
 `instructions`, `graphtype`, `graph`, `sink_id`. Optional: `ref`, `pictures`, `auto_pr`.
-CloudFactory launch needs `repo_url`, `title`, `instructions`. PRManager shows
-and opens mergeable PRs; it does not consume `CLOUDFINISHED`.
+CloudFactory launch needs `repo_url`, `title`, `instructions`. MergeManager
+lists conflicting PRs and orders a fix whose `ref` is the PR branch; it does
+not consume `CLOUDFINISHED`.
 
 CloudRemote is the same cut: `FakeCloudFactory` plus a `CLOUDTARGET` machine
 name. With no name, the order stays pending. A machine that already has a
@@ -133,14 +137,14 @@ aborting that agent launches the next one, and an idle machine in
 `CLOUDTARGET` launches it there. Only the oldest order launches, including
 when that launch is still retrying and after a restart (`CLOUDQUEUE`). Live
 rows are `REMOTERUN`, not `CLOUDRUN`. See
-[`tests/test_cloudremote_flow.py`](../tests/test_cloudremote_flow.py).
+[`tests/test_cloudremote_flow.py`](../../../tests/test_cloudremote_flow.py).
 
 ---
 
 ## Harness
 
 ```text
-SamDesk-Contracts/samdesk_contracts/testing/
+source/SamDesk-Contracts/samdesk_contracts/testing/
   __init__.py           # public surface
   harness.py            # CanvasHarness
   driver.py             # NodeDriver
@@ -152,11 +156,12 @@ tests/
   test_pubsub.py                # local pub/sub semantics
   test_canvas_harness.py
   test_git_node.py              # GIT source → cabled GIT sinks
-  test_nodeflow.py              # WorkDispatcher → PRManager seams
-  test_humangate_flow.py        # AutoIntegrate: conflicting PR → order ref
+  test_nodeflow.py              # WorkDispatcher → WorkStage → CloudFactory seams
+  test_humangate_flow.py        # MergeManager: conflicting PR → order ref
   test_node_runtime.py
   test_wire_contract.py
   test_cloudfactory_flow.py
+  test_cloudremote_flow.py
 ```
 
 ### `CanvasHarness`
@@ -200,7 +205,7 @@ with as many of `(sender, app_data, user_data)` as their signature accepts.
 ### Fixtures
 
 **`FakeGh`** — monkeypatches `github_request` on `samdesk_contracts.human_gate`
-for the human gates and PRManager. It answers GitHub REST: repo GET, label
+for the human gates (WorkDispatcher and MergeManager). It answers GitHub REST: repo GET, label
 list/create, `GET /issues?labels=…`, issue label add/remove, issue comments,
 pull-request body updates, and `GET /pulls`.
 Issue lists are filtered by label (`agent-ready` vs whatever the WorkDispatcher dropdown targets).
@@ -218,54 +223,47 @@ container's `redis://redis:6379/0`.
 
 ## Scenarios
 
-[`tests/test_git_node.py`](../tests/test_git_node.py):
+[`tests/test_git_node.py`](../../../tests/test_git_node.py):
 
 | # | Scenario | Catches |
 |---|---|---|
-| G1 | Cable GIT out to WorkDispatcher and PRManager. Type a URL on Git. Both sinks show that URL and lock their fields. | GIT source does not fan out |
+| G1 | Cable GIT out to WorkDispatcher and MergeManager. Type a URL on Git. Both sinks poll that URL and show Connected. | GIT source does not fan out |
 | G2 | GIT out refuses a WHERE in | Kind check inverted |
 | G3 | Git lamp goes live on a reachable repo and warns when `check_repo` fails | Status light stuck / swallowed errors |
 
 
-[`tests/test_nodeflow.py`](../tests/test_nodeflow.py):
+[`tests/test_nodeflow.py`](../../../tests/test_nodeflow.py):
 
 | # | Scenario | Catches |
 |---|---|---|
 | T1 | Cable WHY through the work stage to CloudFactory, and a model node for who. Click a ticket row. The delivered hash carries the contract plus who, what, when, where, and why. The click does not relabel the issue. | Unrouted dispatch / field drops; a click claiming the ticket before the factory accepts it |
 | T1b | Empty issue body dispatches with `instructions` = title | Body/title fallback inverted |
+| T1d | Issue-body image URLs travel on the WORK hash as `pictures` | Attachment drop on the wire |
+| T1u | No WHATWHY sink does not dispatch; status says so | A click that claims the ticket with nowhere to send it |
 | T2 | Model node `claude-opus-5-5 effort=xhigh` → package `who` and `model` | Model cable → payload |
 | T2b | GitHub repo GET failing surfaces on `status_text` | Errors swallowed |
-| T4 | Seed a mergeable PR, send one poll. Row widgets exist, open-PR / pull / vscode / cursor visible | GitHub list → GUI; frame-pump drain |
-| T4p | Cable git and pump with no poll. The board stays Idle, then one poll lists the PR | PRManager fetching on its own |
-| T4b | An `agent-ready` issue is never rendered on PRManager | Queue filter inverted |
-| T5 | An unscored or conflicting PR is not listed on PRManager | Status filter inverted |
-| T5c | An open PR GitHub marks mergeable is listed | `mergeable: true` reaches PRManager |
-| T7 | Click dismiss. Row gone, GitHub PR still open, no issue closed | Local hide vs GUI teardown |
-| T7b | Dismiss, then `mergeable` null, then mergeable again. Row stays gone | A recalculation clearing dismiss |
-| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch || T9 | Click pull. PR head lands under `PR_SCOPE_ROOT/<repo>/pr-<n>/` | Button → scoped checkout |
-| T9b | A second pull hard-resets the same checkout onto a newer PR head | Stale Scope |
-| T8 | Full chain in one canvas: dispatch WORK, mergeable PR row | Two FEs sharing the pump |
+| T7c | A merged pull body `Closes #N` closes that one issue. A URL containing another number does not. | Keyword closing on a non-default branch |
 
-[`tests/test_humangate_flow.py`](../tests/test_humangate_flow.py):
+[`tests/test_humangate_flow.py`](../../../tests/test_humangate_flow.py):
 
 | # | Scenario | Catches |
 |---|---|---|
 | H1 | The target-label dropdown offers the repo's own labels | A gate that can only ever watch its default |
+| H1b | Retargeting the label lists the new label's issues and drops the old ones | A retarget that keeps the previous queue |
 | H1c | An issue that loses the target label disappears on the next poll | Dead tickets staying on the board |
-| H2 | AutoIntegrate reads the PR branch off a conflicting pull (`mergeable: false`) and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
-| H2d | A clicked AutoIntegrate PR stays on the board disarmed ("fixing") through the next poll, and leaves once GitHub stops listing it | Two agents sent at the same conflict |
+| — | MergeManager stays Idle after git is cabled; one poll lists the conflicting PR | Fetching on its own |
+| H2 | MergeManager reads the PR branch off a conflicting pull (`mergeable: false`) and posts a WORK hash whose `ref` is that branch | An agent sent to fix a conflict starting from `dev` |
+| H2c | The MergeManager row names the branch, not the issue number | A label that cannot be aimed at a ref |
+| H2d | A clicked MergeManager PR stays on the board disarmed ("fixing") through the next poll, and leaves once GitHub stops listing it | Two agents sent at the same conflict |
 | H2e | After dispatch, `mergeable` null then `false` again keeps the PR on the board disarmed. `true` clears the stale mark and the row leaves | A recalculation looking like a resolved conflict |
 | H2f | Changing the GIT URL drops that fix. A listing fetched for the previous repo cannot disarm the same PR number | A fix aimed at the previous repo |
 | H3 | A PR with no head branch is listed but not dispatchable | Empty-ref orders |
-| H4 | A mergeable PR is not on AutoIntegrate; `list_merge_prs` splits success vs failure | The two queues drifting apart |
-| H4c | A conflict GitHub marks (`mergeable: false`) is on AutoIntegrate | Native `mergeable` is the queue |
+| H4 | A mergeable PR is not on MergeManager; `list_merge_prs` splits success vs failure | The two queues drifting apart |
+| H4c | A conflict GitHub marks (`mergeable: false`) is on MergeManager | Native `mergeable` is the queue |
 | H5 | WorkDispatcher leaves `ref` empty. `DEFAULT_STARTING_REF` stays `dev`, the first candidate CloudFactory tries | A dispatcher that stamps a branch on every order |
 
 Failure artifacts: `wait_until` writes a screenshot on timeout into
 `tests/_artifacts/<test name>/`.
-
-Do not fire PRManager's open-PR button in tests: it opens a real browser.
-Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 
 ---
 
@@ -275,4 +273,3 @@ Do not fire `_on_vscode` / `_on_cursor`: they launch the real editor CLIs.
 - One DPG context at a time per process. Do not `docker exec` pytest into the live canvas container.
 - Requires Redis on `redis://127.0.0.1:6390/0`, or at an explicit `REDIS_URL` that is not the compose bus.
 - `.vscode/settings.json` sets `REDIS_URL=redis://127.0.0.1:6379/0` for Windows integrated terminals. That is the live compose bus. Unset it (or point it at a throwaway server) before pytest; `redis_client` fences that URL today, but a test that reads `REDIS_URL` directly can still flush the operator database.
-- Do not fire `_on_vscode` / `_on_cursor` (they launch the real editor CLIs).
