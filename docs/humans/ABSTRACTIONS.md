@@ -1,8 +1,6 @@
+## The interrogative model (5is)
 
-
-## The interrogative model
-
-The apporpiarte level of context/information for a coding agent in SamDesk can be answered by these 5 itnerrogatives: who, what, when, where why. 
+The apporpiarte level of context/information for a coding agent in SamDesk can be answered by these 5 itnerrogatives: who, what, when, where why. This is known shorthand as the 5is "five - 'i's"
 
 - **Who** is the model, including parameters such as `effort=xhigh`.
 - **What** is the git repo. 
@@ -10,36 +8,36 @@ The apporpiarte level of context/information for a coding agent in SamDesk can b
 - **When** should the agent start? 
 - **Why** is the request: what does the user wants? Include pictures for context. 
 
-- **When** is `now`. A wildcard cable can reach the work stage the same way it reaches pulse. The value stays `now`.
+These input fields can be supplied by multiple combinations of nodes. 
 
-is the factory the work stage is cabled to. That factory is the computer the files are edited on, and the package names it.
+## Tickets
 
-Every ticket a factory receives answers five questions. They meet on the work stage, which hands the factory one package.
+A **ticket** is a GitHub issue. Tickets are often used to describe the **what** interrogative. 
+
+--> add how images are handled, how tickets are pushed to github and pulled from github 
+
+## Runs 
+
+A single agent run is structured around github version control and generally consisters of this pattern: 
+
+    a ticket on github is marked as ready --> user combines 5is on SamDesk --> 5is is sent to a factory node for implementation --> --> factory node sends request to computer and monitors trace --> a PR is opened in github
+
+This run cycle isn't strict, and different stages can target different sources of information, work/tickets can be marked in diverse ways. Despite this, the pattern of starting with a ticket in github and ending with a PR in github is generally true, regardless of smaller deviations. 
+
+A factory node is a special node that manages the connection between the agent doing work until that agent pushes to github. 
 
 
+The factories keep the run in Redis:
 
-The factory reads who as the model it launches, what as the repo, and why as the instructions. Pictures stay on the package with the request.
-
-## Tickets and runs
-
-A **ticket** is a GitHub issue a person wants an agent to do. A **run** is a cloud agent working on one. They live in two different places, and the repo keeps them apart on purpose.
-
-### The `agent-ready` label is intake, and a person owns it
-
-A person applies the label to say "do this." WorkDispatcher lists issues carrying it (the label is configurable, `agent-ready` is the default). Nothing in this repo writes labels. Code does not move a ticket through `dispatched`, `in-progress`, `in-review`, or `agent-failed`; those labels were removed because they copied run state onto GitHub, where it drifted from the truth and failed without an error.
-
-### Where a run stands lives in Redis
-
-The factories keep the record, and it is the only record:
-
-- `WORK:<order_id>`: the order WorkDispatcher published. Carries `issue` and `repo_url`.
+- `WORK:<order_id>`: one order. WorkDispatcher and MergeManager publish a whatwhy contract: the repo, the ticket number (`issue`), the request, and its pictures. The work stage writes the five fields on that same hash and publishes it to the factory. Who is the model. What is the repo. Why is the request. Where is the factory, the computer editing the files. When is when the agent should start; the stage writes `now`. A publish on `WORK:<sink_id>` is what starts the factory. A leftover hash does not.
 - `CLOUDRUN:<agent_id>` (CloudFactory) and `REMOTERUN:<agent_id>` (CloudRemote): a launched run, with `status` and, once it opens one, `pr_url`.
-- `CLOUDFINISHED`: a stream with one entry per order that ended in `startup_error`, `error`, or `cancelled`. Success is never written here; success is the pull request.
+- `CLOUDSETTLED:<order_id>`: the outcome that lasts. A handoff is `finished` and the pull request URL. A failure or a cancel is stored here too. This is the row a later read trusts.
+- `CLOUDFINISHED`: a stream of orders that ended in `startup_error`, `error`, or `cancelled`. Success is never appended. The stream is trimmed.
 - `CLOUDQUEUE:<sink_id>`: orders CloudRemote is holding for a free machine.
 
 ### A claim is derived, never stored
 
-WorkDispatcher decides whether a ticket is taken by reading that registry (`_issue_claims`). A ticket is **claimed** while it has a live run, a run that has handed off a pull request, a held remote order, or an order the dispatcher itself just sent. A ticket whose newest order **failed** is offered again with a red lamp. A ticket whose newest order was cancelled, or that has no order, is simply offered. There is no state to reset and no sweep, because nothing is written that could go stale.
+WorkDispatcher decides whether a ticket is taken by reading that registry (`_issue_claims`). A ticket is **claimed** while it has a live run, a `CLOUDSETTLED` row that handed off a pull request, a held remote order, or an order the dispatcher itself just sent. A ticket whose newest order **failed** is offered again with a red lamp. A ticket whose newest order was cancelled, or that has no order, is simply offered. There is no claim flag to reset and no sweep.
 
 If Redis cannot be read the board shows an error and lists nothing, rather than guess.
 
@@ -47,7 +45,7 @@ If Redis cannot be read the board shows an error and lists nothing, rather than 
 
 When a run hands off a pull request, CloudFactory appends `Closes #<issue>` to the pull request body (`link_pr_to_issue`). That is the whole write. `dev` is not the default branch, so GitHub ignores the keyword on its own; `.github/workflows/issue-lifecycle.yml` runs when a pull request into `dev` closes and, if it merged, closes each linked issue as completed with a `Closed in <sha>` comment. A pull request closed without merging changes nothing. The workflow fails (red run) if a linked issue cannot be closed.
 
-Known edge: a ticket whose pull request is closed without merging stays hidden from the board, because its run still holds it. There is no GitHub signal for that case any more.
+Known edge: a ticket whose pull request is closed without merging stays hidden from the board. Its `CLOUDSETTLED` row still records the handoff, and nothing on GitHub clears that row.
 
 ## Secrets and folder grants
 

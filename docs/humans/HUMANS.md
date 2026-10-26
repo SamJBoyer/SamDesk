@@ -1,10 +1,4 @@
 
-SamDesk is my personal work/factory platform. It contains a canvas that you can create nodes on which can be used to create ai agents by combining nodes. The idea is to build a platform that I am 100% in control over so I can tailor any AI process to my own deterministic framework. 
-
-Building easy and expressive nodes is the priority, so there isn't strict criteria on what a "node" can be. Generally, though, SamDesk has 3 types of expressions:
-- panels: fixed panels on the left/right, top/bottom, center that contain are fixed in view 
-- nodes: nodes are small guis that go on the canvas (center panel)
-- cabels: connections between nodes that pass some kind of information.  
 
 
 
