@@ -23,14 +23,14 @@ Nodes I use:
 - Git: holds a git URL and broadcasts it on a GIT source pin to every node it is cabled to
 - Folder: broadcasts a folder grant’s name on a FOLDER pin
 - Pulse: timer and tap that fire WILDCARD
-- WorkDispatcher: probes a git remote for a target label and turns issues into tickets. Pressing the tickets publishes a WORK hash for CloudFactory or CloudRemote
+- Model: picks a Cursor model and broadcasts it on a MODEL pin
+- VisionBoard: sticky notes and containers, with pan and zoom
+- WorkDispatcher: probes a git remote for a target label and turns issues into tickets. Pressing a ticket publishes a WHATWHY contract for the work stage
+- MergeManager: lists pull requests GitHub marks unmergeable and publishes a WHATWHY contract so a factory can fix that pull on its own branch
+- WorkStage: joins the model, the ticket, and a pulse, then hands the package to CloudFactory or CloudRemote
 - CloudFactory: deploys a Cursor cloud agent
 - CloudRemote: the same cloud agent, launched onto a local machine you already have connected
 - GitIssueBuilder: a chat that rewrites a request and files a GitHub issue
-- PRManager: pull request manager to quickly validate agent's work and merge
-- AutoIntegrate: looks for merge conflicts and allows you to dispatch a cloud agent to merge them via the factory pathway
-- Agent / Squad: compact prototype faces on the board (faked lifecycle; no backend)
-- Demo: oscillator, chroma, and stage — typed-cable / zoom check modules
 
 Planned nodes: 
 - Ralph node: takes a local repo and sends agents to work on it until all issues are resolved. Works serially and no sandbox. Used when i'm lazy and just want to bang something out on a clean computer
@@ -48,11 +48,14 @@ Individual modules:
   - Git (`source/nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
   - Folder (`source/nodes/Folder`): FE-only FOLDER source — broadcasts a folder grant’s name on a FOLDER pin.
   - Pulse (`source/nodes/Pulse`): FE-only WILDCARD timer and tap.
-  - CloudFactory (`source/nodes/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. Orders come from WorkDispatcher or MergeManager; this panel does not take a GitHub URL or issue text. See [`source/nodes/CloudFactory/README.md`](source/nodes/CloudFactory/README.md).
+  - Model (`source/nodes/Model`): FE-only MODEL source — search the catalog, queue a model, click a row to broadcast it.
+  - VisionBoard (`source/nodes/VisionBoard`): FE-only sticky-note board with containers, pan, and zoom. No cables.
+  - CloudFactory (`source/nodes/CloudFactory`): FE + BE node — follows Cursor **cloud** agents to a PR. The work stage publishes the order on this node's WHERE pin; this panel does not take a GitHub URL or issue text. See [`source/nodes/CloudFactory/README.md`](source/nodes/CloudFactory/README.md).
   - CloudRemote (`source/nodes/CloudRemote`): FE + BE node — the same cloud agent, launched onto a local machine chosen in the dropdown. See [`source/nodes/CloudRemote/README.md`](source/nodes/CloudRemote/README.md).
   - GitIssueBuilder (`source/nodes/GitIssueBuilder`): FE-only chat that files a GitHub issue on the cabled repo.
-  - WorkDispatcher (`source/nodes/WorkDispatcher`): FE-only tool that lists `agent-ready` GitHub issues and publishes a `WORK:<order_id>` hash, then PUBLISHes that key on `WORK:<sink_id>`. See [`source/nodes/WorkDispatcher/README.md`](source/nodes/WorkDispatcher/README.md).
-  - MergeManager (`source/nodes/MergeManager`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and orders CloudFactory to fix that pull request on the PR's own branch. Catalog id `merge_manager`, title MERGEMANAGER. See [`source/nodes/MergeManager/README.md`](source/nodes/MergeManager/README.md).
+  - WorkDispatcher (`source/nodes/WorkDispatcher`): FE-only tool that lists `agent-ready` GitHub issues. A ticket click publishes a WHATWHY contract — a `WORK:<order_id>` hash, then that key on `WORK:<sink_id>` — to the cabled work stage. See [`source/nodes/WorkDispatcher/README.md`](source/nodes/WorkDispatcher/README.md).
+  - MergeManager (`source/nodes/MergeManager`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and publishes a WHATWHY contract whose `ref` is that pull request's branch. Catalog id `merge_manager`, title MERGEMANAGER. See [`source/nodes/MergeManager/README.md`](source/nodes/MergeManager/README.md).
+  - WorkStage (`source/nodes/WorkStage`): FE-only stage. MODEL, WHATWHY, and WILDCARD come in; it adds the model and publishes the package on the cabled factory WHERE pin.
 
 Shared contract: `samdesk-contracts` package in `source/SamDesk-Contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `source/SamDesk-Contracts/` on `PYTHONPATH` (`apply_import_path()` does this).
 
