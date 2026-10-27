@@ -1,5 +1,6 @@
 # SamDesk operator stack: Canvas desktop via Selkies.
 # Redis is redis-server inside the canvas container (docker/entrypoint.py).
+# Redis Insight browses that server at http://127.0.0.1:5540.
 #
 #   python tools/scripts/up.py
 #   http://127.0.0.1:8082
@@ -81,8 +82,28 @@ services:
       retries: 12
       start_period: 60s
 
+  # Browser for the Redis server inside canvas. DB 0 is the bus; DB 1 is
+  # traces. The browser can switch the logical database index.
+  redis-insight:
+    image: redis/redisinsight:3.8.0
+    container_name: samdesk-redis-insight
+    restart: on-failure
+    ports:
+      - "127.0.0.1:5540:5540"
+    environment:
+      RI_REDIS_HOST: canvas
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: samdesk
+    depends_on:
+      - canvas
+    volumes:
+      - redis-insight:/data
+
 secrets:
   CURSOR_API_KEY:
     environment: CURSOR_API_KEY
   GH_TOKEN:
     environment: GH_TOKEN
+
+volumes:
+  redis-insight:
