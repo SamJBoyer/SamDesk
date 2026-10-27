@@ -32,9 +32,8 @@ def _scripts_on_path() -> None:
 
 def test_compose_runs_canvas_with_its_own_redis() -> None:
     assert "container_name: samdesk-canvas" in COMPOSE
-    assert "container_name: samdesk-redis" not in COMPOSE
-    assert "redis-insight" not in COMPOSE
-    assert "image: redis" not in COMPOSE
+    assert "container_name: samdesk-redis\n" not in COMPOSE
+    assert "image: redis:" not in COMPOSE
     assert "REDIS_URL: redis://127.0.0.1:6379/0" in COMPOSE
     assert "127.0.0.1:6379:6379" in COMPOSE
     assert "127.0.0.1:8082:8080" in COMPOSE
@@ -49,7 +48,18 @@ def test_compose_does_not_publish_on_all_interfaces() -> None:
     assert '"6379:6379"' not in COMPOSE
     assert '"8082:8080"' not in COMPOSE
     assert '"6080:6080"' not in COMPOSE
+    assert '"5540:5540"' not in COMPOSE
     assert "0.0.0.0" not in COMPOSE
+
+
+def test_compose_publishes_redis_insight_on_loopback() -> None:
+    assert "container_name: samdesk-redis-insight" in COMPOSE
+    assert "image: redis/redisinsight:3.8.0" in COMPOSE
+    assert "127.0.0.1:5540:5540" in COMPOSE
+    assert "RI_REDIS_HOST: canvas" in COMPOSE
+    assert 'RI_REDIS_PORT: "6379"' in COMPOSE
+    assert "RI_REDIS_ALIAS: samdesk" in COMPOSE
+    assert "redis-insight:/data" in COMPOSE
 
 
 def test_requirements_change_does_not_rebuild_selkies() -> None:
