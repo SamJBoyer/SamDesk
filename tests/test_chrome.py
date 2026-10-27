@@ -50,6 +50,7 @@ def test_node_classes_share_one_hue() -> None:
         ("cloud_factory", "cloud_remote"),
         ("work_dispatcher", "merge_manager"),
         ("git", "git_issue_builder"),
+        ("git", "git_webhook"),
     )
     for left_name, right_name in pairs:
         left, right = costume_for(left_name), costume_for(right_name)

@@ -21,6 +21,11 @@ Secrets, from 1Password, never from the shell:
 A reserved name is optional. Put ``{"domain": "bar.ngrok.dev"}`` in
 ``ngrok.json`` inside this computer's SamDesk config folder. Without it,
 ngrok assigns a new name each start. The GitHub hook is not edited from here.
+
+A signed ``pull_request`` is appended whole to
+``metrics/ingress/pull-requests.jsonl`` (``event``, ``delivery``, and the
+GitHub object as ``body``). ``ping`` is not a packet. A failed signature is
+not a packet. The short line under the config folder stays a separate note.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -43,6 +49,7 @@ from typing import Mapping
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "source" / "SamDesk-Contracts"))
 
+from samdesk_contracts.paths import pull_requests_path  # noqa: E402
 from samdesk_contracts.secret_store import config_dir, resolve_launch_secrets  # noqa: E402
 from samdesk_contracts.secrets import looks_like_credential  # noqa: E402
 
@@ -323,6 +330,45 @@ def _url_from_log(line: str) -> str:
     return tunnel_url(found, reserved_domain())
 
 
+_PACKET_LOCK = threading.Lock()
+
+
+def pull_request_packet(event: str, delivery: str, body: bytes) -> dict | None:
+    """One packet for a ``pull_request`` object. ``ping`` and other events are not."""
+    if (event or "").strip() != "pull_request":
+        return None
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return {
+        "event": "pull_request",
+        "delivery": delivery or "",
+        "body": payload,
+    }
+
+
+def append_pull_request(
+    event: str,
+    delivery: str,
+    body: bytes,
+    path: Path | None = None,
+) -> bool:
+    """Append one packet. Returns false when this delivery is not a packet."""
+    packet = pull_request_packet(event, delivery, body)
+    if packet is None:
+        return False
+    dest = pull_requests_path() if path is None else path
+    line = json.dumps(packet, ensure_ascii=False) + "\n"
+    with _PACKET_LOCK:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+    return True
+
+
 def _remember_delivery(event: str, body: bytes) -> None:
     """Keep the fields a later pulse needs. The raw body is not stored."""
     try:
@@ -350,6 +396,8 @@ def _remember_delivery(event: str, body: bytes) -> None:
 
 class _Handler(BaseHTTPRequestHandler):
     webhook_secret = ""
+    # Tests point this at a temporary file. Production uses the metrics path.
+    pulls_path: Path | None = None
 
     def log_message(self, fmt: str, *args: object) -> None:
         _ = fmt, args
@@ -365,7 +413,14 @@ class _Handler(BaseHTTPRequestHandler):
             type(self).webhook_secret,
         )
         if status == 204:
-            _remember_delivery(self.headers.get("X-GitHub-Event") or "", body)
+            event = self.headers.get("X-GitHub-Event") or ""
+            _remember_delivery(event, body)
+            append_pull_request(
+                event,
+                self.headers.get("X-GitHub-Delivery") or "",
+                body,
+                path=type(self).pulls_path,
+            )
         self.send_response(status)
         if payload:
             self.send_header("Content-Type", "application/json" if payload[:1] == b"{" else "text/plain")

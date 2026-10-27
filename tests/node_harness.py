@@ -39,6 +39,7 @@ NODE_SOURCE_DIRS = (
     "nodes/Pulse",
     "nodes/VisionBoard",
     "nodes/Git",
+    "nodes/GitWebhook",
     "nodes/GitIssueBuilder",
     "nodes/Model",
     "nodes/WorkStage",

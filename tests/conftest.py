@@ -34,6 +34,7 @@ sys.path[:0] = [
         "nodes/Pulse",
         "nodes/VisionBoard",
         "nodes/Git",
+        "nodes/GitWebhook",
         "nodes/Folder",
         "nodes/GitIssueBuilder",
         "nodes/Model",

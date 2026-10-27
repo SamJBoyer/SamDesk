@@ -87,6 +87,128 @@ def test_signup_links_are_not_a_tunnel() -> None:
     assert tunnel_url("https://desk.example.com", "desk.example.com") == "https://desk.example.com"
 
 
+def test_signed_pull_request_is_stored_whole(tmp_path) -> None:
+    import json
+    from http.server import ThreadingHTTPServer
+
+    from ingress import _Handler, append_pull_request, pull_request_packet
+
+    body = {
+        "action": "closed",
+        "number": 343,
+        "pull_request": {
+            "title": "Leave it closed",
+            "merged": False,
+            "merge_commit_sha": "abc123",
+        },
+        "repository": {"full_name": "SamJBoyer/SamDesk"},
+        "sender": {"login": "sam"},
+    }
+    raw = json.dumps(body).encode("utf-8")
+    dest = tmp_path / "pull-requests.jsonl"
+    assert pull_request_packet("ping", "p", raw) is None
+    assert append_pull_request("ping", "p", raw, path=dest) is False
+    assert not dest.exists()
+    assert append_pull_request("pull_request", "deliv-1", raw, path=dest) is True
+    stored = json.loads(dest.read_text(encoding="utf-8"))
+    assert stored == {"event": "pull_request", "delivery": "deliv-1", "body": body}
+
+    remembered: list[str] = []
+
+    def _note(event: str, payload: bytes) -> None:
+        remembered.append(event)
+        _ = payload
+
+    import ingress as ingress_mod
+
+    previous_secret = _Handler.webhook_secret
+    previous_path = _Handler.pulls_path
+    previous_note = ingress_mod._remember_delivery
+    ingress_mod._remember_delivery = _note
+    _Handler.webhook_secret = "secret"
+    _Handler.pulls_path = dest
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    import threading
+
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import http.client
+
+        opened = json.dumps(
+            {
+                "action": "opened",
+                "number": 12,
+                "pull_request": {"title": "Show the webhook", "merged": False},
+                "repository": {"full_name": "SamJBoyer/SamDesk"},
+                "sender": {"login": "sam"},
+            }
+        ).encode("utf-8")
+        signed = _sign(opened, "secret")
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        conn.request(
+            "POST",
+            "/github/webhook",
+            body=opened,
+            headers={
+                "X-Hub-Signature-256": signed,
+                "X-GitHub-Event": "pull_request",
+                "X-GitHub-Delivery": "live-1",
+                "Content-Type": "application/json",
+            },
+        )
+        response = conn.getresponse()
+        assert response.status == 204
+        response.read()
+        conn.close()
+
+        ping = b'{"zen": "design for failure"}'
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        conn.request(
+            "POST",
+            "/github/webhook",
+            body=ping,
+            headers={
+                "X-Hub-Signature-256": _sign(ping, "secret"),
+                "X-GitHub-Event": "ping",
+                "X-GitHub-Delivery": "ping-1",
+            },
+        )
+        response = conn.getresponse()
+        assert response.status == 204
+        response.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        conn.request(
+            "POST",
+            "/github/webhook",
+            body=opened,
+            headers={
+                "X-Hub-Signature-256": "sha256=00",
+                "X-GitHub-Event": "pull_request",
+                "X-GitHub-Delivery": "bad-1",
+            },
+        )
+        response = conn.getresponse()
+        assert response.status == 401
+        response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        _Handler.webhook_secret = previous_secret
+        _Handler.pulls_path = previous_path
+        ingress_mod._remember_delivery = previous_note
+
+    lines = [json.loads(line) for line in dest.read_text(encoding="utf-8").splitlines()]
+    assert [line["delivery"] for line in lines] == ["deliv-1", "live-1"]
+    assert lines[1]["body"]["pull_request"]["title"] == "Show the webhook"
+    assert remembered == ["pull_request", "ping"]
+
+
 def test_canvas_image_does_not_install_ngrok() -> None:
     assert "ngrok" not in DOCKERFILE.lower()
     assert "8090" not in COMPOSE

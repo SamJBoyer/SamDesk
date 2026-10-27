@@ -81,3 +81,17 @@ def resolve_logs_root() -> Path:
     if env:
         return Path(env).expanduser().resolve()
     return (resolve_worktree_root() / METRICS_DIRNAME).resolve()
+
+
+INGRESS_DIRNAME = "ingress"
+PULL_REQUESTS_FILENAME = "pull-requests.jsonl"
+
+
+def pull_requests_path() -> Path:
+    """``metrics/ingress/pull-requests.jsonl``.
+
+    Signed ``pull_request`` deliveries are appended here, beside the session
+    folders, so a canvas restart does not rotate them. The host ingress writes
+    the file. The canvas reads it.
+    """
+    return resolve_logs_root() / INGRESS_DIRNAME / PULL_REQUESTS_FILENAME
