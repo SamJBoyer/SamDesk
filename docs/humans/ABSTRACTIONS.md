@@ -26,12 +26,15 @@ A **ticket** is a GitHub issue. Tickets are often used to describe the **what** 
 
 A single agent run is structured around github version control and generally consisters of this pattern: 
 
-    a ticket on github is marked as ready --> user combines 5is on SamDesk --> 5is is sent to a factory node for implementation --> --> factory node sends request to computer and monitors trace --> a PR is opened in github
+1. A ticket is marked as ready on github
+2. SamDesk nodes create a WORK_ORDER using the ticket 
+3. The WORK_ORDER is sent to a FACTORY_NODE
+4. A coding agent implements the work
+5. The finished coding agent pushes their work to github. 
 
-This run cycle isn't strict, and different stages can target different sources of information, work/tickets can be marked in diverse ways. Despite this, the pattern of starting with a ticket in github and ending with a PR in github is generally true, regardless of smaller deviations. 
+This run cycle isn't very strict, and different stages can target different sources of information and work/tickets can be marked in diverse ways. For example, sometimes the ticket might be sourced from a git issue or a PR. 
 
-A factory node is a special node that manages the connection between the agent doing work until that agent pushes to github. 
-
+Despite this, the pattern of starting and ending in github and having a FACTORY_NODE manage implementation is consistent. 
 
 The factories keep the run in Redis:
 
