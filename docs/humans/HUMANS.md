@@ -42,3 +42,34 @@ Despite this, the pattern of starting and ending in github and having a FACTORY_
 SamDesk uses 1password and op cli for secret management. SamDesk expects a vault with secrets which it will inject during launch. In order to use SamDesk, you have to use the secret_store script before launch to safely enter your token. This can also be used to grand folder access to SamDesk from your local computer. 
 
 A folder grant is a short name for a directory on this computer. Graphs and the FOLDER cable carry the name. `resolve_folder` and `connected_folder` turn that name into a path where the code runs, and refuse a path that climbs out of the grant. The policy is `docs/humans/secrets.md`.
+
+## SamDesk Engine
+
+We build SamDesk on the underlying SamDesk Engine which handles common functions:
+
+- Laying out and drawing the panels
+- Running the frame tick
+- Delivering field maps between panels and front-ends in the same process
+- Appending each agent's trace and log from Redis into `metrics/Traces`
+
+It starts the Supervisor, so a node's back-end is its own process and stays up when you switch graphs. SamDesk-Canvas hands it the panels.
+
+## Supervisor 
+
+Subproccesses are naitively handled by SamDesk. This allows nodes with a Python frontend to have non-python backends connected through Redis. The lifecycle of these processes are managed by the Supervisor, which is a standalone python processess launched by the Engine. The superivsor endures even when the engine is down, ensuring work stays active in case of crash / graph switch. 
+
+## Layout 
+
+The front end hosts 5 panels, left, right, center, top, and bottom. Each panel is self-contained and is managed by the SamDesk-Engine. This is important because it gives us language to distinguish the level that different features are implemented on. At the lowest level, features are implemented at the ENGINE_LEVEL inside the engine. Higher up there is the PANEL_LEVEL, where the feature is implemented inside of the panel. Inside the canvas, there is the CANVAS_LEVEL, which contains the front ends of nodes. Finally, there is the SUPERVISOR_LEVEL level, where independent processes are managed by the supervisor process.
+
+## Irreducible complexity
+
+SamDesk's first job is to create graphs for agentic processes that have irreducible levels of complexity. Irreducible complexities are necessary complications that can't be removed through increased intelligence. For example, no matter how smart the coding agent, it will always need to access to a version control language to competently work in a codebase shared by other agents. Therefore, developing a good framework to manage this will always return value regardless of advancements in AI.
+ 
+Current priorities are: 
+
+- version control: As we build a system that accurately captures all of the different facets of a project in one uniform system as it changes through time. 
+- intent control: How do we build a durable log of user intent? How do we use this log to extract insights into the nature of the project?
+- observability: What problems do agents encounter in the field? How effective are they at doing their job? What tools do they use? What permissions do they use? Are they following policy?
+- performance analytics: Can harder problems be solved? Can easier problems be done cheaper. 
+- abstraction control: How do we simplify complicated problems in ways that provide shared language for both agents and humans.
