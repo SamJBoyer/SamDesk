@@ -38,6 +38,7 @@ sys.path[:0] = [
         "nodes/GitIssueBuilder",
         "nodes/Model",
         "nodes/WorkStage",
+        "nodes/Switch",
     )
 ]
 

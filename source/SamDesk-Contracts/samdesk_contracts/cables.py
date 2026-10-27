@@ -270,11 +270,25 @@ def add_whatwhy_pin(
 
 
 def add_where_pin(
-    node_tag: str, *, role: str, node: str, caption: str | None = None
+    node_tag: str,
+    *,
+    role: str,
+    node: str,
+    caption: str | None = None,
+    name: str = "where",
 ) -> str:
-    """Attach a WHERE source (out) or sink (in). The factory is the computer."""
+    """Attach a WHERE source (out) or sink (in). The factory is the computer.
+
+    ``name`` stays ``where`` for the usual single pin. A node with two WHERE
+    outputs passes a different name for each; the kind is still ``where``.
+    """
     return _add_kind_pin(
-        node_tag, name="where", role=role, kind="where", node=node, caption=caption
+        node_tag,
+        name=name or "where",
+        role=role,
+        kind="where",
+        node=node,
+        caption=caption,
     )
 
 

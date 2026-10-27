@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "switch-node"
+version = "0.1.0"
+description = "SamDesk Switch: send a work order to one of two outputs"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+switch = "switch_node"
+
+[tool.setuptools]
+py-modules = ["switch_app", "switch_node"]

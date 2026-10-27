@@ -195,6 +195,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
+    "switch": NodeCostume(
+        "  SWITCH",
+        "12   switch",
+        _ORANGE_TITLE,
+        _ORANGE_HOVER,
+    ),
     "vision_board": NodeCostume(
         "  VISIONBOARD",
         "07   board",
