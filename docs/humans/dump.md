@@ -1,13 +1,4 @@
-## The interrogative model
 
-Every ticket a factory receives answers five questions. They meet on the work stage, which hands the factory one package.
-
-- **Who** is the model, including parameters such as `effort=xhigh`. The model node reads the list from the Cursor SDK. A search field filters that list; picking one adds it to a depth queue. Clicking a queued row broadcasts that model on the model cable.
-- **What** is the git repo. **Why** is the request: what the user wants, and the pictures and other context on the ticket. They travel together on the whatwhy cable. WorkDispatcher and MergeManager already watch that repo on their own git sink, and they publish the repo with the request. The work stage has no git sink of its own. They do not choose a model.
-- **Where** is the factory the work stage is cabled to. That factory is the computer the files are edited on, and the package names it.
-- **When** is `now`. A wildcard cable can reach the work stage the same way it reaches pulse. The value stays `now`.
-
-The factory reads who as the model it launches, what as the repo, and why as the instructions. Pictures stay on the package with the request.
 
 ## Tickets and runs
 

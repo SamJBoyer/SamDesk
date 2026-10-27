@@ -35,3 +35,10 @@ A single agent run is structured around github version control and generally con
 This run cycle isn't very strict, and different stages can target different sources of information and work/tickets can be marked in diverse ways. For example, sometimes the ticket might be sourced from a git issue or a PR. 
 
 Despite this, the pattern of starting and ending in github and having a FACTORY_NODE manage implementation is consistent. 
+
+
+## Secrets and folder grants
+
+SamDesk uses 1password and op cli for secret management. SamDesk expects a vault with secrets which it will inject during launch. In order to use SamDesk, you have to use the secret_store script before launch to safely enter your token. This can also be used to grand folder access to SamDesk from your local computer. 
+
+A folder grant is a short name for a directory on this computer. Graphs and the FOLDER cable carry the name. `resolve_folder` and `connected_folder` turn that name into a path where the code runs, and refuse a path that climbs out of the grant. The policy is `docs/humans/secrets.md`.
