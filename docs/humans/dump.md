@@ -1,9 +1,3 @@
-
-
-# ABSTRACTIONS
-
-The abstractions implemented in this repo. Keep this file accurate so it remains a reliable orientation while the repo changes.
-
 ## The interrogative model
 
 Every ticket a factory receives answers five questions. They meet on the work stage, which hands the factory one package.
@@ -51,3 +45,48 @@ A credential is a name (`GH_TOKEN`, `CURSOR_API_KEY`), never a value in a graph 
 1Password holds every value; there is no store file. The host reads each secret with `op read op://SamDesk/<NAME>/credential` (`secrets.op.env` can point a name elsewhere). `op` signs in one way: the service account token that `python tools/scripts/secret_store.py set-token` keeps in the OS keychain. There is no environment, `.env`, or desktop-app fallback, and the token is given to `op` alone: never to the canvas environment, a back-end, or the container. Launchers resolve values on the host, and the desktop canvas resolves them the same way at startup, first clearing any copy of those names from its environment. In the container they arrive as files under `/run/secrets`, and `/workspace/.env` is an empty mask. `NGROK_AUTHTOKEN` and `GITHUB_WEBHOOK_SECRET` stay on the host. The ingress reads them there, and compose does not hand them to the canvas.
 
 A folder grant is a short name for a directory on this computer. Graphs and the FOLDER cable carry the name. `resolve_folder` and `connected_folder` turn that name into a path where the code runs, and refuse a path that climbs out of the grant. The policy is `docs/humans/secrets.md`.
+
+
+we're doing a re-arrangment. the only things at the room folder should be files that start with a dot (.gitignore, .vscode, etc.) and the folders source, tests, tools, graphs, metrics, and docs. we're implementhing this method of organization: 
+
+
+docs: stores documentation about what the project is, what the project does, and the status of the project. all documentation belongs in here 
+
+source: the code for the project. if the everything else besides the source folder was deleted, the project should still be mostly runnable with some quick installation work. source is the heart of the project 
+
+tests: contains all the testing code for source. if tests were deleted, ti shouldn't effect the project's ability to run. 
+
+tools: scripts and stuff that helps agents/users work inside the project. if tools were deleted it shouldn't affect the project's runnability 
+
+metrics: observibility metrics like logs, performance tracking ,etc. 
+
+
+-------------
+
+
+
+
+
+
+SamDesk is written in 3 parts: 
+
+SamDesk-Canvas is a python gui that contains the infinite canvas that nodes are placed onto. An instance of a canvas is called a “graph”. SamDesk-Canvas is a unified front-end to orchestrate anything. 
+
+
+SamDesk-Supervisor is a python back-end manager that controls the lifecycles of each node’s backend. This allows node’s to have asynchronous backends that don’t lag the entire Canvas. It also stops you from losing all your work if you fat finger the close button or switch graphs. Also in-control of logs via pipes from node's procs. 
+
+Design principles: 
+
+
+
+What is a node: 
+
+
+A node is basically just a script. Almost anything can be a node, as long as it has these characteristics: 
+Have a pyproject wrapper that contains SAMDESK metadata. This is how the Canvas discovers available nodes.
+Have get_fe_spec(), get_be_spec(). Methods that are called by the Canvas or Supervisor to get setup/teardown instructions. 
+
+
+Implementation of what the methods due is left to node-based implementation. 
+
+

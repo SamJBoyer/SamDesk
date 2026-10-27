@@ -1,26 +1,37 @@
+## The interrogative model (5is)
 
+In order for a coding agent to work most effectively, it needs appropriate context. We can structure the context using the these 5 interoggotives: who, what, when, where why. This is known shorthand as the 5is "five - 'i's".
 
+- **Who** is the model, including parameters such as `effort=xhigh`.
+- **What** is the git repo. 
+- **Where** are the files being changed? Which computer is implementing the work? 
+- **When** should the agent start? 
+- **Why** is the request: what does the user wants? Include pictures for context. 
 
+Some nodes may source or sink multiple interogatives combined on 1 cable. For example, a node might take tickets from a git repo and dispatch towards a factory. In this example, the node may produce a combination of "what, why, and when". We call these combinations "whatwhywhen" cables. The combination "who, what, when, why" is known as a WORK_ORDER. A WORK_ORDER is dispatched towards FACTORY_NODES, which intrsinicly answer the "where" question, completing the 5is. 
 
-SamDesk is written in 3 parts: 
+## FACTORY_NODES
 
-SamDesk-Canvas is a python gui that contains the infinite canvas that nodes are placed onto. An instance of a canvas is called a “graph”. SamDesk-Canvas is a unified front-end to orchestrate anything. 
+FACTORY_NODES are special nodes that send work to a coding agent vendor and records the traces. FACTORY_NODES are usually organized based on **where** the work is taking place. For example, the cloud factory node sends work to a cursor cloud agent which does work on a cursor-hosted computer. The Cloud remote node dispatches work to a cloud agent running on a self-hosted local computer. In both cases, the FACTORY_NODE's idenity answers **where** the work is taking place. Because of this, a WORK_ORDER leaves out the **where** and is passed to a FACTORY_NODE. 
 
+FACTORY_NODES are also responsible for making full agent traces accessible, including tool calls and their outcomes. This facilitates observibility. Currently, this is done by sending traces to a stream in redis. 
 
-SamDesk-Supervisor is a python back-end manager that controls the lifecycles of each node’s backend. This allows node’s to have asynchronous backends that don’t lag the entire Canvas. It also stops you from losing all your work if you fat finger the close button or switch graphs. Also in-control of logs via pipes from node's procs. 
+## Tickets
 
-Design principles: 
+A **ticket** is a GitHub issue. Tickets are often used to describe the **what** interrogative. 
 
+--> add how images are handled, how tickets are pushed to github and pulled from github 
 
+## Runs 
 
-What is a node: 
+A single agent run is structured around github version control and generally consisters of this pattern: 
 
+1. A ticket is marked as ready on github
+2. SamDesk nodes create a WORK_ORDER using the ticket 
+3. The WORK_ORDER is sent to a FACTORY_NODE
+4. A coding agent implements the work
+5. The finished coding agent pushes their work to github. 
 
-A node is basically just a script. Almost anything can be a node, as long as it has these characteristics: 
-Have a pyproject wrapper that contains SAMDESK metadata. This is how the Canvas discovers available nodes.
-Have get_fe_spec(), get_be_spec(). Methods that are called by the Canvas or Supervisor to get setup/teardown instructions. 
+This run cycle isn't very strict, and different stages can target different sources of information and work/tickets can be marked in diverse ways. For example, sometimes the ticket might be sourced from a git issue or a PR. 
 
-
-Implementation of what the methods due is left to node-based implementation. 
-
-
+Despite this, the pattern of starting and ending in github and having a FACTORY_NODE manage implementation is consistent. 
