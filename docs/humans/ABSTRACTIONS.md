@@ -1,6 +1,6 @@
 ## The interrogative model (5is)
 
-The apporpiarte level of context/information for a coding agent in SamDesk can be answered by these 5 itnerrogatives: who, what, when, where why. This is known shorthand as the 5is "five - 'i's"
+In order for a coding agent to work most effectively, it needs appropriate context. We can structure the context using the these 5 interoggotives: who, what, when, where why. This is known shorthand as the 5is "five - 'i's".
 
 - **Who** is the model, including parameters such as `effort=xhigh`.
 - **What** is the git repo. 
@@ -8,7 +8,13 @@ The apporpiarte level of context/information for a coding agent in SamDesk can b
 - **When** should the agent start? 
 - **Why** is the request: what does the user wants? Include pictures for context. 
 
-These input fields can be supplied by multiple combinations of nodes. 
+Some nodes may source or sink multiple interogatives combined on 1 cable. For example, a node might take tickets from a git repo and dispatch towards a factory. In this example, the node may produce a combination of "what, why, and when". We call these combinations "whatwhywhen" cables. The combination "who, what, when, why" is known as a WORK_ORDER. A WORK_ORDER is dispatched towards FACTORY_NODES, which intrsinicly answer the "where" question, completing the 5is. 
+
+## FACTORY_NODES
+
+FACTORY_NODES are special nodes that send work to a coding agent vendor and records the traces. FACTORY_NODES are usually organized based on **where** the work is taking place. For example, the cloud factory node sends work to a cursor cloud agent which does work on a cursor-hosted computer. The Cloud remote node dispatches work to a cloud agent running on a self-hosted local computer. In both cases, the FACTORY_NODE's idenity answers **where** the work is taking place. Because of this, a WORK_ORDER leaves out the **where** and is passed to a FACTORY_NODE. 
+
+FACTORY_NODES are also responsible for making full agent traces accessible, including tool calls and their outcomes. This facilitates observibility. Currently, this is done by sending traces to a stream in redis. 
 
 ## Tickets
 
