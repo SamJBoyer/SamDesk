@@ -26,7 +26,7 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import GATE, PAPER
+from samdesk_contracts.chrome import GATE, PAPER, costume_for
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
@@ -39,12 +39,21 @@ FACE_ROWS = (
     ("ticket", "ticket", "request and repo"),
 )
 
-BTN_W = layout.W_S
-DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
+# Catalog fallback. The live rows measure their text in ``face_width``.
+DEFAULT_WIDTH = layout.W_S + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "WorkStage"] = {}
 _CLEAR = (0, 0, 0, 0)
+
+
+def face_width() -> int:
+    """Row width. The card is only as wide as its widest text, and the rows fill it."""
+    costume = costume_for("work_stage")
+    return layout.control_width(
+        *(label for _suffix, label, _tip in FACE_ROWS),
+        floor=max(layout.text_px(costume.title), layout.text_px(costume.caption)),
+    )
 
 
 def assemble_package(
@@ -129,10 +138,11 @@ class WorkStage:
                 dpg.configure_item(spacer, show=False)
         layout.tooltip(where_pin, "where")
 
+        row_w = face_width()
         with self._layout:
             for pin, (suffix, label, tip) in zip(pins, FACE_ROWS, strict=True):
                 tag = self._tag(suffix)
-                layout.button(pin, tag, label, BTN_W, scope=self._layout)
+                layout.button(pin, tag, label, row_w, scope=self._layout)
                 with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
                     dpg.add_text(tip, wrap=layout.W_XL, tag=f"{tag}::tip_text")
                 dpg.bind_item_theme(tag, self._idle_theme)

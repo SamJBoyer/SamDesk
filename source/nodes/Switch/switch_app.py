@@ -19,7 +19,7 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER
+from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, costume_for
 from samdesk_contracts.hit_test import item_state, screen_rect
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire import work as work_wire
@@ -30,14 +30,24 @@ PIN_UPPER = "upper"
 PIN_LOWER = "lower"
 PIN_IN = "where"
 
-BTN_W = layout.W_XS
-DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
+TAP = "tap"
+# Catalog fallback. The live button measures its text in ``face_width``.
+DEFAULT_WIDTH = layout.W_XS + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 4 * layout.ROW_H + 3 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "Switch"] = {}
 _CLEAR = (0, 0, 0, 0)
 # Screen-space clip codes. Y grows downward, matching Dear PyGui rects.
 _INSIDE, _LEFT, _RIGHT, _BOTTOM, _TOP = 0, 1, 2, 4, 8
+
+
+def face_width() -> int:
+    """Button width. The card is only as wide as its widest text, and the button fills it."""
+    costume = costume_for("switch")
+    return layout.control_width(
+        TAP,
+        floor=max(layout.text_px(costume.title), layout.text_px(costume.caption)),
+    )
 
 
 def normalize_route(value: object) -> str:
@@ -186,6 +196,7 @@ class Switch:
         self._idle_theme = self._button_theme(_CLEAR, PAPER, PAPER)
         self._hot_theme = self._button_theme(GATE, INK, GATE)
 
+        row_w = face_width()
         with self._layout, dpg.node_attribute(
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
         ) as body:
@@ -193,8 +204,8 @@ class Switch:
             layout.button(
                 body,
                 self._tag("toggle"),
-                "toggle",
-                BTN_W,
+                TAP,
+                row_w,
                 tooltip="switch the live output",
                 callback=self._on_toggle,
             )
@@ -209,7 +220,7 @@ class Switch:
             pin = add_where_pin(
                 tag_prefix, role=role, node="switch", caption="", name=name
             )
-            self._face(pin, name)
+            self._face(pin, name, row_w)
             layout.tooltip(pin, tip)
 
         dpg.set_item_user_data(parent, self.attach())
@@ -218,13 +229,13 @@ class Switch:
         self._paint()
         _LIVE[tag_prefix] = self
 
-    def _face(self, pin: str, name: str) -> None:
+    def _face(self, pin: str, name: str, width: int) -> None:
         """A row the arm can measure. The pin sits on the edge of this row."""
         for child in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(child, show=False)
         tag = self._tag(f"{name}_face")
-        dpg.add_drawlist(parent=pin, tag=tag, width=BTN_W, height=layout.ROW_H)
-        self._layout.record(tag, BTN_W, layout.ROW_H)
+        dpg.add_drawlist(parent=pin, tag=tag, width=width, height=layout.ROW_H)
+        self._layout.record(tag, width, layout.ROW_H)
 
     def _button_theme(self, fill, text, border):
         with dpg.theme() as theme:

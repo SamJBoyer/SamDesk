@@ -5,6 +5,7 @@ from __future__ import annotations
 from switch_app import (
     PIN_LOWER,
     PIN_UPPER,
+    TAP,
     Switch,
     clip_segment,
     intersect_rects,
@@ -38,6 +39,10 @@ def test_route_defaults_to_the_upper_output() -> None:
     assert normalize_route(" LOWER ") == PIN_LOWER
     assert Switch().route == PIN_UPPER
     assert Switch({"ROUTE": "lower"}).route == PIN_LOWER
+
+
+def test_face_word_is_tap() -> None:
+    assert TAP == "tap"
 
 
 def test_toggle_flips_the_live_output() -> None:

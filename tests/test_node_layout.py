@@ -257,7 +257,9 @@ def _widths(frame: Frame) -> list[str]:
         well = it.kind == "mvAppItemType::mvChildWindow" and _is_well(it.id)
         if not (sized or well) or layout.is_flex(it.tag):
             continue
-        if int(round(it.rect.w)) not in layout.ALLOWED_WIDTHS:
+        if int(round(it.rect.w)) not in layout.ALLOWED_WIDTHS and not layout.is_measured_width(
+            it.rect.w
+        ):
             out.append(f"{_short(it.tag)} is {it.rect.w:.0f}px wide, not a width token")
     return out
 

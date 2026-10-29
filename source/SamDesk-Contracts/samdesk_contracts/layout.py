@@ -1,9 +1,11 @@
 """Shared node layout kit: size tokens, one body theme, and zoom-aware builders.
 
 Every size and spacing decision for a node front-end lives here so nodes stop
-doing pixel arithmetic. Widths come from the token set in ``Docs/STYLE.md``;
-the only width math allowed is :func:`fit_width`, which sizes the single flex
-cell of a :func:`list_row` from tokens (never from the panel width).
+doing pixel arithmetic. Widths come from the token set in ``Docs/STYLE.md``.
+Two helpers may derive a width from those tokens or from text:
+:func:`fit_width` sizes the single flex cell of a :func:`list_row`, and
+:func:`control_width` sizes a one-line control to its label. Neither reads
+the panel width.
 
 Builders take ``parent`` and ``tag``, return the tag, and record their base
 size with the active :class:`LayoutScope` so a node's zoom hooks become::
@@ -73,6 +75,44 @@ def fit_width(*fixed: int, total: int = W_XL) -> int:
     """Width left for one flex cell beside ``fixed`` cells, never negative."""
     gaps = ITEM_SPACING[0] * len(fixed)
     return max(0, int(total) - sum(int(w) for w in fixed) - gaps)
+
+
+# Widths produced by :func:`control_width`. The layout check allows these
+# in addition to ``ALLOWED_WIDTHS`` because a short label is not a token.
+_MEASURED_WIDTHS: set[int] = set()
+
+
+def text_px(label: str) -> int:
+    """Pixel width of ``label`` in the node body font."""
+    import dearpygui.dearpygui as dpg
+
+    font = "font_body" if dpg.does_item_exist("font_body") else 0
+    size = dpg.get_text_size(str(label), font=font) if font else dpg.get_text_size(str(label))
+    if not size:
+        return 0
+    return int(round(size[0]))
+
+
+def control_width(*labels: str, floor: int = 0) -> int:
+    """Width of a one-line control that fits ``labels``.
+
+    Frame padding sits inside the control. ``floor`` is a header or caption
+    that already forces the card open, so the control fills that width
+    instead of leaving an empty column beside a short word.
+    """
+    padded = 0
+    for label in labels:
+        padded = max(padded, text_px(label) + 2 * FRAME_PADDING[0])
+    width = max(padded, int(floor), 0)
+    if width <= 0:
+        width = W_XS
+    _MEASURED_WIDTHS.add(width)
+    return width
+
+
+def is_measured_width(width: float) -> bool:
+    """True when ``width`` came from :func:`control_width` during this process."""
+    return int(round(width)) in _MEASURED_WIDTHS
 
 
 def well_height(rows: int, row_h: int = ROW_H) -> int:
