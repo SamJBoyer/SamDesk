@@ -42,6 +42,7 @@ NODE_SOURCE_DIRS = (
     "nodes/GitIssueBuilder",
     "nodes/Model",
     "nodes/WorkStage",
+    "nodes/Switch",
 )
 sys.path.insert(0, str(SOURCE / "SamDesk-Engine"))
 for _part in reversed(NODE_SOURCE_DIRS):
