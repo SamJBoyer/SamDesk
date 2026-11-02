@@ -64,9 +64,6 @@ services:
       # The checkout: source/ is the code, graphs/ and metrics/ sit beside it.
       # Discovery reads the mount; a new node does not rebuild the image.
       - ..:/workspace
-      # Hide the checkout's .env. When the host has none, Docker leaves an
-      # empty one behind as the mount point.
-      - ./docker/env.masked:/workspace/.env:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stdin_open: true
