@@ -110,8 +110,8 @@ def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_samdesk_logs(tmp_path, monkeypatch):
-    """Keep Supervisor session transcripts out of the worktree ``metrics/``."""
-    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "metrics"))
+    """Keep Supervisor session transcripts out of the worktree ``output/``."""
+    monkeypatch.setenv("SAMDESK_LOGS_ROOT", str(tmp_path / "output"))
     monkeypatch.delenv("SAMDESK_LOGS_DIR", raising=False)
 
 

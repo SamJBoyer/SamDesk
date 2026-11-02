@@ -1,4 +1,4 @@
-"""Metrics follow the running worktree, not the contracts install."""
+"""Runtime output follows the running worktree, not the contracts install."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from samdesk_contracts.paths import (
     ENV_CANVAS_ROOT,
     ENV_LOGS_DIR,
     ENV_LOGS_ROOT,
+    resolve_canvas_logs_root,
     resolve_canvas_root,
     resolve_logs_root,
     resolve_worktree_root,
@@ -45,4 +46,5 @@ def test_logs_root_defaults_to_worktree_logs(monkeypatch, tmp_path: Path) -> Non
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
     monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
-    assert resolve_logs_root() == (tmp_path / "metrics").resolve()
+    assert resolve_logs_root() == (tmp_path / "output").resolve()
+    assert resolve_canvas_logs_root() == (tmp_path / "output" / "logs").resolve()

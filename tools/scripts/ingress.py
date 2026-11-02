@@ -23,7 +23,7 @@ A reserved name is optional. Put ``{"domain": "bar.ngrok.dev"}`` in
 ngrok assigns a new name each start. The GitHub hook is not edited from here.
 
 A signed ``pull_request`` is also appended, whole, to
-``metrics/ingress/pull-requests.jsonl`` as ``{event, delivery, body}``.
+``output/ingress/pull-requests.jsonl`` as ``{event, delivery, body}``.
 ``body`` is the GitHub object. Ping and any other event stay out of that
 file. The short line in the host config folder stays separate.
 """

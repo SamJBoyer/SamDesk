@@ -28,8 +28,8 @@ from samdesk_contracts import (
 | [`samdesk_contracts/`](samdesk_contracts/) | Python package (`samdesk-contracts`), imported from this directory |
 | [`samdesk_contracts/node_runtime.py`](samdesk_contracts/node_runtime.py) | `NodeRuntime` — 5s heartbeat + Redis kill switch for every Python BE |
 | [`samdesk_contracts/parameters.py`](samdesk_contracts/parameters.py) | Graph parameter names (`parameters.yaml`) and the Redis/env JSON packet |
-| [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_canvas_root()` / `resolve_logs_root()` — Supervisor cwd and worktree `metrics/` follow the running checkout |
-| [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | Supervisor-generation log sessions (`begin_log_session`, `metrics/CURRENT`, `{node}.md`) |
+| [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_canvas_root()` / `resolve_logs_root()` — Supervisor cwd and worktree `output/` follow the running checkout. Canvas transcripts are `output/logs` |
+| [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | Supervisor-generation log sessions (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
 | [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<sink_id>` publish (`dispatch_to_connected_sinks`) |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CloudFactory reports in, and `normalize_status` |

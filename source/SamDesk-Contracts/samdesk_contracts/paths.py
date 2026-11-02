@@ -1,8 +1,8 @@
-"""Resolve the SamDesk-Canvas root and worktree ``metrics/`` of the *running* process.
+"""Resolve the SamDesk-Canvas root and worktree ``output/`` of the *running* process.
 
-Supervisor cwd follows the canvas that launched this process. Session transcripts,
-traces, and performance reports live at the worktree ``metrics/``
-(``resolve_logs_root``), never another checkout.
+Supervisor cwd follows the canvas that launched this process. Traces, performance
+reports, and ingress live at the worktree ``output/`` (``resolve_logs_root``).
+Canvas session transcripts live in ``output/logs`` (``resolve_canvas_logs_root``).
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ from pathlib import Path
 ENV_CANVAS_ROOT = "SAMDESK_CANVAS_ROOT"
 ENV_LOGS_ROOT = "SAMDESK_LOGS_ROOT"
 ENV_LOGS_DIR = "SAMDESK_LOGS_DIR"
-METRICS_DIRNAME = "metrics"
+OUTPUT_DIRNAME = "output"
+CANVAS_LOGS_DIRNAME = "logs"
 
 
 def _looks_like_canvas(path: Path) -> bool:
@@ -25,8 +26,8 @@ def resolve_canvas_root() -> Path:
 
     Order: ``SAMDESK_CANVAS_ROOT``, then cwd if it is a canvas, then the
     imported ``supervisor`` package, then the contracts-sibling fallback.
-    Session transcripts live under the worktree ``metrics/`` (see
-    ``resolve_logs_root``), not inside this directory.
+    Session transcripts live under the worktree ``output/logs`` (see
+    ``resolve_canvas_logs_root``), not inside this directory.
     """
     env = (os.environ.get(ENV_CANVAS_ROOT) or "").strip()
     if env:
@@ -61,7 +62,7 @@ def resolve_source_root() -> Path:
 
 
 def resolve_worktree_root() -> Path:
-    """Checkout that owns ``metrics/``, ``graphs/``, and ``docs/``.
+    """Checkout that owns ``output/``, ``graphs/``, and ``docs/``.
 
     Code lives in ``source/`` under that checkout. When the canvas is not
     inside a directory named ``source``, the canvas parent is the worktree.
@@ -73,11 +74,16 @@ def resolve_worktree_root() -> Path:
 
 
 def resolve_logs_root() -> Path:
-    """``metrics/`` home (CURRENT, session logs, traces, perf), not one session.
+    """``output/`` home (traces, perf, ingress, and the ``logs/`` folder).
 
-    Order: ``SAMDESK_LOGS_ROOT``, then ``<worktree>/metrics``.
+    Order: ``SAMDESK_LOGS_ROOT``, then ``<worktree>/output``.
     """
     env = (os.environ.get(ENV_LOGS_ROOT) or "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return (resolve_worktree_root() / METRICS_DIRNAME).resolve()
+    return (resolve_worktree_root() / OUTPUT_DIRNAME).resolve()
+
+
+def resolve_canvas_logs_root() -> Path:
+    """``output/logs`` — ``CURRENT`` and one folder per Supervisor generation."""
+    return (resolve_logs_root() / CANVAS_LOGS_DIRNAME).resolve()

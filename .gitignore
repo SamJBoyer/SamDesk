@@ -54,9 +54,12 @@ ehthumbs.db
 *.tmp
 *.bak
 
-# Runtime metrics: session logs, traces, perf (keep the README so the folder is findable)
+# Runtime output: session logs, traces, perf (keep the README so the folder is findable)
+output/*
+!output/README.md
+!output/.gitkeep
+# Retired metrics/ tree. New runtime files go to output/.
 metrics/*
-!metrics/README.md
 # Leftover Logs/ from before the metrics root
 Logs/*
 
