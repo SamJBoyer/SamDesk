@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / json / wildcard / poll.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
@@ -23,6 +23,12 @@ FOLDER source writes the name; a sink resolves it on the computer it runs on
 with ``connected_folder``. No cable carries a raw path, because one would let
 any source point a sink anywhere (docs/humans/secrets.md).
 
+JSON pins carry one packet: ``event``, ``delivery``, and ``body``. The body
+is the whole object. A source writes it with ``deliver_json``; that write is
+the arrival, and every cabled sink is called with the packet. A sink reads
+the latest packet with ``connected_json``. The packet is not saved on the
+graph. WILDCARD and POLL stay empty taps.
+
 WILDCARD and POLL pins are discrete events. Emitting on a source calls the
 API method bound to every cabled sink. A sink accepts its own kind. A
 WILDCARD source may also feed a POLL sink, so a wildcard pulse fires
@@ -32,7 +38,7 @@ method does downstream is arranged by the cables, not by the emitter.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, Protocol, runtime_checkable
+from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
 
 from samdesk_contracts.folders import FolderGrant, resolve_folder
 
@@ -47,6 +53,7 @@ PIN_KINDS = (
     "model",
     "git",
     "folder",
+    "json",
     "wildcard",
     "poll",
 )
@@ -65,6 +72,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "model": None,
     "git": None,
     "folder": None,
+    "json": None,
     "wildcard": None,
     "poll": None,
 }
@@ -73,6 +81,7 @@ _CURRENT: Optional["GraphBus"] = None
 
 EvaluateFn = Callable[[float], None]
 WildcardFn = Callable[[], None]
+JsonFn = Callable[[Mapping[str, Any]], None]
 ZoomFn = Callable[[float], None]
 Zoomable = list[tuple[str, float, float | None]]
 
@@ -97,6 +106,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
+        _PIN_SHAPES["json"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["poll"] = dpg.mvNode_PinShape_Circle
     return _PIN_SHAPES[kind]
@@ -105,8 +115,8 @@ def pin_shape(kind: str):
 def pin_label_color(kind: str):
     """Label color for a pin kind.
 
-    WORK is the addressing accent (work, why, whatwhy, and where). MODEL reuses COLOR.
-    Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
+    WORK is the addressing accent (work, why, whatwhy, and where). MODEL and JSON
+    reuse COLOR. Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
     """
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
 
@@ -121,6 +131,7 @@ def pin_label_color(kind: str):
         "model": COLOR,
         "git": SIGNAL,
         "folder": SIGNAL,
+        "json": COLOR,
         "wildcard": WILDCARD,
         "poll": WILDCARD,
     }.get(kind, SIGNAL)
@@ -319,6 +330,52 @@ def add_folder_pin(
     )
 
 
+def add_json_pin(
+    node_tag: str,
+    *,
+    role: str,
+    node: str,
+    on_packet: JsonFn | None = None,
+    caption: str | None = None,
+) -> str:
+    """Attach a JSON source (out) or sink (in).
+
+    A sink may bind ``on_packet``. The canvas calls it with the packet when a
+    cabled source delivers. The packet is the whole delivery, not one field.
+    """
+    tag = _add_kind_pin(
+        node_tag, name="json", role=role, kind="json", node=node, caption=caption
+    )
+    if role == "in" and on_packet is not None:
+        bus = current_graph()
+        bind = getattr(bus, "bind_json", None)
+        if callable(bind):
+            bind(tag, on_packet)
+    return tag
+
+
+def deliver_json(source_node_tag: str, packet: Mapping[str, Any]) -> None:
+    """Write ``packet`` on this node's ``json.out`` and call every cabled sink."""
+    bus = current_graph()
+    deliver = getattr(bus, "deliver", None)
+    if callable(deliver):
+        deliver(pin_tag(source_node_tag, "json", "out"), packet)
+
+
+def connected_json(sink_node_tag: str) -> dict[str, Any] | None:
+    """Latest packet on this node's ``json.in``, or ``None`` when nothing is there."""
+    bus = current_graph()
+    pin = pin_tag(sink_node_tag, "json", "in")
+    if bus is None or not bus.connected(pin):
+        return None
+    value = bus.read(pin, None)
+    if not isinstance(value, dict):
+        return None
+    if not str(value.get("delivery") or "").strip():
+        return None
+    return value
+
+
 def add_wildcard_pin(
     node_tag: str,
     *,
@@ -481,7 +538,11 @@ class GraphBus(Protocol):
 
     def bind_poll(self, pin: str, handler: WildcardFn) -> None: ...
 
+    def bind_json(self, pin: str, handler: JsonFn) -> None: ...
+
     def emit(self, pin: str) -> None: ...
+
+    def deliver(self, pin: str, packet: Mapping[str, Any]) -> None: ...
 
 
 def current_graph() -> GraphBus | None:

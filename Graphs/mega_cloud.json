@@ -1,23 +1,5 @@
 {
   "members": {
-    "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
-      "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-      "type": "samdesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
-      "position": [
-        1294.9244462809913,
-        -301.0958925619836
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 420.0,
-        "height": 160.0,
-        "node_name": "cloud_factory"
-      }
-    },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
       "type": "samdesk",
@@ -98,11 +80,12 @@
       "nickname": "git_issue_builder",
       "node_name": "git_issue_builder",
       "position": [
-        178.4574462809911,
-        -156.74289256198355
+        168.62775614219103,
+        -135.028306151498
       ],
       "parameters": {
-        "DRAFT": ""
+        "DRAFT": "",
+        "MODEL": "composer-2.5"
       },
       "data": {
         "width": 340.0,
@@ -135,7 +118,11 @@
         273.14,
         -608.8000000000001
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "grok-4.7 context=256k reasoning_effort=xhigh fast=false",
+        "CHOSEN": "grok-4.7 context=256k reasoning_effort=xhigh fast=false"
+      },
       "data": {
         "width": 668.0,
         "height": 120.0,
@@ -148,14 +135,103 @@
       "nickname": "pulse",
       "node_name": "pulse",
       "position": [
-        1011.2237190082643,
-        -605.9692561983472
+        1013.627756142191,
+        -597.528306151498
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
         "node_name": "pulse"
+      }
+    },
+    "5eec5253-1090-49da-b50b-22eecb532fd5": {
+      "member_id": "5eec5253-1090-49da-b50b-22eecb532fd5",
+      "type": "samdesk",
+      "nickname": "cloud_factory",
+      "node_name": "cloud_factory",
+      "position": [
+        1673.77797,
+        -363.2897200000001
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_factory"
+      }
+    },
+    "4276827b-d8d5-4c2b-aeae-278f76ba52a5": {
+      "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
+      "type": "samdesk",
+      "nickname": "switch",
+      "node_name": "switch",
+      "position": [
+        1337.7779700000003,
+        -320.2897200000001
+      ],
+      "parameters": {
+        "ROUTE": "upper"
+      },
+      "data": {
+        "width": 180.0,
+        "height": 120.0,
+        "node_name": "switch"
+      }
+    },
+    "0792a5db-b3b6-418e-b362-fc8e9fb4b56c": {
+      "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
+      "type": "samdesk",
+      "nickname": "cloud_remote",
+      "node_name": "cloud_remote",
+      "position": [
+        1688.6277561421912,
+        -55.02830615149801
+      ],
+      "parameters": {
+        "MACHINE": ""
+      },
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_remote"
+      }
+    },
+    "2d8469e7-57e7-44ab-9902-1b0bbf74b40a": {
+      "member_id": "2d8469e7-57e7-44ab-9902-1b0bbf74b40a",
+      "type": "samdesk",
+      "nickname": "git_webhook",
+      "node_name": "git_webhook",
+      "position": [
+        1068.0,
+        268.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 120.0,
+        "node_name": "git_webhook"
+      }
+    },
+    "067c2a99-e147-4d8a-aef3-7042a7a2cfcc": {
+      "member_id": "067c2a99-e147-4d8a-aef3-7042a7a2cfcc",
+      "type": "samdesk",
+      "nickname": "pull_number",
+      "node_name": "pull_number",
+      "position": [
+        1156.0,
+        644.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 38.0,
+        "node_name": "pull_number"
       }
     }
   },
@@ -198,6 +274,32 @@
         "role": "in"
       },
       "kind": "wildcard"
+    },
+    {
+      "src": {
+        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
+        "name": "lower",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
+        "name": "upper",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "5eec5253-1090-49da-b50b-22eecb532fd5",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
     },
     {
       "src": {
@@ -245,7 +347,7 @@
         "role": "out"
       },
       "dst": {
-        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
         "name": "where",
         "role": "in"
       },

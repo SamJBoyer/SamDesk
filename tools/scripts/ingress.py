@@ -21,6 +21,11 @@ Secrets, from 1Password, never from the shell:
 A reserved name is optional. Put ``{"domain": "bar.ngrok.dev"}`` in
 ``ngrok.json`` inside this computer's SamDesk config folder. Without it,
 ngrok assigns a new name each start. The GitHub hook is not edited from here.
+
+A signed ``pull_request`` is also appended, whole, to
+``metrics/ingress/pull-requests.jsonl`` as ``{event, delivery, body}``.
+``body`` is the GitHub object. Ping and any other event stay out of that
+file. The short line in the host config folder stays separate.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ from typing import Mapping
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "source" / "SamDesk-Contracts"))
 
+from samdesk_contracts.json_cable import delivery_log, store_pull_request  # noqa: E402
 from samdesk_contracts.secret_store import config_dir, resolve_launch_secrets  # noqa: E402
 from samdesk_contracts.secrets import looks_like_credential  # noqa: E402
 
@@ -323,8 +329,13 @@ def _url_from_log(line: str) -> str:
     return tunnel_url(found, reserved_domain())
 
 
+def _remember_pull_request(event: str, delivery: str, body: bytes) -> None:
+    """Append a signed pull_request packet. The body is the GitHub object."""
+    store_pull_request(event, delivery, body, delivery_log())
+
+
 def _remember_delivery(event: str, body: bytes) -> None:
-    """Keep the fields a later pulse needs. The raw body is not stored."""
+    """Keep the fields a later pulse needs. The raw body is not stored here."""
     try:
         payload = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -365,7 +376,9 @@ class _Handler(BaseHTTPRequestHandler):
             type(self).webhook_secret,
         )
         if status == 204:
-            _remember_delivery(self.headers.get("X-GitHub-Event") or "", body)
+            event = self.headers.get("X-GitHub-Event") or ""
+            _remember_delivery(event, body)
+            _remember_pull_request(event, self.headers.get("X-GitHub-Delivery") or "", body)
         self.send_response(status)
         if payload:
             self.send_header("Content-Type", "application/json" if payload[:1] == b"{" else "text/plain")

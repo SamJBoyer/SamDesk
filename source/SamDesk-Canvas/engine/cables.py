@@ -63,6 +63,7 @@ _KIND_COLOR = {
     "model": COLOR,
     "git": SIGNAL,
     "folder": SIGNAL,
+    "json": COLOR,
     "wildcard": WILDCARD,
     "poll": WILDCARD,
 }
@@ -104,6 +105,7 @@ class CableGraph:
     hooks: dict[str, MemberHooks] = field(default_factory=dict)
     pin_themes: dict = field(default_factory=dict)
     pulse_handlers: dict = field(default_factory=dict)
+    json_handlers: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
     graph_path: Optional[Callable[[], Any]] = None
@@ -128,6 +130,7 @@ class CableGraph:
         self.pin_themes["model"] = self._pin_theme(COLOR)
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
+        self.pin_themes["json"] = self._pin_theme(COLOR)
         self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
         self.pin_themes["poll"] = self._pin_theme(WILDCARD)
 
@@ -238,6 +241,49 @@ class CableGraph:
     def bind_poll(self, pin: str, handler) -> None:
         """Call ``handler`` when a POLL or WILDCARD source emits into ``pin``."""
         self.pulse_handlers[str(pin)] = handler
+
+    def bind_json(self, pin: str, handler) -> None:
+        """Call ``handler(packet)`` when a JSON source delivers into ``pin``."""
+        self.json_handlers[str(pin)] = handler
+
+    def deliver(self, pin: str, packet: Any) -> None:
+        """Store one JSON packet and call every cabled sink with its own copy.
+
+        A packet needs a ``delivery`` id. Without one, nothing is stored and
+        no sink is called. Re-entry on the same source is ignored.
+        """
+        import copy
+
+        if not isinstance(packet, dict):
+            return
+        delivery = str(packet.get("delivery") or "").strip()
+        if not delivery:
+            return
+        body = packet.get("body")
+        stored = {
+            "event": str(packet.get("event") or ""),
+            "delivery": delivery,
+            "body": body if isinstance(body, dict) else {},
+        }
+        src = str(pin)
+        if src in self._emitting:
+            return
+        self.values[src] = stored
+        self._emitting.add(src)
+        try:
+            for item in list(self.outgoing.get(src, ())):
+                link = self.links.get(item)
+                if link is None or link.kind != "json":
+                    continue
+                handler = self.json_handlers.get(str(link.dst))
+                if handler is None:
+                    continue
+                try:
+                    handler(copy.deepcopy(stored))
+                except Exception:
+                    log.exception("json handler failed for %s", link.dst)
+        finally:
+            self._emitting.discard(src)
 
     def emit(self, pin: str) -> None:
         """Fire a WILDCARD or POLL pulse from ``pin`` into every cabled sink.
@@ -520,6 +566,13 @@ class CableGraph:
             elif link.kind == "model":
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
+            elif link.kind == "json":
+                live = (
+                    1.0
+                    if isinstance(value, dict) and str(value.get("delivery") or "").strip()
+                    else 0.0
+                )
+                color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
             elif link.kind in _NAME_KINDS:
                 live = 1.0 if str(value or "").strip() else 0.0
                 color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
@@ -549,6 +602,7 @@ class CableGraph:
         self.values.clear()
         self.hooks.clear()
         self.pulse_handlers.clear()
+        self.json_handlers.clear()
         self._emitting.clear()
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

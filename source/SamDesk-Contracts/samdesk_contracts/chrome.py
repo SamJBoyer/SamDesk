@@ -201,6 +201,18 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
+    "git_webhook": NodeCostume(
+        "  WEBHOOK",
+        "13   json",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
+    "pull_number": NodeCostume(
+        "  PRNUMBER",
+        "14   number",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
     "vision_board": NodeCostume(
         "  VISIONBOARD",
         "07   board",

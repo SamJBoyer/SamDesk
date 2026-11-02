@@ -39,6 +39,8 @@ sys.path[:0] = [
         "nodes/Model",
         "nodes/WorkStage",
         "nodes/Switch",
+        "nodes/GitWebhook",
+        "nodes/PullNumber",
     )
 ]
 

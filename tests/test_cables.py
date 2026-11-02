@@ -111,6 +111,7 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     assert pin_label_color("where") == WORK
     assert pin_label_color("model") == COLOR
     assert pin_label_color("git") == SIGNAL
+    assert pin_label_color("json") == COLOR
     assert pin_label_color("signal") == SIGNAL
     assert pin_label_color("wildcard") == pin_label_color("poll")
     assert WORK != SIGNAL
