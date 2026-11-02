@@ -169,7 +169,11 @@ def test_stack_helpers_target_compose() -> None:
 
 def test_canvas_gets_secrets_as_files_not_variables() -> None:
     assert "SAMDESK_SECRETS_DIR: /run/secrets" in COMPOSE
-    assert "./docker/env.masked:/workspace/.env:ro" in COMPOSE
+    # A bind onto /workspace/.env makes Docker create the host file when it
+    # is missing. The security model does not use a .env, so nothing mounts one.
+    assert "env.masked" not in COMPOSE
+    assert "/workspace/.env" not in COMPOSE
+    assert not (SOURCE / "docker" / "env.masked").exists()
     for name in ("CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
         assert f"{name}: ${{" not in COMPOSE
 
