@@ -159,6 +159,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
+    "pr_manager": NodeCostume(
+        "  PRMANAGER",
+        "04   review",
+        (112, 36, 92, 255),
+        (168, 58, 132, 255),
+    ),
     "git": NodeCostume(
         "  GIT",
         "05   remote",

@@ -29,6 +29,7 @@ sys.path[:0] = [
         "SamDesk-Engine",
         "nodes/WorkDispatcher",
         "nodes/MergeManager",
+        "nodes/PRManager",
         "nodes/CloudFactory",
         "nodes/CloudRemote",
         "nodes/Pulse",

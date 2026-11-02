@@ -36,6 +36,12 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     merge = costume_for("merge_manager")
     assert merge.title.strip() == "MERGEMANAGER"
     assert "merge" in merge.caption
+    review = costume_for("pr_manager")
+    assert review.title.startswith("  ")
+    assert review.title.strip() == "PRMANAGER"
+    assert review.caption == "04   review"
+    assert review.title_color == (112, 36, 92, 255)
+    assert review.hover_color == (168, 58, 132, 255)
     git = costume_for("git")
     assert git.title.strip() == "GIT"
     assert "remote" in git.caption

@@ -17,6 +17,7 @@ _NODES = (
     "cloud_remote",
     "work_dispatcher",
     "merge_manager",
+    "pr_manager",
     "git_issue_builder",
     "vision_board",
 )
