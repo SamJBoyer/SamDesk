@@ -185,6 +185,12 @@ COPY docker/entrypoint.py /usr/local/bin/samdesk-entrypoint.py
 COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
 COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 
+# Selkies titles the tab "Selkies" and ships no favicon. Stamp samdesk and
+# the desktop mark onto the served page after the web root exists.
+COPY docker/brand_tab.py docker/samdesk.ico /tmp/samdesk-tab/
+RUN python3 /tmp/samdesk-tab/brand_tab.py /opt/selkies_web \
+    && rm -rf /tmp/samdesk-tab
+
 EXPOSE 8080 15900
 
 ENTRYPOINT ["tini", "--", "/opt/samdesk/bin/python", "/usr/local/bin/samdesk-entrypoint.py"]
