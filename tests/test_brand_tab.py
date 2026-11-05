@@ -46,6 +46,7 @@ _JS = (
     "document.title = 'Selkies';\n"
     "fetch('manifest.json');\n"
     "document.title=\"Selkies\";\n"
+    "document.title=`Selkies`,fetch(`manifest.json`);\n"
 )
 
 
@@ -81,21 +82,25 @@ def test_brand_web_root_sets_title_icon_and_manifest(tmp_path: Path) -> None:
     html = (web / "index.html").read_text(encoding="utf-8")
     assert "<title>samdesk</title>" in html
     assert "<title>Selkies</title>" not in html
-    assert 'rel="icon" href="favicon.ico"' in html
+    version = brand_tab.icon_version(SOURCE / "docker" / "samdesk.ico")
+    assert f'rel="icon" href="favicon.ico?v={version}"' in html
+    assert html.count('rel="icon"') == 1
     assert "sizes=\"32x32\"" in html
 
     js = (web / "selkies-core.js").read_text(encoding="utf-8")
     assert "document.title='samdesk'" in js
     assert 'document.title="samdesk"' in js
+    assert "document.title=`samdesk`" in js
     assert "console.warn('Selkies: could not persist')" in js
     assert "document.title = 'Selkies'" not in js
     assert 'document.title="Selkies"' not in js
+    assert "document.title=`Selkies`" not in js
     assert untouched.read_text(encoding="utf-8") == "var name = 'Selkies';\n"
 
     manifest = json.loads((web / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["name"] == "samdesk"
     assert manifest["short_name"] == "samdesk"
-    assert manifest["icons"][0]["src"] == "favicon.ico"
+    assert manifest["icons"][0]["src"] == f"favicon.ico?v={version}"
 
     ico = (web / "favicon.ico").read_bytes()
     reserved, kind, count = struct.unpack_from("<HHH", ico)
@@ -107,6 +112,25 @@ def test_brand_web_root_sets_title_icon_and_manifest(tmp_path: Path) -> None:
     brand_tab.brand_web_root(web)
     assert (web / "index.html").read_text(encoding="utf-8") == again
     assert (web / "selkies-core.js").read_text(encoding="utf-8") == js
+
+
+def test_icon_url_changes_with_the_icon_bytes(tmp_path: Path) -> None:
+    first = tmp_path / "a.ico"
+    second = tmp_path / "b.ico"
+    first.write_bytes(b"one")
+    second.write_bytes(b"two")
+    assert brand_tab.icon_version(first) == brand_tab.icon_version(first)
+    assert brand_tab.icon_version(first) != brand_tab.icon_version(second)
+
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text(_INDEX, encoding="utf-8")
+    brand_tab.brand_web_root(web, first)
+    brand_tab.brand_web_root(web, second)
+    html = (web / "index.html").read_text(encoding="utf-8")
+    assert html.count('rel="icon"') == 1
+    assert f"favicon.ico?v={brand_tab.icon_version(second)}" in html
+    assert brand_tab.icon_version(first) not in html
 
 
 def test_brand_web_root_rejects_an_untitled_page(tmp_path: Path) -> None:

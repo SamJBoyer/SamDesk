@@ -3,12 +3,15 @@
 The web client ships ``<title>Selkies</title>`` and no favicon, so a tab shows
 a truncated Selkies name and the browser's globe. On load the websocket core
 assigns ``document.title`` and, when ``manifest.json`` has a name, replaces
-it. Branding covers the HTML title, that assignment, the manifest, and
-``favicon.ico`` (the same mark as the desktop shortcut).
+it. Branding covers the HTML title, that assignment (quoted with ', " or a
+backtick), the manifest, and ``favicon.ico`` (the same mark as the desktop
+shortcut). The icon is linked as ``favicon.ico?v=<digest>`` so a browser that
+cached the earlier, icon-less page fetches it again.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import sys
@@ -19,16 +22,29 @@ ICON = HERE / "samdesk.ico"
 TAB_NAME = "samdesk"
 
 _TITLE = re.compile(r"<title>\s*Selkies\s*</title>")
-_JS_TITLE = re.compile(rb"""document\.title\s*=\s*(['"])Selkies\1""")
+_JS_TITLE = re.compile(rb"""document\.title\s*=\s*(['"`])Selkies\1""")
+_OLD_LINK = re.compile(r'\s*<link rel="icon"[^>]*>')
 _LINK = (
-    '<link rel="icon" href="favicon.ico" type="image/x-icon" sizes="32x32">'
+    '<link rel="icon" href="favicon.ico?v={version}" type="image/x-icon" '
+    'sizes="32x32">'
 )
 _MANIFEST = (
-    '{"name":"samdesk","short_name":"samdesk",'
-    '"icons":[{"src":"favicon.ico","sizes":"32x32","type":"image/x-icon"}],'
+    '{{"name":"samdesk","short_name":"samdesk",'
+    '"icons":[{{"src":"favicon.ico?v={version}","sizes":"32x32",'
+    '"type":"image/x-icon"}}],'
     '"start_url":".","display":"standalone",'
-    '"background_color":"#0A0C12","theme_color":"#0A0C12"}\n'
+    '"background_color":"#0A0C12","theme_color":"#0A0C12"}}\n'
 )
+
+
+def icon_version(icon: Path) -> str:
+    """Short digest of the icon bytes.
+
+    Browsers keep favicons in their own store, apart from the HTTP cache, and
+    reuse a remembered "no icon" or old icon for an unchanged URL. A URL that
+    changes with the bytes makes every browser fetch the current mark.
+    """
+    return hashlib.sha256(Path(icon).read_bytes()).hexdigest()[:10]
 
 
 class BrandError(RuntimeError):
@@ -51,16 +67,19 @@ def brand_web_root(root: Path, icon: Path | None = None) -> None:
         if count != 1:
             raise BrandError("index.html has no Selkies title")
         text = updated
-    if "favicon.ico" not in text:
-        text = text.replace(
-            "<title>samdesk</title>",
-            "<title>samdesk</title>\n  " + _LINK,
-            1,
-        )
+    version = icon_version(mark)
+    text = _OLD_LINK.sub("", text)
+    text = text.replace(
+        "<title>samdesk</title>",
+        "<title>samdesk</title>\n  " + _LINK.format(version=version),
+        1,
+    )
     index.write_text(text, encoding="utf-8")
 
     shutil.copyfile(mark, web / "favicon.ico")
-    (web / "manifest.json").write_text(_MANIFEST, encoding="utf-8")
+    (web / "manifest.json").write_text(
+        _MANIFEST.format(version=version), encoding="utf-8"
+    )
 
     for js in web.rglob("*.js"):
         raw = js.read_bytes()
