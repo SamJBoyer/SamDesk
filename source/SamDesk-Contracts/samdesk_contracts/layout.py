@@ -139,6 +139,89 @@ def is_flex(tag: Any) -> bool:
     return str(tag) in _FLEX_TAGS
 
 
+def label_control_width(text_px: float) -> int:
+    """Width of a control that shows ``text_px`` of label without clipping.
+
+    Frame padding sits inside the control. Two extra pixels keep the last
+    glyph off the rounded corner. A short word stays a short control: the
+    160px token is several times "tap" or "trigger".
+    """
+    raw = float(text_px) + 2 * FRAME_PADDING[0] + 2
+    width = int(raw)
+    if width < raw:
+        width += 1
+    return max(1, width)
+
+
+def first_existing_font(*tags: str) -> Optional[str]:
+    """First of ``tags`` that is a live font, or None."""
+    import dearpygui.dearpygui as dpg
+
+    for tag in tags:
+        try:
+            if tag and dpg.does_item_exist(tag):
+                return tag
+        except Exception:
+            continue
+    return None
+
+
+def _text_px(text: str, font: Optional[str]) -> float:
+    """Advance width of ``text``. A missing font estimates a full word, not one glyph."""
+    import dearpygui.dearpygui as dpg
+
+    size = None
+    try:
+        if font and dpg.does_item_exist(font):
+            size = dpg.get_text_size(text, font=font)
+        else:
+            size = dpg.get_text_size(text)
+    except Exception:
+        size = None
+    if size and float(size[0]) >= 1.0:
+        return float(size[0])
+    return float(len(text)) * 9.0
+
+
+def measure_text_width(text: str, *, font: Optional[str] = None) -> int:
+    """Pixel advance of ``text`` in ``font`` (the body face when ``font`` is omitted)."""
+    return max(1, int(_text_px(text, font) + 0.999))
+
+
+def measure_label_width(text: str, *, font: Optional[str] = None) -> int:
+    """Control width that shows ``text`` in full, including frame padding."""
+    return label_control_width(_text_px(text, font))
+
+
+def snug_face_width(labels: Sequence[str], *, title: str, caption: str) -> int:
+    """Width of a one-word face.
+
+    The node has to keep the face words, the title, and the caption whole.
+    The width is the longest of those, not the 160px token.
+    """
+    body = first_existing_font("font_node_16", "font_body")
+    title_font = first_existing_font("font_title") or body
+    word = max(measure_label_width(label, font=body) for label in labels)
+    return max(
+        word,
+        measure_text_width(title, font=title_font),
+        measure_text_width(caption, font=body),
+    )
+
+
+# Controls sized by :func:`snug_face_width`. They are not width tokens.
+_LABEL_WIDTHS: set[str] = set()
+
+
+def mark_label_width(tag: str) -> None:
+    """``tag`` is as wide as its label. The layout check does not demand a token."""
+    _LABEL_WIDTHS.add(str(tag))
+
+
+def is_label_width(tag: Any) -> bool:
+    return str(tag) in _LABEL_WIDTHS
+
+
 def forget_prefix(prefix: str) -> None:
     """Drop zoom-map entries for a deleted node.
 
@@ -159,6 +242,8 @@ def forget_prefix(prefix: str) -> None:
         _WELL_INNER.pop(tag, None)
     for tag in [item for item in list(_WELL_OUTER) if owned(item)]:
         _WELL_OUTER.pop(tag, None)
+    for tag in [item for item in _LABEL_WIDTHS if owned(item)]:
+        _LABEL_WIDTHS.discard(tag)
     from samdesk_contracts.scroll_box import forget_prefix as forget_scroll_boxes
 
     forget_scroll_boxes(text)
@@ -320,6 +405,12 @@ def node_body_theme() -> str:
 def apply_theme_zoom(zoom: float) -> None:
     import dearpygui.dearpygui as dpg
 
+    # The style ids belong to one Dear PyGui context. After that context is
+    # destroyed the integers get handed out again, and writing frame padding
+    # onto them overwrites whatever new widget reused the id.
+    if not dpg.does_item_exist(_BODY_THEME):
+        _THEME_ZOOM.clear()
+        return
     for item, x, y in _THEME_ZOOM:
         if not dpg.does_item_exist(item):
             continue

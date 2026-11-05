@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 import node_harness as nh
+from samdesk_contracts import layout
 from work_stage_app import FACE_ROWS, _LIVE
 
 pytestmark = pytest.mark.canvas
@@ -37,6 +38,20 @@ def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
         assert dpg.get_item_callback(tag) is None
         assert _tip(tag) == tip
     assert {label for _suffix, label, _tip in FACE_ROWS} == {"trigger", "model", "ticket"}
+
+
+def test_rows_show_every_letter_and_stay_narrow(stage: nh.NodeStage) -> None:
+    stage.host("work_stage")
+    prefix = stage.member.hosted_tag()
+    font = layout.first_existing_font("font_node_16", "font_body")
+    for suffix, label, _tip in FACE_ROWS:
+        tag = f"{prefix}::{suffix}"
+        assert _label(tag) == label
+        assert len(label) > 1
+        width = float(dpg.get_item_state(tag)["rect_size"][0])
+        text = dpg.get_text_size(label, font=font) if font else dpg.get_text_size(label)
+        assert text is not None and width + 1 >= float(text[0])
+        assert width < layout.W_XS
 
 
 def test_model_tooltip_is_the_cabled_model(stage: nh.NodeStage, monkeypatch) -> None:
