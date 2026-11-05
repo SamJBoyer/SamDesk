@@ -1,7 +1,7 @@
 """Switch — one work order in, two ways out.
 
 Work stage hands the package (who, what, when, why) to a factory on WHERE.
-This node is that WHERE sink. UPPER and LOWER are WHERE sources. TOGGLE
+This node is that WHERE sink. UPPER and LOWER are WHERE sources. Tap
 points the input at one of them; the other stays cabled and quiet. The arm
 on the face is that choice.
 """
@@ -19,7 +19,7 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER
+from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, costume_for
 from samdesk_contracts.hit_test import item_state, screen_rect
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire import work as work_wire
@@ -30,14 +30,52 @@ PIN_UPPER = "upper"
 PIN_LOWER = "lower"
 PIN_IN = "where"
 
-BTN_W = layout.W_XS
-DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
+TAP = "tap"
+# Fallback before a font is loaded. build_ui measures the live face.
+DEFAULT_WIDTH = layout.label_control_width(8 * 9) + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 4 * layout.ROW_H + 3 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "Switch"] = {}
 _CLEAR = (0, 0, 0, 0)
 # Screen-space clip codes. Y grows downward, matching Dear PyGui rects.
 _INSIDE, _LEFT, _RIGHT, _BOTTOM, _TOP = 0, 1, 2, 4, 8
+
+
+def face_width() -> int:
+    """Face width. The longest whole line, not the 160px token."""
+    costume = costume_for("switch")
+    return layout.snug_face_width([TAP], title=costume.title, caption=costume.caption)
+
+
+def _shift_point(
+    point: tuple[float, float] | None, shift: tuple[float, float]
+) -> tuple[float, float] | None:
+    if point is None:
+        return None
+    return (point[0] + shift[0], point[1] + shift[1])
+
+
+def _shift_rect(
+    rect: tuple[float, float, float, float], shift: tuple[float, float]
+) -> tuple[float, float, float, float]:
+    dx, dy = shift
+    return (rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy)
+
+
+def arm_shift(
+    previous: tuple[float, float] | None,
+    current: tuple[float, float] | None,
+) -> tuple[float, float]:
+    """How far the arm must move to stay on the pins.
+
+    Item rects lag the node editor by a frame while the canvas moves.
+    ``current`` is the origin the editor will draw this frame. ``previous``
+    is that origin last frame, which is the frame the item rects still
+    describe. The difference is the lag.
+    """
+    if previous is None or current is None:
+        return (0.0, 0.0)
+    return (current[0] - previous[0], current[1] - previous[1])
 
 
 def normalize_route(value: object) -> str:
@@ -163,6 +201,9 @@ class Switch:
         self._built = False
         self._idle_theme = None
         self._hot_theme = None
+        self._face_w = layout.W_XS
+        self._origin: tuple[float, float] | None = None
+        self._im_ids: dict[int, int] = {}
         self.redis_url = resolve_redis_url()
 
     @property
@@ -183,6 +224,7 @@ class Switch:
         self._root_tag = tag_prefix
         self._member_id = member_id_from_node(tag_prefix)
         _ = width, height
+        self._face_w = face_width()
         self._idle_theme = self._button_theme(_CLEAR, PAPER, PAPER)
         self._hot_theme = self._button_theme(GATE, INK, GATE)
 
@@ -190,14 +232,16 @@ class Switch:
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
         ) as body:
             dpg.bind_item_theme(body, layout.node_body_theme())
+            toggle = self._tag("toggle")
             layout.button(
                 body,
-                self._tag("toggle"),
-                "toggle",
-                BTN_W,
+                toggle,
+                TAP,
+                self._face_w,
                 tooltip="switch the live output",
                 callback=self._on_toggle,
             )
+            layout.mark_label_width(toggle)
         dpg.bind_item_theme(self._tag("toggle"), self._idle_theme)
 
         pins = (
@@ -223,8 +267,8 @@ class Switch:
         for child in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(child, show=False)
         tag = self._tag(f"{name}_face")
-        dpg.add_drawlist(parent=pin, tag=tag, width=BTN_W, height=layout.ROW_H)
-        self._layout.record(tag, BTN_W, layout.ROW_H)
+        dpg.add_drawlist(parent=pin, tag=tag, width=self._face_w, height=layout.ROW_H)
+        self._layout.record(tag, self._face_w, layout.ROW_H)
 
     def _button_theme(self, fill, text, border):
         with dpg.theme() as theme:
@@ -286,34 +330,86 @@ class Switch:
         self._paint_arm()
 
     def _paint_arm(self) -> None:
+        shift = self._take_shift()
         layer = self._tag("arm")
+        arrow = self._tag("arm_line")
         if not dpg.does_item_exist(layer):
             dpg.add_viewport_drawlist(tag=layer, front=True)
-        dpg.delete_item(layer, children_only=True)
-        start = self._pin_point(PIN_IN, "in")
-        end = self._pin_point(self._route, "out")
-        if start is None or end is None:
-            return
-        clip = self._clip_rect()
-        if clip is None:
-            return
-        segment = clip_segment(start, end, clip)
+        segment = self._arm_segment(shift)
+        zoom = self._zoom()
+        color = GATE if self._flash > 0.12 else PAPER
+        thickness = max(1.0, 2.0 * zoom)
+        size = max(6, int(round(11 * zoom)))
         if segment is None:
+            if dpg.does_item_exist(arrow):
+                dpg.configure_item(arrow, show=False)
             return
         tail, head = segment
-        zoom = 1.0
-        bus = current_graph()
-        if bus is not None:
-            zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
-        color = GATE if self._flash > 0.12 else PAPER
+        if dpg.does_item_exist(arrow):
+            dpg.configure_item(
+                arrow,
+                p1=list(head),
+                p2=list(tail),
+                color=list(color),
+                thickness=thickness,
+                size=size,
+                show=True,
+            )
+            return
         dpg.draw_arrow(
-            head,
-            tail,
+            list(head),
+            list(tail),
             parent=layer,
+            tag=arrow,
             color=color,
-            thickness=max(1.0, 2.0 * zoom),
-            size=max(6, int(round(11 * zoom))),
+            thickness=thickness,
+            size=size,
         )
+
+    def _arm_segment(
+        self, shift: tuple[float, float]
+    ) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        start = _shift_point(self._pin_point(PIN_IN, "in"), shift)
+        end = _shift_point(self._pin_point(self._route, "out"), shift)
+        if start is None or end is None:
+            return None
+        clip = self._clip_rect(shift)
+        if clip is None:
+            return None
+        return clip_segment(start, end, clip)
+
+    def _take_shift(self) -> tuple[float, float]:
+        origin = self._editor_origin()
+        shift = arm_shift(self._origin, origin)
+        self._origin = origin
+        return shift
+
+    def _editor_origin(self) -> tuple[float, float] | None:
+        """Screen origin ImNodes will draw this frame, or None when it cannot be read.
+
+        The item-state border lags a drag, so it is not a stand-in here.
+        """
+        try:
+            from engine import node_select
+        except Exception:
+            return None
+        editor = "graph_editor"
+        if not dpg.does_item_exist(editor) or not dpg.does_item_exist(self._root_tag):
+            return None
+        try:
+            node_select.refresh_node_ids(editor, self._im_ids)
+            uuid = dpg.get_alias_id(self._root_tag)
+        except Exception:
+            return None
+        if not uuid:
+            return None
+        im_id = self._im_ids.get(int(uuid))
+        if im_id is None:
+            return None
+        rect = node_select.visual_screen_rect(int(im_id))
+        if rect is None:
+            return None
+        return (float(rect[0]), float(rect[1]))
 
     def _pin_point(self, name: str, role: str) -> tuple[float, float] | None:
         node = screen_rect(item_state(self._root_tag))
@@ -333,12 +429,17 @@ class Switch:
             return 1.0
         return float(getattr(bus, "zoom", 1.0) or 1.0)
 
-    def _clip_rect(self) -> tuple[float, float, float, float] | None:
+    def _clip_rect(
+        self, shift: tuple[float, float] = (0.0, 0.0)
+    ) -> tuple[float, float, float, float] | None:
         node = screen_rect(item_state(self._root_tag))
         if node is None:
             return None
         reach = 16.0 * self._zoom()
-        wide = (node[0] - reach, node[1], node[2] + reach, node[3])
+        wide = _shift_rect(
+            (node[0] - reach, node[1], node[2] + reach, node[3]),
+            shift,
+        )
         board = None
         for tag in ("graph_editor_host", "graph_editor"):
             found = screen_rect(item_state(tag))

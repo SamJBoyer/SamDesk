@@ -26,7 +26,7 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import GATE, PAPER
+from samdesk_contracts.chrome import GATE, PAPER, costume_for
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
@@ -39,12 +39,22 @@ FACE_ROWS = (
     ("ticket", "ticket", "request and repo"),
 )
 
-BTN_W = layout.W_S
-DEFAULT_WIDTH = BTN_W + 2 * layout.NODE_PADDING[0]
+# Fallback before a font is loaded. build_ui measures the live face.
+DEFAULT_WIDTH = layout.label_control_width(11 * 9) + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
 _LIVE: dict[str, "WorkStage"] = {}
 _CLEAR = (0, 0, 0, 0)
+
+
+def face_width() -> int:
+    """Row width. The longest whole line, not the 160px token."""
+    costume = costume_for("work_stage")
+    return layout.snug_face_width(
+        [label for _suffix, label, _tip in FACE_ROWS],
+        title=costume.title,
+        caption=costume.caption,
+    )
 
 
 def assemble_package(
@@ -129,10 +139,12 @@ class WorkStage:
                 dpg.configure_item(spacer, show=False)
         layout.tooltip(where_pin, "where")
 
+        face_w = face_width()
         with self._layout:
             for pin, (suffix, label, tip) in zip(pins, FACE_ROWS, strict=True):
                 tag = self._tag(suffix)
-                layout.button(pin, tag, label, BTN_W, scope=self._layout)
+                layout.button(pin, tag, label, face_w, scope=self._layout)
+                layout.mark_label_width(tag)
                 with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
                     dpg.add_text(tip, wrap=layout.W_XL, tag=f"{tag}::tip_text")
                 dpg.bind_item_theme(tag, self._idle_theme)
