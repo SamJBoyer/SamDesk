@@ -315,7 +315,7 @@ def ensure_supervisor_running(
     singleton flag so a second BE cannot start while one is alive.
 
     A new log session is created only when this function actually spawns a
-    Supervisor. If one is already alive, the existing ``metrics/CURRENT`` session
+    Supervisor. If one is already alive, the existing ``output/logs/CURRENT`` session
     is reused — canvas open does not rotate logs.
     """
     from samdesk_contracts.log_session import (
@@ -324,7 +324,12 @@ def ensure_supervisor_running(
         session_log_path,
         update_current_session,
     )
-    from samdesk_contracts.paths import ENV_CANVAS_ROOT, ENV_LOGS_DIR, ENV_LOGS_ROOT
+    from samdesk_contracts.paths import (
+        ENV_CANVAS_ROOT,
+        ENV_LOGS_DIR,
+        ENV_LOGS_ROOT,
+        resolve_logs_root,
+    )
 
     client = SupervisorClient(redis_url=redis_url)
     if client.backend_ok():
@@ -349,7 +354,8 @@ def ensure_supervisor_running(
     env = os.environ.copy()
     env[ENV_CANVAS_ROOT] = str(root)
     env[ENV_LOGS_DIR] = str(session_dir)
-    env[ENV_LOGS_ROOT] = str(session_dir.parent)
+    # Child traces, perf, and ingress use the output home. SAMDESK_LOGS_DIR is the session.
+    env[ENV_LOGS_ROOT] = str(resolve_logs_root())
 
     try:
         from datetime import datetime, timezone

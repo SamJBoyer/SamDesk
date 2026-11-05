@@ -345,7 +345,7 @@ def main() -> int:
     os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "3.3")
     workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
     (workspace / "graphs").mkdir(parents=True, exist_ok=True)
-    (workspace / "metrics").mkdir(parents=True, exist_ok=True)
+    (workspace / "output" / "logs").mkdir(parents=True, exist_ok=True)
     os.chdir(workspace)
 
     start_xvfb()

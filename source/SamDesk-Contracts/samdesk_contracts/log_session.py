@@ -2,19 +2,21 @@
 
 A session is one Supervisor generation (not a SamDesk-Canvas open). Layout::
 
-    metrics/
-      CURRENT                 # JSON pointer at the live session folder
-      README.md
-      2026-08-17T20-55-03Z/
-        supervisor.md
-        canvas.md
-        cloud_factory.md
-      Traces/                 # agent-run JSONL, beside the sessions
-      perf/                   # FPS report (not written into the session logs)
+    output/
+      logs/
+        CURRENT                 # JSON pointer at the live session folder
+        2026-08-17T20-55-03Z/
+          supervisor.md
+          canvas.md
+          cloud_factory.md
+      Traces/                   # agent-run JSONL, beside the logs folder
+      perf/                     # FPS report (not written into the session logs)
+      ingress/                  # signed pull-request packets
 
 ``CURRENT`` is a pointer only. Timestamp folders are the archive: a new Supervisor
 process creates a sibling folder and points ``CURRENT`` at it. Files are born in
-their session folder and are not moved.
+their session folder and are not moved. They stay under ``logs/`` so the root
+of ``output/`` is not a pile of session folders.
 """
 
 from __future__ import annotations
@@ -26,7 +28,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from samdesk_contracts.paths import ENV_LOGS_DIR, ENV_LOGS_ROOT, resolve_logs_root
+from samdesk_contracts.paths import (
+    ENV_LOGS_DIR,
+    ENV_LOGS_ROOT,
+    resolve_canvas_logs_root,
+    resolve_logs_root,
+)
 
 CURRENT_FILENAME = "CURRENT"
 LOG_SUFFIX = ".md"
@@ -44,7 +51,7 @@ def new_session_id() -> str:
 
 
 def current_pointer_path() -> Path:
-    return resolve_logs_root() / CURRENT_FILENAME
+    return resolve_canvas_logs_root() / CURRENT_FILENAME
 
 
 def safe_log_stem(source: str) -> str:
@@ -54,12 +61,12 @@ def safe_log_stem(source: str) -> str:
 
 
 def session_log_path(source: str) -> Path:
-    """``metrics/{session}/{source}.md`` for the attached session."""
+    """``output/logs/{session}/{source}.md`` for the attached session."""
     return (resolve_session_log_dir() / f"{safe_log_stem(source)}{LOG_SUFFIX}").resolve()
 
 
 def _write_current(payload: Mapping[str, Any]) -> None:
-    root = resolve_logs_root()
+    root = resolve_canvas_logs_root()
     root.mkdir(parents=True, exist_ok=True)
     path = current_pointer_path()
     tmp = root / f"{CURRENT_FILENAME}.tmp"
@@ -68,7 +75,7 @@ def _write_current(payload: Mapping[str, Any]) -> None:
 
 
 def read_current_pointer() -> Optional[dict[str, Any]]:
-    """Parse ``metrics/CURRENT``. Returns None if missing or not a session id."""
+    """Parse ``output/logs/CURRENT``. Returns None if missing or not a session id."""
     path = current_pointer_path()
     if not path.is_file():
         return None
@@ -109,7 +116,7 @@ def update_current_session(**fields: Any) -> Optional[dict[str, Any]]:
 def resolve_session_log_dir() -> Path:
     """Directory where the live session's ``*.md`` files are written.
 
-    Order: ``SAMDESK_LOGS_DIR``, then ``metrics/CURRENT``. Raises if neither is set.
+    Order: ``SAMDESK_LOGS_DIR``, then ``output/logs/CURRENT``. Raises if neither is set.
     """
     env = (os.environ.get(ENV_LOGS_DIR) or "").strip()
     if env:
@@ -121,12 +128,12 @@ def resolve_session_log_dir() -> Path:
         raise RuntimeError(
             "No log session is attached; call begin_log_session() or attach_log_session()"
         )
-    path = (resolve_logs_root() / str(pointer["session"])).resolve()
-    root = resolve_logs_root().resolve()
+    root = resolve_canvas_logs_root()
+    path = (root / str(pointer["session"])).resolve()
     try:
         path.relative_to(root)
     except ValueError as exc:
-        raise RuntimeError(f"CURRENT session path escapes metrics/: {path}") from exc
+        raise RuntimeError(f"CURRENT session path escapes output/logs: {path}") from exc
     path.mkdir(parents=True, exist_ok=True)
     os.environ[ENV_LOGS_DIR] = str(path)
     return path
@@ -137,7 +144,8 @@ def begin_log_session(*, supervisor_pid: int | None = None) -> Path:
 
     Does not rename or move any existing session folder.
     """
-    logs_root = resolve_logs_root()
+    output_root = resolve_logs_root()
+    logs_root = resolve_canvas_logs_root()
     logs_root.mkdir(parents=True, exist_ok=True)
     session_id = new_session_id()
     session_dir = logs_root / session_id
@@ -154,7 +162,8 @@ def begin_log_session(*, supervisor_pid: int | None = None) -> Path:
     _write_current(payload)
     os.environ[ENV_LOGS_DIR] = str(session_dir.resolve())
     if not (os.environ.get(ENV_LOGS_ROOT) or "").strip():
-        os.environ[ENV_LOGS_ROOT] = str(logs_root.resolve())
+        # Children file traces and perf under this output home.
+        os.environ[ENV_LOGS_ROOT] = str(output_root)
     return session_dir.resolve()
 
 

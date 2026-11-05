@@ -298,7 +298,7 @@ class SupervisorPanel(Panel):
             try:
                 hint = str(session_log_path("supervisor"))
             except Exception:
-                hint = "metrics/CURRENT → supervisor.md"
+                hint = "output/logs/CURRENT → supervisor.md"
             self._append_log(f"Backend failed to start — see {hint}")
         return ok
 

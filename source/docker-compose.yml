@@ -61,7 +61,7 @@ services:
       - CURSOR_API_KEY
       - GH_TOKEN
     volumes:
-      # The checkout: source/ is the code, graphs/ and metrics/ sit beside it.
+      # The checkout: source/ is the code, graphs/ and output/ sit beside it.
       # Discovery reads the mount; a new node does not rebuild the image.
       - ..:/workspace
     extra_hosts:
