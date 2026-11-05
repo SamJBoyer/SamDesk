@@ -1,0 +1,96 @@
+name: installer
+
+# Keeps installer/install.ps1 working. It installs through winget, so the usual
+# way it breaks is upstream: a package id is renamed or pulled, or an installer
+# changes where it puts the program. A weekly run finds that before a user does.
+#
+# Windows runners cannot run Linux containers, so Docker Desktop is left out
+# here (-SkipDocker). This job covers everything else the script does.
+on:
+  pull_request:
+    paths:
+      - installer/**
+      - source/requirements-host.txt
+      - tools/scripts/install_desktop_icon.py
+      - .github/workflows/installer.yml
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: winget is available
+        shell: powershell
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Write-Error 'winget is not on this runner image'
+            exit 1
+          }
+          winget --version
+
+      - name: Lint the script
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          # Write-Host is how an installer talks to a person. The New-* helpers only build objects.
+          # The switches are read from script scope inside functions, which the unused-parameter rule cannot see.
+          $found = Invoke-ScriptAnalyzer -Path installer/install.ps1 -Severity Error, Warning `
+            -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSReviewUnusedParameter
+          $found | Format-Table RuleName, Severity, Line, Message -AutoSize -Wrap
+          if ($found) { exit 1 }
+
+      - name: Every winget package id still resolves
+        shell: powershell
+        run: .\installer\install.ps1 -VerifyPackages
+
+      # Windows PowerShell 5.1 is what a new Windows computer has, so the real
+      # install runs there, not in pwsh.
+      - name: Install (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\installer\install.ps1 -SkipDocker
+
+      - name: A second run changes nothing and reports healthy
+        shell: powershell
+        run: .\installer\install.ps1 -Check -SkipDocker
+
+      - name: Host-side tests from the installed .venv
+        shell: powershell
+        run: |
+          .\.venv\Scripts\python -m pip install --disable-pip-version-check pytest pillow
+          .\.venv\Scripts\python -m pytest tests/test_ingress.py tests/test_secret_store.py tests/test_docker_stack.py -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  release:
+    # A version tag publishes the script, so the one-line install in a release
+    # note always matches the code that was tested.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Attach install.ps1 to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --generate-notes --title "$TAG"
+          gh release upload "$TAG" installer/install.ps1 --clobber

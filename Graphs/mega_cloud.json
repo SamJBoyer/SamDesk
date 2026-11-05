@@ -74,25 +74,6 @@
         "node_name": "work_dispatcher"
       }
     },
-    "3698e899-ebc1-48da-b646-4a4b67056a1d": {
-      "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
-      "type": "samdesk",
-      "nickname": "git_issue_builder",
-      "node_name": "git_issue_builder",
-      "position": [
-        168.62775614219103,
-        -135.028306151498
-      ],
-      "parameters": {
-        "DRAFT": "",
-        "MODEL": "composer-2.5"
-      },
-      "data": {
-        "width": 340.0,
-        "height": 316.0,
-        "node_name": "git_issue_builder"
-      }
-    },
     "5d3a3994-2442-4dd4-9757-ab53e02d175e": {
       "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
       "type": "samdesk",
@@ -154,8 +135,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1673.77797,
-        -363.2897200000001
+        1516.6049464999992,
+        -401.82905389999974
       ],
       "parameters": {
         "MAX_DEPTH": "2"
@@ -172,8 +153,8 @@
       "nickname": "switch",
       "node_name": "switch",
       "position": [
-        1337.7779700000003,
-        -320.2897200000001
+        1263.3156464999993,
+        -303.73435389999986
       ],
       "parameters": {
         "ROUTE": "upper"
@@ -190,8 +171,8 @@
       "nickname": "cloud_remote",
       "node_name": "cloud_remote",
       "position": [
-        1688.6277561421912,
-        -55.02830615149801
+        1519.533146499999,
+        -163.1807538999999
       ],
       "parameters": {
         "MACHINE": ""
@@ -200,54 +181,6 @@
         "width": 460.0,
         "height": 152.0,
         "node_name": "cloud_remote"
-      }
-    },
-    "2d8469e7-57e7-44ab-9902-1b0bbf74b40a": {
-      "member_id": "2d8469e7-57e7-44ab-9902-1b0bbf74b40a",
-      "type": "samdesk",
-      "nickname": "git_webhook",
-      "node_name": "git_webhook",
-      "position": [
-        1068.0,
-        268.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 120.0,
-        "node_name": "git_webhook"
-      }
-    },
-    "067c2a99-e147-4d8a-aef3-7042a7a2cfcc": {
-      "member_id": "067c2a99-e147-4d8a-aef3-7042a7a2cfcc",
-      "type": "samdesk",
-      "nickname": "pull_number",
-      "node_name": "pull_number",
-      "position": [
-        1156.0,
-        644.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 120.0,
-        "node_name": "pull_number"
-      }
-    },
-    "4ef50973-ed9a-4938-9389-30616ebbaa83": {
-      "member_id": "4ef50973-ed9a-4938-9389-30616ebbaa83",
-      "type": "samdesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        510.0,
-        598.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 276.0,
-        "node_name": "pr_manager"
       }
     }
   },
@@ -316,19 +249,6 @@
         "role": "in"
       },
       "kind": "where"
-    },
-    {
-      "src": {
-        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
-        "name": "git",
-        "role": "in"
-      },
-      "kind": "git"
     },
     {
       "src": {
