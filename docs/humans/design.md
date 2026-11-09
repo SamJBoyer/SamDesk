@@ -1,4 +1,4 @@
-# Current functionalities: 
+# Current functionalities (non exhaustive): 
 
 | feature | implementation | status |
 | --- | --- | --- |
@@ -17,7 +17,8 @@
 | back-end logs are visible from SamDesk | Supervisor pipes messages to front-end | functional | *
 
 
-# Cables 
+
+# Cables (work in progress)
 
 Cables are edges between nodes. Cabes that originate from a node are "sourced" from that node and cables that terminate at a node are "sinked" to that node. Cables are used to specify the relationship between nodes and create quick flexible graphs. 
 
@@ -34,7 +35,6 @@ Current cables (read `interrogative model`)
 | What | Sends the target repo | 
 | When | Pulse |
 | Where | not actually a cable, is a node | 
-| Why | uhh |
 | Git | Git | 
 
 
@@ -107,7 +107,15 @@ Subproccesses are naitively handled by SamDesk. This allows nodes with a Python 
 
 ## Layout 
 
-The front end hosts 5 panels, left, right, center, top, and bottom. Each panel is self-contained and is managed by the SamDesk-Engine. This is important because it gives us language to distinguish the level that different features are implemented on. At the lowest level, features are implemented at the ENGINE_LEVEL inside the engine. Higher up there is the PANEL_LEVEL, where the feature is implemented inside of the panel. Inside the canvas, there is the CANVAS_LEVEL, which contains the front ends of nodes. Finally, there is the SUPERVISOR_LEVEL level, where independent processes are managed by the supervisor process.
+SamDesk hosts 5 panels, left, right, center, top, and bottom. Each panel is self-contained and is managed by the SamDesk-Engine. This is important because it gives us language to distinguish the level that different features are implemented on. Below is a screenshot of SamDesk 
+
+![SamDesk Example](../.cache/samdesk_example.png)
+
+Below is an image of SamDesk where each panel is explicitly labelled. 
+
+![Layout Example](../.cache/layout_example.png)
+
+ At the lowest level, features are implemented at the ENGINE_LEVEL inside the engine. Higher up there is the PANEL_LEVEL, where the feature is implemented inside of the panel. Inside the canvas, there is the CANVAS_LEVEL, which contains the front ends of nodes. Finally, there is the SUPERVISOR_LEVEL level, where independent processes are managed by the supervisor process.
 
 ## Irreducible complexity
 
