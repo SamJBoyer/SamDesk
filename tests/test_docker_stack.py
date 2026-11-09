@@ -180,15 +180,22 @@ def test_canvas_gets_secrets_as_files_not_variables() -> None:
 
 def test_compose_delivers_every_secret_a_node_declares() -> None:
     _scripts_on_path()
-    from stack_env import COMPOSE_SECRETS
+    from stack_env import CANVAS_SECRETS, COMPOSE_SECRETS, SERVER_SECRETS
 
     from samdesk_contracts.secrets import SECRET_ALIASES, declared_secret_names
 
     top = COMPOSE[COMPOSE.index("\nsecrets:\n") :]
     declared = re.findall(r"^  ([A-Z][A-Z0-9_]*):\n    environment: \1$", top, re.M)
-    service = COMPOSE[COMPOSE.index("\n    secrets:\n") :].split("\n    volumes:")[0]
-    listed = re.findall(r"^      - ([A-Z][A-Z0-9_]*)$", service, re.M)
-    assert tuple(declared) == tuple(listed) == COMPOSE_SECRETS
+    assert tuple(declared) == COMPOSE_SECRETS
+
+    def listed(service_name: str) -> tuple[str, ...]:
+        start = COMPOSE.index(f"\n  {service_name}:\n")
+        block = COMPOSE[COMPOSE.index("\n    secrets:\n", start) :].split("\n    volumes:")[0]
+        return tuple(re.findall(r"^      - ([A-Z][A-Z0-9_]*)$", block, re.M))
+
+    # Each service lists only its own secrets; the canvas never sees the server's.
+    assert listed("canvas") == CANVAS_SECRETS
+    assert listed("server") == SERVER_SECRETS
 
     aliases = {alias for names in SECRET_ALIASES.values() for alias in names}
     assert declared_secret_names() - aliases <= set(COMPOSE_SECRETS)

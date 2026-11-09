@@ -22,11 +22,16 @@ def test_every_dependency_has_a_winget_id():
     for package in (
         "Git.Git",
         "Python.Python.3.13",
-        "Ngrok.Ngrok",
         "AgileBits.1Password.CLI",
         "Docker.DockerDesktop",
     ):
         assert f"Id = '{package}'" in text
+
+
+def test_ngrok_lives_in_the_server_container_not_on_the_host():
+    text = SCRIPT.read_text(encoding="ascii")
+    assert "Ngrok.Ngrok" not in text
+    assert "ngrok" not in text.lower()
 
 
 def test_installer_never_asks_for_a_secret():

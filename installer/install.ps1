@@ -14,13 +14,13 @@
 
     Stage 2 runs on that later pass:
 
-      Git, Python 3.13, ngrok, 1Password CLI                  (winget)
+      Git, Python 3.13, 1Password CLI                         (winget)
       SamDesk checkout                                         (git clone)
       .venv with source/requirements-host.txt                  (host launcher deps)
       Desktop shortcut that runs tools/scripts/launch.py
 
     It does not enter secrets. After stage 2 it prints the steps only you
-    can do: the 1Password service account token and the ngrok authtoken.
+    can do: the 1Password service account token.
     If Docker Desktop is installed but not running, it says so too.
 
     Needs Windows PowerShell 5.1 or newer and winget (App Installer). It does
@@ -177,7 +177,7 @@ function Find-Exe([string]$Name, [string[]]$Extra = @()) {
     foreach ($path in $Extra) {
         if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { return $path }
     }
-    # A WinGet install that is not on PATH yet. ingress.py looks here for ngrok too.
+    # A WinGet install that is not on PATH yet.
     if ($env:LOCALAPPDATA) {
         $link = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$Name.exe"
         if (Test-Path -LiteralPath $link -PathType Leaf) { return $link }
@@ -228,10 +228,6 @@ $Dependencies = @(
     [pscustomobject]@{
         Name = 'Python 3.13'; Id = 'Python.Python.3.13'; IsDocker = $false
         Find = { Find-Python313 }
-    },
-    [pscustomobject]@{
-        Name = 'ngrok'; Id = 'Ngrok.Ngrok'; IsDocker = $false
-        Find = { Find-Exe 'ngrok' }
     },
     [pscustomobject]@{
         Name = '1Password CLI'; Id = 'AgileBits.1Password.CLI'; IsDocker = $false
@@ -447,9 +443,6 @@ function Write-NextStep([string]$Root, [bool]$DockerSkipped, [bool]$DockerEngine
     Write-Host "  $n. Give SamDesk your 1Password service account token:"
     Write-Host "       cd `"$Root`""
     Write-Host '       .venv\Scripts\python tools\scripts\secret_store.py set-token'
-    $n++
-    Write-Host "  $n. Give ngrok your authtoken, either as NGROK_AUTHTOKEN in the SamDesk 1Password vault"
-    Write-Host '       or with:  ngrok config add-authtoken <token>'
     $n++
     Write-Host "  $n. Open SamDesk from the desktop shortcut, or:  .venv\Scripts\python tools\scripts\up.py"
 }

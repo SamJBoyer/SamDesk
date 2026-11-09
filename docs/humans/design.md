@@ -1,3 +1,51 @@
+# Current functionalities: 
+
+| feature | implementation | status |
+| --- | --- | --- |
+| install SamDesk | install script | functional but needs better secret injection
+| connect to github | git node | functional |
+| dispatch work to a cursor cloud agent | cloud factory | functional |
+| dispatch work to a local computer through the cursor cloud interface | cloud remote | functional 
+| pull photos from github issues onto local machine | git | unclear | 
+| make failed PRs into tickets that can have their merge issues resolved | auto merge | functional |
+| periodically/event trigger | pulse | functional |
+| select an llm model | model node | functional | 
+| switch WORK_ORDERS to different factory nodes | switch node | functional | 
+| grant access to a folder on the host | folder node | i've never tried it |
+| inject secrets | 1pass cli and ingress | functional | 
+| front end logs are visible from SamDesk | Engine pipes messages to supervisor pane | broken | *
+| back-end logs are visible from SamDesk | Supervisor pipes messages to front-end | functional | *
+
+
+# Cables 
+
+Cables are edges between nodes. Cabes that originate from a node are "sourced" from that node and cables that terminate at a node are "sinked" to that node. Cables are used to specify the relationship between nodes and create quick flexible graphs. 
+
+Cables send json serializeable messages structured as python dictionaries. When 2 front-end processes talk to eachother they use a message bus implemented at the ENGINE_LEVEL that sends updates each tic. 
+
+Cables that talk to the backend will use redis pub/sub. 
+
+
+Current cables (read `interrogative model`)
+
+| Cable | Description |
+| --- | --- |
+| Who | Sends a string with model and parameters |
+| What | Sends the target repo | 
+| When | Pulse |
+| Where | not actually a cable, is a node | 
+| Why | uhh |
+| Git | Git | 
+
+
+# Secrets 
+
+SamDesk using the 1pass secret manager. We expect a vault that contains our secrets. 
+
+python secret-store.py store-token to store the vault token securely on the os keyring 
+
+use python secret-store.py check to check that each expected token from the vault is recieved. 
+
 ## The interrogative model (5is)
 
 In order for a coding agent to work most effectively, it needs appropriate context. We can structure the context using the these 5 interoggotives: who, what, when, where why. This is known shorthand as the 5is "five - 'i's".

@@ -1,6 +1,8 @@
-# SamDesk operator stack: Canvas desktop via Selkies.
+# SamDesk operator stack: Canvas desktop via Selkies, plus the public entrance.
 # Redis is redis-server inside the canvas container (docker/entrypoint.py).
 # Redis Insight browses that server at http://127.0.0.1:5540.
+# server receives GitHub webhooks and runs ngrok. It is a compose service of
+# its own, so nothing but Docker runs on the host.
 #
 #   python tools/scripts/up.py
 #   http://127.0.0.1:8082
@@ -96,11 +98,55 @@ services:
     volumes:
       - redis-insight:/data
 
+  # The public entrance: one process that receives GitHub webhooks and runs
+  # ngrok. It is neither the canvas nor the supervisor, and it shares nothing
+  # with them but the output folder. No ports are published; ngrok reaches the
+  # receiver on this container's loopback. The webhook secret and the ngrok
+  # authtoken arrive as files here and nowhere else. server.py is bind-mounted;
+  # the image holds only Python and the ngrok agent. With no authtoken the
+  # receiver still runs and the rest of the stack carries on.
+  server:
+    build:
+      context: ./server
+    image: samdesk-server:local
+    container_name: samdesk-server
+    restart: on-failure
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SERVER_DATA_DIR: /data
+      SAMDESK_SECRETS_DIR: /run/secrets
+      NGROK_DOMAIN: ${NGROK_DOMAIN:-}
+    secrets:
+      - GITHUB_WEBHOOK_SECRET
+      - NGROK_AUTHTOKEN
+    volumes:
+      - ./server/server.py:/app/server.py:ro
+      # Signed pull_request packets land here for the GitWebhook node.
+      - ../output/ingress:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
 secrets:
   CURSOR_API_KEY:
     environment: CURSOR_API_KEY
   GH_TOKEN:
     environment: GH_TOKEN
+  GITHUB_WEBHOOK_SECRET:
+    environment: GITHUB_WEBHOOK_SECRET
+  NGROK_AUTHTOKEN:
+    environment: NGROK_AUTHTOKEN
 
 volumes:
   redis-insight:
