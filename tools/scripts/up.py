@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Build and start the operator stack (Canvas + Selkies).
+"""Build and start the operator stack (Canvas + Selkies + server).
 
 Redis is ``redis-server`` inside the canvas container, not a compose service.
+``server`` (the webhook receiver and ngrok) is a compose service; the report at
+the end names the public address, or why there is none.
 
     python scripts/up.py
 
@@ -21,7 +23,8 @@ import sys
 import time
 from pathlib import Path
 
-from ingress import start as start_ingress
+from ingress_status import report as report_ingress
+from ingress_status import reset as reset_ingress
 from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_URL = "http://127.0.0.1:8082"
@@ -66,19 +69,22 @@ def main() -> int:
     env, notes = compose_env()
     for line in notes:
         print(line)
+    files = compose_files()
+    reset_ingress()
     result = subprocess.run(
-        ["docker", "compose", *compose_files(), "up", "--build", "-d"],
+        ["docker", "compose", *files, "up", "--build", "-d"],
         cwd=SOURCE_ROOT,
         env=env,
         check=False,
     )
-    for line in start_ingress():
-        print(line)
     if result.returncode != 0:
         print("error: docker compose up --build failed", file=sys.stderr)
         return result.returncode
 
-    if _wait_for_canvas():
+    ready = _wait_for_canvas()
+    for line in report_ingress():
+        print(line)
+    if ready:
         print(f"Canvas ready at {CANVAS_URL}")
         return 0
 
