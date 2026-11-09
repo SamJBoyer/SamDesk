@@ -5,7 +5,7 @@ stream, a GitHub issue list, or a GUI callback. The chain is cut at the Cursor
 VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
-Scenario numbers match the table in `Docs/integration_testing.md`.
+Scenario numbers are the historical seam labels (T1, T7c, and so on).
 """
 
 from __future__ import annotations

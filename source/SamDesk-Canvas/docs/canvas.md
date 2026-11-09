@@ -1,6 +1,6 @@
 # SamDesk-Canvas
 
-Package-local notes. Discovery, `FeSpec` / `BeSpec`, hosted-shell contract, graph member fields, Supervisor streams, and logging are in [`Docs/node_protocol.md`](../../Docs/node_protocol.md). Install/run: [`readme.md`](../readme.md).
+Package-local notes. Discovery, `FeSpec` / `BeSpec`, hosted-shell contract, graph member fields, Supervisor streams, and logging are in [`docs/robots/ROBOTS.md`](../../../docs/robots/ROBOTS.md). Install/run: [`readme.md`](../readme.md).
 
 ## Layout
 

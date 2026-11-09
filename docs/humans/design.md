@@ -84,6 +84,12 @@ This run cycle isn't very strict, and different stages can target different sour
 
 Despite this, the pattern of starting and ending in github and having a FACTORY_NODE manage implementation is consistent. 
 
+# logging:
+
+![Traces](../.cache/agent-traces-flow.png)
+
+We factories take traces and output them to redis for easy consumption from other nodes. 
+
 ## Secrets and folder grants
 
 SamDesk uses 1password and op cli for secret management. SamDesk expects a vault with secrets which it will inject during launch. In order to use SamDesk, you have to use the secret_store script before launch to safely enter your token. This can also be used to grand folder access to SamDesk from your local computer. 

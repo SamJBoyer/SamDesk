@@ -12,7 +12,7 @@
 # folder mounts. Plain `docker compose up` is not supported: it would read
 # these names from your shell or .env instead, which SamDesk does not allow.
 #
-# See docs/humans/container.md and docs/humans/secrets.md.
+# See docs/robots/ROBOTS.md (Containers, Host secrets).
 
 name: samdesk
 

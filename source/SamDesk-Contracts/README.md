@@ -5,7 +5,7 @@ Central registry of SamDesk cross-module contracts:
 1. **Python package `samdesk-contracts`** — shared library (`FeSpec` / `BeSpec`, node discovery, Supervisor Redis client, Dear PyGui frame pump). Imported from `SamDesk-Contracts/` on `PYTHONPATH`.
 2. **Wire modules** (`samdesk_contracts/wire/`) — one canonical definition per stream, with build and parse helpers, imported by both halves of a node. New streams belong here. A node must never ship its own copy.
 3. **Redis docs** (`redis/`) — expected Redis package layouts and IPC conventions.
-4. **Test harness** (`samdesk_contracts/testing/`) — drives a real canvas in-process so integration tests can cross GUI and stream seams. See [`docs/humans/specs/integration_testing.md`](../../docs/humans/specs/integration_testing.md).
+4. **Test harness** (`samdesk_contracts/testing/`) — drives a real canvas in-process so integration tests can cross GUI and stream seams. See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Tests).
 
 ## Import
 

@@ -8,7 +8,7 @@ learn that branch: GitHub's ``mergeable`` field, the PR list in
 
 `FakeGh` stands in for GitHub. Everything else is real.
 
-Scenario numbers match the table in `Docs/integration_testing.md`.
+Scenario numbers are the historical seam labels (H1, H3, and so on).
 """
 
 from __future__ import annotations

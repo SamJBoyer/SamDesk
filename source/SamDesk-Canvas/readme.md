@@ -8,14 +8,14 @@ Supervisor (right), status strip (bottom).
 this package). The operator UI is the right panel
 (`supervisor.panel.SupervisorPanel`), docked like the Catalog and
 collapsible the same way — Nodes and Logs tabs, not a Catalog / `SamDesk.nodes`
-entry. Managed BE logs land under worktree `metrics/{session}/{endpoint}.md`
-(read `metrics/CURRENT`).
+entry. Managed BE logs land under worktree `output/logs/{session}/{endpoint}.md`
+(read `output/logs/CURRENT`).
 
 The operator image installs repo `requirements.txt` into `/opt/samdesk` and
-bind-mounts the worktree. Operator run is `python scripts/up.py` from the
-worktree root — see [`Docs/container.md`](../Docs/container.md).
+bind-mounts the worktree. Operator run is `python tools/scripts/up.py` from the
+worktree root — see [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Containers).
 
-See [`Docs/node_protocol.md`](../Docs/node_protocol.md) for the node protocol
+See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) for the node protocol
 (`SamDesk.nodes` / `FeSpec` / `BeSpec` / graph hosting).
 Package layout, DPG chrome, and visual language: [`docs/canvas.md`](docs/canvas.md), [`docs/STYLE.md`](docs/STYLE.md).
 Shared importable APIs live in the `samdesk-contracts` package (`SamDesk-Contracts/`).

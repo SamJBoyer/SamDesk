@@ -1,3 +1,35 @@
+
+
+
+
+Start with python tools/scripts/up.py
+Stop with `python tools/scripts/down.py`.
+
+
+```bash
+python tools/scripts/install_desktop_icon.py
+```
+
+Then open [http://127.0.0.1:8082](http://127.0.0.1:8082)
+
+
+
+Agent preview: 
+
+Score whether the stream fills the display (after the stack is up):
+
+
+# agent preivew stuff 
+
+```bash
+python tools/scripts/preview.py
+```
+That writes `preview/preview.png` and `preview/preview.json`. Exit `0` means
+aligned (no true-black letterbox).
+
+
+SOUTH OF THIS IS JUST TRASH! 
+
 <human>
 SamDesk is my personal work orchestration platform. It built it as an infinitely customizable dashboard where I make custom GUIs (called nodes) to design a visual workflow for anything. 
 

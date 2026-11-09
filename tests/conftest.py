@@ -1,7 +1,6 @@
 """Fixtures for the agent-piloted integration suite.
 
-See [`Docs/integration_testing.md`](../Docs/integration_testing.md) for what these
-tests are for and where the chain is cut.
+Harness behavior is in ``docs/robots/ROBOTS.md`` (Tests).
 
 Discovery imports nodes from this worktree. These source directories stay at
 the front of ``sys.path`` so collection still resolves this checkout when an
