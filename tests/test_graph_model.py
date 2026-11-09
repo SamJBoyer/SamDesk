@@ -200,6 +200,44 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
     ]
 
 
+def test_read_graph_document_reads_a_clock_cable_as_when(tmp_path: Path) -> None:
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "pulse-1": {"type": "samdesk", "node_name": "pulse"},
+                    "board-1": {"type": "samdesk", "node_name": "work_dispatcher"},
+                },
+                "connections": [
+                    {
+                        "src": {
+                            "member_id": "pulse-1",
+                            "name": "wildcard",
+                            "role": "out",
+                        },
+                        "dst": {
+                            "member_id": "board-1",
+                            "name": "poll",
+                            "role": "in",
+                        },
+                        "kind": "wildcard",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    document = read_graph_document(path)
+    assert document.connections == [
+        {
+            "src": {"member_id": "pulse-1", "name": "wildcard", "role": "out"},
+            "dst": {"member_id": "board-1", "name": "poll", "role": "in"},
+            "kind": "when",
+        }
+    ]
+
+
 def test_read_graph_document_rejects_a_bad_connection(tmp_path: Path) -> None:
     path = tmp_path / "graph.json"
     path.write_text(

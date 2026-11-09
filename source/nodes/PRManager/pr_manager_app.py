@@ -33,7 +33,7 @@ from samdesk_contracts import (
 )
 from samdesk_contracts.cables import (
     add_git_pin,
-    add_poll_pin,
+    add_when_pin,
     connected_git_url,
     current_graph,
 )
@@ -486,7 +486,7 @@ class PRManager:
     def poll_remote(self) -> None:
         """Refresh mergeable PRs once from the cabled git remote.
 
-        A POLL or WILDCARD cable calls this, and so can an orchestrator.
+        A WHEN cable calls this, and so can an orchestrator.
         Callers own the schedule: frequency, backoff, and when to run.
         This method performs one refresh request. Nothing here polls on a
         timer, and startup does not fetch.
@@ -1136,7 +1136,7 @@ class PRManager:
 
         # The poll jack shares the title row. It is the only clock: a pulse
         # calls poll_remote, and nothing fetches until that happens.
-        poll_pin = add_poll_pin(
+        when_pin = add_when_pin(
             tag_prefix,
             role="in",
             node="pr_manager",
@@ -1144,11 +1144,11 @@ class PRManager:
             caption="",
         )
         git_pin = add_git_pin(tag_prefix, role="in", node="pr_manager", caption="")
-        for pin in (poll_pin, git_pin):
+        for pin in (when_pin, git_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
-        self._seat_poll_pin(poll_pin)
-        layout.tooltip(poll_pin, "poll the remote")
+        self._seat_poll_pin(when_pin)
+        layout.tooltip(when_pin, "poll the remote")
 
         with self._layout:
             head = dpg.add_group(parent=git_pin)

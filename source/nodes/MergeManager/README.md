@@ -3,8 +3,8 @@
 A person sends CloudFactory at an open pull request GitHub marks
 `mergeable: false`.
 
-The repo URL comes from a GIT sink. A POLL sink (`poll_remote`) fetches the
-remote when a POLL or WILDCARD cable fires. There is no timer. A connection
+The repo URL comes from a GIT sink. A WHEN sink (`poll_remote`) fetches the
+remote when a WHEN cable fires. There is no timer. A connection
 lamp and a depth field size the list. The list reserves that many rows
 whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a
 WHATWHY hash (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the

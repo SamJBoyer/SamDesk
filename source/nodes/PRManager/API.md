@@ -29,13 +29,13 @@ Hide this pull request on the board. False when the id is absent.
 POLL_REMOTE(tag_prefix)
 One mergeable-PR refresh. Callers own the schedule — frequency, backoff, and
 when to run. PR Manager does not poll on a timer, at startup, or while idle.
-A POLL or WILDCARD cable is the usual caller; an orchestrator may call
+A WHEN cable is the usual caller; an orchestrator may call
 `poll_remote(tag_prefix)` directly.
 
 </API>
 <connections>
 
 Sink for GIT
-Sink for POLL
+Sink for WHEN
 
 </connections>

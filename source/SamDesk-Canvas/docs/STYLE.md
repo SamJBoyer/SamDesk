@@ -22,7 +22,7 @@ accents, and purple work cables → almost nothing else**.
 2. **Accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
    Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Purple (`WORK`)
    is a WORK cable, not a title and not decoration. Git cables stay `SIGNAL`.
-   Wildcard and poll stay `GATE`. Status lamps use the shared palette:
+   When stays `GATE`. Status lamps use the shared palette:
    `GREEN` success, `CHERRY` failure (red), `BLUE` pending, `ORANGE` warning.
    Identity hues on node title bars are costume.
 3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy
@@ -43,7 +43,7 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 |---|---|---|---|
 | live / factory | `SIGNAL` | `#40DCFF` | factory identity, git cables |
 | color | `COLOR` | `#E85CC4` | color cables |
-| gate | `GATE` | `#FFBA48` | human-gate costume, wildcard and poll |
+| gate | `GATE` | `#FFBA48` | human-gate costume, when cables |
 | work | `WORK` | `#B060FF` | WORK pins and cables |
 | success | `GREEN` | `#48DC94` | ok lamps, connected, saved |
 | failure | `CHERRY` | `#F85C70` | errors, failed lamps, unreachable |

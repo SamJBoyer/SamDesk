@@ -23,7 +23,6 @@ from samdesk_contracts.chrome import (
     COLOR,
     GATE,
     SIGNAL,
-    WILDCARD,
     WORK,
     as_rgb,
     mix_rgba,
@@ -38,15 +37,30 @@ log = logging.getLogger("samdesk.canvas")
 NODE_EDITOR = "graph_editor"
 
 
+# A saved end whose pin is gone seats on the pin that replaced it.
+_SEAT_ON = {
+    "why": "whatwhy",
+    "wildcard": "when",
+    "poll": "when",
+}
+
+
 def _saved_pin(end: dict, default_role: str) -> str:
-    """Pin tag for a saved cable end. A WHY end seats on WHATWHY."""
+    """Pin tag for a saved cable end.
+
+    A WHY end seats on WHATWHY. A pin named wildcard, and a clock pin named
+    poll, seat on WHEN.
+    """
     host = hosted_node_tag(str(end.get("member_id") or ""))
     name = str(end.get("name") or "")
     role = str(end.get("role") or default_role)
     tag = pin_tag(host, name, role)
-    if name != "why" or dpg.does_item_exist(tag):
+    if dpg.does_item_exist(tag):
         return tag
-    renamed = pin_tag(host, "whatwhy", role)
+    seated = _SEAT_ON.get(name)
+    if seated is None:
+        return tag
+    renamed = pin_tag(host, seated, role)
     if dpg.does_item_exist(renamed):
         return renamed
     return tag
@@ -64,12 +78,11 @@ _KIND_COLOR = {
     "git": SIGNAL,
     "folder": SIGNAL,
     "json": COLOR,
-    "wildcard": WILDCARD,
-    "poll": WILDCARD,
+    "when": GATE,
 }
 
 # Discrete cables: emitting on the source calls the sink's bound method.
-_PULSE_KINDS = frozenset({"wildcard", "poll"})
+_PULSE_KINDS = frozenset({"when"})
 # Cables that carry a name (a repo URL, a folder grant): lit while it is set.
 _NAME_KINDS = frozenset({"git", "folder"})
 
@@ -131,8 +144,7 @@ class CableGraph:
         self.pin_themes["git"] = self._pin_theme(SIGNAL)
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["json"] = self._pin_theme(COLOR)
-        self.pin_themes["wildcard"] = self._pin_theme(WILDCARD)
-        self.pin_themes["poll"] = self._pin_theme(WILDCARD)
+        self.pin_themes["when"] = self._pin_theme(GATE)
 
     def _pin_theme(self, color):
         with dpg.theme() as theme:
@@ -234,12 +246,8 @@ class CableGraph:
         self.hooks.pop(key, None)
         self.forget_node(key)
 
-    def bind_wildcard(self, pin: str, handler) -> None:
-        """Call ``handler`` when a WILDCARD source emits into ``pin``."""
-        self.pulse_handlers[str(pin)] = handler
-
-    def bind_poll(self, pin: str, handler) -> None:
-        """Call ``handler`` when a POLL or WILDCARD source emits into ``pin``."""
+    def bind_when(self, pin: str, handler) -> None:
+        """Call ``handler`` when a WHEN source emits into ``pin``."""
         self.pulse_handlers[str(pin)] = handler
 
     def bind_json(self, pin: str, handler) -> None:
@@ -286,7 +294,7 @@ class CableGraph:
             self._emitting.discard(src)
 
     def emit(self, pin: str) -> None:
-        """Fire a WILDCARD or POLL pulse from ``pin`` into every cabled sink.
+        """Fire a WHEN pulse from ``pin`` into every cabled sink.
 
         Re-entry on the same source in one cascade is ignored so a node cannot
         recurse into itself if its output is patched back to its input.
@@ -538,7 +546,7 @@ class CableGraph:
         fade = dt / 0.16
         for pin, value in list(self.values.items()):
             text = str(pin)
-            if not (text.endswith("wildcard.out") or text.endswith("poll.out")):
+            if not text.endswith("when.out"):
                 continue
             try:
                 mag = float(value or 0.0)
@@ -581,7 +589,7 @@ class CableGraph:
                     mag = clamp(abs(float(value or 0.0)))
                 except (TypeError, ValueError):
                     mag = 0.0
-                color = mix_rgba(scale_rgb(WILDCARD, 0.32), WILDCARD, mag)
+                color = mix_rgba(scale_rgb(GATE, 0.32), GATE, mag)
             else:
                 rgb = value if isinstance(value, tuple) else COLOR
                 color = (*as_rgb(rgb), 255)

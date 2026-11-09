@@ -263,6 +263,76 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
     assert len(harness.board.cables.links) == 1
 
 
+def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
+    harness, tmp_path: Path, fake_gh
+) -> None:
+    """A wildcard source and a poll clock pin seat on when. The link kind is when."""
+    from samdesk_contracts.cables import pin_tag
+
+    other = tmp_path / "legacy-clock.json"
+    other.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "pulse-1": {
+                        "member_id": "pulse-1",
+                        "type": "samdesk",
+                        "node_name": "pulse",
+                        "position": [40.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "pulse"},
+                    },
+                    "board-1": {
+                        "member_id": "board-1",
+                        "type": "samdesk",
+                        "node_name": "work_dispatcher",
+                        "position": [280.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "work_dispatcher"},
+                    },
+                    "stage-1": {
+                        "member_id": "stage-1",
+                        "type": "samdesk",
+                        "node_name": "work_stage",
+                        "position": [520.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "work_stage"},
+                    },
+                },
+                "connections": [
+                    {
+                        "src": {"member_id": "pulse-1", "name": "wildcard", "role": "out"},
+                        "dst": {"member_id": "board-1", "name": "poll", "role": "in"},
+                        "kind": "wildcard",
+                    },
+                    {
+                        "src": {"member_id": "pulse-1", "name": "wildcard", "role": "out"},
+                        "dst": {"member_id": "stage-1", "name": "wildcard", "role": "in"},
+                        "kind": "wildcard",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    harness.load_graph(other)
+
+    pulse = harness.driver_for("pulse")
+    board = harness.driver_for("work_dispatcher")
+    stage = harness.driver_for("work_stage")
+    assert harness.board.cables.connected(pin_tag(board.tag_prefix, "when", "in"))
+    assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "when", "in"))
+    assert not harness.board.cables.connected(pin_tag(board.tag_prefix, "poll", "in"))
+    src = pin_tag(pulse.tag_prefix, "when", "out")
+    kinds = {link.kind for link in harness.board.cables.links.values() if link.src == src}
+    assert kinds == {"when"}
+    saved = harness.board.cables.export_connections()
+    assert {rec["kind"] for rec in saved} == {"when"}
+    assert {rec["src"]["name"] for rec in saved} == {"when"}
+    assert {rec["dst"]["name"] for rec in saved} == {"when"}
+
+
 def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     harness, tmp_path: Path, fake_gh
 ) -> None:

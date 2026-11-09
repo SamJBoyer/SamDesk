@@ -1,8 +1,8 @@
 """Work stage — who, what, when, and why leave as a package for a factory.
 
-The rows read trigger, model, and ticket. Each row keeps the card's measure
+The rows read when, model, and ticket. Each row keeps the card's measure
 and a hover tooltip, with no button face, no hover highlight, and no click.
-Who arrives on MODEL and when on WILDCARD (the package field stays ``now``).
+Who arrives on MODEL. The WHEN cable is the clock; the package field stays ``now``.
 What and why arrive together on WHATWHY: the repo and the request
 WorkDispatcher and MergeManager publish. The stage has no git sink. WHERE
 names the factory, which is the computer the files are edited on. That
@@ -20,7 +20,7 @@ from samdesk_contracts.cables import (
     add_model_pin,
     add_whatwhy_pin,
     add_where_pin,
-    add_wildcard_pin,
+    add_when_pin,
     connected_addressed_sinks,
     connected_model,
     current_graph,
@@ -34,7 +34,7 @@ WHEN_NOW = "now"
 
 # Face words. The package fields stay who / what / when / where / why.
 FACE_ROWS = (
-    ("trigger", "trigger", "a pulse starts the stage"),
+    ("when", "when", "a pulse starts the stage"),
     ("model", "model", "model on the cable"),
     ("ticket", "ticket", "request and repo"),
 )
@@ -123,7 +123,7 @@ class WorkStage:
         self._hot_theme = self._flat_theme(GATE)
 
         pins = (
-            add_wildcard_pin(
+            add_when_pin(
                 tag_prefix,
                 role="in",
                 node="work_stage",
@@ -178,9 +178,9 @@ class WorkStage:
                 apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
-            bind = getattr(bus, "bind_wildcard", None)
+            bind = getattr(bus, "bind_when", None)
             if callable(bind):
-                bind(f"{key}::wildcard.in", self.stamp)
+                bind(f"{key}::when.in", self.stamp)
 
         def close() -> None:
             self.shutdown()
@@ -197,7 +197,7 @@ class WorkStage:
         self._set_tip("model", who or "model on the cable")
 
     def stamp(self) -> None:
-        """WILDCARD arrival. When stays now."""
+        """WHEN arrival. The package field stays now."""
         self._flash = 1.0
         self._paint()
 
@@ -207,7 +207,7 @@ class WorkStage:
             dpg.set_value(tip_tag, text)
 
     def _paint(self) -> None:
-        tag = self._tag("trigger")
+        tag = self._tag("when")
         theme = self._hot_theme if self._flash > 0.12 else self._idle_theme
         if theme is not None and dpg.does_item_exist(tag):
             dpg.bind_item_theme(tag, theme)
@@ -308,7 +308,7 @@ def build_ui(
 
 
 def stamp(tag_prefix: str) -> None:
-    """STAMP. A wildcard arrived. When stays now."""
+    """STAMP. A when cable arrived. The package field stays now."""
     node = _LIVE.get(tag_prefix)
     if node is not None:
         node.stamp()

@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / json / wildcard / poll.
+"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / json / when.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
@@ -27,13 +27,13 @@ JSON pins carry one packet: ``event``, ``delivery``, and ``body``. The body
 is the whole object. A source writes it with ``deliver_json``; that write is
 the arrival, and every cabled sink is called with the packet. A sink reads
 the latest packet with ``connected_json``. The packet is not saved on the
-graph. WILDCARD and POLL stay empty taps.
+graph. WHEN stays an empty tap.
 
-WILDCARD and POLL pins are discrete events. Emitting on a source calls the
-API method bound to every cabled sink. A sink accepts its own kind. A
-WILDCARD source may also feed a POLL sink, so a wildcard pulse fires
-``poll_remote``. A POLL source does not feed a WILDCARD sink. What the
-method does downstream is arranged by the cables, not by the emitter.
+WHEN pins are discrete events. Emitting on a source calls the API method
+bound to every cabled sink. A WHEN source feeds only a WHEN sink. What the
+method does downstream is arranged by the cables, not by the emitter. A saved
+pin named ``wildcard``, and a clock pin named ``poll``, seat on WHEN. New
+links store kind ``when``.
 """
 
 from __future__ import annotations
@@ -54,8 +54,7 @@ PIN_KINDS = (
     "git",
     "folder",
     "json",
-    "wildcard",
-    "poll",
+    "when",
 )
 
 # Addressing cables name a sink. They do not carry a live value.
@@ -73,14 +72,13 @@ _PIN_SHAPES: dict[str, Any] = {
     "git": None,
     "folder": None,
     "json": None,
-    "wildcard": None,
-    "poll": None,
+    "when": None,
 }
 
 _CURRENT: Optional["GraphBus"] = None
 
 EvaluateFn = Callable[[float], None]
-WildcardFn = Callable[[], None]
+WhenFn = Callable[[], None]
 JsonFn = Callable[[Mapping[str, Any]], None]
 ZoomFn = Callable[[float], None]
 Zoomable = list[tuple[str, float, float | None]]
@@ -107,8 +105,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["json"] = dpg.mvNode_PinShape_Circle
-        _PIN_SHAPES["wildcard"] = dpg.mvNode_PinShape_Triangle
-        _PIN_SHAPES["poll"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["when"] = dpg.mvNode_PinShape_Triangle
     return _PIN_SHAPES[kind]
 
 
@@ -116,9 +113,9 @@ def pin_label_color(kind: str):
     """Label color for a pin kind.
 
     WORK is the addressing accent (work, why, whatwhy, and where). MODEL and JSON
-    reuse COLOR. Git and folder reuse SIGNAL. WILDCARD and POLL reuse GATE.
+    reuse COLOR. Git and folder reuse SIGNAL. WHEN reuses GATE.
     """
-    from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WILDCARD, WORK
+    from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WORK
 
     return {
         "signal": SIGNAL,
@@ -132,8 +129,7 @@ def pin_label_color(kind: str):
         "git": SIGNAL,
         "folder": SIGNAL,
         "json": COLOR,
-        "wildcard": WILDCARD,
-        "poll": WILDCARD,
+        "when": GATE,
     }.get(kind, SIGNAL)
 
 
@@ -158,10 +154,7 @@ def kinds_compatible(src_meta: dict[str, Any], dst_meta: dict[str, Any]) -> bool
     dst = dst_meta.get("kind")
     if src not in PIN_KINDS or dst not in PIN_KINDS:
         return False
-    if src == dst:
-        return True
-    # A wildcard pulse is allowed to fire a poll sink.
-    return src == "wildcard" and dst == "poll"
+    return src == dst
 
 
 def pin_meta(*, node: str, name: str, role: str, kind: str) -> dict[str, str]:
@@ -376,80 +369,41 @@ def connected_json(sink_node_tag: str) -> dict[str, Any] | None:
     return value
 
 
-def add_wildcard_pin(
+def add_when_pin(
     node_tag: str,
     *,
     role: str,
     node: str,
-    on_pulse: WildcardFn | None = None,
+    on_pulse: WhenFn | None = None,
     caption: str | None = None,
 ) -> str:
-    """Attach a WILDCARD source (out) or sink (in).
-
-    A sink may bind ``on_pulse``: the canvas calls that callable when a cabled
-    source emits. Sources do not bind a method; they emit, and downstream
-    sinks decide what runs.
-    """
-    tag = _add_kind_pin(
-        node_tag,
-        name="wildcard",
-        role=role,
-        kind="wildcard",
-        node=node,
-        caption=caption,
-    )
-    if role == "in" and on_pulse is not None:
-        bus = current_graph()
-        bind = getattr(bus, "bind_wildcard", None)
-        if callable(bind):
-            bind(tag, on_pulse)
-    return tag
-
-
-def emit_wildcard(source_node_tag: str) -> None:
-    """Emit a WILDCARD pulse from this node's ``wildcard.out``."""
-    bus = current_graph()
-    emit = getattr(bus, "emit", None)
-    if callable(emit):
-        emit(pin_tag(source_node_tag, "wildcard", "out"))
-
-
-def add_poll_pin(
-    node_tag: str,
-    *,
-    role: str,
-    node: str,
-    on_pulse: WildcardFn | None = None,
-    caption: str | None = None,
-) -> str:
-    """Attach a POLL source (out) or sink (in).
+    """Attach a WHEN source (out) or sink (in).
 
     A sink may bind ``on_pulse``. The canvas calls that callable when a cabled
-    POLL source emits. WorkDispatcher and MergeManager bind this to poll the
-    git remote. The caller owns the schedule.
+    WHEN source emits. The tap is empty: the sink decides what runs.
     """
     tag = _add_kind_pin(
         node_tag,
-        name="poll",
+        name="when",
         role=role,
-        kind="poll",
+        kind="when",
         node=node,
         caption=caption,
     )
     if role == "in" and on_pulse is not None:
         bus = current_graph()
-        bind = getattr(bus, "bind_poll", None)
+        bind = getattr(bus, "bind_when", None)
         if callable(bind):
             bind(tag, on_pulse)
     return tag
 
 
-def emit_poll(source_node_tag: str) -> None:
-    """Emit a POLL pulse from this node's ``poll.out``."""
+def emit_when(source_node_tag: str) -> None:
+    """Emit a WHEN pulse from this node's ``when.out``."""
     bus = current_graph()
     emit = getattr(bus, "emit", None)
     if callable(emit):
-        emit(pin_tag(source_node_tag, "poll", "out"))
+        emit(pin_tag(source_node_tag, "when", "out"))
 
 
 def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
@@ -534,9 +488,7 @@ class GraphBus(Protocol):
 
     def pin_theme(self, kind: str) -> Any: ...
 
-    def bind_wildcard(self, pin: str, handler: WildcardFn) -> None: ...
-
-    def bind_poll(self, pin: str, handler: WildcardFn) -> None: ...
+    def bind_when(self, pin: str, handler: WhenFn) -> None: ...
 
     def bind_json(self, pin: str, handler: JsonFn) -> None: ...
 

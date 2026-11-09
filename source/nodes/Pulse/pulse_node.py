@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Pulse (FE-only WILDCARD timer)."""
+"""SamDesk.nodes entry point for Pulse (FE-only WHEN timer)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="pulse",
-        description="Pulse. Timer and tap that fire WILDCARD.",
+        description="Pulse. Timer and tap that fire WHEN.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

@@ -59,7 +59,7 @@ def test_folder_cables_join_only_folder_pins() -> None:
     folder = {"kind": "folder"}
     assert kinds_compatible(folder, folder)
     assert not kinds_compatible(folder, {"kind": "git"})
-    assert not kinds_compatible({"kind": "wildcard"}, folder)
+    assert not kinds_compatible({"kind": "when"}, folder)
     assert cables.pin_label_color("folder") == SIGNAL
 
 
