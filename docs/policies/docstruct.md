@@ -6,7 +6,7 @@ This project follows DOCSTRUCT, a convention shared by agents and human operator
 
 `ROBOTS.md` is a curated list of the functions, objects, and notes in this repo. Agents read it to understand the codebase. Because humans don't need to read it, this document can be very verbose and specific. 
 
-Never merge board items into `ROBOTS.md` unless you are specifically asked. Board messages are merged into `ROBOTS.md` automatically.
+Never merge board items into `ROBOTS.md` unless you are specifically asked 
 
 ## `docs/robots/board/`
 

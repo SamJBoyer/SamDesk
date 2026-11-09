@@ -36,7 +36,6 @@ This run cycle isn't very strict, and different stages can target different sour
 
 Despite this, the pattern of starting and ending in github and having a FACTORY_NODE manage implementation is consistent. 
 
-
 ## Secrets and folder grants
 
 SamDesk uses 1password and op cli for secret management. SamDesk expects a vault with secrets which it will inject during launch. In order to use SamDesk, you have to use the secret_store script before launch to safely enter your token. This can also be used to grand folder access to SamDesk from your local computer. 
@@ -73,3 +72,17 @@ Current priorities are:
 - observability: What problems do agents encounter in the field? How effective are they at doing their job? What tools do they use? What permissions do they use? Are they following policy?
 - performance analytics: Can harder problems be solved? Can easier problems be done cheaper. 
 - abstraction control: How do we simplify complicated problems in ways that provide shared language for both agents and humans.
+
+# ports and sockets 
+
+We use microservices to offload work while SamDesk stays the control room. Many of these services work over sockets to allow a flexible distriubted system where information is easily moved/stored. Here are some services SamDesk hosts.  
+
+| Service | Purpose | Exposure |
+| --- | --- | --- | 
+| Redis | Message bus and short-term cache | Private loopback | 
+| Selkies | Read the canvas, encode, and send to a browser | Private loopback |
+| Ngrok tunnel | Expose public endpoint to send/recieve messages | Exposed |
+
+# streaming
+
+SamDesk was designed to be controlled via a browser. Internally, SamDesk renders a canvas using PyGUI. This canvas is something something selkies to a web browser. This allows the user to control SamDesk from a browser on a host computer while any agent running inside SamDesk runs on a seperate computer/container. 

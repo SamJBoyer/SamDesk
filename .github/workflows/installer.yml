@@ -5,7 +5,7 @@ name: installer
 # changes where it puts the program. A weekly run finds that before a user does.
 #
 # Windows runners cannot run Linux containers, so Docker Desktop is left out
-# here (-SkipDocker). This job covers everything else the script does.
+# here (-SkipDocker). That skips stage 1 and runs stage 2 only.
 on:
   pull_request:
     paths:

@@ -4,15 +4,24 @@
 
 .DESCRIPTION
     Idempotent. Installs only what is missing, so running it again is safe.
+    It runs in two stages.
 
-      Git, Python 3.13, ngrok, 1Password CLI, Docker Desktop   (winget)
+    Stage 1 is Docker Desktop. When that program is already installed, the
+    script moves on. When it is not, the script installs it through winget
+    and stops. Finish Docker Desktop's own setup (it is large and often needs
+    a restart, then a first launch to accept the terms), then run this script
+    again.
+
+    Stage 2 runs on that later pass:
+
+      Git, Python 3.13, ngrok, 1Password CLI                  (winget)
       SamDesk checkout                                         (git clone)
       .venv with source/requirements-host.txt                  (host launcher deps)
       Desktop shortcut that runs tools/scripts/launch.py
 
-    It does not enter secrets. After it finishes it prints the steps only you
-    can do: the 1Password service account token, the ngrok authtoken, and
-    Docker Desktop's first-run terms.
+    It does not enter secrets. After stage 2 it prints the steps only you
+    can do: the 1Password service account token and the ngrok authtoken.
+    If Docker Desktop is installed but not running, it says so too.
 
     Needs Windows PowerShell 5.1 or newer and winget (App Installer). It does
     not need an elevated shell; winget raises a prompt for the packages that
@@ -38,8 +47,8 @@
     package being renamed or pulled.
 
 .PARAMETER SkipDocker
-    Leave Docker Desktop out. For machines that cannot run it, and for CI,
-    whose Windows runners cannot run Linux containers.
+    Skip stage 1. Leave Docker Desktop out. For machines that cannot run it,
+    and for CI, whose Windows runners cannot run Linux containers.
 
 .PARAMETER SkipClone
     Require an existing checkout; never clone.
@@ -246,6 +255,26 @@ function Install-WithWinget([string]$Id) {
     return $code
 }
 
+# winget exit codes that still mean the package landed:
+#   0 success, 3010 reboot required,
+#   -1978335189 no newer package, -1978335135 already installed.
+function Install-DockerDesktop($Dep) {
+    Write-Step "Installing $($Dep.Name)"
+    $code = Install-WithWinget $Dep.Id
+    if ($code -is [System.Array]) { $code = @($code)[-1] }
+    $found = & $Dep.Find
+    if ($found) {
+        $detail = [string]$found
+        if ($code -eq $RebootRequired) { $detail += ' (restart Windows to finish)' }
+        return New-Result $Dep.Name 'installed' $detail
+    }
+    $present = @($RebootRequired, 0, -1978335189, -1978335135)
+    if ($present -contains $code) {
+        return New-Result $Dep.Name 'installed' "winget exit code $code; restart Windows if it asked, then run this installer again"
+    }
+    return New-Result $Dep.Name 'failed' "winget exit code $code; open a new terminal and run this again"
+}
+
 function Resolve-Dependency($Dep, [bool]$AllowInstall) {
     $found = & $Dep.Find
     if (-not $found) {
@@ -373,11 +402,45 @@ function New-DesktopShortcut([string]$Root) {
     return New-Result 'Desktop shortcut' 'ok' 'SamDesk.lnk'
 }
 
-function Write-NextStep([string]$Root, [bool]$DockerSkipped) {
+function Get-InstallerRerunCommand {
+    $scriptPath = $PSCommandPath
+    if (-not $scriptPath -and $PSScriptRoot) {
+        $scriptPath = Join-Path $PSScriptRoot 'install.ps1'
+    }
+    $line = "powershell -ExecutionPolicy Bypass -File `"$scriptPath`""
+    $defaultDir = Join-Path $env:USERPROFILE 'SamDesk'
+    if ($InstallDir -and ($InstallDir -ne $defaultDir)) {
+        $line += " -InstallDir `"$InstallDir`""
+    }
+    $defaultRepo = 'https://github.com/SamJBoyer/SamDesk.git'
+    if ($Repo -and ($Repo -ne $defaultRepo)) {
+        $line += " -Repo `"$Repo`""
+    }
+    if ($Branch) { $line += " -Branch `"$Branch`"" }
+    if ($SkipClone) { $line += ' -SkipClone' }
+    if ($SkipShortcut) { $line += ' -SkipShortcut' }
+    if ($Dev) { $line += ' -Dev' }
+    return $line
+}
+
+function Write-DockerSetupPause {
+    Write-Host ''
+    Write-Host 'Finish setting it up, then run this installer again.' -ForegroundColor Cyan
+    Write-Host 'Docker Desktop is large and often needs more than one restart.'
+    Write-Host 'The rest of this installer (Git, Python, SamDesk, the shortcut) waits until that is done.'
+    Write-Host ''
+    Write-Host '  1. Restart Windows if Docker Desktop asked you to.'
+    Write-Host '  2. Open Docker Desktop and accept its terms. Restart again if it asks.'
+    Write-Host '  3. Wait until Docker Desktop says it is running.'
+    Write-Host '  4. Run this installer again:'
+    Write-Host "       $(Get-InstallerRerunCommand)"
+}
+
+function Write-NextStep([string]$Root, [bool]$DockerSkipped, [bool]$DockerEngineUp) {
     Write-Host ''
     Write-Host 'Next steps (only you can do these)' -ForegroundColor Cyan
     $n = 1
-    if (-not $DockerSkipped) {
+    if (-not $DockerSkipped -and -not $DockerEngineUp) {
         Write-Host "  $n. Start Docker Desktop once and accept its terms. Restart Windows first if it asks."
         $n++
     }
@@ -405,11 +468,54 @@ function Invoke-Main {
     Merge-Path
 
     $results = @()
+    $docker = $null
+    $rest = New-Object System.Collections.Generic.List[object]
     foreach ($dep in $Dependencies) {
-        if ($SkipDocker -and $dep.IsDocker) {
-            $results += New-Result $dep.Name 'skipped' '-SkipDocker'
-            continue
+        if ($dep.IsDocker) { $docker = $dep } else { [void]$rest.Add($dep) }
+    }
+
+    # Stage 1. Docker Desktop is the heavy install: it often needs its own
+    # restarts and a first launch. If this run is the one that puts it on the
+    # machine, stop and let the person finish that before stage 2.
+    $pauseForDocker = $false
+    $dockerEngineUp = $false
+    if ($SkipDocker) {
+        $results += New-Result 'Docker Desktop' 'skipped' '-SkipDocker'
+    } else {
+        if ($install) { Write-Step 'Stage 1: Docker Desktop' }
+        $found = & $docker.Find
+        if ($found) {
+            if ($install) { Write-Host 'Docker Desktop is already installed.' }
+            $dockerEngineUp = Test-DockerEngine $found
+            $detail = [string]$found
+            if ($dockerEngineUp) { $detail += ' (engine running)' } else { $detail += ' (engine not running; launch.py starts it)' }
+            $results += New-Result $docker.Name 'ok' $detail
+        } elseif (-not $install) {
+            $results += New-Result $docker.Name 'missing' "winget install --id $($docker.Id)"
+        } else {
+            $results += Install-DockerDesktop $docker
+            $pauseForDocker = $true
         }
+    }
+
+    if ($pauseForDocker) {
+        Write-Summary $results
+        $dockerResult = $null
+        foreach ($item in $results) {
+            if ($item.Name -eq 'Docker Desktop') { $dockerResult = $item }
+        }
+        if ($dockerResult -and $dockerResult.Status -eq 'installed') {
+            Write-DockerSetupPause
+            return 0
+        }
+        Write-Host ''
+        Write-Host 'Docker Desktop did not install. Fix the error above, then run this installer again.' -ForegroundColor Red
+        return 1
+    }
+
+    if ($install) { Write-Step 'Stage 2: SamDesk' }
+
+    foreach ($dep in $rest) {
         $results += Resolve-Dependency $dep $install
     }
 
@@ -429,7 +535,7 @@ function Invoke-Main {
     Write-Summary $results
     $failed = Test-Failed $results
     if ($install -and $checkout.Root -and -not $failed) {
-        Write-NextStep $checkout.Root ([bool]$SkipDocker)
+        Write-NextStep $checkout.Root ([bool]$SkipDocker) ([bool]$dockerEngineUp)
     }
     return $(if ($failed) { 1 } else { 0 })
 }

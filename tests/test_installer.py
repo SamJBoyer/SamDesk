@@ -36,6 +36,21 @@ def test_installer_never_asks_for_a_secret():
         assert forbidden not in text
 
 
+def test_docker_install_is_stage_one_and_stops():
+    # The run that installs Docker Desktop must stop before Git, Python, the
+    # checkout, and the shortcut. The person finishes Docker's own setup and
+    # restarts, then runs the script again for stage 2.
+    text = SCRIPT.read_text(encoding="ascii")
+    assert "Stage 1: Docker Desktop" in text
+    assert "Stage 2: SamDesk" in text
+    assert "Finish setting it up, then run this installer again." in text
+    main = text.split("function Invoke-Main", 1)[1]
+    pause = main.index("Write-DockerSetupPause")
+    stage2 = main.index("Stage 2: SamDesk")
+    assert pause < stage2
+    assert "return 0" in main[pause:stage2]
+
+
 def test_workflow_runs_the_script_without_docker():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "installer/install.ps1" in text or r".\installer\install.ps1" in text
