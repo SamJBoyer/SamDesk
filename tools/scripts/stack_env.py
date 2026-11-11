@@ -14,7 +14,7 @@ Folder grants become bind mounts at ``/resources/<name>`` in a per-computer
 override file, outside the repo, with ``SAMDESK_FOLDERS`` pointing at the
 mount points.
 
-Used by ``up.py`` and ``launch.py``. Policy: docs/humans/secrets.md.
+Used by ``up.py`` and ``launch.py``. Policy: docs/robots/ROBOTS.md (Host secrets).
 """
 
 from __future__ import annotations

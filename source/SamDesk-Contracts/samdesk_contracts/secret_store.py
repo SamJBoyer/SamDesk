@@ -13,7 +13,7 @@ from ``tools/scripts/up.py`` and cannot reach 1Password. Nodes read values with
 The computer's config folder, outside the repo, holds its folder grants
 (``folders.json``) and the launchers' folder mounts (``compose.override.json``).
 Grants are not secret but belong to one computer. The policy is
-``docs/humans/secrets.md``.
+``docs/robots/ROBOTS.md`` (Host secrets).
 """
 
 from __future__ import annotations

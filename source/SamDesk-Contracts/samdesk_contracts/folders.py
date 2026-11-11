@@ -3,7 +3,7 @@
 Graphs, cables, and Redis carry a folder's name (``notes``), never its path.
 The name resolves on the computer that runs the node, so a graph moves between
 machines, and between the desktop and the container, unchanged. The policy is
-``docs/humans/secrets.md``.
+``docs/robots/ROBOTS.md`` (Host secrets).
 
 The launcher publishes this computer's grants as a JSON object in
 ``SAMDESK_FOLDERS``::

@@ -25,7 +25,7 @@ committed). A name without a line uses the convention
 ``op://<vault>/<NAME>/<field>``, with ``<field>`` tried as ``credential`` then
 ``password``. ``SAMDESK_OP_VAULT`` changes the vault name.
 
-Errors never hold a secret value. The policy is ``docs/humans/secrets.md``.
+Errors never hold a secret value. The policy is ``docs/robots/ROBOTS.md`` (Host secrets).
 """
 
 from __future__ import annotations

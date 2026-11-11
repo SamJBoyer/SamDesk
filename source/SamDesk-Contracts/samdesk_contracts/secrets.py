@@ -6,7 +6,7 @@ module, in the same flat format as ``parameters.yaml``::
     - GH_TOKEN  # opens issues on the cabled repo
 
 The file holds names only. Values never appear in it, in a graph, on Redis,
-or in a log. The policy is ``docs/humans/secrets.md``.
+or in a log. The policy is ``docs/robots/ROBOTS.md`` (Host secrets).
 
 Values come from whoever launched SamDesk: a file named after the secret in
 ``SAMDESK_SECRETS_DIR`` (how the container receives them), else an

@@ -1,4 +1,4 @@
-"""The secrets policy (docs/humans/secrets.md), checked against the tree.
+"""The secrets policy (docs/robots/ROBOTS.md, Host secrets), checked against the tree.
 
 Front-ends share the canvas process, so nothing at runtime stops one from
 reading a credential it never declared. These tests are that stop.

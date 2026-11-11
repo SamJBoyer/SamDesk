@@ -21,7 +21,7 @@ and uses that string as its repository. Sinks do not keep a URL field.
 FOLDER pins carry the name of a folder grant (``notes``), never a path. A
 FOLDER source writes the name; a sink resolves it on the computer it runs on
 with ``connected_folder``. No cable carries a raw path, because one would let
-any source point a sink anywhere (docs/humans/secrets.md).
+any source point a sink anywhere (``docs/robots/ROBOTS.md``, Host secrets).
 
 JSON pins carry one packet: ``event``, ``delivery``, and ``body``. The body
 is the whole object. A source writes it with ``deliver_json``; that write is

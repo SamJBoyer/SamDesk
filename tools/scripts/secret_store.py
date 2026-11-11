@@ -13,7 +13,7 @@ Secret values live in 1Password, in the ``SamDesk`` vault: the secret
 field. ``secrets.op.env`` can point a name at any other ``op://`` reference.
 ``set-token`` is the only way a secret reaches SamDesk: no shell variable,
 ``.env`` or desktop-app sign-in stands in for it. Values are never printed.
-Policy: docs/humans/secrets.md.
+Policy: docs/robots/ROBOTS.md (Host secrets).
 """
 
 from __future__ import annotations
