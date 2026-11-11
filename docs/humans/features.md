@@ -4,7 +4,7 @@
 
 | feature | implementation | status |
 | --- | --- | --- |
-| Having a clear style guide surrounding aesthetics | STYLE.md | Exists, but I haven't read it in a while. | 
+| Having a clear style guide surrounding aesthetics | docs/policies/node-style.md | Merged former leftovers STYLE + node AGENTS policy. | 
 | Having a library of common building blocks to enforce standardization | unsure | I think an agent implemented it, but I don't know where. Most likely dysfunctional.| 
 | Having an API document for every node | Exists per node | Exists, but I haven't read them in a long time. | 
 | Having a skill that sets up new nodes | Local skills | Exists, but I'm not sure if agents invoke it. | 
@@ -31,6 +31,7 @@ Description: Making the graphs flexible and useful across diverse projects
 | Send messages over a public network to an endpoint. | X | Doesn't exist | 
 | Combine who, what, when, why into a work order | work stage | functional | 
 | trigger a "when" event | pulse | functional |
+| Have an MCP server where every API for every node is implemented. | Doesn't exist. | Doesn't exist | 
 
 
 ## UX 
@@ -39,7 +40,8 @@ Description: Making it easy and appealing to use
 
 | feature | implementation | status |
 | --- | --- | --- |
-| install SamDesk | install script | functional but needs better secret injection
+| install SamDesk | install script | functional but needs better secret injection | 
+| Have a desktop icon. | Tools/install desktop icon | Functional | 
 | front end logs are visible from SamDesk | Engine pipes messages to supervisor pane | broken | *
 | back-end logs are visible from SamDesk | Supervisor pipes messages to front-end | functional | *
 | Have a Lucid Chart-like way of putting stickies on a board, organizing them, and drawing connections. | Vision board | dysfunctional | 
@@ -58,7 +60,7 @@ Description: enabling optimal progress on complicated multi-step projects, facil
 | pull photos from github issues onto local machine | git | unclear but probably works, considering that agents have done it before. | 
 | make failed PRs into tickets that can have their merge issues resolved | auto merge | functional |
 | Take a git issue as a "what" | work dispatcher | functional | 
-| The ability to run a PR's tests on a new factory | X | Doesn't exist | 
+| The ability to run a PR's tests on a new factory. Example: we implement something in the cloud that has hardware integration, and then we test it using a remotely run cloud agent with that hardware. | X | Doesn't exist | 
 
 ## Agents
 

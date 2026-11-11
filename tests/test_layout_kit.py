@@ -10,7 +10,7 @@ import pytest
 from samdesk_contracts import layout
 
 STYLE = (
-    Path(__file__).resolve().parent.parent / "docs" / "humans" / "specs" / "STYLE.md"
+    Path(__file__).resolve().parent.parent / "docs" / "policies" / "node-style.md"
 ).read_text(encoding="utf-8")
 
 

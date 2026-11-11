@@ -29,3 +29,13 @@ Keep those abstractions well documented, accurate, and easy to understand. They 
 `docs/ontology/` contains an RDF file in OWL. It states the ontology the user wants agents to use.
 
 Never edit the ontology unless specifically asked by a human operator. Treat it as the source of truth. A term the user writes as `UPPERCASE_LOWERCASE` is a defined term in that ontology.
+
+## `docs/policies/`
+
+Project-wide policies agents follow alongside root `AGENTS.md`.
+
+| Policy | Role |
+|---|---|
+| `root-strategy.md` | Where code, docs, tests, tools, and output live |
+| `docstruct.md` | This file — ROBOTS, board, humans docs, ontology |
+| `node-style.md` | Implementing nodes: API, GUI, layout kit, visual rules |

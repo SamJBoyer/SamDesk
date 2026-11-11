@@ -1,10 +1,72 @@
-# AETHER visual language
+# Node style
+
+Policy for implementing SamDesk nodes: why they exist, how to shape API and GUI, and the full canvas visual language.
+
+**Canonical source:** this file replaces per-node AGENTS.md boilerplate under source/Nodes/ and .cursor/skills/setup-node/AGENTS.md. Node packages keep a one-line pointer here; do not duplicate these rules.
+
+**Tokens in code:** colors and node costumes in source/SamDesk-Contracts/samdesk_contracts/chrome.py, sizes and spacing in source/SamDesk-Contracts/samdesk_contracts/layout.py, canvas theme in source/SamDesk-Canvas/engine/theme.py.
+
+---
+
+## Purpose
+
+Nodes should be simple and useful. They exist for two reasons:
+
+1. **Visual information** — texts, graphs, diagrams, flowcharts, colors, and motion that present useful state while reducing cognitive overhead. Visuals should be clear and aesthetically pleasing (pulsing lights and similar cues are fine when they carry signal).
+2. **Flow control** — an interface the user employs to control the graph or add information in real time. Flow-control use cases are always designed explicitly by the user.
+
+Nodes without clear visual information or flow control should not exist.
+
+---
+
+## API design
+
+Treat a node as an object with public and private functions.
+
+- **Public** functions are reachable by the user, an agent, or the Canvas for testing.
+- **Private** helpers use name-mangled underscores; implement as needed.
+
+Document public functions in **API.md** at the node package root. Do not add new API surface without consulting a person.
+
+Public methods are **stateless** by default; first-class methods are acceptable. Example: LIST_TICKETS and SEND_TICKET — to send a ticket, use the id from LIST_TICKETS.
+
+---
+
+## GUI design
+
+- Follow **layout.png** in the node folder for layout. Improve spacing and style when it improves the result.
+- Every API method needs a matching UI element. If layout.png does not line up with the API, stop and ask the user.
+- When implementing connections, follow the Canvas guide on connection types and styles (see source/SamDesk-Canvas/docs/canvas.md).
+- **Every interactable GUI element must have a DPG tag** so tests and tools can reference it.
+
+### Space and copy on the node
+
+Nodes share the canvas with others:
+
+- GUIs must be **space-conservative**: appropriate padding, no large empty regions.
+- **Never** show long GUIDs, raw id tags, full logs, or clipped text on the node face.
+- **Do not** use on-node text to explain what a control does — put explanations in **tooltips**.
+
+---
+
+## New node package files
+
+At minimum:
+
+- API.md — public API (see setup-node skill)
+- AGENTS.md — exactly: Follow docs/policies/node-style.md.
+
+Read the node’s **README.md** before editing. Place front-end vs back-end code in the appropriate modules for that package.
+
+---
+
+## Visual language
 
 How to make something feel like this canvas: a night studio instrument, not a dashboard.
 
 The graph is the product. Chrome is quiet. Color is typed. Motion is the signal itself.
 
-Source of truth for tokens: colors and node costumes in `SamDesk-Contracts/samdesk_contracts/chrome.py`, node sizes and spacing in `SamDesk-Contracts/samdesk_contracts/layout.py`, and the canvas theme in `SamDesk-Canvas/engine/theme.py`. This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
+This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
 
 ---
 
@@ -325,7 +387,7 @@ Unconnected color inputs fall back to a dead slate `(90, 100, 120)` — obviousl
 
 ## Building a node UI
 
-Build every node front-end with `samdesk_contracts.layout`. The golden node is `Nodes/Git/git_app.py`; copy it, not an older node.
+Build every node front-end with `samdesk_contracts.layout`. The golden node is `source/Nodes/Git/git_app.py`; copy it, not an older node.
 
 - Widths come from the tokens (`W_XS` … `W_XL`). The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens.
 - Never use `width=-1`, and never compute a width from the panel or node width.

@@ -1,7 +1,7 @@
 """Shared node layout kit: size tokens, one body theme, and zoom-aware builders.
 
 Every size and spacing decision for a node front-end lives here so nodes stop
-doing pixel arithmetic. Widths come from the token set in ``Docs/STYLE.md``;
+doing pixel arithmetic. Widths come from the token set in ``docs/policies/node-style.md``;
 the only width math allowed is :func:`fit_width`, which sizes the single flex
 cell of a :func:`list_row` from tokens (never from the panel width).
 

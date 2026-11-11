@@ -1,6 +1,6 @@
 ---
 name: visual-qa
-description: Capture the Selkies/SamDesk stream, score layout aesthetics, and iterate until the canvas fills the display; in node mode, render one node per state and zoom and check it against the STYLE.md checklist. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, the streamed canvas looks misaligned, or after changing any node front-end.
+description: Capture the Selkies/SamDesk stream, score layout aesthetics, and iterate until the canvas fills the display; in node mode, render one node per state and zoom and check it against the node-style.md checklist. Use when fixing alignment, letterboxing, layout, visual QA, screenshots, the streamed canvas looks misaligned, or after changing any node front-end.
 ---
 
 # Visual QA
@@ -17,7 +17,7 @@ docker compose exec canvas python scripts/node_preview.py <catalog-name>
 
    On a Linux host without the container: `xvfb-run -a python scripts/node_preview.py <catalog-name>`. Output is `preview/nodes/<name>_<state>_<zoom>.png` (default zooms 1.0 and 2.0).
 2. Read every PNG with the image tool.
-3. Walk the pre-ship checklist in `Docs/STYLE.md` ("Building a node UI") against each image: nothing stretches past its content, no gap bigger than one row height, no truncated text, widths from the token set, padded header, clean 2x.
+3. Walk the pre-ship checklist in `docs/policies/node-style.md` ("Building a node UI") against each image: nothing stretches past its content, no gap bigger than one row height, no truncated text, widths from the token set, padded header, clean 2x.
 4. Run `pytest -m canvas tests/test_node_layout.py -k <catalog-name>`.
 5. Fix with `samdesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
 

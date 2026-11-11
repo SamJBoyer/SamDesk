@@ -1,6 +1,6 @@
 """AETHER-derived visual tokens for SamDesk canvas and hosted FEs.
 
-Source of feel: SamDesk-Canvas/docs/STYLE.md (ported from Aether). Nodes import
+Source of feel: docs/policies/node-style.md (ported from Aether). Nodes import
 this module instead of inventing a fourth palette.
 """
 
