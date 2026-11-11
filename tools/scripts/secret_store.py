@@ -8,6 +8,10 @@
     python tools/scripts/secret_store.py grant notes C:/Users/me/Notes [--writable]
     python tools/scripts/secret_store.py revoke notes
 
+With no names, the status list and ``check`` cover every desktop secret plus
+the server secrets ``GITHUB_WEBHOOK_SECRET`` and ``NGROK_AUTHTOKEN``. A name
+passed to ``check`` is read by itself.
+
 Secret values live in 1Password, in the ``SamDesk`` vault: the secret
 ``GH_TOKEN`` is the item ``GH_TOKEN`` with a ``credential`` (or ``password``)
 field. ``secrets.op.env`` can point a name at any other ``op://`` reference.
@@ -42,6 +46,17 @@ from samdesk_contracts.secret_store import (  # noqa: E402
     revoke_folder,
 )
 from samdesk_contracts.secrets import is_secret_name  # noqa: E402
+from stack_env import SERVER_SECRETS  # noqa: E402
+
+
+def default_secret_names() -> list[str]:
+    """Desktop secrets plus the server tunnel secrets (``SERVER_SECRETS``).
+
+    A bare check has to read ``GITHUB_WEBHOOK_SECRET`` and ``NGROK_AUTHTOKEN``.
+    Launchers already resolve that pair, and ``up.py`` still starts the canvas
+    when the tunnel secret is missing.
+    """
+    return sorted(set(desktop_secret_names()) | set(SERVER_SECRETS))
 
 
 def _status(client: OnePassword) -> int:
@@ -59,7 +74,7 @@ def _status(client: OnePassword) -> int:
         print("sign-in: NO TOKEN. Nothing can be read until you run: python tools/scripts/secret_store.py set-token")
     print(f"vault: {client.vault}" + (f" (from {ENV_VAULT})" if os.environ.get(ENV_VAULT) else ""))
     print(f"template: {template_path().name} ({len(client.template)} explicit reference(s))")
-    for name in desktop_secret_names():
+    for name in default_secret_names():
         print(f"  {name}: {client.refs(name)[0]}" + (" (or /password)" if name not in client.template else ""))
     grants = read_host_folders()
     for name, grant in sorted(grants.items()):
@@ -70,7 +85,7 @@ def _status(client: OnePassword) -> int:
 
 
 def _check(client: OnePassword, names: list[str]) -> int:
-    chosen = names or desktop_secret_names()
+    chosen = names or default_secret_names()
     bad = [name for name in chosen if not is_secret_name(name)]
     if bad:
         print(f"error: not a secret name: {', '.join(bad)}", file=sys.stderr)
