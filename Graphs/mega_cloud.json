@@ -74,6 +74,25 @@
         "node_name": "work_dispatcher"
       }
     },
+    "3698e899-ebc1-48da-b646-4a4b67056a1d": {
+      "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
+      "type": "samdesk",
+      "nickname": "git_issue_builder",
+      "node_name": "git_issue_builder",
+      "position": [
+        168.62775614219103,
+        -135.028306151498
+      ],
+      "parameters": {
+        "DRAFT": "",
+        "MODEL": "composer-2.5"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 316.0,
+        "node_name": "git_issue_builder"
+      }
+    },
     "5d3a3994-2442-4dd4-9757-ab53e02d175e": {
       "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
       "type": "samdesk",
@@ -88,26 +107,6 @@
         "width": 190.0,
         "height": 140.0,
         "node_name": "work_stage"
-      }
-    },
-    "27b176c1-674b-4c28-918e-9fe7ec903e18": {
-      "member_id": "27b176c1-674b-4c28-918e-9fe7ec903e18",
-      "type": "samdesk",
-      "nickname": "model",
-      "node_name": "model",
-      "position": [
-        273.14,
-        -608.8000000000001
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2",
-        "SHORT_LIST": "grok-4.7 context=256k reasoning_effort=xhigh fast=false",
-        "CHOSEN": "grok-4.7 context=256k reasoning_effort=xhigh fast=false"
-      },
-      "data": {
-        "width": 668.0,
-        "height": 120.0,
-        "node_name": "model"
       }
     },
     "6feaa4bd-508a-4824-a74c-e9a916652bff": {
@@ -135,8 +134,8 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1516.6049464999992,
-        -401.82905389999974
+        1393.7029000000002,
+        -393.8122000000002
       ],
       "parameters": {
         "MAX_DEPTH": "2"
@@ -153,8 +152,8 @@
       "nickname": "switch",
       "node_name": "switch",
       "position": [
-        1263.3156464999993,
-        -303.73435389999986
+        1188.7289000000003,
+        -303.0380000000001
       ],
       "parameters": {
         "ROUTE": "upper"
@@ -171,8 +170,8 @@
       "nickname": "cloud_remote",
       "node_name": "cloud_remote",
       "position": [
-        1519.533146499999,
-        -163.1807538999999
+        1402.4875000000004,
+        -130.27420000000006
       ],
       "parameters": {
         "MACHINE": ""
@@ -185,19 +184,6 @@
     }
   },
   "connections": [
-    {
-      "src": {
-        "member_id": "27b176c1-674b-4c28-918e-9fe7ec903e18",
-        "name": "model",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "model",
-        "role": "in"
-      },
-      "kind": "model"
-    },
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
@@ -249,6 +235,19 @@
         "role": "in"
       },
       "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "git",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
+        "name": "git",
+        "role": "in"
+      },
+      "kind": "git"
     },
     {
       "src": {
