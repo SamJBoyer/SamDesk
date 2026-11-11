@@ -9,6 +9,8 @@ from samdesk_contracts.zoom import (
     pan_after_zoom,
     scale_point,
     screen_to_grid,
+    floor_style,
+    floored_size,
     scaled_size,
     scaled_span,
     snap_point_to_unit,
@@ -156,3 +158,13 @@ def test_theme_style_snaps_to_pixels() -> None:
     assert snap_style(10 * 1.1, 10) == 11.0
     assert snap_style(1.4 * 0.4, 1.4) == 1.0
     assert snap_style(0.2 * 0.4, 0.2) == 0.0
+
+
+def test_vertical_metrics_floor() -> None:
+    assert floor_style(2.73) == 2.0
+    assert floor_style(1.2) == 1.0
+    assert floor_style(5 * 0.4) == 2.0
+    assert floor_style(0.2 * 0.4) == 0.0
+    assert floored_size(22, 1.0) == 22
+    assert floored_size(22, 0.91) == 20
+    assert floored_size(16, 0.4) == 6

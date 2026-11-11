@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
@@ -82,7 +83,9 @@ def skips_font_bind(itype: str) -> bool:
 def node_font_tag(zoom: float) -> str | None:
     import dearpygui.dearpygui as dpg
 
-    size = max(8, int(round(16 * zoom)))
+    # Floor, and allow 6px. ``floor(16 * 0.4)`` is 6; an 8px floor made a
+    # zoomed-out stack collide. Matches ``layout._NODE_FONT_MIN``.
+    size = max(6, math.floor(16 * float(zoom)))
     tag = f"font_node_{size}"
     if dpg.does_item_exist(tag):
         return tag

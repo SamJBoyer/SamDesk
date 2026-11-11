@@ -10,6 +10,7 @@ It reports to other panels over local pub/sub (``ENGINE:STATUS``,
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -84,6 +85,23 @@ _ARROW_WIDGETS = (
 )
 
 
+@dataclass
+class _HeightPad:
+    """Reference height of one hosted node, and the spacer that restores it.
+
+    ``h1`` is the node's border height at zoom 1. A node dropped while zoomed
+    stores ``natural / zoom`` instead. ``arm`` is the one frame after a zoom
+    change: that sample can still be the previous layout, so it must not be
+    read as the node growing.
+    """
+
+    h1: float | None = None
+    natural: int | None = None
+    zoom: float | None = None
+    spacer: int = 0
+    arm: bool = False
+
+
 class DisplayEngine:
     def __init__(self, model: GraphModel) -> None:
         self.model = model
@@ -103,6 +121,8 @@ class DisplayEngine:
         # Dear PyGui uuid -> ImNodes id. A drag breaks the position match, so
         # the last good map is what locates the border until the node is still.
         self._im_ids: dict[int, int] = {}
+        # member_id -> bottom pad that keeps the node's height at round(H1 * zoom).
+        self._height_pads: dict[str, _HeightPad] = {}
 
     def track_pointer(self, pointer) -> None:
         """Cache the viewport pointer so wheel zoom can follow the live cursor."""
@@ -844,6 +864,7 @@ class DisplayEngine:
         font = node_font_tag(self.zoom)
         if font and dpg.does_item_exist(tag):
             bind_font_tree(tag, font)
+        self._ensure_bottom_pad(member)
 
     def _scale_member_content(self, member: SamDeskMember) -> None:
         content = member.content_tag()
@@ -920,6 +941,115 @@ class DisplayEngine:
         self._pan_with_arrows(dt)
         self.cables.tick(dt)
         self._clamp_scroll()
+        self._sync_height_pads()
+
+    def _ensure_bottom_pad(self, member: SamDeskMember) -> str | None:
+        """Append the canvas-owned spacer attribute. The node's own widgets stay put."""
+        node = member.hosted_tag()
+        if not dpg.does_item_exist(node):
+            return None
+        attr = f"{node}::bottom_pad"
+        spacer = f"{node}::bottom_spacer"
+        if dpg.does_item_exist(spacer):
+            return spacer
+        with dpg.node_attribute(
+            parent=node, attribute_type=dpg.mvNode_Attr_Static, tag=attr
+        ):
+            dpg.add_spacer(tag=spacer, width=1, height=0)
+        return spacer
+
+    def _border_height(self, tag: str) -> int | None:
+        """Laid-out border height. ``rect_size`` is that border, in screen pixels."""
+        state = hit_test.item_state(tag)
+        size = state.get("rect_size")
+        if not size or len(size) < 2:
+            return None
+        height = float(size[1])
+        if height <= 0.0:
+            return None
+        return int(round(height))
+
+    def _spacer_height(self, tag: str) -> int:
+        if not dpg.does_item_exist(tag):
+            return 0
+        try:
+            return int(dpg.get_item_configuration(tag).get("height") or 0)
+        except Exception:
+            return 0
+
+    def _sync_height_pads(self) -> None:
+        """Pad every hosted node up to ``round(H1 · zoom)`` after it has laid out.
+
+        Widget heights floor, so the natural border is never taller than the
+        proportional one. The spacer is the difference. A zoom notch settles
+        on the next frame: the rect Dear PyGui reports here is the previous
+        render. Content that grows while zoom stays put (a well) updates
+        ``H1`` by ``Δnatural / zoom`` so the pad does not swallow the growth.
+        """
+        live = set(self.model.members)
+        for member_id in list(self._height_pads):
+            if member_id not in live:
+                self._height_pads.pop(member_id, None)
+        for member in self.model.members.values():
+            self._sync_height_pad(member)
+
+    def _sync_height_pad(self, member: SamDeskMember) -> None:
+        node = member.hosted_tag()
+        if not dpg.does_item_exist(node):
+            return
+        spacer_tag = f"{node}::bottom_spacer"
+        fresh = not dpg.does_item_exist(spacer_tag)
+        if self._ensure_bottom_pad(member) is None:
+            return
+        if fresh:
+            self._height_pads.pop(member.member_id, None)
+        border = self._border_height(node)
+        if border is None:
+            return
+        configured = self._spacer_height(spacer_tag)
+        natural = border - configured
+        if natural < 1:
+            return
+        zoom = float(self.zoom) if abs(float(self.zoom)) > 1e-9 else 1.0
+        state = self._height_pads.setdefault(member.member_id, _HeightPad())
+        if state.h1 is None:
+            state.h1 = natural / zoom
+            state.natural = natural
+            state.zoom = zoom
+            state.spacer = configured
+            state.arm = False
+            return
+        zoom_changed = state.zoom is None or abs(float(state.zoom) - zoom) > 1e-6
+        if zoom_changed:
+            self._apply_height_spacer(spacer_tag, state, natural, zoom)
+            state.natural = natural
+            state.zoom = zoom
+            state.arm = True
+            return
+        if state.arm:
+            state.arm = False
+            if state.natural is None or abs(natural - state.natural) > 0.5:
+                self._apply_height_spacer(spacer_tag, state, natural, zoom)
+                state.natural = natural
+            return
+        if state.natural is not None and abs(natural - state.natural) > 0.5:
+            state.h1 += (natural - state.natural) / zoom
+            state.natural = natural
+            self._apply_height_spacer(spacer_tag, state, natural, zoom)
+
+    def _apply_height_spacer(
+        self, spacer_tag: str, state: _HeightPad, natural: int, zoom: float
+    ) -> None:
+        if state.h1 is None:
+            return
+        target = int(round(state.h1 * zoom))
+        spacer = max(0, target - int(natural))
+        if spacer == state.spacer and spacer == self._spacer_height(spacer_tag):
+            state.spacer = spacer
+            return
+        if dpg.does_item_exist(spacer_tag):
+            dpg.configure_item(spacer_tag, height=int(spacer))
+        state.spacer = spacer
 
     def pan_by(self, dx: float, dy: float) -> None:
         """Shift the view in screen pixels. Positive moves the graph right and down.
