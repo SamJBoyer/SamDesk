@@ -112,11 +112,11 @@ Redis defaults to `redis://127.0.0.1:6379/0` (`REDIS_URL`). On Windows, avoid `l
 
 ## Containers
 
-`python tools/scripts/up.py` starts the canvas container. That container starts `redis-server` and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Host clients use `redis://127.0.0.1:6379/0`. See [`docs/humans/specs/container.md`](docs/humans/specs/container.md).
+`python tools/scripts/up.py` builds and starts the operator compose project (`source/docker-compose.yml`): `canvas` (`samdesk-canvas`), `server` (`samdesk-server`), and `redis-insight`. The canvas container starts `redis-server` and publishes the Dear PyGui desktop through Selkies at [http://127.0.0.1:8082](http://127.0.0.1:8082). Host clients use `redis://127.0.0.1:6379/0`. The `server` service runs the webhook receiver and spawns the ngrok tunnel to that receiver. It publishes no host ports. The tunnel address and the delivery logs are written under `output/ingress/`.
 
 ## Scripts (`tools/scripts/`)
 
-- `up.py` — `docker compose up --build -d`. The canvas container starts `redis-server`; Selkies publishes the desktop.
+- `up.py` — `docker compose up --build -d`. Starts `canvas` (`redis-server` and the Selkies desktop), `server` (the receiver and its ngrok tunnel, writing `output/ingress/`), and `redis-insight`.
 - `down.py` — `docker compose down`.
 - `launch.py` — start Docker Desktop if needed, `compose up -d` (rebuild only if that fails), wait for Selkies, open http://127.0.0.1:8082.
 - `install_desktop_icon.py` — Windows `.lnk` on the desktop that runs `launch.py`.
