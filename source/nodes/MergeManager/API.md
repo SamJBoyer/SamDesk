@@ -11,14 +11,14 @@ the row button. False when the id is absent, already fixing, or the dispatch
 does not land.
 
 POLL_REMOTE(tag_prefix)
-Fetch conflicting pulls once. Callers own the schedule. A POLL or WILDCARD
-cable is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly.
+Fetch conflicting pulls once. Callers own the schedule. A WHEN cable
+is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly.
 
 </API>
 <connections>
 
 Sink for GIT
-Sink for POLL
+Sink for WHEN
 Source for WHATWHY 
 
 </connections>

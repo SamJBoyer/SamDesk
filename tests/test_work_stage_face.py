@@ -1,4 +1,4 @@
-"""Work stage rows are labels: trigger, model, ticket. Not buttons."""
+"""Work stage rows are labels: when, model, ticket. Not buttons."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
         assert _label(tag) == label
         assert dpg.get_item_callback(tag) is None
         assert _tip(tag) == tip
-    assert {label for _suffix, label, _tip in FACE_ROWS} == {"trigger", "model", "ticket"}
+    assert {label for _suffix, label, _tip in FACE_ROWS} == {"when", "model", "ticket"}
 
 
 def test_rows_show_every_letter_and_stay_narrow(stage: nh.NodeStage) -> None:
@@ -82,10 +82,10 @@ def test_rows_do_not_paint_a_button_face(stage: nh.NodeStage, tmp_path: Path) ->
         assert pixel[0] < 24 and pixel[1] < 28 and pixel[2] < 40, (suffix, pixel)
 
 
-def test_trigger_flashes_without_a_button_face(stage: nh.NodeStage) -> None:
+def test_when_flashes_without_a_button_face(stage: nh.NodeStage) -> None:
     stage.host("work_stage")
     prefix = stage.member.hosted_tag()
-    tag = f"{prefix}::trigger"
+    tag = f"{prefix}::when"
     node = _LIVE[prefix]
     node.stamp()
     assert dpg.get_item_theme(tag) == node._hot_theme

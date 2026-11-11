@@ -1,4 +1,4 @@
-"""Pulse — a WILDCARD timer and tap. Incoming WILDCARD calls PULSE."""
+"""Pulse — a WHEN timer and tap. Incoming WHEN calls PULSE."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import Mapping, Optional
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import layout
 from samdesk_contracts.cables import (
-    add_wildcard_pin,
+    add_when_pin,
     current_graph,
-    emit_wildcard,
+    emit_when,
 )
 from samdesk_contracts.chrome import BUTTON, GATE, MUTED
 from samdesk_contracts.parameters import coerce_parameters
@@ -74,7 +74,7 @@ class PulseNode:
         self._idle_theme = self._pad_theme(BUTTON)
         self._hot_theme = self._pad_theme(GATE)
 
-        add_wildcard_pin(
+        add_when_pin(
             tag_prefix,
             role="in",
             node="pulse",
@@ -113,7 +113,7 @@ class PulseNode:
                 )
                 self._layout.record(self._tag("pulse"), PULSE_W, ROW_H)
                 self._tooltip(self._tag("pulse"), "fire a pulse")
-        add_wildcard_pin(tag_prefix, role="out", node="pulse", caption="")
+        add_when_pin(tag_prefix, role="out", node="pulse", caption="")
         dpg.bind_item_theme(self._tag("pulse"), self._idle_theme)
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
@@ -143,9 +143,9 @@ class PulseNode:
                 apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
-            bind = getattr(bus, "bind_wildcard", None)
+            bind = getattr(bus, "bind_when", None)
             if callable(bind):
-                bind(f"{key}::wildcard.in", self.pulse)
+                bind(f"{key}::when.in", self.pulse)
 
         def close() -> None:
             self.shutdown()
@@ -171,14 +171,14 @@ class PulseNode:
             self.pulse()
 
     def pulse(self) -> None:
-        """Fire one pulse: flash the pad and emit on the WILDCARD source."""
+        """Fire one pulse: flash the pad and emit on the WHEN source."""
         if self._busy:
             return
         self._busy = True
         try:
             self._flash = 1.0
             self._paint_pad()
-            emit_wildcard(self._root_tag)
+            emit_when(self._root_tag)
         finally:
             self._busy = False
 

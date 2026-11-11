@@ -229,10 +229,9 @@ Checkboxes and knobs sit on the navy body with no extra well. The only recessed 
 | gate | filled square | `GATE` |
 | work | hollow circle | `WORK` |
 | git | hollow square | `SIGNAL` |
-| wildcard | hollow triangle | `GATE` (method trigger; reuses gate) |
-| poll | hollow circle | `GATE` (polls a remote; same accent as wildcard) |
+| when | hollow triangle | `GATE` (method trigger; reuses gate) |
 
-Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work and poll are both hollow circles; purple is work, amber is poll. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
+Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work is a hollow circle and when is a hollow triangle; purple is work, amber is when. Mismatched kinds refuse to connect; the status line explains why. A when source feeds only a when sink.
 
 ---
 
@@ -247,7 +246,7 @@ Cables are the most visible design element. Treat them as the brand.
   - **color** — the actual RGB on the wire, full alpha
   - **work** — full `WORK`. Addressing has no magnitude
   - **git** — mix `SIGNAL × 0.32` → full `SIGNAL` when the URL is non-empty
-  - **wildcard / poll** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
+  - **when** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
 - Hover: RGB × 1.25. Selected: white.
 - One input, many outputs. Crossing is fine; spaghetti is the look of a patch, not a problem to “fix” with orthogonal routing.
 

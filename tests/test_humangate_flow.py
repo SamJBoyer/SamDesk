@@ -115,7 +115,7 @@ def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None
 
     assert gate.get("status_text") == "Idle"
     assert not gate.exists("issue_btn_12")
-    assert gate.exists("poll.in")
+    assert gate.exists("when.in")
 
     signal_poll(gate)
     harness.wait_for_widget(gate, "issue_btn_12")

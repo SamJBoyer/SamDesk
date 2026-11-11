@@ -6,7 +6,7 @@ import time
 
 import pytest
 from conftest import attach_git, signal_poll
-from samdesk_contracts.cables import add_poll_pin, emit_poll, emit_wildcard, pin_tag
+from samdesk_contracts.cables import emit_when, pin_tag
 from samdesk_contracts.human_gate import LABEL_AGENT_READY
 from samdesk_contracts.testing import FakeGh
 from samdesk_contracts.wire import cloud as cloud_wire
@@ -190,7 +190,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
     assert gate.exists("git.in")
-    assert gate.exists("poll.in")
+    assert gate.exists("when.in")
     assert gate.exists("whatwhy.out")
     assert not gate.exists("why.out")
     assert not gate.exists("sequence_scroll")
@@ -198,10 +198,10 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
 
 
 @pytest.mark.canvas
-def test_poll_cable_fetches_the_remote_when_triggered(
+def test_when_cable_fetches_the_remote(
     fake_gh, harness, redis_client
 ) -> None:
-    """A parked poll loop stays idle until a POLL cable fires."""
+    """A parked fetch stays idle until a WHEN cable fires."""
     from work_dispatcher_app import _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
@@ -212,12 +212,13 @@ def test_poll_cable_fetches_the_remote_when_triggered(
     assert gate.get("status_text") == "Idle"
 
     source = harness.drop("pulse")
-    add_poll_pin(source.tag_prefix, role="out", node="pulse", caption="")
-    src = pin_tag(source.tag_prefix, "poll", "out")
-    dst = pin_tag(gate.tag_prefix, "poll", "in")
+    src = pin_tag(source.tag_prefix, "when", "out")
+    dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert harness.board.cables.connected(dst)
     assert "linked" in harness.board.cables.last_note
+    linked = next(link for link in harness.board.cables.links.values() if link.dst == dst)
+    assert linked.kind == "when"
 
     git = harness.drop("git")
     before = len(harness.board.cables.links)
@@ -230,7 +231,7 @@ def test_poll_cable_fetches_the_remote_when_triggered(
     node = _LIVE[gate.tag_prefix]
     node._sync_url_from_connection()
     assert node._current_repo_url == REPO_URL
-    emit_poll(source.tag_prefix)
+    emit_when(source.tag_prefix)
 
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -245,20 +246,20 @@ def test_poll_cable_fetches_the_remote_when_triggered(
 
 
 @pytest.mark.canvas
-def test_wildcard_cable_fires_the_poll_sink(harness) -> None:
-    """Pulse's wildcard output is allowed to wake WorkDispatcher's poll sink."""
+def test_when_cable_fires_the_when_sink(harness) -> None:
+    """A when cable fires WorkDispatcher's when sink, which calls poll_remote."""
     from work_dispatcher_app import _LIVE
 
     gate = harness.drop("work_dispatcher")
     source = harness.drop("pulse")
-    src = pin_tag(source.tag_prefix, "wildcard", "out")
-    dst = pin_tag(gate.tag_prefix, "poll", "in")
+    src = pin_tag(source.tag_prefix, "when", "out")
+    dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert harness.board.cables.connected(dst)
     assert "linked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
-    emit_wildcard(source.tag_prefix)
+    emit_when(source.tag_prefix)
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         node._on_frame()

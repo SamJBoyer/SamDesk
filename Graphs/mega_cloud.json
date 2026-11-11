@@ -201,28 +201,28 @@
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "poll",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "poll",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
@@ -292,15 +292,15 @@
     {
       "src": {
         "member_id": "6feaa4bd-508a-4824-a74c-e9a916652bff",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "wildcard",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
