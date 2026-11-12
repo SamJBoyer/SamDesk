@@ -12,6 +12,8 @@ from samdesk_contracts.zoom import (  # noqa: F401
     pan_after_zoom,
     scale_point,
     screen_to_grid,
+    floor_style,
+    floored_size,
     scaled_size,
     scaled_span,
     snap_point_to_unit,

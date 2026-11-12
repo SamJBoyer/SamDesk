@@ -35,7 +35,7 @@ from samdesk_contracts.chrome import (
     MUTED,
     PAPER,
 )
-from samdesk_contracts.zoom import scaled_size, snap_style
+from samdesk_contracts.zoom import floor_style, floored_size, scaled_size, snap_style
 
 W_XS = 160
 W_S = 170
@@ -90,34 +90,38 @@ def well_inner_width(outer: int = W_XL) -> int:
     return max(0, int(outer) - 2 * FRAME_PADDING[0])
 
 
-# Canvas node text is a 16px face, never drawn under 8px
-# (``engine.fonts.node_font_tag``). Inputs take their height from that face
-# plus frame padding, which does not equal ``scaled_size(ROW_H)`` at every
-# wheel step.
+# Canvas node text is a 16px face, floored, never drawn under 6px
+# (``engine.fonts.node_font_tag``). ``floor(16 × 0.4)`` is 6. An 8px floor
+# made stacked nodes collide on the zoomed-out board. The row is that face
+# plus two floored frame pads, which is never taller than ``22 × zoom``.
 _NODE_FONT = 16
-_NODE_FONT_MIN = 8
+_NODE_FONT_MIN = 6
 
 
 def scaled_control_height(zoom: float) -> int:
-    """Height of a text control once the node font and frame padding snap."""
-    font = max(_NODE_FONT_MIN, int(round(_NODE_FONT * float(zoom))))
-    pad_y = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
+    """Height of a text control once the node font and frame padding floor."""
+    font = max(_NODE_FONT_MIN, floored_size(_NODE_FONT, zoom))
+    pad_y = int(floor_style(FRAME_PADDING[1] * float(zoom)))
     return font + 2 * pad_y
 
 
 def fitted_row_height(zoom: float, row_h: int = ROW_H) -> int:
-    """Row height after zoom. The default row tracks text controls."""
-    scaled = scaled_size(row_h, zoom)
+    """Row height after zoom. The default row is the floored text control.
+
+    ``floor(16z) + 2·floor(3z)`` cannot exceed ``22z``. Other row heights
+    floor on their own. The old ``max(round(22z), control)`` biased every
+    row upward, and a tall node multiplied that error.
+    """
     if int(row_h) == ROW_H:
-        return max(scaled, scaled_control_height(zoom))
-    return scaled
+        return scaled_control_height(zoom)
+    return floored_size(row_h, zoom)
 
 
 def fitted_well_height(rows: int, zoom: float, row_h: int = ROW_H) -> int:
     """Outer well height that holds ``rows`` rows at ``zoom`` without scrolling."""
     rows = max(1, int(rows))
-    pad_y = int(snap_style(FRAME_PADDING[1] * float(zoom), FRAME_PADDING[1]))
-    gap = int(snap_style(ITEM_SPACING[1] * float(zoom), ITEM_SPACING[1]))
+    pad_y = int(floor_style(FRAME_PADDING[1] * float(zoom)))
+    gap = int(floor_style(ITEM_SPACING[1] * float(zoom)))
     body = rows * fitted_row_height(zoom, row_h) + (rows - 1) * gap
     return body + 2 * pad_y
 
@@ -348,10 +352,13 @@ class LayoutScope:
 
 
 def _box_height(base_h: float, zoom: float) -> int:
-    """Pixel height for a recorded widget. ``ROW_H`` tracks text controls."""
+    """Pixel height for a recorded widget. ``ROW_H`` tracks text controls.
+
+    Every other height floors. Widths stay on ``scaled_size`` (round).
+    """
     if int(base_h) == ROW_H:
         return fitted_row_height(zoom, ROW_H)
-    return scaled_size(base_h, zoom)
+    return floored_size(base_h, zoom)
 
 
 def _scope(scope: Optional[LayoutScope]) -> Optional[LayoutScope]:
@@ -415,7 +422,7 @@ def apply_theme_zoom(zoom: float) -> None:
         if not dpg.does_item_exist(item):
             continue
         sx = snap_style(x * zoom, x)
-        sy = sx if y is None else snap_style(y * zoom, y)
+        sy = sx if y is None else floor_style(y * zoom)
         dpg.set_value(item, [sx, sy])
 
 

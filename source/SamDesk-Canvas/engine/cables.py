@@ -28,6 +28,7 @@ from samdesk_contracts.chrome import (
     mix_rgba,
     scale_rgb,
 )
+from samdesk_contracts.layout import _box_height
 
 from engine.samdesk_member import hosted_node_tag
 from engine.zoom import scaled_size
@@ -522,7 +523,7 @@ class CableGraph:
                     continue
                 kwargs: dict[str, int] = {"width": scaled_size(width, zoom)}
                 if height is not None:
-                    kwargs["height"] = scaled_size(height, zoom)
+                    kwargs["height"] = _box_height(height, zoom)
                 dpg.configure_item(tag, **kwargs)
             if hooks.apply_zoom is not None:
                 try:

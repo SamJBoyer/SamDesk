@@ -49,6 +49,16 @@ def scaled_size(base: float, zoom: float, minimum: int = 1) -> int:
     return max(minimum, int(round(base * zoom)))
 
 
+def floored_size(base: float, zoom: float) -> int:
+    """Largest whole pixel that does not exceed ``base * zoom``.
+
+    Vertical widget sizes use this. Rounding each row up compounds through a
+    tall node; flooring keeps the natural height at or under the proportional
+    one so the canvas can pad it back.
+    """
+    return max(0, math.floor(float(base) * float(zoom)))
+
+
 def snap_px(value: float) -> float:
     """Nearest whole pixel. DPG rasterizes on the integer grid."""
     return float(round(value))
@@ -140,3 +150,13 @@ def snap_style(value: float, base: float) -> float:
     if base >= 1.0 and snapped < 1.0:
         return 1.0
     return max(0.0, snapped)
+
+
+def floor_style(value: float) -> float:
+    """Floor a vertical theme metric. A sub-pixel value may be 0.
+
+    Horizontal metrics stay on :func:`snap_style`. A node's width is one
+    rounded token, so it does not drift. Vertical padding and spacing do:
+    rounding each row up compounds through a tall node.
+    """
+    return float(max(0, math.floor(float(value))))
