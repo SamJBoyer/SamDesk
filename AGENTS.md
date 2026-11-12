@@ -20,26 +20,28 @@ browser using selkies.
 
 Obey the doc's rules: 
 
-Docs/ROBOTS.md is how to call current functionality. Read it. Do not edit it unless the issue you are working says to synthesize named board cards into it.
-When you add a function or revise one, add a new card under `Docs/board/` using `Docs/board/README.md`. Do not edit an existing card.
+`docs/robots/ROBOTS.md` is the agent-curated list of notes for this repo. Read it. Never edit it unless specifically asked. Special agents consolidate board notes into `ROBOTS.md`.
+When you finish a task, write a new card under `docs/robots/board/`. Do not edit an existing card.
 A bug note or checklist that says "update `ROBOTS.md`" means "write a board card" unless that issue is a synthesis issue.
-Docs/HUMANS.md is a human-oriented explaination. Read-only for agents. 
-Docs/Bugs place bugs you notice here. 
+Every file in `docs/humans/` is human-curated. Read those files. Do not modify them beyond spelling and grammar.
+Place bugs you notice in `docs/bugs/`.
 
-AGENTS.md you're not allowed to edit this. 
-README.md contains information from both ROBOTS and HUMANS. Don't edit this. 
-TESTING.md contains policy on testing read this document before testing. 
+Do not edit `AGENTS.md` unless a human asks.
+Root `README.md` is human-facing. Do not edit it.
+Before testing, read the test harness notes in `docs/robots/ROBOTS.md`.
+
+When implementing or modifying a node, read `docs/policies/node-style.md` before editing.
 
 Overview of code implementation: 
-- SamDesk-Canvas: SamDesk-Canvas is the folder that contains the code for running the canvas that integrates the Nodes. 
-- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Demo/` is one package (`aether-demo`) with three catalog entries (pulse, chroma, stage) — but productivity nodes stay separate packages with their own entry points (`Nodes/CloudFactory`, `Nodes/CloudRemote`, `Nodes/WorkDispatcher`, `Nodes/AutoIntegrate`). Read `Nodes/CloudFactory/README.md` and `Nodes/CloudRemote/README.md` before touching the factory.
-- SamDesk-Contracts: contains shared contracts between modules to ensure standardization. If a contract is modified or added make sure it is reflected in SamDesk-Contracts
-- tests: contains unit tests for all implementations 
-- scripts: helper scripts 
+- SamDesk-Canvas: `source/SamDesk-Canvas/` runs the canvas that integrates the nodes.
+- Nodes: `source/Nodes/` contains each node and its implementation. Read each node's README.md before editing, and follow `docs/policies/node-style.md`. Some nodes are both front-end and back-end. Place front-end and back-end code in the right modules for that package. Productivity nodes stay separate packages with their own entry points. Read `source/Nodes/CloudFactory/README.md` and `source/Nodes/CloudRemote/README.md` before touching the factory.
+- SamDesk-Contracts: `source/SamDesk-Contracts/` contains shared contracts between modules. If a contract is modified or added, reflect it in SamDesk-Contracts.
+- tests: `tests/` contains the tests.
+- scripts: `tools/scripts/` contains helper scripts.
 </files>
 
 <logging>
 
-**metrics/** is the worktree-root folder for session transcripts, traces, and performance reports. Read `metrics/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). FPS reports are `metrics/perf/fps.log`, not lines in the session log. 
+Session transcripts live under `output/logs/`. Read `output/logs/CURRENT` (JSON pointer), then that timestamp folder. One `{node}.md` per node per Supervisor generation. Opening the canvas does not rotate or move these files. See `docs/robots/ROBOTS.md` and `output/README.md`. FPS reports are `output/perf/fps.log`, not lines in the session log.
 
 </logging>
