@@ -11,12 +11,11 @@ Current cables (read `interrogative model`)
 
 | Cable | Description |
 | --- | --- |
-| Who | Sends a string with model and parameters |
-| What | Sends the target repo | 
-| When | Pulse |
-| Where | not actually a cable, is a node | 
-| Git | Git | 
-
+| model (who) | Sends a string with model and parameters |
+| git (what) | Sends the target repo as a string of the url to consumers | 
+| folder | grant name? never used it |
+| When | Pulse calls the method bound on the sink pin |
+| whatwhy | writes a work order hash in redis. sends the address to consumers. combines what and why | 
 
 # Secrets 
 

@@ -128,24 +128,6 @@
         "node_name": "pulse"
       }
     },
-    "5eec5253-1090-49da-b50b-22eecb532fd5": {
-      "member_id": "5eec5253-1090-49da-b50b-22eecb532fd5",
-      "type": "samdesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
-      "position": [
-        1393.7029000000002,
-        -393.8122000000002
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 460.0,
-        "height": 152.0,
-        "node_name": "cloud_factory"
-      }
-    },
     "4276827b-d8d5-4c2b-aeae-278f76ba52a5": {
       "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
       "type": "samdesk",
@@ -201,6 +183,22 @@
         "height": 120.0,
         "node_name": "model"
       }
+    },
+    "703d6585-e852-4675-aeaa-10c101eed45c": {
+      "member_id": "703d6585-e852-4675-aeaa-10c101eed45c",
+      "type": "samdesk",
+      "nickname": "cloud_factory",
+      "node_name": "cloud_factory",
+      "position": [
+        1508.0,
+        -378.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "cloud_factory"
+      }
     }
   },
   "connections": [
@@ -220,28 +218,28 @@
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "when",
+        "name": "wildcard",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "when",
+        "name": "poll",
         "role": "in"
       },
-      "kind": "when"
+      "kind": "wildcard"
     },
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "when",
+        "name": "wildcard",
         "role": "out"
       },
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "when",
+        "name": "poll",
         "role": "in"
       },
-      "kind": "when"
+      "kind": "wildcard"
     },
     {
       "src": {
@@ -251,19 +249,6 @@
       },
       "dst": {
         "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
-        "name": "where",
-        "role": "in"
-      },
-      "kind": "where"
-    },
-    {
-      "src": {
-        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
-        "name": "upper",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "5eec5253-1090-49da-b50b-22eecb532fd5",
         "name": "where",
         "role": "in"
       },
@@ -324,15 +309,15 @@
     {
       "src": {
         "member_id": "6feaa4bd-508a-4824-a74c-e9a916652bff",
-        "name": "when",
+        "name": "wildcard",
         "role": "out"
       },
       "dst": {
         "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "when",
+        "name": "wildcard",
         "role": "in"
       },
-      "kind": "when"
+      "kind": "wildcard"
     },
     {
       "src": {
