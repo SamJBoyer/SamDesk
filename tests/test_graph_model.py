@@ -195,7 +195,7 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
         {
             "src": {"member_id": "git-1", "name": "git", "role": "out"},
             "dst": {"member_id": "td-1", "name": "git", "role": "in"},
-            "kind": "git",
+            "kind": "gh",
         }
     ]
 
@@ -384,7 +384,9 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
         model.load()
 
     assert set(model.members) == {"keep", "also"}
-    assert model.connections == [kept]
+    loaded = dict(kept)
+    loaded["kind"] = "gh"
+    assert model.connections == [loaded]
     assert "not installed" in caplog.text
     assert "dropped 1 cable" in caplog.text
     # Opening the graph does not rewrite it. The next save is what forgets the cable.
@@ -393,4 +395,4 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
     model.save()
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert set(saved["members"]) == {"keep", "also"}
-    assert saved["connections"] == [kept]
+    assert saved["connections"] == [loaded]

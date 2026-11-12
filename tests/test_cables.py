@@ -50,15 +50,19 @@ def test_whatwhy_pins_only_patch_whatwhy() -> None:
 def test_model_pins_only_patch_model() -> None:
     src = pin_meta(node="model", name="model", role="out", kind="model")
     dst = pin_meta(node="work_stage", name="model", role="in", kind="model")
-    git = pin_meta(node="git", name="git", role="in", kind="git")
+    git = pin_meta(node="git", name="gh", role="in", kind="gh")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, git) is False
 
 
-def test_git_pins_only_patch_git() -> None:
-    src = pin_meta(node="git", name="git", role="out", kind="git")
-    dst = pin_meta(node="work_dispatcher", name="git", role="in", kind="git")
+def test_gh_pins_only_patch_gh() -> None:
+    from samdesk_contracts.cables import PIN_KINDS
+
+    src = pin_meta(node="git", name="gh", role="out", kind="gh")
+    dst = pin_meta(node="work_dispatcher", name="gh", role="in", kind="gh")
     work = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
+    assert "gh" in PIN_KINDS
+    assert "git" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, work) is False
 
@@ -81,7 +85,7 @@ def test_when_pins_only_patch_when() -> None:
     src = pin_meta(node="pulse", name="when", role="out", kind="when")
     dst = pin_meta(node="work_dispatcher", name="when", role="in", kind="when")
     stage = pin_meta(node="work_stage", name="when", role="in", kind="when")
-    git = pin_meta(node="git", name="git", role="in", kind="git")
+    git = pin_meta(node="git", name="gh", role="in", kind="gh")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     work = pin_meta(node="work_dispatcher", name="whatwhy", role="out", kind="whatwhy")
     wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
@@ -109,7 +113,7 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     assert pin_label_color("whatwhy") == WORK
     assert pin_label_color("where") == WORK
     assert pin_label_color("model") == COLOR
-    assert pin_label_color("git") == SIGNAL
+    assert pin_label_color("gh") == SIGNAL
     assert pin_label_color("json") == COLOR
     assert pin_label_color("signal") == SIGNAL
     assert pin_label_color("when") == GATE

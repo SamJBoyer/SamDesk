@@ -231,6 +231,9 @@ def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
     # Clock cables that are no longer kinds. The live link is WHEN.
     if kind_text in {"wildcard", "poll"}:
         kind_text = "when"
+    # The repo cable used to be kind git. The live link is GH.
+    if kind_text == "git":
+        kind_text = "gh"
     if kind_text not in PIN_KINDS:
         raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
     return {"src": src, "dst": dst, "kind": kind_text}

@@ -1,4 +1,4 @@
-"""Git — a GIT source. Broadcasts one repo URL on a GIT out pin."""
+"""GH Access Node — a GH source. Broadcasts one repo URL on a GH out pin."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import clear_fe_error, layout, log_fe_error
-from samdesk_contracts.cables import add_git_pin, current_graph, pin_tag
+from samdesk_contracts.cables import add_gh_pin, current_graph, pin_tag
 from samdesk_contracts.chrome import (
     MUTED,
     STATUS_FAIL,
@@ -115,6 +115,7 @@ class GitNode:
         self._etag = ""
         self._etag_url = ""
         self._wake = threading.Event()
+        self._remote_status = "idle"
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -130,9 +131,9 @@ class GitNode:
         self._root_tag = tag_prefix
         _ = width, height
 
-        # The URL and the lamp share the GIT source row, same seating as the
-        # sinks. An unlabeled pin keeps a second line from spelling "git".
-        pin = add_git_pin(tag_prefix, role="out", node="git", caption="")
+        # The URL and the lamp share the GH source row, same seating as the
+        # sinks. An unlabeled pin keeps a second line from spelling "gh".
+        pin = add_gh_pin(tag_prefix, role="out", node="git", caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         with self._layout, dpg.group(parent=pin, tag=self._tag("url_host")) as body:
@@ -150,7 +151,7 @@ class GitNode:
                             "hint": "https://github.com/owner/repo",
                             "callback": self._on_url_changed,
                             "on_enter": True,
-                            "tooltip": "GitHub repo url, broadcast on the GIT pin. Enter to apply.",
+                            "tooltip": "GitHub repo url, broadcast on the gh pin. Enter to apply.",
                         },
                     ),
                     (
@@ -209,19 +210,40 @@ class GitNode:
             self._current_repo_url = url
         bus = current_graph()
         if bus is not None:
-            bus.write(pin_tag(self._root_tag, "git", "out"), url)
+            bus.write(pin_tag(self._root_tag, "gh", "out"), url)
 
-    def _on_url_changed(self, sender, app_data, user_data=None) -> None:
-        self._publish()
+    def set_gh_url(self, url: str) -> None:
+        """set_gh_url. Broadcast this GitHub URL on the gh pin. Blank clears it."""
+        text = str(url or "").strip()
+        tag = self._tag("git_url")
+        if dpg.does_item_exist(tag):
+            dpg.set_value(tag, text)
         with self._lock:
-            url = self._current_repo_url
+            self._current_repo_url = text
             self._etag = ""
             self._etag_url = ""
+        bus = current_graph()
+        if bus is not None:
+            bus.write(pin_tag(self._root_tag, "gh", "out"), text)
         self._wake.set()
         # Pending until this check returns. An empty field stays idle.
-        self._set_conn_light(COLOR_DIM if not url else COLOR_PENDING)
+        self._set_conn_light(COLOR_DIM if not text else COLOR_PENDING)
+
+    def get_remote_status(self) -> str:
+        """get_remote_status. The connection lamp: idle, checking, reachable, rate_limited, unreachable."""
+        return self._remote_status
+
+    def _on_url_changed(self, sender, app_data, user_data=None) -> None:
+        self.set_gh_url("" if app_data is None else app_data)
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+        self._remote_status = {
+            COLOR_OK: "reachable",
+            COLOR_ERR: "unreachable",
+            COLOR_PENDING: "checking",
+            COLOR_WARN: "rate_limited",
+            COLOR_DIM: "idle",
+        }.get(tuple(color), "idle")
         tag = self._tag("conn_light")
         if dpg.does_item_exist(tag):
             dpg.configure_item(tag, fill=color, color=color)
@@ -350,6 +372,19 @@ def build_ui(
         width=width,
         height=height,
     )
+
+
+def set_gh_url(tag_prefix: str, url: str) -> None:
+    """set_gh_url on the hosted node ``tag_prefix``."""
+    node = _LIVE.get(tag_prefix)
+    if node is not None:
+        node.set_gh_url(url)
+
+
+def get_remote_status(tag_prefix: str) -> str:
+    """get_remote_status on the hosted node ``tag_prefix``. Empty when it is gone."""
+    node = _LIVE.get(tag_prefix)
+    return "" if node is None else node.get_remote_status()
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:

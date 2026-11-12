@@ -21,7 +21,7 @@ accents, and purple work cables → almost nothing else**.
    to stay out of the way. They are darker and smaller than the graph.
 2. **Accents, used as grammar.** Cyan (`SIGNAL`) is live / factory.
    Magenta (`COLOR`) is review. Amber (`GATE`) is a human gate. Purple (`WORK`)
-   is a WORK cable, not a title and not decoration. Git cables stay `SIGNAL`.
+   is a WORK cable, not a title and not decoration. Gh cables stay `SIGNAL`.
    When stays `GATE`. Status lamps use the shared palette:
    `GREEN` success, `CHERRY` failure (red), `BLUE` pending, `ORANGE` warning.
    Identity hues on node title bars are costume.
@@ -41,7 +41,7 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
-| live / factory | `SIGNAL` | `#40DCFF` | factory identity, git cables |
+| live / factory | `SIGNAL` | `#40DCFF` | factory identity, gh cables |
 | color | `COLOR` | `#E85CC4` | color cables |
 | gate | `GATE` | `#FFBA48` | human-gate costume, when cables |
 | work | `WORK` | `#B060FF` | WORK pins and cables |
@@ -65,11 +65,11 @@ uses green for `ok` and orange for `warn`.
 | CloudFactory | `  CURSOR CLOUD FACTORY` | `02   factory` | purple |
 | CloudRemote | `  CURSOR REMOTE FACTORY` | `09   machine` | purple |
 | MergeManager | `  MERGEMANAGER` | `03   merge` | orange |
-| Git | `  GIT` | `05   remote` | blue |
+| GH Access Node | `  GH ACCESS NODE` | `05   remote` | blue |
 | GitIssueBuilder | `  ISSUEBUILDER` | `10   issue` | blue |
 | Folder | `  FOLDER` | `11   local` | olive |
 
-Cursor Cloud Factory and Cursor Remote Factory share a purple ring. WorkDispatcher and MergeManager share an orange ring. Git and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
+Cursor Cloud Factory and Cursor Remote Factory share a purple ring. WorkDispatcher and MergeManager share an orange ring. GH Access Node and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
 the FE. Delete removes the selected member. A selected node lifts its title
