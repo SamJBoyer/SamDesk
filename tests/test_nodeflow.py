@@ -1,4 +1,4 @@
-"""The node-to-node workflow: WorkDispatcher → CloudFactory.
+"""The node-to-node workflow: Ticket Dispatcher → CloudFactory.
 
 Each test crosses a seam that unit tests on either side cannot reach — a Redis
 stream, a GitHub issue list, or a GUI callback. The chain is cut at the Cursor
@@ -26,7 +26,7 @@ REPO_URL = "https://github.com/acme/widgets"
 
 
 def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
-    """Drop WorkDispatcher and cable a Git node at a repo, as an operator would."""
+    """Drop Ticket Dispatcher and cable a Git node at a repo, as an operator would."""
     dispatcher = harness.drop("work_dispatcher")
     attach_git(harness, dispatcher, url)
     if factory:

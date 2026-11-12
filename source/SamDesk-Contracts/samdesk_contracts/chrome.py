@@ -135,7 +135,7 @@ _RED_HOVER = (208, 68, 80, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
     "work_dispatcher": NodeCostume(
-        "  WORKDISPATCHER",
+        "  TICKET DISPATCHER",
         "01   gate",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
@@ -153,7 +153,7 @@ _COSTUMES: dict[str, NodeCostume] = {
         _PURPLE_HOVER,
     ),
     "merge_manager": NodeCostume(
-        "  MERGEMANAGER",
+        "  MERGE RESOLVER",
         "03   merge",
         _ORANGE_TITLE,
         _ORANGE_HOVER,

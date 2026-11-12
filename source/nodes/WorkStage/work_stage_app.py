@@ -4,7 +4,7 @@ The rows read when, model, and ticket. Each row keeps the card's measure
 and a hover tooltip, with no button face, no hover highlight, and no click.
 Who arrives on MODEL. The WHEN cable is the clock; the package field stays ``now``.
 What and why arrive together on WHATWHY: the repo and the request
-WorkDispatcher and MergeManager publish. The stage has no git sink. WHERE
+Ticket Dispatcher and Merge Resolver publish. The stage has no git sink. WHERE
 names the factory, which is the computer the files are edited on. That
 factory receives the whole package.
 """

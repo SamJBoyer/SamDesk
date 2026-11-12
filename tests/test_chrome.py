@@ -29,14 +29,14 @@ from samdesk_contracts.chrome import (
 def test_known_nodes_have_caps_titles_and_captions() -> None:
     pulse = costume_for("work_dispatcher")
     assert pulse.title.startswith("  ")
-    assert pulse.title.strip() == "WORKDISPATCHER"
+    assert pulse.title.strip() == "TICKET DISPATCHER"
     assert "gate" in pulse.caption
     factory = costume_for("cloud_factory")
     assert factory.title.strip() == "CURSOR CLOUD FACTORY"
     remote = costume_for("cloud_remote")
     assert remote.title.strip() == "CURSOR REMOTE FACTORY"
     merge = costume_for("merge_manager")
-    assert merge.title.strip() == "MERGEMANAGER"
+    assert merge.title.strip() == "MERGE RESOLVER"
     assert "merge" in merge.caption
     review = costume_for("pr_manager")
     assert review.title.startswith("  ")

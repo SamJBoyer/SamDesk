@@ -1,4 +1,4 @@
-"""Work Dispatcher — a human gate that hands labeled git issues to CloudFactory.
+"""Ticket Dispatcher — a human gate that hands labeled git issues to CloudFactory.
 
 Changing the GIT cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
@@ -69,7 +69,7 @@ PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
 ROW_H = layout.ROW_H
-# Same cap as Merge Manager: default 2, hard limit 20.
+# Same cap as Merge Resolver: default 2, hard limit 20.
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
@@ -353,11 +353,10 @@ class WorkDispatcher:
         self._root_tag = tag_prefix
         _ = width, height
 
-        # The GIT sink sits on the row whose lamp reports that cable, and the
-        # WHATWHY source on the row that picks the label. The poll jack shares
-        # the title row so it does not open a blank band. Same seating as
-        # Merge Manager: content lives on the pin attributes, not in a
-        # scrolling content window.
+        # layout.png draws the GH sink above the When sink, with target label
+        # and max depth beside the WHATWHY source. The lamp stays on the GH
+        # row. The When sink shares the title row so that empty pin does not
+        # open a blank band. Content lives on the pin attributes.
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
@@ -449,7 +448,7 @@ class WorkDispatcher:
         _LIVE[tag_prefix] = self
 
     def _seat_poll_pin(self, pin: str) -> None:
-        """Park the poll jack above the body so it sits under the title bar."""
+        """Park the When sink above the body so it sits under the title bar."""
         node = self._root_tag
         if not dpg.does_item_exist(node):
             return
@@ -841,7 +840,7 @@ class WorkDispatcher:
         The set arrives already filtered: tickets Redis says are taken never
         reach it, and a ticket whose run failed comes back marked, which is
         the retry. MAX_DEPTH caps the well, not this list. Overflow scrolls,
-        the way Merge Manager keeps every conflicting pull.
+        the way Merge Resolver keeps every conflicting pull.
         """
         visible = list(issues)
         live_ids = {issue.id for issue in visible}
@@ -1133,7 +1132,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GIT sink. ``MAX_DEPTH`` is Merge Manager's cap: how many
+    it arrives on the GIT sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
     rows the queue shows before it scrolls (default 2, limit 20).
     """
     label_tag = f"{tag_prefix}::label_combo"
@@ -1190,7 +1189,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
 
 def main() -> None:
     raise SystemExit(
-        "Work Dispatcher FE is graph-hosted. Drop it from the SamDesk Catalog."
+        "Ticket Dispatcher FE is graph-hosted. Drop it from the SamDesk Catalog."
     )
 
 

@@ -2,7 +2,7 @@
 
 Open. Found 2026-11-11. Tracked in https://github.com/SamJBoyer/SamDesk/issues/385.
 
-Wheel zoom keeps side-by-side gaps proportional (within 1–2 px) but the gap under a tall node jumps around on every notch. Measured with `CanvasHarness`, PR Manager stacked 40 world px above Work Dispatcher:
+Wheel zoom keeps side-by-side gaps proportional (within 1–2 px) but the gap under a tall node jumps around on every notch. Measured with `CanvasHarness`, PR Manager stacked 40 world px above Ticket Dispatcher:
 
 | zoom | 2.14 | 1.95 | 1.61 | 1.46 | 1.00 | 0.91 | 0.83 | 0.56 | 0.51 | 0.47 | 0.40 |
 |---|---|---|---|---|---|---|---|---|---|---|---|

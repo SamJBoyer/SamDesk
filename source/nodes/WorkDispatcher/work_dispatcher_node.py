@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for WorkDispatcher (FE-only)."""
+"""SamDesk.nodes entry point for Ticket Dispatcher (FE-only)."""
 
 from __future__ import annotations
 

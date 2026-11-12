@@ -1,4 +1,4 @@
-# MergeManager
+# Merge Resolver
 
 A person sends CloudFactory at an open pull request GitHub marks
 `mergeable: false`.

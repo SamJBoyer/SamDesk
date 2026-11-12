@@ -243,7 +243,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
 
 
 def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
-    """Merge Manager builds each conflict row on a scope the well is not on."""
+    """Merge Resolver builds each conflict row on a scope the well is not on."""
     dpg = dpg_context
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
