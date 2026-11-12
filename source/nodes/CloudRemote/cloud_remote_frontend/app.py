@@ -8,7 +8,6 @@ import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
     BOARD_HEIGHT as _BOARD_HEIGHT,
     BOARD_W,
-    DEFAULT_WIDTH,
     CloudFactoryFE,
 )
 from samdesk_contracts import layout
@@ -17,6 +16,8 @@ from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
+# Two wells. The factory DEFAULT_WIDTH includes the complete column.
+DEFAULT_WIDTH = BOARD_W + 2 * layout.NODE_PADDING[0]
 # Factory columns, plus the machine row and the gap above them.
 DEFAULT_HEIGHT = _BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 

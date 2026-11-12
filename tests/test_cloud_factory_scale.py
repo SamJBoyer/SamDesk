@@ -66,8 +66,8 @@ def _seed_ticket(driver) -> None:
     fe._ensure_ticket("queue", "ord-1", "Document the pump", "")
 
 
-def _assert_columns(driver, zoom: float) -> None:
-    """Both wells match, sit on the same row, scale, and stay inside the node."""
+def _assert_columns(driver, zoom: float, *, complete: bool = False) -> None:
+    """Wells match, sit on the same row, scale, and stay inside the node."""
     queue = _cfg(driver.tag("queue_list"))
     live = _cfg(driver.tag("live_list"))
     abort = _cfg(driver.tag("abort_btn"))
@@ -84,6 +84,20 @@ def _assert_columns(driver, zoom: float) -> None:
     assert abs(dpg.get_item_pos(driver.tag("queue_list"))[1] - dpg.get_item_pos(driver.tag("live_list"))[1]) <= 1
     assert abs(dpg.get_item_pos(driver.tag("queue_col"))[1] - dpg.get_item_pos(driver.tag("live_col"))[1]) <= 1
 
+    suffixes = ["queue_col", "live_col", "abort_btn", "reject_btn", "queue_title_ord-1"]
+    if complete:
+        done = _cfg(driver.tag("complete_list"))
+        dismiss = _cfg(driver.tag("dismiss_btn"))
+        assert done["width"] == queue["width"]
+        assert dismiss["width"] == abort["width"]
+        assert done["height"] == queue["height"]
+        assert dismiss["height"] == abort["height"]
+        assert abs(
+            dpg.get_item_pos(driver.tag("complete_list"))[1]
+            - dpg.get_item_pos(driver.tag("queue_list"))[1]
+        ) <= 1
+        suffixes += ["complete_col", "dismiss_btn"]
+
     # DPG reports the node rect inside its padding. Columns and buttons stay
     # inside that box, inset by the same padding the layout check uses.
     _node_x, _node_y, node_r, node_b = _box(driver.tag_prefix)
@@ -93,7 +107,7 @@ def _assert_columns(driver, zoom: float) -> None:
     # edges still include it, so the drawable box stops one pad early.
     limit_r = node_r - pad_x
     limit_b = node_b - pad_y
-    for suffix in ("queue_col", "live_col", "abort_btn", "reject_btn", "queue_title_ord-1"):
+    for suffix in suffixes:
         _x, _y, right, bottom = _box(driver.tag(suffix))
         assert right <= limit_r + 1, suffix
         assert bottom <= limit_b + 1, suffix
@@ -111,13 +125,15 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
         _seed_ticket(factory)
         harness.pump(2)
         assert not dpg.does_item_exist(factory.tag("error_lamp"))
-        _assert_columns(factory, zoom)
+        _assert_columns(factory, zoom, complete=True)
 
         _seed_ticket(remote)
         harness.pump(2)
         _assert_columns(remote, zoom)
         assert dpg.does_item_exist(remote.tag("error_lamp"))
         assert dpg.does_item_exist(remote.tag("remote_combo"))
+        assert not dpg.does_item_exist(remote.tag("complete_list"))
+        assert not dpg.does_item_exist(remote.tag("dismiss_btn"))
 
     zoom = 0.4
     harness.board.zoom = zoom
@@ -126,5 +142,5 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
     fresh = harness.drop("cloud_factory", position=None)
     _seed_ticket(fresh)
     harness.pump(2)
-    _assert_columns(fresh, zoom)
+    _assert_columns(fresh, zoom, complete=True)
     assert _LIVE[fresh.tag_prefix]._zoom == zoom

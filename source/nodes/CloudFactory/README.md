@@ -13,7 +13,7 @@ operator cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, each with its own status lamp, running agents, abort. `MAX_DEPTH` reserves that many rows in both wells; further orders scroll |
+| FE (`cloud_factory_frontend/app.py`) | Queued orders, running agents, and a complete column for finished, failed, and cancelled orders. `MAX_DEPTH` reserves that many rows in each well; further orders scroll |
 | BE (`CloudFactoryManager/`) | Subscribe to `WORK:<sink_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 The column labels turn red when Redis cannot be reached. A read that fails
@@ -44,7 +44,10 @@ The work stage writes a `WORK:<order_id>` hash and publishes that key on this no
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM. **abort** on the running column cancels the live
-agent.
+agent. The complete column lists orders that finished, failed, or were
+cancelled. Selecting a ticket and pressing **dismiss** removes it from that
+column only. Dismiss does not write `CLOUDFINISHED`. The settlement hash stays,
+so a new front-end instance shows the order again.
 
 The launch path talks to the SDK through ``AsyncClient.launch_bridge`` (the
 sync ``Agent.create`` path ``select()``s a pipe and raises ``WinError 10038``

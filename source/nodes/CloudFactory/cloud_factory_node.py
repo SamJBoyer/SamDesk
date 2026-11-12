@@ -42,7 +42,7 @@ def get_fe_spec(
 
     return FeSpec(
         name=NODE_NAME,
-        description="Run agents in the cloud — queued orders, running agents, abort.",
+        description="Run agents in the cloud — queued, running, and completed orders.",
         icon=icon,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
