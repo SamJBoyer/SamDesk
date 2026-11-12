@@ -1,14 +1,17 @@
-"""CloudRemote board: machine dropdown, queued orders, running agents, abort."""
+"""Cursor Remote Factory: remote dropdown, queued, running, and completed orders."""
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
     BOARD_HEIGHT as _BOARD_HEIGHT,
-    BOARD_W,
+    FACTORY_BOARD_W,
+    MAX_DEPTH_LIMIT,
+    PARAM_MAX_DEPTH,
     CloudFactoryFE,
+    _clamp_depth,
 )
 from samdesk_contracts import layout
 from samdesk_contracts.cables import member_id_from_node
@@ -16,19 +19,23 @@ from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError
 
-# Two wells. The factory DEFAULT_WIDTH includes the complete column.
-DEFAULT_WIDTH = BOARD_W + 2 * layout.NODE_PADDING[0]
-# Factory columns, plus the machine row and the gap above them.
+# Same three wells as the Cursor Cloud Factory, plus the remote row above them.
+DEFAULT_WIDTH = FACTORY_BOARD_W + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = _BOARD_HEIGHT + layout.ROW_H + layout.ITEM_SPACING[1]
 
 _LIVE: dict[str, "CloudRemoteFE"] = {}
 
 
 class CloudRemoteFE(CloudFactoryFE):
-    """CloudFactory board plus the machine the next launch targets."""
+    """Cursor Cloud Factory board plus the remote the next launch targets."""
 
-    def __init__(self, *, machine: str = "") -> None:
-        super().__init__()
+    def __init__(
+        self,
+        *,
+        machine: str = "",
+        parameters: Optional[Mapping[str, str]] = None,
+    ) -> None:
+        super().__init__({} if parameters is None else parameters)
         self.wire = remote_wire
         self._side_lamp = False
         self._machine = str(machine or "").strip()
@@ -41,7 +48,7 @@ class CloudRemoteFE(CloudFactoryFE):
         return "cloud_remote"
 
     def _lamp_caption(self) -> str:
-        return "machine"
+        return "remote"
 
     def _top_reserve(self) -> int:
         return layout.fitted_row_height(self._zoom) + self._px(layout.ITEM_SPACING[1])
@@ -52,32 +59,53 @@ class CloudRemoteFE(CloudFactoryFE):
             parent = self._tag("board")
         if not dpg.does_item_exist(parent):
             parent = self._content_parent
+        cells: list[tuple] = []
+        if self._depth_enabled:
+            cells.append(
+                (
+                    "int",
+                    layout.W_XS,
+                    self._tag("max_depth"),
+                    {
+                        "default_value": self._max_depth,
+                        "min_value": 1,
+                        "max_value": MAX_DEPTH_LIMIT,
+                        "min_clamped": True,
+                        "max_clamped": True,
+                        "callback": self._on_depth_changed,
+                        "tooltip": "rows the queue shows before it scrolls",
+                    },
+                )
+            )
+        cells.append(
+            (
+                "combo",
+                layout.FLEX,
+                self._tag("remote_combo"),
+                {
+                    "items": self._combo_items(),
+                    "default_value": self._machine,
+                    "callback": self._on_machine_changed,
+                    "tooltip": "available remote",
+                },
+            )
+        )
+        cells.append(
+            (
+                "lamp",
+                layout.LAMP,
+                self._tag("error_lamp_dl"),
+                {
+                    "dot": self._tag("error_lamp"),
+                    "tooltip": self._lamp_caption(),
+                },
+            )
+        )
         layout.list_row(
             parent,
             self._tag("remote_row"),
-            [
-                (
-                    "combo",
-                    layout.FLEX,
-                    self._tag("remote_combo"),
-                    {
-                        "items": self._combo_items(),
-                        "default_value": self._machine,
-                        "callback": self._on_machine_changed,
-                        "tooltip": "local machine",
-                    },
-                ),
-                (
-                    "lamp",
-                    layout.LAMP,
-                    self._tag("error_lamp_dl"),
-                    {
-                        "dot": self._tag("error_lamp"),
-                        "tooltip": self._lamp_caption(),
-                    },
-                ),
-            ],
-            total=BOARD_W,
+            cells,
+            total=FACTORY_BOARD_W,
             scope=self._layout,
         )
         dpg.bind_item_theme(self._tag("remote_row"), layout.node_body_theme())
@@ -149,10 +177,10 @@ class CloudRemoteFE(CloudFactoryFE):
         self._paint_lamps()
 
     def _limit_error_lamp(self) -> None:
-        """A CloudFactory failure on the shared stream is not this board's."""
+        """A Cursor Cloud Factory failure on the shared stream is not this board's."""
         bad = {STATUS_ERROR, STATUS_STARTUP_ERROR}
-        self._has_error = any(row.status in bad for row in self._orders) or any(
-            row.status in bad for row in self._live
+        self._has_error = any(
+            row.status in bad for row in (*self._orders, *self._live, *self._completed)
         )
 
     def _combo_items(self) -> list[str]:
@@ -173,13 +201,13 @@ class CloudRemoteFE(CloudFactoryFE):
         if self._link_down:
             self._paint_lamps()
 
-    def _write_target(self, name: str) -> None:
+    def _write_target(self, name: str) -> bool:
         sink = member_id_from_node(self._root_tag)
         if not sink:
-            return
+            return False
         if not self._connect_redis():
             self._link_down = True
-            return
+            return False
         client = self._redis
         assert client is not None
         try:
@@ -188,6 +216,57 @@ class CloudRemoteFE(CloudFactoryFE):
             self._redis = None
             self._link_down = True
             self._report_error(f"Redis write failed: {exc}", exc)
+            return False
+        return True
+
+    def list_queued_orders(self) -> list[str]:
+        return [row.order_id for row in self._orders]
+
+    def list_running_cloud_agents(self) -> list[str]:
+        return [row.order_id for row in self._live]
+
+    def list_completed_orders(self) -> list[str]:
+        return [row.order_id for row in self._completed]
+
+    def get_completed_order_status(self, order_id: str) -> str:
+        order_id = str(order_id or "").strip()
+        row = next((item for item in self._completed if item.order_id == order_id), None)
+        return "" if row is None else row.status
+
+    def abort_cloud_agent(self, order_id: str) -> bool:
+        order_id = str(order_id or "").strip()
+        row = next((item for item in self._live if item.order_id == order_id), None)
+        if row is None:
+            return False
+        return self._cancel(row.order_id, row.agent_id)
+
+    def _on_abort_live(self, sender=None, app_data=None, user_data=None) -> None:
+        _ = sender, app_data, user_data
+        order_id = next(
+            (row.order_id for row in self._live if row.agent_id == self._selected_live),
+            "",
+        )
+        self.abort_cloud_agent(order_id)
+
+    def list_available_remote(self) -> list[str]:
+        return list(self._machines)
+
+    def select_available_remote(self, remote_id: str) -> bool:
+        remote_id = str(remote_id or "").strip()
+        if not remote_id or remote_id not in self._machines:
+            return False
+        if not self._write_target(remote_id):
+            return False
+        self._machine = remote_id
+        tag = self._tag("remote_combo")
+        if dpg.does_item_exist(tag):
+            self._updating_combo = True
+            try:
+                dpg.configure_item(tag, items=self._combo_items())
+                dpg.set_value(tag, remote_id)
+            finally:
+                self._updating_combo = False
+        return True
 
     def _sync_machines(self) -> None:
         if self._redis is None:
@@ -218,35 +297,68 @@ def _fe(tag_prefix: str) -> Optional[CloudRemoteFE]:
     return _LIVE.get(tag_prefix)
 
 
-def list_queued_orders(tag_prefix: str) -> list[dict[str, str]]:
-    """LIST_QUEUED_ORDERS — orders waiting for a cloud agent."""
+def list_queued_orders(tag_prefix: str) -> list[str]:
+    """list_queued_orders — order ids waiting for a cloud agent."""
     fe = _fe(tag_prefix)
     return [] if fe is None else fe.list_queued_orders()
 
 
-def list_running_cloud_agents(tag_prefix: str) -> list[dict[str, str]]:
-    """LIST_RUNNING_CLOUD_AGENTS — agents that currently have a Cursor VM."""
-    fe = _fe(tag_prefix)
-    return [] if fe is None else fe.list_running_cloud_agents()
-
-
-def abort_cloud_agent(tag_prefix: str, agent_id: str) -> bool:
-    """ABORT_CLOUD_AGENT — cancel an agent_id from LIST_RUNNING_CLOUD_AGENTS."""
-    fe = _fe(tag_prefix)
-    return False if fe is None else fe.abort_cloud_agent(agent_id)
-
-
 def remove_queued_order(tag_prefix: str, order_id: str) -> bool:
-    """REMOVE_QUEUED_ORDER — refuse an order_id from LIST_QUEUED_ORDERS."""
+    """remove_queued_order — refuse an order_id from list_queued_orders."""
     fe = _fe(tag_prefix)
     return False if fe is None else fe.remove_queued_order(order_id)
 
 
+def list_running_cloud_agents(tag_prefix: str) -> list[str]:
+    """list_running_cloud_agents — order ids that currently have an agent."""
+    fe = _fe(tag_prefix)
+    return [] if fe is None else fe.list_running_cloud_agents()
+
+
+def abort_cloud_agent(tag_prefix: str, order_id: str) -> bool:
+    """abort_cloud_agent — cancel an order_id from list_running_cloud_agents."""
+    fe = _fe(tag_prefix)
+    return False if fe is None else fe.abort_cloud_agent(order_id)
+
+
+def list_completed_orders(tag_prefix: str) -> list[str]:
+    """list_completed_orders — order ids that finished, failed, or were cancelled."""
+    fe = _fe(tag_prefix)
+    return [] if fe is None else fe.list_completed_orders()
+
+
+def get_completed_order_status(tag_prefix: str, order_id: str) -> str:
+    """get_completed_order_status — status of one id from list_completed_orders."""
+    fe = _fe(tag_prefix)
+    return "" if fe is None else fe.get_completed_order_status(order_id)
+
+
+def dismiss_completed_order(tag_prefix: str, order_id: str) -> bool:
+    """dismiss_completed_order — remove an order_id from list_completed_orders."""
+    fe = _fe(tag_prefix)
+    return False if fe is None else fe.dismiss_completed_order(order_id)
+
+
+def list_available_remote(tag_prefix: str) -> list[str]:
+    """list_available_remote — remote ids the dropdown can target."""
+    fe = _fe(tag_prefix)
+    return [] if fe is None else fe.list_available_remote()
+
+
+def select_available_remote(tag_prefix: str, remote_id: str) -> bool:
+    """select_available_remote — choose a remote_id from list_available_remote."""
+    fe = _fe(tag_prefix)
+    return False if fe is None else fe.select_available_remote(remote_id)
+
+
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     fe = _fe(tag_prefix)
-    if fe is None:
-        return {"MACHINE": ""}
-    return {"MACHINE": fe._machine}
+    machine = "" if fe is None else fe._machine
+    out = {"MACHINE": machine}
+    depth_tag = f"{tag_prefix}::max_depth"
+    if dpg.does_item_exist(depth_tag):
+        out[PARAM_MAX_DEPTH] = str(_clamp_depth(dpg.get_value(depth_tag)))
+    return out
 
 
 def build_ui(
@@ -255,15 +367,84 @@ def build_ui(
     tag_prefix: str,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
-    parameters: Optional[dict[str, str]] = None,
+    parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Module-level builder for FeSpec / SamDesk canvas hosting."""
-    machine = ""
-    if parameters:
-        machine = str(parameters.get("MACHINE") or "")
-    CloudRemoteFE(machine=machine).build_ui(
+    values = {} if parameters is None else parameters
+    machine = str(values.get("MACHINE") or "")
+    CloudRemoteFE(machine=machine, parameters=values).build_ui(
         parent, tag_prefix=tag_prefix, width=width, height=height
     )
+
+
+def preview_fixtures(state: str):
+    """Fake rows for ``scripts/node_preview.py``. ``None``: state does not apply."""
+    from cloud_factory_frontend.app import LiveRow, OrderRow
+    from samdesk_contracts.wire import cloud as wire
+
+    queued = {
+        "one": [OrderRow("ord-1", "Document the pump", "")],
+        "many": [
+            OrderRow("ord-1", "Document the pump", ""),
+            OrderRow("ord-2", "Fix the intake", ""),
+        ],
+        "long": [
+            OrderRow(
+                "ord-long",
+                "Rework the supervisor so every node restarts after a canvas reload",
+                "",
+            )
+        ],
+    }
+    running = {
+        "one": [],
+        "many": [LiveRow("bc-1", "ord-9", "Stream the logs", wire.STATUS_RUNNING)],
+        "long": [],
+    }
+    completed = {
+        "one": [OrderRow("ord-done", "Ship the valve", wire.STATUS_FINISHED)],
+        "many": [
+            OrderRow("ord-done", "Ship the valve", wire.STATUS_FINISHED),
+            OrderRow("ord-fail", "Lost the intake", STATUS_ERROR),
+        ],
+        "long": [
+            OrderRow(
+                "ord-done-long",
+                "Close out the supervisor reload after the canvas comes back",
+                wire.STATUS_FINISHED,
+            )
+        ],
+    }
+    if state not in queued:
+        return None
+
+    def feed(tag_prefix: str) -> None:
+        node = _LIVE.get(tag_prefix)
+        if node is None:
+            return
+        node._orders = list(queued[state])
+        node._live = list(running[state])
+        node._completed = list(completed[state])
+        node._dismissed = set()
+        node._machines = ["devbox", "laptop"]
+        node._machine = "devbox"
+        node._link_down = False
+        node._has_error = False
+        node._poll = lambda force=False: None
+        node._selected_queue = node._orders[0].order_id if node._orders else ""
+        node._selected_live = node._live[0].agent_id if node._live else ""
+        node._selected_complete = node._completed[0].order_id if node._completed else ""
+        combo = node._tag("remote_combo")
+        if dpg.does_item_exist(combo):
+            node._updating_combo = True
+            try:
+                dpg.configure_item(combo, items=node._combo_items())
+                dpg.set_value(combo, node._machine)
+            finally:
+                node._updating_combo = False
+        node._refresh_widgets()
+
+    return {"feed": feed}
 
 
 def main() -> None:

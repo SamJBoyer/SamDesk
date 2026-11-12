@@ -1,4 +1,4 @@
-# CloudRemote
+# Cursor Remote Factory
 
 A CloudFactory that runs the agent on a machine you already have connected,
 instead of a Cursor-hosted VM. Cursor still owns the agent loop and still
@@ -19,7 +19,7 @@ is remembered across a backend restart.
 
 | Half | What it does |
 |------|----------------|
-| FE (`cloud_remote_frontend/app.py`) | Machine combo, queued orders, running agents, abort |
+| FE (`cloud_remote_frontend/app.py`) | Remote dropdown, depth, queued orders, running agents, and a complete column. `MAX_DEPTH` reserves that many rows in each well |
 | BE (`CloudRemoteManager/`) | Publish the machine list, launch onto the selected name, follow the run |
 
 Launch options are CloudFactory's, plus `env.type = machine` and `env.name`
@@ -28,7 +28,9 @@ set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:
 `running`. Handoff, error, and cancel delete that hash. The durable outcome
 is the shared `CLOUDSETTLED:<order_id>` row. `CLOUDFINISHED` is still failure
 and cancel only, shared with CloudFactory.
-The two boards do not list each other's running agents.
+The two boards do not list each other's running agents. The complete
+column lists orders that finished, failed, or were cancelled. Dismiss
+removes that ticket from this board only. The settlement hash stays.
 
 ## Requirements
 

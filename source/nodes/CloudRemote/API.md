@@ -1,16 +1,31 @@
 <API>
 
-LIST_QUEUED_ORDERS(tag_prefix) → [{order_id, title, status}, ...]
-Orders waiting for a cloud agent. Call this to get ids; pass order_id to REMOVE_QUEUED_ORDER.
+list_queued_orders(tag_prefix) -> list:order_id
+Orders waiting for a cloud agent. Call this to get ids; pass order_id to remove_queued_order.
 
-LIST_RUNNING_CLOUD_AGENTS(tag_prefix) → [{agent_id, order_id, title, status}, ...]
-Agents that currently have a Cursor VM. Call this to get ids; pass agent_id to ABORT_CLOUD_AGENT.
+remove_queued_order(tag_prefix, order_id) -> bool
+Refuse a queued order from list_queued_orders before it launches. Writes CLOUDFINISHED cancelled with no agent_id.
 
-ABORT_CLOUD_AGENT(tag_prefix, agent_id) → bool
-Cancel a running agent from LIST_RUNNING_CLOUD_AGENTS. Writes CLOUDFINISHED cancelled; the BE stops the VM.
+list_running_cloud_agents(tag_prefix) -> list:order_id
+Orders that currently have an agent on the selected remote. Call this to get ids; pass order_id to abort_cloud_agent.
 
-REMOVE_QUEUED_ORDER(tag_prefix, order_id) → bool
-Refuse a queued order from LIST_QUEUED_ORDERS before it launches. Writes CLOUDFINISHED cancelled with no agent_id.
+abort_cloud_agent(tag_prefix, order_id) -> bool
+Cancel a running agent from list_running_cloud_agents. Writes CLOUDFINISHED cancelled; the BE stops the agent.
+
+list_completed_orders(tag_prefix) -> list:order_id
+Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order.
+
+get_completed_order_status(tag_prefix, order_id) -> status
+Status of one completed order from list_completed_orders. finished, error, startup_error, or cancelled. Empty when that id is not on the column.
+
+dismiss_completed_order(tag_prefix, order_id) -> bool
+Remove one completed order from the column. The ticket leaves the board only. Nothing is written to CLOUDFINISHED and the run is left as it is. A new front-end instance shows the order again, because the settlement record stays.
+
+list_available_remote(tag_prefix) -> list:remote_id
+Remotes the dropdown can target. remote_id is the machine name shown in the dropdown. Call this to get ids; pass remote_id to select_available_remote.
+
+select_available_remote(tag_prefix, remote_id) -> bool
+Choose the remote the next launch uses. The id must come from list_available_remote.
 
 </API>
 <connections>

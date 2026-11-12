@@ -43,7 +43,7 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
     gate = harness.drop("cloud_factory")
     remote = harness.drop("cloud_remote")
     assert gate.exists("max_depth")
-    assert not remote.exists("max_depth")
+    assert remote.exists("max_depth")
 
     inst = _LIVE[gate.tag_prefix]
     inst._poll = lambda force=False: None

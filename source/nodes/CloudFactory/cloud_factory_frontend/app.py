@@ -51,7 +51,6 @@ FINISHED_RECENT = 12
 HASH_SCAN_COUNT = 100
 LAMP_BLINK_SEC = 0.45
 LAMP_PULSE_SEC = 1.1
-# Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
 DEFAULT_SLOTS = 2
 # Graph parameter; declared in parameters.yaml. Each well reserves this many
@@ -59,10 +58,8 @@ DEFAULT_SLOTS = 2
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 DEFAULT_DEPTH = DEFAULT_SLOTS
 MAX_DEPTH_LIMIT = 20
-# Two wells. CloudRemote sizes its machine row from BOARD_W and keeps that
-# width. The factory adds the complete column, so its node is one well wider.
+# Three wells: queued, running, complete. CloudRemote uses this width too.
 COL_W = layout.W_M
-BOARD_W = COL_W * 2 + layout.ITEM_SPACING[0]
 FACTORY_BOARD_W = COL_W * 3 + layout.ITEM_SPACING[0] * 2
 DEFAULT_WIDTH = FACTORY_BOARD_W + 2 * layout.NODE_PADDING[0]
 # Column stack only. CloudRemote adds its machine row on top of this.
@@ -173,8 +170,8 @@ class CloudFactoryFE:
         # Dismiss hides a ticket for this board only. The settlement hash stays,
         # so a new front-end instance shows the order again.
         self._dismissed: set[str] = set()
-        # CloudRemote builds this board with no parameters and keeps the
-        # fixed two-slot wells. A mapping, even an empty one, opts into depth.
+        # A mapping, even an empty one, opts into depth. CloudRemote always
+        # passes one so the depth control sits on the remote row.
         self._depth_enabled = parameters is not None
         values = coerce_parameters(parameters)
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH) or DEFAULT_DEPTH)
@@ -212,8 +209,8 @@ class CloudFactoryFE:
         return self._tag(suffix)
 
     def _shows_complete(self) -> bool:
-        """The complete column is the factory's. CloudRemote keeps two wells."""
-        return self._pin_node() == "cloud_factory"
+        """Both factories show queued, running, and complete."""
+        return True
 
     def _px(self, base: float) -> int:
         """Design pixels at the current graph zoom. Never floors above 1."""
@@ -654,7 +651,6 @@ class CloudFactoryFE:
 
         The running and complete columns use the same height so the buttons
         stay aligned. Orders arriving or leaving do not resize the node.
-        CloudRemote keeps the fixed two-slot board.
         """
         if not self._depth_enabled:
             return DEFAULT_SLOTS
@@ -770,9 +766,8 @@ class CloudFactoryFE:
     ) -> tuple[list[OrderRow], list[OrderRow]]:
         """Waiting orders, and orders that finished, failed, or were cancelled.
 
-        A pull URL or a terminal status means the order is done. The factory
-        parks those on the complete column. CloudRemote has no such column, so
-        a failure stays queued and a handoff stays hidden.
+        A pull URL or a terminal status means the order is done and lands
+        on the complete column.
         """
         sink_id = member_id_from_node(self._root_tag)
         hashes = work_wire.list_work(client, sink_id=sink_id)

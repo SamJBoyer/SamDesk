@@ -1,4 +1,4 @@
-# CloudFactory
+# Cursor Cloud Factory
 
 Sends Cursor cloud agents to work on a repo and open a pull request. One order
 in, a GitHub PR out via Cursor `auto_create_pr`. CloudFactory does **not**
