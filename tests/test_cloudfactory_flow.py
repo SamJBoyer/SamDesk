@@ -1626,6 +1626,8 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
         assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
+    assert fe.exists("complete_list")
+    assert fe.exists("dismiss_btn")
     assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
@@ -1644,7 +1646,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
 
 
 @pytest.mark.canvas
-def test_a_run_leaves_the_board_after_handoff(
+def test_a_run_moves_to_complete_after_handoff(
     harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
@@ -1664,8 +1666,8 @@ def test_a_run_leaves_the_board_after_handoff(
     )
 
     harness.wait_until(
-        lambda: ticket_labels(fe, "live") == [],
-        message="the live list to clear after handoff",
+        lambda: ticket_labels(fe, "live") == [] and shows_ticket(fe, "complete", TITLE),
+        message="the handed-off run to leave running and show as complete",
     )
     assert not shows_ticket(fe, "queue", TITLE)
 
@@ -1687,40 +1689,43 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
 
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", "waiting ticket")
-        and shows_ticket(fe, "queue", "dead ticket"),
-        message="both queued orders to appear",
+        and shows_ticket(fe, "complete", "dead ticket")
+        and not shows_ticket(fe, "queue", "dead ticket"),
+        message="the waiting order to stay queued and the failed order to sit in complete",
     )
     harness.wait_until(
         lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
-        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
-        message="each queued order to carry its own lamp state",
+        and fe.user_data(f"complete_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each order to carry its own lamp state",
     )
     assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
-        f"queue_lamp_{dead_id}"
+        f"complete_lamp_{dead_id}"
     )
 
     waiting_fill = _rgb(
         dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
     )
     dead_fill = _rgb(
-        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{dead_id}")).get("fill")
     )
     assert dead_fill == STATUS_FAIL[:3]
     assert waiting_fill != dead_fill
     heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
     assert heading == MUTED[:3]
 
-    queue = fe.tag("queue_list")
-    for order_id in (waiting_id, dead_id):
-        lamp = fe.require(f"queue_lamp_{order_id}")
-        parent = dpg.get_item_parent(lamp)
+    def _inside(lamp_suffix: str, well_suffix: str) -> None:
+        well = fe.tag(well_suffix)
+        parent = dpg.get_item_parent(fe.require(lamp_suffix))
         seen = set()
         while parent and parent not in seen:
-            if parent == queue:
-                break
+            if parent == well:
+                return
             seen.add(parent)
             parent = dpg.get_item_parent(parent)
-        assert parent == queue
+        assert parent == well
+
+    _inside(f"queue_lamp_{waiting_id}", "queue_list")
+    _inside(f"complete_lamp_{dead_id}", "complete_list")
     harness.screenshot("queue-status-lamps")
 
 
@@ -1762,8 +1767,10 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
 
     assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("complete_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    assert dpg.get_value(fe.tag("complete_list_tip")) == "offline"
     assert not fe.exists("error_lamp")
 
     board.redis_url = url
@@ -1771,6 +1778,7 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
     board._poll(force=True)
     assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
     assert dpg.get_value(fe.tag("live_heading_tip")) == "running"
+    assert dpg.get_value(fe.tag("complete_heading_tip")) == "complete"
 
     order_id = store_order(redis_client)
     harness.wait_until(
@@ -1814,8 +1822,10 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
 
     assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
+    assert _rgb(dpg.get_item_configuration(fe.tag("complete_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    assert dpg.get_value(fe.tag("complete_list_tip")) == "offline"
     assert shows_ticket(fe, "queue", TITLE)
     assert order_id in {row["order_id"] for row in board.list_queued_orders()}
 
@@ -1835,9 +1845,11 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     fe.click("reject_btn")
 
     harness.wait_until(
-        lambda: fe.user_data(f"queue_lamp_{order_id}") == wire.STATUS_CANCELLED,
-        message="the rejected order to show cancelled",
+        lambda: fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_CANCELLED,
+        message="the rejected order to show cancelled in complete",
     )
+    assert not shows_ticket(fe, "queue", TITLE)
+    assert shows_ticket(fe, "complete", TITLE)
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
@@ -1862,6 +1874,7 @@ def test_abort_cancels_a_running_agent(
         lambda: ticket_labels(fe, "live") == [],
         message="the aborted agent to leave the running column",
     )
+    assert shows_ticket(fe, "complete", TITLE)
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == agent_id
@@ -1904,6 +1917,82 @@ def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) 
         item["agent_id"] == live_id and item["status"] == wire.STATUS_CANCELLED
         for item in reports
     )
+
+
+@pytest.mark.canvas
+def test_dismiss_removes_a_completed_order_from_the_column(
+    harness, redis_client, read_stream
+) -> None:
+    """Dismiss drops the selected ticket. It does not write CLOUDFINISHED."""
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import (
+        _LIVE,
+        dismiss_completed_order,
+        list_completed_orders,
+    )
+    from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
+
+    finished_id = store_order(redis_client, title="shipped ticket")
+    failed_id = store_order(redis_client, title="failed ticket")
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=finished_id,
+            status=wire.STATUS_FINISHED,
+            agent_id="bc-done01",
+            pr_url="https://github.com/acme/widgets/pull/3",
+        ),
+        stream=False,
+    )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=failed_id,
+            status=wire.STATUS_ERROR,
+            agent_id="bc-fail01",
+        ),
+    )
+    fe = harness.drop("cloud_factory")
+
+    harness.wait_until(
+        lambda: shows_ticket(fe, "complete", "shipped ticket")
+        and shows_ticket(fe, "complete", "failed ticket"),
+        message="finished and failed orders to appear in complete",
+    )
+    assert not shows_ticket(fe, "queue", "shipped ticket")
+    assert not shows_ticket(fe, "queue", "failed ticket")
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{finished_id}")).get("fill")
+    ) == STATUS_OK[:3]
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{failed_id}")).get("fill")
+    ) == STATUS_FAIL[:3]
+
+    before = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    fe.click(f"complete_title_{finished_id}")
+    fe.click("dismiss_btn")
+    harness.wait_until(
+        lambda: not shows_ticket(fe, "complete", "shipped ticket"),
+        message="dismiss to remove the selected completed order",
+    )
+    assert shows_ticket(fe, "complete", "failed ticket")
+    assert all(row["order_id"] != finished_id for row in list_completed_orders(fe.tag_prefix))
+
+    assert dismiss_completed_order(fe.tag_prefix, failed_id) is True
+    assert dismiss_completed_order(fe.tag_prefix, failed_id) is False
+    harness.wait_until(
+        lambda: ticket_labels(fe, "complete") == [],
+        message="the failed order to leave complete",
+    )
+    after = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    assert after == before
+    assert redis_client.hget(wire.cloudsettled_key(finished_id), "status") == wire.STATUS_FINISHED
+    assert redis_client.hget(wire.cloudsettled_key(failed_id), "status") == wire.STATUS_ERROR
+
+    _LIVE[fe.tag_prefix]._poll(force=True)
+    assert ticket_labels(fe, "complete") == []
+    assert not shows_ticket(fe, "queue", "shipped ticket")
+    assert not shows_ticket(fe, "queue", "failed ticket")
 
 
 # --- live transcript -------------------------------------------------------

@@ -37,7 +37,7 @@ def test_merge_manager_depth_caps_the_rows_shown(harness) -> None:
 
 
 def test_factory_queue_grows_up_to_max_depth(harness) -> None:
-    """Both wells reserve MAX_DEPTH rows and scroll past that."""
+    """Each well reserves MAX_DEPTH rows and scrolls past that."""
     from cloud_factory_frontend.app import OrderRow, _LIVE, read_parameters
 
     gate = harness.drop("cloud_factory")
@@ -56,20 +56,25 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
 
     assert height() == fitted_well_height(2, 1.0)
     assert height("live_list") == height()
+    assert height("complete_list") == height()
     gate.set("max_depth", 5)
     gate.fire("max_depth", 5)
     assert height() == fitted_well_height(5, 1.0)
     assert height("live_list") == height()
+    assert height("complete_list") == height()
     gate.set("max_depth", 9)
     gate.fire("max_depth", 9)
     assert height() == fitted_well_height(9, 1.0), "the wells reserve the depth"
     assert height("live_list") == height()
+    assert height("complete_list") == height()
     inst._orders = []
     inst._live = []
+    inst._completed = []
     inst._refresh_widgets()
     harness.pump(1)
     assert height() == fitted_well_height(9, 1.0), "an empty queue does not shrink"
     assert height("live_list") == height()
+    assert height("complete_list") == height()
     assert read_parameters(gate.tag_prefix) == {"MAX_DEPTH": "9"}
 
 
@@ -99,6 +104,7 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
 
     assert height() == fitted_well_height(9, zoom)
     assert height("live_list") == height()
+    assert height("complete_list") == height()
 
     inst._orders.append(OrderRow("ord-7", "order 7", ""))
     inst._refresh_widgets()
@@ -106,8 +112,13 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
 
     assert height() == fitted_well_height(9, zoom)
     assert height("live_list") == height()
+    assert height("complete_list") == height()
     assert abs(
         dpg.get_item_pos(gate.tag("abort_btn"))[1]
+        - dpg.get_item_pos(gate.tag("reject_btn"))[1]
+    ) <= 1
+    assert abs(
+        dpg.get_item_pos(gate.tag("dismiss_btn"))[1]
         - dpg.get_item_pos(gate.tag("reject_btn"))[1]
     ) <= 1
 

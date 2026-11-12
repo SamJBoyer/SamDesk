@@ -12,6 +12,12 @@ Cancel a running agent from LIST_RUNNING_CLOUD_AGENTS. Writes CLOUDFINISHED canc
 REMOVE_QUEUED_ORDER(tag_prefix, order_id) → bool
 Refuse a queued order from LIST_QUEUED_ORDERS before it launches. Writes CLOUDFINISHED cancelled with no agent_id.
 
+LIST_COMPLETED_ORDERS(tag_prefix) → [{order_id, title, status}, ...]
+Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to DISMISS_COMPLETED_ORDER.
+
+DISMISS_COMPLETED_ORDER(tag_prefix, order_id) → bool
+Remove one completed order from the column. The ticket leaves the board only. Nothing is written to CLOUDFINISHED and the run is left as it is. A new front-end instance shows the order again, because the settlement record stays.
+
 </API>
 <connections>
 
