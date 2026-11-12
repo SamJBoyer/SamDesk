@@ -1,4 +1,4 @@
-"""CloudFactory canvas board — queued orders, running agents, abort."""
+"""CloudFactory canvas board — queued orders, running agents, completed orders."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from samdesk_contracts.zoom import scaled_size, snap_style
 from samdesk_contracts.wire.factory import (
     STATUS_CANCELLED,
     STATUS_ERROR,
+    STATUS_FINISHED,
     STATUS_STARTUP_ERROR,
     TERMINAL_STATUSES,
     is_terminal,
@@ -53,15 +54,17 @@ LAMP_PULSE_SEC = 1.1
 # Cloud Remote still reads this gap when it sizes the machine combo.
 PAD = 8
 DEFAULT_SLOTS = 2
-# Graph parameter; declared in parameters.yaml. Both wells reserve this many
-# rows, then scroll. Default matches the two-slot board.
+# Graph parameter; declared in parameters.yaml. Each well reserves this many
+# rows, then scrolls. Default matches the two-slot board.
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 DEFAULT_DEPTH = DEFAULT_SLOTS
 MAX_DEPTH_LIMIT = 20
-# Two equal wells, the gap between them, and the node's own padding.
+# Two wells. CloudRemote sizes its machine row from BOARD_W and keeps that
+# width. The factory adds the complete column, so its node is one well wider.
 COL_W = layout.W_M
 BOARD_W = COL_W * 2 + layout.ITEM_SPACING[0]
-DEFAULT_WIDTH = BOARD_W + 2 * layout.NODE_PADDING[0]
+FACTORY_BOARD_W = COL_W * 3 + layout.ITEM_SPACING[0] * 2
+DEFAULT_WIDTH = FACTORY_BOARD_W + 2 * layout.NODE_PADDING[0]
 # Column stack only. CloudRemote adds its machine row on top of this.
 BOARD_HEIGHT = (
     layout.ROW_H
@@ -114,6 +117,14 @@ def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
 
 
 def _lamp_tip(kind: str, status: str) -> str:
+    if kind == "complete":
+        if status == STATUS_FINISHED:
+            return "finished"
+        if status in {STATUS_ERROR, STATUS_STARTUP_ERROR}:
+            return "failed"
+        if status == STATUS_CANCELLED:
+            return "cancelled"
+        return status or "complete"
     if kind != "queue":
         return status or "running"
     if status in {STATUS_ERROR, STATUS_STARTUP_ERROR}:
@@ -141,7 +152,7 @@ class LiveRow:
 
 
 class CloudFactoryFE:
-    """Two-column factory board: queued work, running agents, abort."""
+    """Factory board: queued work, running agents, completed orders."""
 
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self.redis_url = resolve_redis_url()
@@ -157,6 +168,11 @@ class CloudFactoryFE:
         self._redis: Optional[redis.Redis] = None
         self._orders: list[OrderRow] = []
         self._live: list[LiveRow] = []
+        self._completed: list[OrderRow] = []
+        self._held_completed: list[OrderRow] = []
+        # Dismiss hides a ticket for this board only. The settlement hash stays,
+        # so a new front-end instance shows the order again.
+        self._dismissed: set[str] = set()
         # CloudRemote builds this board with no parameters and keeps the
         # fixed two-slot wells. A mapping, even an empty one, opts into depth.
         self._depth_enabled = parameters is not None
@@ -164,6 +180,7 @@ class CloudFactoryFE:
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH) or DEFAULT_DEPTH)
         self._selected_queue = ""
         self._selected_live = ""
+        self._selected_complete = ""
         self._col_w = COL_W
         self._title_w = layout.fit_width(
             layout.LAMP, total=layout.well_inner_width(COL_W)
@@ -185,6 +202,18 @@ class CloudFactoryFE:
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
+
+    def _column_list(self, kind: str) -> str:
+        suffix = {
+            "queue": "queue_list",
+            "live": "live_list",
+            "complete": "complete_list",
+        }[kind]
+        return self._tag(suffix)
+
+    def _shows_complete(self) -> bool:
+        """The complete column is the factory's. CloudRemote keeps two wells."""
+        return self._pin_node() == "cloud_factory"
 
     def _px(self, base: float) -> int:
         """Design pixels at the current graph zoom. Never floors above 1."""
@@ -293,6 +322,16 @@ class CloudFactoryFE:
                         button_tip="abort cloud agent",
                         callback=self._on_abort_live,
                     )
+                    if self._shows_complete():
+                        self._build_column(
+                            kind="complete",
+                            heading="complete",
+                            list_tag="complete_list",
+                            button_tag="dismiss_btn",
+                            button_label="dismiss",
+                            button_tip="dismiss completed order",
+                            callback=self._on_dismiss_complete,
+                        )
 
         if native and dpg.does_item_exist(self._tag("body")):
             dpg.move_item(pin, parent=tag_prefix, before=self._tag("body"))
@@ -494,6 +533,7 @@ class CloudFactoryFE:
         self._apply_depth()
         self._sync_empty("queue", bool(self._orders))
         self._sync_empty("live", bool(self._live))
+        self._sync_empty("complete", bool(self._completed))
         self._paint_tickets()
 
     def _attach(self):
@@ -547,6 +587,22 @@ class CloudFactoryFE:
             for row in self._live
         ]
 
+    def list_completed_orders(self) -> list[dict[str, str]]:
+        return [
+            {"order_id": row.order_id, "title": row.title, "status": row.status}
+            for row in self._completed
+        ]
+
+    def dismiss_completed_order(self, order_id: str) -> bool:
+        """Drop one completed ticket. The settlement record stays put."""
+        order_id = str(order_id or "").strip()
+        if not order_id or all(row.order_id != order_id for row in self._completed):
+            return False
+        self._dismissed.add(order_id)
+        self._completed = [row for row in self._completed if row.order_id != order_id]
+        self._refresh_widgets()
+        return True
+
     def remove_queued_order(self, order_id: str) -> bool:
         order_id = str(order_id or "").strip()
         row = next((item for item in self._orders if item.order_id == order_id), None)
@@ -594,10 +650,10 @@ class CloudFactoryFE:
         return True
 
     def _shown_slots(self) -> int:
-        """Rows both wells reserve. MAX_DEPTH is claimed up front, then they scroll.
+        """Rows each well reserves. MAX_DEPTH is claimed up front, then they scroll.
 
-        The running column uses the same height so the abort buttons stay
-        aligned. Orders arriving or leaving do not resize the node.
+        The running and complete columns use the same height so the buttons
+        stay aligned. Orders arriving or leaving do not resize the node.
         CloudRemote keeps the fixed two-slot board.
         """
         if not self._depth_enabled:
@@ -612,13 +668,17 @@ class CloudFactoryFE:
         # update that count or the wells snap back.
         self._remember_well_rows(slots)
         height = layout.fitted_well_height(slots, self._zoom)
-        for suffix in ("queue_list", "live_list"):
+        for suffix in ("queue_list", "live_list", "complete_list"):
             tag = self._tag(suffix)
             if dpg.does_item_exist(tag):
                 dpg.configure_item(tag, height=height)
 
     def _remember_well_rows(self, slots: int) -> None:
-        targets = {self._tag("queue_list"), self._tag("live_list")}
+        targets = {
+            self._tag("queue_list"),
+            self._tag("live_list"),
+            self._tag("complete_list"),
+        }
         self._layout._wells = [
             (tag, outer, slots if tag in targets else rows, row_h)
             for tag, outer, rows, row_h in self._layout._wells
@@ -635,6 +695,7 @@ class CloudFactoryFE:
         self._apply_depth()
         self._sync_empty("queue", bool(self._orders))
         self._sync_empty("live", bool(self._live))
+        self._sync_empty("complete", bool(self._completed))
 
     def _on_remove_queued(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
@@ -643,6 +704,10 @@ class CloudFactoryFE:
     def _on_abort_live(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
         self.abort_cloud_agent(self._selected_live)
+
+    def _on_dismiss_complete(self, sender=None, app_data=None, user_data=None) -> None:
+        _ = sender, app_data, user_data
+        self.dismiss_completed_order(self._selected_complete)
 
     def _on_ticket_pressed(self, sender, app_data=None, user_data=None) -> None:
         _ = sender, app_data
@@ -653,6 +718,8 @@ class CloudFactoryFE:
             self._selected_queue = str(key)
         elif kind == "live":
             self._selected_live = str(key)
+        elif kind == "complete":
+            self._selected_complete = str(key)
         self._paint_selection()
 
     def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
@@ -694,13 +761,19 @@ class CloudFactoryFE:
             by_order.setdefault(parsed["order_id"], parsed)
         return by_order
 
-    def _queued_from_work(
+    def _split_orders(
         self,
         client: redis.Redis,
         live_by_order: dict[str, dict[str, str]],
         finished_by_order: dict[str, dict[str, str]],
         handed_off: set[str],
-    ) -> list[OrderRow]:
+    ) -> tuple[list[OrderRow], list[OrderRow]]:
+        """Waiting orders, and orders that finished, failed, or were cancelled.
+
+        A pull URL or a terminal status means the order is done. The factory
+        parks those on the complete column. CloudRemote has no such column, so
+        a failure stays queued and a handoff stays hidden.
+        """
         sink_id = member_id_from_node(self._root_tag)
         hashes = work_wire.list_work(client, sink_id=sink_id)
         if sink_id:
@@ -716,19 +789,27 @@ class CloudFactoryFE:
                     hashes.append(fields)
                     seen.add(oid)
         hashes = hashes[:WORK_RECENT]
-        rows: list[OrderRow] = []
+        queued: list[OrderRow] = []
+        completed: list[OrderRow] = []
+        failures = {
+            self.wire.STATUS_ERROR,
+            self.wire.STATUS_CANCELLED,
+            self.wire.STATUS_STARTUP_ERROR,
+        }
         for fields in hashes:
             try:
                 parsed = work_wire.cloud_order_from_work(fields)
             except ValueError:
-                order_id = str(fields.get("order_id") or "")
-                rows.append(OrderRow(order_id=order_id, title="untitled", status=""))
+                queued.append(
+                    OrderRow(
+                        order_id=str(fields.get("order_id") or ""),
+                        title="untitled",
+                        status="",
+                    )
+                )
                 continue
             order_id = parsed["order_id"]
-            if order_id in handed_off:
-                continue
-            live = live_by_order.get(order_id) or {}
-            if live:
+            if live_by_order.get(order_id):
                 continue
             # The stream window is short and shared. The hash is the outcome
             # that remains after that window, including a handoff (PR URL,
@@ -738,16 +819,38 @@ class CloudFactoryFE:
             )
             status = str(done.get("status") or "")
             pr_url = str(done.get("pr_url") or "")
-            if pr_url and status not in {
-                self.wire.STATUS_ERROR,
-                self.wire.STATUS_CANCELLED,
-                self.wire.STATUS_STARTUP_ERROR,
-            }:
+            success = order_id in handed_off or (bool(pr_url) and status not in failures)
+            if success and status not in TERMINAL_STATUSES:
+                status = self.wire.STATUS_FINISHED
+            row = OrderRow(order_id=order_id, title=parsed["title"], status=status)
+            if (status in TERMINAL_STATUSES or success) and self._shows_complete():
+                completed.append(row)
                 continue
-            rows.append(
-                OrderRow(order_id=order_id, title=parsed["title"], status=status)
-            )
-        return rows
+            if success:
+                continue
+            queued.append(row)
+        return queued, completed
+
+    def _queued_from_work(
+        self,
+        client: redis.Redis,
+        live_by_order: dict[str, dict[str, str]],
+        finished_by_order: dict[str, dict[str, str]],
+        handed_off: set[str],
+    ) -> list[OrderRow]:
+        queued, completed = self._split_orders(
+            client, live_by_order, finished_by_order, handed_off
+        )
+        self._held_completed = completed
+        return queued
+
+    def _apply_completed(self) -> None:
+        if not self._shows_complete():
+            self._completed = []
+            return
+        self._completed = [
+            row for row in self._held_completed if row.order_id not in self._dismissed
+        ]
 
     def _live_from_runs(
         self,
@@ -785,6 +888,8 @@ class CloudFactoryFE:
         if not self._connect_redis():
             self._orders = []
             self._live = []
+            self._completed = []
+            self._held_completed = []
             self._has_error = True
             self._link_down = True
             self._starting = False
@@ -819,6 +924,7 @@ class CloudFactoryFE:
             self._orders = self._queued_from_work(
                 client, live_by_order, finished, handed_off
             )
+            self._apply_completed()
             self._live = self._live_from_runs(runs, finished)
             self._has_error = any(
                 done.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
@@ -880,7 +986,11 @@ class CloudFactoryFE:
     def _paint_link(self) -> None:
         """Column labels carry a lost Redis link. Row lamps stay per order."""
         color = COLOR_ERR if self._link_down else COLOR_DIM
-        for kind, label in (("queue", "queued"), ("live", "running")):
+        for kind, label in (
+            ("queue", "queued"),
+            ("live", "running"),
+            ("complete", "complete"),
+        ):
             heading = self._tag(f"{kind}_heading")
             if dpg.does_item_exist(heading):
                 dpg.configure_item(heading, color=color)
@@ -905,6 +1015,12 @@ class CloudFactoryFE:
                 self._ticket_lamp_color(row.status, live=True),
                 row.status,
             )
+        for row in self._completed:
+            self._paint_lamp(
+                self._tag(f"complete_lamp_{row.order_id}"),
+                self._ticket_lamp_color(row.status, live=False),
+                row.status,
+            )
 
     def _refresh_widgets(self) -> None:
         self._apply_depth()
@@ -918,10 +1034,19 @@ class CloudFactoryFE:
             [row.agent_id for row in self._live],
             [(row.agent_id, row.title, row.status) for row in self._live],
         )
+        self._sync_column(
+            "complete",
+            [row.order_id for row in self._completed],
+            [(row.order_id, row.title, row.status) for row in self._completed],
+        )
         if self._selected_queue not in {row.order_id for row in self._orders}:
             self._selected_queue = self._orders[0].order_id if self._orders else ""
         if self._selected_live not in {row.agent_id for row in self._live}:
             self._selected_live = self._live[0].agent_id if self._live else ""
+        if self._selected_complete not in {row.order_id for row in self._completed}:
+            self._selected_complete = (
+                self._completed[0].order_id if self._completed else ""
+            )
         self._paint_tickets()
         self._paint_selection()
         self._paint_lamps()
@@ -929,7 +1054,7 @@ class CloudFactoryFE:
     def _sync_column(
         self, kind: str, keys: list[str], rows: list[tuple[str, str, str]]
     ) -> None:
-        parent = self._tag("queue_list" if kind == "queue" else "live_list")
+        parent = self._column_list(kind)
         if not dpg.does_item_exist(parent):
             return
         wanted = set(keys)
@@ -963,7 +1088,7 @@ class CloudFactoryFE:
             if dpg.does_item_exist(tag):
                 dpg.delete_item(tag)
             return
-        well = self._tag("queue_list" if kind == "queue" else "live_list")
+        well = self._column_list(kind)
         if not dpg.does_item_exist(well):
             return
         width, height = self._well_inner()
@@ -1017,7 +1142,7 @@ class CloudFactoryFE:
         dpg.set_item_user_data(btn, (kind, key))
 
     def _ensure_ticket(self, kind: str, key: str, title: str, status: str) -> None:
-        parent = self._tag("queue_list" if kind == "queue" else "live_list")
+        parent = self._column_list(kind)
         row_tag = self._tag(f"{kind}_row_{key}")
         title_tag = self._tag(f"{kind}_title_{key}")
         lamp_dl = self._tag(f"{kind}_lamp_dl_{key}")
@@ -1086,6 +1211,13 @@ class CloudFactoryFE:
                 self._title_tip("live", row.title, row.status),
                 text_tag=self._tag(f"live_title_tip_{row.agent_id}"),
             )
+        for row in self._completed:
+            self._label_ticket("complete", row.order_id, row.title)
+            _tooltip(
+                self._tag(f"complete_title_{row.order_id}"),
+                self._title_tip("complete", row.title, row.status),
+                text_tag=self._tag(f"complete_title_tip_{row.order_id}"),
+            )
 
     def _paint_selection(self) -> None:
         selected = self._tag("ticket_selected")
@@ -1101,6 +1233,12 @@ class CloudFactoryFE:
             if dpg.does_item_exist(tag):
                 dpg.bind_item_theme(
                     tag, selected if row.agent_id == self._selected_live else idle
+                )
+        for row in self._completed:
+            tag = self._tag(f"complete_title_{row.order_id}")
+            if dpg.does_item_exist(tag):
+                dpg.bind_item_theme(
+                    tag, selected if row.order_id == self._selected_complete else idle
                 )
 
 
@@ -1130,6 +1268,18 @@ def remove_queued_order(tag_prefix: str, order_id: str) -> bool:
     """REMOVE_QUEUED_ORDER — refuse an order_id from LIST_QUEUED_ORDERS."""
     fe = _fe(tag_prefix)
     return False if fe is None else fe.remove_queued_order(order_id)
+
+
+def list_completed_orders(tag_prefix: str) -> list[dict[str, str]]:
+    """LIST_COMPLETED_ORDERS — orders that finished, failed, or were cancelled."""
+    fe = _fe(tag_prefix)
+    return [] if fe is None else fe.list_completed_orders()
+
+
+def dismiss_completed_order(tag_prefix: str, order_id: str) -> bool:
+    """DISMISS_COMPLETED_ORDER — remove an order_id from LIST_COMPLETED_ORDERS."""
+    fe = _fe(tag_prefix)
+    return False if fe is None else fe.dismiss_completed_order(order_id)
 
 
 def build_ui(
@@ -1174,7 +1324,7 @@ def preview_fixtures(state: str):
         "one": [OrderRow("ord-1", "Document the pump", "")],
         "many": [
             OrderRow("ord-1", "Document the pump", ""),
-            OrderRow("ord-2", "Fix the intake", STATUS_STARTUP_ERROR),
+            OrderRow("ord-2", "Fix the intake", ""),
         ],
         "long": [
             OrderRow(
@@ -1189,6 +1339,20 @@ def preview_fixtures(state: str):
         "many": [LiveRow("bc-1", "ord-9", "Stream the logs", wire.STATUS_RUNNING)],
         "long": [],
     }
+    completed = {
+        "one": [OrderRow("ord-done", "Ship the valve", wire.STATUS_FINISHED)],
+        "many": [
+            OrderRow("ord-done", "Ship the valve", wire.STATUS_FINISHED),
+            OrderRow("ord-fail", "Lost the intake", STATUS_ERROR),
+        ],
+        "long": [
+            OrderRow(
+                "ord-done-long",
+                "Close out the supervisor reload after the canvas comes back",
+                wire.STATUS_FINISHED,
+            )
+        ],
+    }
     if state not in queued:
         return None
 
@@ -1198,11 +1362,16 @@ def preview_fixtures(state: str):
             return
         node._orders = list(queued[state])
         node._live = list(running[state])
+        node._completed = list(completed[state])
+        node._dismissed = set()
         node._link_down = False
         node._has_error = False
         node._poll = lambda force=False: None
         node._selected_queue = node._orders[0].order_id if node._orders else ""
         node._selected_live = node._live[0].agent_id if node._live else ""
+        node._selected_complete = (
+            node._completed[0].order_id if node._completed else ""
+        )
         node._refresh_widgets()
 
     return {"feed": feed}
