@@ -1,403 +1,114 @@
 # Node style
 
-Policy for implementing SamDesk nodes: why they exist, how to shape API and GUI, and the full canvas visual language.
+Policy for implementing SamDesk nodes: why they exist, how to shape their API and GUI, and the canvas visual language they must match.
 
-**Canonical source:** this file replaces per-node AGENTS.md boilerplate under source/Nodes/ and .cursor/skills/setup-node/AGENTS.md. Node packages keep a one-line pointer here; do not duplicate these rules.
+This file is canonical. Node packages and `.cursor/skills/setup-node/AGENTS.md` hold a one-line pointer here; do not copy these rules into them.
 
-**Tokens in code:** colors and node costumes in source/SamDesk-Contracts/samdesk_contracts/chrome.py, sizes and spacing in source/SamDesk-Contracts/samdesk_contracts/layout.py, canvas theme in source/SamDesk-Canvas/engine/theme.py.
+**Tokens live in code — import them, never restate values:**
+
+| Source | Owns |
+|---|---|
+| `source/SamDesk-Contracts/samdesk_contracts/chrome.py` | Colors, status colors, node costumes |
+| `source/SamDesk-Contracts/samdesk_contracts/layout.py` | Widths, spacing, padding, row height, the layout kit |
+| `source/SamDesk-Canvas/engine/theme.py` | Canvas theme |
+
+Values in this document explain the tokens; the code is the source of truth.
 
 ---
 
 ## Purpose
 
-Nodes should be simple and useful. They exist for two reasons:
+Nodes should be simple and useful. A node exists for at least one of two reasons:
 
-1. **Visual information** — texts, graphs, diagrams, flowcharts, colors, and motion that present useful state while reducing cognitive overhead. Visuals should be clear and aesthetically pleasing (pulsing lights and similar cues are fine when they carry signal).
-2. **Flow control** — an interface the user employs to control the graph or add information in real time. Flow-control use cases are always designed explicitly by the user.
+1. **Visual information** — text, graphs, diagrams, flowcharts, color, and motion that present useful state and reduce cognitive load. Motion cues (pulsing lights and the like) are fine when they carry signal.
+2. **Flow control** — an interface the user employs to steer the graph or feed it information in real time. The user always designs flow-control use cases explicitly.
 
-Nodes without clear visual information or flow control should not exist.
+A node with neither should not exist.
 
 ---
 
-## API design
+## API
 
 Treat a node as an object with public and private functions.
 
-- **Public** functions are reachable by the user, an agent, or the Canvas for testing.
-- **Private** helpers use name-mangled underscores; implement as needed.
+- **Public** functions are reachable by the user, an agent, or the Canvas (for testing). Document them in **API.md** at the package root. Do not add new public API without consulting a person.
+- **Private** helpers use name-mangled underscores.
 
-Document public functions in **API.md** at the node package root. Do not add new API surface without consulting a person.
-
-Public methods are **stateless** by default; first-class methods are acceptable. Example: LIST_TICKETS and SEND_TICKET — to send a ticket, use the id from LIST_TICKETS.
+Public methods are **stateless** by default; first-class methods are acceptable. Example: `LIST_TICKETS` returns ids; `SEND_TICKET` takes one of those ids.
 
 ---
 
-## GUI design
+## Package files
 
-- Follow **layout.png** in the node folder for layout. Improve spacing and style when it improves the result.
-- Every API method needs a matching UI element. If layout.png does not line up with the API, stop and ask the user.
-- When implementing connections, follow the Canvas guide on connection types and styles (see source/SamDesk-Canvas/docs/canvas.md).
-- **Every interactable GUI element must have a DPG tag** so tests and tools can reference it.
+Read the node's **README.md** before editing, and put front-end and back-end code in the right modules for that package.
 
-### Space and copy on the node
-
-Nodes share the canvas with others:
-
-- GUIs must be **space-conservative**: appropriate padding, no large empty regions.
-- **Never** show long GUIDs, raw id tags, full logs, or clipped text on the node face.
-- **Do not** use on-node text to explain what a control does — put explanations in **tooltips**.
-
----
-
-## New node package files
-
-At minimum:
-
-- API.md — public API (see setup-node skill)
-- AGENTS.md — exactly: Follow docs/policies/node-style.md.
-
-Read the node’s **README.md** before editing. Place front-end vs back-end code in the appropriate modules for that package.
-
----
-
-## Visual language
-
-How to make something feel like this canvas: a night studio instrument, not a dashboard.
-
-The graph is the product. Chrome is quiet. Color is typed. Motion is the signal itself.
-
-This guide is the *why* and the *feel* — follow it when adding nodes, panels, or a port to another toolkit.
-
----
-
-## The feeling in one sentence
-
-A dark navy workbench with cable languages in cyan, magenta, amber, and purple, nodes that read as instruments, and copy that sounds like a technician talking to the machine.
-
-If you squint, you should see: **black field → colored title bars → cyan/magenta/amber/purple threads → almost nothing else**.
-
----
-
-## Principles
-
-1. **The canvas is the stage.** Menu, HUD, and status exist only to stay out of the way. They are darker and smaller than the graph.
-2. **Cable accents, used as grammar.** Cyan is signal, magenta is color, amber is gate, purple is work. Git reuses cyan. Wildcard and poll reuse amber. Do not invent another accent for decoration. Identity hues on node title bars are allowed; they are *costume*, not a new language.
-3. **Near-black, never pure black, never charcoal-gray.** The field is ink navy (`#0A0C12`). True black is the void around a mis-sized window — it reads as a bug.
-4. **Live, not ornamental.** Signal, gate, git, and pulse cables change brightness with the value they carry. Color cables are the payload RGB. Plots and drawlists move. Static neon is the wrong idea. WORK is the exception: it addresses a sink and stays at full `WORK`.
-5. **Quiet type, loud nouns.** Body copy is lowercase and short. Brand, node titles, and pin *types* get the emphasis.
-6. **Round just enough.** 4px on controls, 7px on nodes. This is milled aluminum, not a phone UI and not CAD wireframe.
-7. **No glow on chrome.** Bloom, halos, and stacked translucent circles belong *inside* STAGE (and similar viewports). Windows, buttons, and menus stay flat.
-
----
-
-## Palette
-
-All UI color is RGBA 0–255. Hex below is the same RGB.
-
-### Surfaces
-
-| Token | RGB | Hex | Role |
-|---|---|---|---|
-| `INK` | `10, 12, 18` | `#0A0C12` | Window, child, app ground |
-| Grid background | `8, 9, 14` | `#08090E` | Node editor field — a hair darker than ink |
-| `NODE_BG` | `16, 18, 26` | `#10121A` | Node body |
-| Menu / title / minimap | `8, 10, 16` | `#080A10` | Chrome that should recede |
-| Frame | `22, 26, 36` | `#161A24` | Inputs, combos, sliders |
-| Button | `28, 34, 48` | `#1C2230` | Idle controls |
-| Popup | `14, 16, 24` @ 250 | `#0E1018` | Menus, floating panels |
-| Plot / cinema well | `8, 10, 16` | `#080A10` | Recessed instrument faces |
-
-Hover and press only *lift* the same navy. Do not jump to a different hue family.
-
-| State | RGB | Hex |
+| File | Required | Contents |
 |---|---|---|
-| Frame hovered | `32, 40, 56` | `#202838` |
-| Frame active | `40, 52, 72` | `#283448` |
-| Button hovered | `44, 62, 84` | `#2C3E54` |
-| Button active | `20, 140, 160` | `#148CA0` |
-| Node hovered | `20, 22, 32` | `#141620` |
-| Node selected | `24, 26, 38` | `#181A26` |
-| Header hovered | `44, 58, 82` | `#2C3A52` |
+| `API.md` | Yes | Public API (see the setup-node skill) |
+| `AGENTS.md` | Yes | Exactly: `Follow docs/policies/node-style.md.` |
+| `layout.png` | Yes, for nodes with a GUI | Target layout |
+| `layout.spec.md` | Optional | Width token and row height for each element in `layout.png` |
+| `parameters.yaml` | When the node takes graph parameters | Parameter names |
+| `secrets.yaml` | When any code in the package reads a credential | Secret names |
 
-### Ink on paper
+`parameters.yaml` and `secrets.yaml` sit **beside the `SamDesk.nodes` entry module** (the `*_node.py` next to `pyproject.toml`) and share one format: a flat list of env-var-shaped names, one per line, `#` for end-of-line comments. **Names only — never values**, not in the repo, graph, logs, or prompts.
 
-| Token | RGB | Hex | Role |
-|---|---|---|---|
-| `PAPER` | `228, 232, 240` | `#E4E8F0` | Primary text — cool, not white |
-| `MUTED` | `140, 150, 168` | `#8C96A8` | Captions, HUD stats, secondary labels |
-| Hint | `90, 98, 114` | `#5A6272` | Bottom keymap — one step quieter than muted |
-| Border / separator / grid | `36, 42, 58` | `#242A3A` | Hairlines |
-| Grid line | `26, 30, 42` | `#1A1E2A` | Fine graph paper |
-| Grid primary | `42, 50, 70` | `#2A3246` | Slightly stronger every N lines |
-
-`PAPER` is never `#FFFFFF`. White is reserved for *events*: selected cables, gate flashes, bloom rims.
-
-### Cable languages
-
-These are the only saturated colors on pins and cables. They appear on pins, pin labels, and live cables. Slider grabs and check marks stay `SIGNAL`.
-
-| Kind | Token | RGB | Hex | Shape |
-|---|---|---|---|---|
-| Continuous value | `SIGNAL` | `64, 220, 255` | `#40DCFF` | Filled circle |
-| RGB payload | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
-| Binary trigger | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
-| Addressing | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
-
-Git reuses `SIGNAL` (hollow square). Wildcard and poll reuse `GATE`.
-
-Hover a pin or cable by scaling RGB × 1.20–1.25, not by swapping hue.
-
-Idle (no energy) cables are the same hue at ~0.28–0.35 brightness. Live cables mix toward the full token. Gates snap; signals interpolate. Color cables *are* the payload RGB.
-
-Selected cable: `#FFFFFF`. That is the one time a cable leaves its type color.
-
-### Status
-
-Success, failure, pending, and warning share one palette. It lives in `samdesk_contracts.chrome` as `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_PENDING`, and `STATUS_WARNING`. `STATUS_OK`, `STATUS_FAIL`, `STATUS_LIVE`, and `STATUS_WARN` are those same four colors. Import them. Do not restate the RGB values in a node or panel.
-
-| Meaning | Color | Token | RGB | Hex | Also |
-|---|---|---|---|---|---|
-| Success | Green | `GREEN` | `72, 220, 148` | `#48DC94` | `STATUS_SUCCESS`, `STATUS_OK` |
-| Failure | Red | `CHERRY` | `248, 92, 112` | `#F85C70` | `STATUS_FAILURE`, `STATUS_FAIL` |
-| Pending | Blue | `BLUE` | `72, 148, 250` | `#4894FA` | `STATUS_PENDING`, `STATUS_LIVE` |
-| Warning | Orange | `ORANGE` | `255, 138, 46` | `#FF8A2E` | `STATUS_WARNING`, `STATUS_WARN` |
-
-`STATUS_COLORS` maps `"success"`, `"failure"`, `"pending"`, and `"warning"` onto that table. Idle, before a result, stays `MUTED` (`STATUS_OFF`). Cable accents stay on pins and links. Do not use stock `#FF0000` / `#00FF00`.
-
-### Node identity (costume, not grammar)
-
-Each node gets a title-bar and outline in one family. Hover/selected title is a brighter sibling of the same hue. Body stays `NODE_BG`.
-
-| Node | Title | Hex | Hover | Hex | Reads as |
-|---|---|---|---|---|---|
-| PULSE | `18, 92, 110` | `#125C6E` | `28, 130, 150` | `#1C8296` | Source / teal, cousin of signal |
-| CHROMA | `112, 36, 92` | `#70245C` | `168, 58, 132` | `#A83A84` | Alchemy / magenta, cousin of color |
-| STAGE | `36, 48, 118` | `#243076` | `72, 92, 190` | `#485CBE` | Cinema / indigo |
-
-A new node should pick a dark, slightly desaturated title in a hue that *hints* at its job, then a hover ~1.4–1.6× brighter in the same hue. Do not use full `SIGNAL` / `COLOR` / `GATE` / `WORK` as a title bar — those colors are for pins and cables.
-
-### Sliders
-
-| State | Face | Hex |
-|---|---|---|
-| Slider grab | `SIGNAL` | `#40DCFF` |
-| Slider grab active | `180, 245, 255` | `#B4F5FF` |
-
-### Selection and minimap
-
-Box-select and minimap outline reuse `SIGNAL` at low alpha: fill `28`, outline `160–170`, minimap canvas fill `40`. Minimap node bodies are muted navy (`40, 48, 68`), links stay `SIGNAL`. The minimap is a ghost of the graph, not a second UI.
-
----
-
-## Material
-
-Think **anodized instrument panel in a dark room**.
-
-- Surfaces are opaque, flat, slightly cool.
-- Borders are 1–1.4px `#242A3A` or the node’s title color. Never a glow stroke on a window.
-- Depth comes from *value steps* (ink → node → frame → paper), not shadows.
-- Recessed wells (plots, STAGE drawlist, CHROMA swatch) sit one step darker than the node body, with a thin cool rim.
-- Rounding: **4** on frames and cinema wells, **7** on node corners, **3** on slider grabs. Knobs and pills may go slightly more circular; windows themselves are **0** (flush with the viewport).
-
-Forbidden materials: glassmorphism, drop shadows, gradients on chrome, rainbow borders, pure black fills, warm gray “dark mode,” macOS vibrancy.
-
-Inside a *viewport* (STAGE), you may stack translucent circles and fat low-alpha strokes to fake bloom. That glow is a drawing, not a window style.
-
----
-
-## Typography
-
-### Faces
-
-Prefer a humanist sans already on the machine: **Segoe UI** (Windows), **DejaVu Sans** / Liberation Sans (Linux). Override with `AETHER_FONT` / `AETHER_FONT_BOLD`. Do not mix a display serif or a coding ligature font into the graph.
-
-### Scale (at zoom 1)
-
-| Role | Size | Weight | Color |
-|---|---|---|---|
-| Brand `AETHER` | 18px | Bold | `PAPER` |
-| Body / node labels | 16px | Regular | `PAPER` |
-| Captions, HUD, pin names | 16px | Regular | `MUTED` or type color |
-| Keymap strip | 16px | Regular | hint `#5A6272` |
-
-Zoom rebuilds node fonts in 1px steps from 8–40 (`round(16 * zoom)`). Chrome (brand, menus, status) stays 16/18. The graph scales; the HUD does not.
-
-### Texture
-
-- Node titles: `  PULSE` — leading spaces, **ALL CAPS**, one word.
-- Captions under the title: `01   source` — index, wide gap, lowercase role. Same for `02   alchemy`, `03   cinema`.
-- Pin labels: lowercase, colored as their kind, padded with spaces so columns line up (`signal    `, `gate      `).
-- Stats: `5 cables    23 fps    t 71.6s    100%` — extra spaces as gutters, no punctuation clutter, `t` as a unit prefix.
-- Telemetry: fixed-feeling columns, node name ALL CAPS, then values. `GATE` when on, `off` / `····` when off.
-
-Do not title-case UI chrome (`Infinite Canvas`). The subtitle is `infinite canvas`.
-
----
-
-## Layout: chrome vs canvas
-
-```
-┌ menu bar (Graph, View) ─────────────────────────────────────┐
-│ AETHER  infinite canvas                              stats │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│                        node graph                           │
-│                        (the product)                        │
-│                                              [telemetry]    │
-│                                              [minimap]      │
-├─────────────────────────────────────────────────────────────┤
-│ status note                         keymap (whisper)        │
-└─────────────────────────────────────────────────────────────┘
+```text
+- GIT_URL   # repo this node uses
+- MAX_DEPTH # rows reserved in the well
 ```
 
-Reservations used by the app: **80px** top chrome, **40px** bottom chrome. The editor host is borderless and swallows the rest. On a filled display the viewport is undecorated and flush to `(0, 0)` — letterboxing against true black is a layout failure, not a frame.
+### Graph parameters (`parameters.yaml`)
 
-Telemetry floats at the top-right (`viewport width - 330`, y ≈ 72), 300×250, no collapse. It is a readout, not a control surface. Help is a larger sibling (520×460), hidden until F1.
+Values the canvas saves per member and hands back on graph load. A parameter is **not** a secret and **not** a host path — folder access uses a grant name on the graph.
 
-Minimap: bottom-right of the editor, same navy as chrome, cyan ghost outline.
+- `PARAMETERS = load_parameter_names(__file__)` — always call it; with no file it returns an empty tuple.
+- In `get_fe_spec(parameters=...)`, call `normalize_parameters(parameters, PARAMETERS)`. Pass `parameters=PARAMETERS` and `read_parameters=` on `FeSpec` when Capture should persist the values.
+- Put only the names the back-end needs on `FeSpec.backend_parameters` (the Supervisor launch packet).
 
----
+### Secrets (`secrets.yaml`)
 
-## The grid
+Required when the package calls `get_secret` or does anything `tests/test_secret_policy.py` treats as secret-shaped. The test runs for front-ends too (they share the canvas process), so undeclared use fails CI.
 
-- Spacing **28px**.
-- Fine lines `#1A1E2A`, primary `#2A3246`, field `#08090E`.
-- The grid should almost disappear until you pan. If you notice the grid before the cables, it is too bright.
+- `SECRETS = load_secret_names(__file__)`, then `BeSpec(..., secrets=SECRETS)`.
+- Read values only through `samdesk_contracts.secrets.get_secret(name)` — never `os.environ` / `os.getenv`.
 
----
-
-## Nodes as instruments
-
-A node is a small device on the bench:
-
-1. Colored title bar + matching 1.4px outline (identity).
-2. One muted caption line (index + role).
-3. Inputs on the left, outputs on the right, static guts in the middle.
-4. Controls in a single narrow column: combo → sliders/knobs → preview → pins.
-5. Previews are part of the instrument (sparkline, swatch, plot, cinema), not cards inside cards.
-
-Control widths cluster around **160 / 170 / 216 / 220 / 320**. Sparkline 216×36; CHROMA swatch 216×22; STAGE plot 320×92 and cinema 320×210. Repeat these numbers. Random widths make the bench look like a form.
-
-Item spacing **8×5**, node padding **10×8**, frame padding **4×3**.
-
-Checkboxes and knobs sit on the navy body with no extra well. The only recessed faces are plots, drawlists, and the color swatch.
-
-### Pin grammar
-
-| Kind | Shape | Label color |
-|---|---|---|
-| signal | filled circle | `SIGNAL` |
-| color | filled triangle | `COLOR` |
-| gate | filled square | `GATE` |
-| work | hollow circle | `WORK` |
-| git | hollow square | `SIGNAL` |
-| wildcard | hollow triangle | `GATE` (method trigger; reuses gate) |
-| poll | hollow circle | `GATE` (polls a remote; same accent as wildcard) |
-
-Pin radius ~6.5, hover ~12, offset 4. Shape plus color is the type key — do not also badge with icons. Work and poll are both hollow circles; purple is work, amber is poll. Mismatched kinds refuse to connect; the status line explains why. A wildcard source may feed a poll sink. A poll source does not feed a wildcard sink.
-
----
-
-## Cables
-
-Cables are the most visible design element. Treat them as the brand.
-
-- Thickness **2.6px**, anti-aliased, ~0.15 segments per length (smooth Bézier, not polylines).
-- Color follows kind, then *energy*:
-  - **signal** — mix `SIGNAL × 0.35` → full `SIGNAL` by magnitude (`0.25 + 0.75 * |v|`)
-  - **gate** — mix `GATE × 0.28` → full `GATE` when value > 0.5
-  - **color** — the actual RGB on the wire, full alpha
-  - **work** — full `WORK`. Addressing has no magnitude
-  - **git** — mix `SIGNAL × 0.32` → full `SIGNAL` when the URL is non-empty
-  - **wildcard / poll** — mix `GATE × 0.32` → full `GATE` by pulse magnitude
-- Hover: RGB × 1.25. Selected: white.
-- One input, many outputs. Crossing is fine; spaghetti is the look of a patch, not a problem to “fix” with orthogonal routing.
-
-Do not draw arrows, do not animate dashes, do not particle-trace along the path. The brightness *is* the animation.
-
----
-
-## Motion
-
-The clock runs unless PAUSED. Every frame:
-
-- Node `evaluate()` writes pins.
-- Cables are repainted from those values.
-- Sparklines, plots, swatches, and STAGE particles advance.
-
-Motion language inside viewports:
-
-- Orbits: thin ellipses + small discs with a larger, ~28-alpha disc behind them (bloom).
-- Barrage / ripples / EQ: same trick — a fat dim copy under a bright core.
-- Gate on: a 1.5px white rectangle around the cinema, alpha 50; orbits add a white ring.
-
-Trail is a dark translucent wash (`fade = 18 + trail * 40`), not a motion-blur filter.
-
-FPS in the HUD is informational. Do not add spinner chrome.
-
----
-
-## Voice
-
-Write like a patch bay, not like a settings app.
-
-**Do**
-
-- Short fragments: `Nodes on this canvas. Typed cables. One living graph.`
-- Physical verbs: seated, unplugged, cut, twist, watch, blocked, rewire.
-- Middots for parallel facts: `middle-drag pan  ·  wheel zoom`
-- Em dash for consequence: `demo patch seated — twist PULSE and watch STAGE`
-- Arrows for direction: `linked  pulse.signal  →  chroma.drive`
-- Node names in CAPS, roles in lowercase.
-
-**Don't**
-
-- Title Case Labels For Everything
-- Marketing: “powerful,” “seamless,” “next-gen”
-- Emoji, icons-as-personality, exclamation points
-- Error dialogs. Failures go to the status line: `error — node pulse failed  (see logs)`
-- Full stops in HUD stats
-
-Status line is present tense and specific. `blocked — color cannot feed a signal pin` beats `Invalid connection`.
-
-Help blurbs: two short lines, what it *is*, then what you *patch*. `Oscillator. Pick a waveform, twist frequency / amplitude.`
-
----
-
-## HUD and menus
-
-Top row, left to right: brand, muted subtitle, stats. Spacers ~16–18px. Nothing is centered. Nothing is right-aligned except the floating telemetry window.
-
-Menus stay ordinary: `Graph`, `View`. Items may include a shortcut in the label with two spaces: `Pause / resume  (Space)`.
-
-Bottom left: last note in `MUTED`. Bottom right-ish: keymap in hint gray. Separators above and below the editor are the same hairline as the rest of the chrome.
-
----
-
-## Plots, swatches, cinema
-
-- Plot chrome off: no title, no menus, no box select, no mouse pos, no inputs. X ticks off; Y grid on, no labels. Line color `SIGNAL`. Background `#080A10`. Border `#1E2432`.
-- Sparkline: same family, overlay word `live` in the plot, 36px tall.
-- Swatch: filled with the output color, rim `(255, 255, 255, 30)`, rounding ~3.
-- Cinema well: fill `#06080E`, inner wash `#080A10` at trail alpha, rim `(40, 48, 64, 90)`, rounding 4. Drawings may use the patched RGB plus `shift_hue` for siblings. White appears only as a 25–60 alpha rim on discs, or a gate flash.
-
-Unconnected color inputs fall back to a dead slate `(90, 100, 120)` — obviously “off,” not a second magenta.
+Host setup (1Password, `SAMDESK_SECRETS_DIR`, Supervisor `scoped_env`, log redaction, folder grants) lives in `docs/robots/ROBOTS.md` (Host secrets).
 
 ---
 
 ## Building a node UI
 
-Build every node front-end with `samdesk_contracts.layout`. The golden node is `source/Nodes/Git/git_app.py`; copy it, not an older node.
+### Rules
 
-- Widths come from the tokens (`W_XS` … `W_XL`). The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens.
-- Never use `width=-1`, and never compute a width from the panel or node width.
-- Bind `layout.node_body_theme()` on the body. Do not build a private padding or spacing theme.
-- Lists are `list_well(rows=N)` of `list_row`s: the height comes from the row count, not from leftover space.
+- **Follow `layout.png`.** Improve spacing and style where it helps. Every API method needs a matching UI element; if `layout.png` doesn't line up with the API, stop and ask the user.
+- **Use `samdesk_contracts.layout`.** Copy the golden node, `source/Nodes/Git/git_app.py`, not an older node.
 - Build inside `with LayoutScope():`. Return `scope.zoomable_items()` from `zoomable_items()` and attach `scope.apply_zoom`.
-- Every interactive item gets `tooltip=`. On-node text stays short.
-- After any front-end change, run `python scripts/node_preview.py <name>` for every state at 1x and 2x, read each PNG, and walk the checklist below (see `.cursor/skills/visual-qa`, node mode). `pytest -m canvas tests/test_node_layout.py` checks the measurable half.
+- Bind `layout.node_body_theme()` on the body. Do not build a private padding or spacing theme.
+- **Widths come only from tokens** (`W_XS` … `W_XL`), which cluster around **160 / 170 / 216 / 220 / 320**. The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens. Never use `width=-1` or compute a width from the panel or node width.
+- **Lists** are `list_well(rows=N)` of `list_row`s; height comes from the row count, not leftover space.
+- **Every interactive item** gets a DPG tag (so tests and tools can reference it) and a `tooltip=`.
+- **Connections** follow the connection types in `source/SamDesk-Canvas/docs/canvas.md`.
 
-A node may keep a `layout.spec.md` next to `layout.png` that lists each element's width token and row height.
+### Space and copy
+
+Nodes share the canvas, so be space-conservative: proper padding, no large empty regions. On the node face, never show long GUIDs, raw id tags, full logs, clipped text, or text explaining what a control does — explanations go in tooltips.
+
+### Anatomy
+
+A node is a small instrument on the bench:
+
+1. Title bar and 1.4px outline in the node's identity color (see Node identity).
+2. Title `  NAME` — leading spaces, ALL CAPS, one word. One muted caption line: `0N   role`.
+3. Inputs on the left, outputs on the right, guts in the middle, in a single narrow column: combo → sliders/knobs → preview → pins.
+4. At most one living preview (sparkline, swatch, plot, cinema) when the node has state worth seeing. Previews are part of the instrument, not cards inside cards.
+5. Telemetry line: `NAME     key values` with wide spaces. Help blurb: two short lines (see Voice).
+
+Item spacing **8×5**, node padding **10×8**, frame padding **4×3**. Standard preview sizes: sparkline 216×36, swatch 216×22, plot 320×92, cinema 320×210. Checkboxes and knobs sit directly on the body; only plots, drawlists, and the swatch are recessed.
+
+### Verify
+
+After any front-end change, run `python tools/scripts/node_preview.py <name>` for every state at 1x and 2x, read each PNG, and walk the checklist below (see the `visual-qa` skill, node mode). `pytest -m canvas tests/test_node_layout.py` checks the measurable half.
 
 ### Pre-ship checklist (against the PNGs)
 
@@ -407,63 +118,231 @@ A node may keep a `layout.spec.md` next to `layout.png` that lists each element'
 - [ ] Every width is from the token set
 - [ ] The header is padded
 - [ ] Everything scales cleanly at 2x
+- [ ] Colors come from `chrome.py`; saturated color only on typed things (pins, cables, status)
+- [ ] Text is `PAPER` or `MUTED`; lowercase except brand, node titles, and node names
+- [ ] Corners 0 (window) / 4 (control) / 7 (node); no shadow, gradient, or glow on chrome
+- [ ] Any motion is data, not decoration
+- [ ] Anything floating on the graph is smaller and quieter than the nodes
 
 ---
 
-## How to add a node without breaking the feel
+## Visual language
 
-1. Subclass `Node`. Set `title` to `  NAME` (leading spaces, CAPS). Set `caption` to `0N   role`.
-2. Pick `title_color` / `hover_color` as a dark/bright pair in one hue. Set `help_color` to a readable cousin of that hue, or to the pin type the node is “about.”
-3. Bind the shared node theme (body `NODE_BG`, outline = title).
-4. Pins through `self.pin(...)`. Label text in the kind color. Inputs first, then guts, then outputs.
-5. Guts: one combo or a few sliders, then one living preview if the node has state worth seeing.
-6. Widths from the existing cluster. Register them in `zoomable_items()`.
-7. Telemetry: `NAME     key values` with wide spaces.
-8. Help blurb: two lines, no marketing.
+A night studio instrument, not a dashboard: a dark navy workbench, nodes that read as instruments, cables in four typed colors, and copy that sounds like a technician talking to the machine. Squint and you should see **black field → colored title bars → colored threads → almost nothing else**.
 
-If the node does not need a new hue, reuse PULSE teal / CHROMA magenta / STAGE indigo rather than adding a fourth costume.
+### Principles
 
----
-
-## Porting the feel (any toolkit)
-
-Replicate this stack in order. Skipping a layer is how ports go generic-dark.
-
-1. **Field** `#08090E` with 28px grid `#1A1E2A`.
-2. **Typography** 16/18 humanist sans, `PAPER` / `MUTED`.
-3. **Cable colors** (`SIGNAL`, `COLOR`, `GATE`, `WORK`) on pins, labels, and cables. Git reuses `SIGNAL`. Wildcard and poll reuse `GATE`. Success is `GREEN`, failure is `CHERRY`; those two stay off the cables.
-4. **Node bodies** `#10121A` with 7px corners and a title-colored outline.
-5. **Bézier cables** 2.6px, energy-driven brightness, white only when selected.
-6. **Flat chrome**, 4px controls, 0px app window, no shadow.
-7. **A status line** that talks like a patch bay.
-8. **One thing that moves** because the graph is running (cable brightness is enough).
-
-Anti-alias lines and fills. Jagged cables destroy the look.
+1. **The graph is the product.** Menus, HUD, status, telemetry, and minimap stay darker, smaller, and less interesting than the graph.
+2. **Color is grammar.** Saturated color appears only on cables/pins (typed) and status lamps. Node title hues are costume, not a new language.
+3. **Near-black navy, never pure black or charcoal gray.** True black means a mis-sized window — a bug.
+4. **Motion is the signal itself.** Cables brighten with their value; plots move. No static neon, no decorative animation.
+5. **Quiet type, loud nouns.** Lowercase short copy; emphasis only on brand, node titles, and pin types.
+6. **Milled aluminum.** Flat, opaque, slightly rounded. Glow lives only inside viewports like STAGE.
 
 ---
 
-## Anti-patterns (the look dies when…)
+## Palette
 
-- Accent colors used as backgrounds for whole panels
-- A saturated color beyond the cable tokens and the outcome lamps (`GREEN`, `CHERRY`), or purple used as decoration
-- White body text, or gray body text on gray
-- Centered dashboards, card grids, hero numbers
-- Drop shadows, gradients, glass, inner glows on windows
-- Icon fonts in the HUD
-- Orthogonal “metro map” cables
-- Thick 4px+ borders, or 0-radius nodes next to 16-radius buttons
-- Letterboxed black bars around the canvas
-- Title Case chrome and sentence-long button labels
-- Paused-state red, error toasts, badge counts
-- Making the minimap or telemetry more interesting than the graph
+RGBA 0–255; hex is the same RGB. Hover and press only *lift* the same navy — never jump hue family.
+
+### Surfaces
+
+| Token / role | RGB | Hex | Use |
+|---|---|---|---|
+| Grid field | `8, 9, 14` | `#08090E` | Node editor background |
+| Recede chrome | `8, 10, 16` | `#080A10` | Menu, title, minimap, plot and cinema wells |
+| `INK` | `10, 12, 18` | `#0A0C12` | Window, child, app ground |
+| Popup | `14, 16, 24` @ 250 | `#0E1018` | Menus, floating panels |
+| `NODE_BG` | `16, 18, 26` | `#10121A` | Node body |
+| Frame | `22, 26, 36` | `#161A24` | Inputs, combos, sliders |
+| Button | `28, 34, 48` | `#1C2230` | Idle controls |
+
+| State | RGB | Hex |
+|---|---|---|
+| Node hovered | `20, 22, 32` | `#141620` |
+| Node selected | `24, 26, 38` | `#181A26` |
+| Frame hovered | `32, 40, 56` | `#202838` |
+| Frame active | `40, 52, 72` | `#283448` |
+| Button hovered | `44, 62, 84` | `#2C3E54` |
+| Header hovered | `44, 58, 82` | `#2C3A52` |
+| Button active | `20, 140, 160` | `#148CA0` |
+
+### Text and lines
+
+| Token / role | RGB | Hex | Use |
+|---|---|---|---|
+| `PAPER` | `228, 232, 240` | `#E4E8F0` | Primary text — cool, never `#FFFFFF` |
+| `MUTED` | `140, 150, 168` | `#8C96A8` | Captions, HUD stats, secondary labels |
+| Hint | `90, 98, 114` | `#5A6272` | Bottom keymap |
+| Border / separator | `36, 42, 58` | `#242A3A` | Hairlines |
+| Grid line | `26, 30, 42` | `#1A1E2A` | Fine grid |
+| Grid primary | `42, 50, 70` | `#2A3246` | Every Nth grid line |
+
+White is reserved for *events*: selected cables, gate flashes, bloom rims.
+
+### Cable kinds
+
+The only saturated colors on pins, pin labels, and cables. Shape plus color is the type key — no extra icons.
+
+| Kind | Color | RGB | Hex | Pin shape |
+|---|---|---|---|---|
+| signal (continuous) | `SIGNAL` | `64, 220, 255` | `#40DCFF` | Filled circle |
+| color (RGB payload) | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
+| gate (binary trigger) | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
+| work (addressing) | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
+| git | `SIGNAL` | | | Hollow square |
+| wildcard (method trigger) | `GATE` | | | Hollow triangle |
+| poll (polls a remote) | `GATE` | | | Hollow circle |
+
+Work and poll share a shape; purple is work, amber is poll. Slider grabs, check marks, box-select, and the minimap outline also use `SIGNAL`. Do not invent another accent.
+
+### Status
+
+Import these from `samdesk_contracts.chrome`; never restate the RGB in a node or panel.
+
+| Meaning | Token | RGB | Hex | Aliases |
+|---|---|---|---|---|
+| Success | `GREEN` | `72, 220, 148` | `#48DC94` | `STATUS_SUCCESS`, `STATUS_OK` |
+| Failure | `CHERRY` | `248, 92, 112` | `#F85C70` | `STATUS_FAILURE`, `STATUS_FAIL` |
+| Pending | `BLUE` | `72, 148, 250` | `#4894FA` | `STATUS_PENDING`, `STATUS_LIVE` |
+| Warning | `ORANGE` | `255, 138, 46` | `#FF8A2E` | `STATUS_WARNING`, `STATUS_WARN` |
+
+`STATUS_COLORS` maps `"success"`, `"failure"`, `"pending"`, `"warning"` to these. Idle (before a result) is `MUTED` (`STATUS_OFF`). Status colors stay off cables; cable colors stay off status. Never stock `#FF0000` / `#00FF00`.
+
+### Node identity
+
+Each node gets a title bar and outline in one hue family; the body stays `NODE_BG`.
+
+| Node | Title | Hover | Reads as |
+|---|---|---|---|
+| PULSE | `#125C6E` | `#1C8296` | Source / teal |
+| CHROMA | `#70245C` | `#A83A84` | Alchemy / magenta |
+| STAGE | `#243076` | `#485CBE` | Cinema / indigo |
+
+Prefer reusing one of these. A new costume is a dark, slightly desaturated hue that hints at the node's job, with a hover ~1.4–1.6× brighter in the same hue, and a `help_color` that is a readable cousin of it (or the pin type the node is about). Never use a full cable color as a title bar.
+
+### Other surfaces
+
+- **Slider grab** `SIGNAL`; active `#B4F5FF`.
+- **Box-select / minimap:** `SIGNAL` fill alpha 28, outline 160–170, minimap canvas fill 40. Minimap node bodies `(40, 48, 68)`, links `SIGNAL`.
+- **Plot:** chrome off (no title, menus, box select, mouse pos, inputs, X ticks; Y grid on without labels). Line `SIGNAL`, background `#080A10`, border `#1E2432`. Sparklines overlay the word `live`.
+- **Swatch:** filled with the output color, rim `(255, 255, 255, 30)`, rounding 3. An unconnected color input shows dead slate `(90, 100, 120)`.
+- **Cinema well:** fill `#06080E`, inner wash `#080A10` at trail alpha, rim `(40, 48, 64, 90)`, rounding 4.
 
 ---
 
-## Copy deck (canonical phrases)
+## Material and shape
 
-Reuse these rhythms; don’t paraphrase into corporate.
+Anodized instrument panel in a dark room.
 
-- `infinite canvas`
+- Surfaces are opaque, flat, slightly cool. Depth comes from value steps (ink → node → frame → paper), not shadows.
+- Borders are 1–1.4px, `#242A3A` or the node's title color.
+- Recessed wells sit one step darker than the node body with a thin cool rim.
+- Rounding: **4** on frames, controls, and wells, **7** on node corners, **3** on slider grabs, **0** on app windows (flush with the viewport). Knobs and pills may be rounder.
+- Anti-alias every line and fill.
+
+Forbidden on chrome: glow, glassmorphism, drop shadows, gradients, rainbow borders, pure black fills, warm-gray dark mode, vibrancy. Inside a viewport (STAGE), stacked translucent circles and fat low-alpha strokes may fake bloom — that is a drawing, not a window style.
+
+---
+
+## Typography
+
+Humanist sans already on the machine: **Segoe UI** (Windows), **DejaVu Sans** / Liberation Sans (Linux). Override with `SAMDESK_FONT` / `SAMDESK_FONT_BOLD`. No display serifs or ligature fonts.
+
+Everything is **16px regular** except the brand `SAMDESK` (18px bold). Color: body `PAPER`; captions, HUD, and secondary labels `MUTED`; pin labels their kind color; keymap hint gray.
+
+Node fonts scale with zoom in 1px steps from 8 to 40 (`round(16 * zoom)`). Chrome stays 16/18.
+
+Text texture:
+
+- Captions: `01   source` — index, wide gap, lowercase role.
+- Pin labels: lowercase, space-padded so columns align (`signal    `, `gate      `).
+- Stats: `5 cables    23 fps    t 71.6s    100%` — spaces as gutters, no punctuation, `t` as unit prefix.
+- Telemetry: node name in CAPS, fixed-feeling columns. `GATE` when on, `off` / `····` when off.
+- No Title Case chrome. The subtitle is `samdesk canvas`.
+
+---
+
+## Cables
+
+Cables are the most visible element — treat them as the brand.
+
+- Smooth Bézier, **2.6px**, anti-aliased, ~0.15 segments per unit length.
+- One output may feed many inputs; each input takes one cable. Crossings are fine — no orthogonal routing.
+- No arrows, animated dashes, or particles. Brightness *is* the animation.
+- Mismatched kinds refuse to connect and the status line says why. A wildcard source may feed a poll sink; not the reverse.
+- Pin radius ~6.5, hover ~12, offset 4.
+
+Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:
+
+| Kind | Rule |
+|---|---|
+| signal | `SIGNAL × 0.35` → full, by `0.25 + 0.75 * \|v\|` (interpolates) |
+| gate | `GATE × 0.28` → full when value > 0.5 (snaps) |
+| color | The RGB on the wire, full alpha |
+| work | Always full `WORK` — addressing has no magnitude |
+| git | `SIGNAL × 0.32` → full when the URL is non-empty |
+| wildcard / poll | `GATE × 0.32` → full, by pulse magnitude |
+
+Hover a pin or cable by scaling RGB ×1.20–1.25. Selected cables are `#FFFFFF` — the only time a cable leaves its type color.
+
+---
+
+## Motion
+
+The clock runs unless PAUSED. Every frame, node `evaluate()` writes pins, cables repaint from those values, and sparklines, plots, swatches, and STAGE particles advance.
+
+Inside viewports:
+
+- Bloom: a fat, dim (~28 alpha) copy under a bright core — orbits, ripples, barrage, EQ.
+- Gate on: a 1.5px white rectangle around the cinema at alpha 50; orbits add a white ring. Otherwise white appears only as a 25–60 alpha rim on discs.
+- Drawings may use the patched RGB plus `shift_hue` for siblings.
+- Trail is a dark translucent wash (`fade = 18 + trail * 40`), not motion blur.
+
+FPS in the HUD is informational. No spinners.
+
+---
+
+## Canvas chrome
+
+```
+┌ menu bar (Graph, View) ─────────────────────────────────────┐
+│ SAMDESK  samdesk canvas                               stats │
+├─────────────────────────────────────────────────────────────┤
+│                        node graph                           │
+│                                              [telemetry]    │
+│                                              [minimap]      │
+├─────────────────────────────────────────────────────────────┤
+│ status note                         keymap (whisper)        │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- **Reservations:** 80px top, 40px bottom. The borderless editor fills the rest. On a filled display the viewport is undecorated and flush to `(0, 0)`; letterboxing is a layout failure.
+- **Top row:** brand, muted subtitle, stats, with ~16–18px spacers. Nothing centered or right-aligned.
+- **Menus:** plain `Graph`, `View`. Shortcuts go in the label after two spaces: `Pause / resume  (Space)`.
+- **Bottom:** last note in `MUTED` at left, keymap in hint gray at right. Hairline separators above and below the editor.
+- **Telemetry:** floats top-right (`viewport width - 330`, y ≈ 72), 300×250, no collapse. A readout, not a control surface.
+- **Help:** 520×460, hidden until F1.
+- **Minimap:** bottom-right of the editor; a ghost of the graph.
+- **Grid:** 28px spacing. It should nearly disappear until you pan — if you notice it before the cables, it is too bright.
+
+---
+
+## Voice
+
+Write like a patch bay, not a settings app.
+
+- Short fragments, physical verbs: seated, unplugged, cut, twist, watch, blocked, rewire.
+- Middots for parallel facts, em dash for consequence, arrows for direction: `linked  pulse.signal  →  chroma.drive`.
+- Node names in CAPS, roles lowercase.
+- Status line is present tense and specific: `blocked — color cannot feed a signal pin`, not `Invalid connection`.
+- Failures go to the status line, never a dialog or toast: `error — node pulse failed  (see logs)`.
+- Help blurbs are two lines — what it *is*, then what you *patch*: `Oscillator. Pick a waveform, twist frequency / amplitude.`
+- No Title Case, marketing words, emoji, exclamation points, full stops in HUD stats, or sentence-long button labels.
+
+Canonical phrases — reuse their rhythm:
+
+- `samdesk canvas`
 - `drag a pin · cables are typed`
 - `demo patch seated — twist PULSE and watch STAGE`
 - `canvas unplugged`
@@ -475,14 +354,17 @@ Reuse these rhythms; don’t paraphrase into corporate.
 
 ---
 
-## Token checklist for a new surface
+## Anti-patterns
 
-Before shipping a panel, confirm:
+The look dies when any of these appear:
 
-- [ ] Background is `INK` or darker grid, not `#000000` and not `#1E1E1E`
-- [ ] Text is `PAPER` or `MUTED`; saturated color only on typed things
-- [ ] Corners 0 (window) / 4 (control) / 7 (node)
-- [ ] No shadow, no gradient
-- [ ] If it sits on the graph, it is smaller and quieter than the nodes
-- [ ] Any motion is data, not decoration
-- [ ] Labels are lowercase except brand and node titles
+- Accent colors as panel backgrounds, or purple as decoration
+- White body text, or gray text on gray
+- Centered dashboards, card grids, hero numbers
+- Icon fonts in the HUD, badge counts, error toasts, paused-state red
+- Thick (4px+) borders, or 0-radius nodes beside 16-radius buttons
+- Letterboxed black bars around the canvas
+
+## Porting to another toolkit
+
+Rebuild in this order; skipping a layer is how ports go generic-dark: grid field → typography → cable colors on pins, labels, and cables → node bodies → energy-driven Bézier cables → flat chrome → patch-bay status line → one thing that moves because the graph is running (cable brightness is enough).

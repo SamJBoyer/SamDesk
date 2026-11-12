@@ -38,4 +38,4 @@ Project-wide policies agents follow alongside root `AGENTS.md`.
 |---|---|
 | `root-strategy.md` | Where code, docs, tests, tools, and output live |
 | `docstruct.md` | This file — ROBOTS, board, humans docs, ontology |
-| `node-style.md` | Implementing nodes: API, GUI, layout kit, visual rules |
+| `node-style.md` | Implementing nodes: API, GUI, `parameters.yaml` / `secrets.yaml`, layout kit, visual rules |

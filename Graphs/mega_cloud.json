@@ -181,9 +181,42 @@
         "height": 152.0,
         "node_name": "cloud_remote"
       }
+    },
+    "300f4cab-6a40-492c-bca6-27de1bd7f101": {
+      "member_id": "300f4cab-6a40-492c-bca6-27de1bd7f101",
+      "type": "samdesk",
+      "nickname": "model",
+      "node_name": "model",
+      "position": [
+        306.0,
+        -616.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "grok-4.7 context=256k reasoning_effort=xhigh fast=false",
+        "CHOSEN": "grok-4.7 context=256k reasoning_effort=xhigh fast=false"
+      },
+      "data": {
+        "width": 668.0,
+        "height": 120.0,
+        "node_name": "model"
+      }
     }
   },
   "connections": [
+    {
+      "src": {
+        "member_id": "300f4cab-6a40-492c-bca6-27de1bd7f101",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
