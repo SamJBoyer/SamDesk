@@ -272,41 +272,41 @@
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {

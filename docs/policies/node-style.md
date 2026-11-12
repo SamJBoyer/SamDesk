@@ -190,7 +190,7 @@ The only saturated colors on pins, pin labels, and cables. Shape plus color is t
 | color (RGB payload) | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
 | gate (binary trigger) | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
 | work (addressing) | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
-| git | `SIGNAL` | | | Hollow square |
+| gh | `SIGNAL` | | | Hollow square |
 | wildcard (method trigger) | `GATE` | | | Hollow triangle |
 | poll (polls a remote) | `GATE` | | | Hollow circle |
 
@@ -281,7 +281,7 @@ Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:
 | gate | `GATE × 0.28` → full when value > 0.5 (snaps) |
 | color | The RGB on the wire, full alpha |
 | work | Always full `WORK` — addressing has no magnitude |
-| git | `SIGNAL × 0.32` → full when the URL is non-empty |
+| gh | `SIGNAL × 0.32` → full when the URL is non-empty |
 | wildcard / poll | `GATE × 0.32` → full, by pulse magnitude |
 
 Hover a pin or cable by scaling RGB ×1.20–1.25. Selected cables are `#FFFFFF` — the only time a cable leaves its type color.

@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / git / folder / json / when.
+"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / gh / folder / json / when.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
@@ -15,8 +15,10 @@ factory that will edit the files. WORK remains so older graphs still load.
 MODEL pins carry a model string (the who), including parameter text such as
 ``effort=xhigh``. A MODEL source writes it; a MODEL sink reads it.
 
-GIT pins carry a repo URL. A GIT source writes the URL; a GIT sink reads it
+GH pins carry a repo URL. A GH source writes the URL; a GH sink reads it
 and uses that string as its repository. Sinks do not keep a URL field.
+A saved pin named ``git``, and a saved kind ``git``, seat on GH. New links
+store kind ``gh``.
 
 FOLDER pins carry the name of a folder grant (``notes``), never a path. A
 FOLDER source writes the name; a sink resolves it on the computer it runs on
@@ -51,7 +53,7 @@ PIN_KINDS = (
     "whatwhy",
     "where",
     "model",
-    "git",
+    "gh",
     "folder",
     "json",
     "when",
@@ -69,7 +71,7 @@ _PIN_SHAPES: dict[str, Any] = {
     "whatwhy": None,
     "where": None,
     "model": None,
-    "git": None,
+    "gh": None,
     "folder": None,
     "json": None,
     "when": None,
@@ -102,7 +104,7 @@ def pin_shape(kind: str):
         _PIN_SHAPES["whatwhy"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["where"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
-        _PIN_SHAPES["git"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["gh"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["json"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["when"] = dpg.mvNode_PinShape_Triangle
@@ -113,7 +115,7 @@ def pin_label_color(kind: str):
     """Label color for a pin kind.
 
     WORK is the addressing accent (work, why, whatwhy, and where). MODEL and JSON
-    reuse COLOR. Git and folder reuse SIGNAL. WHEN reuses GATE.
+    reuse COLOR. GH and folder reuse SIGNAL. WHEN reuses GATE.
     """
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WORK
 
@@ -126,7 +128,7 @@ def pin_label_color(kind: str):
         "whatwhy": WORK,
         "where": WORK,
         "model": COLOR,
-        "git": SIGNAL,
+        "gh": SIGNAL,
         "folder": SIGNAL,
         "json": COLOR,
         "when": GATE,
@@ -261,7 +263,7 @@ def add_whatwhy_pin(
     """Attach a WHATWHY source (out) or sink (in).
 
     The request and the target repo travel on this one cable. The source
-    already knows the repo from its own GIT sink.
+    already knows the repo from its own GH sink.
     """
     return _add_kind_pin(
         node_tag,
@@ -305,12 +307,12 @@ def add_model_pin(
     )
 
 
-def add_git_pin(
+def add_gh_pin(
     node_tag: str, *, role: str, node: str, caption: str | None = None
 ) -> str:
-    """Attach a GIT source (out) or sink (in) to an already-built hosted node."""
+    """Attach a GH source (out) or sink (in) to an already-built hosted node."""
     return _add_kind_pin(
-        node_tag, name="git", role=role, kind="git", node=node, caption=caption
+        node_tag, name="gh", role=role, kind="gh", node=node, caption=caption
     )
 
 
@@ -436,10 +438,10 @@ def connected_model(sink_node_tag: str) -> str:
     return str(bus.read(pin, "") or "").strip()
 
 
-def connected_git_url(sink_node_tag: str) -> str | None:
-    """Cabled GIT URL into this node's ``git.in``, or ``None`` if unconnected."""
+def connected_gh_url(sink_node_tag: str) -> str | None:
+    """Cabled GH URL into this node's ``gh.in``, or ``None`` if unconnected."""
     bus = current_graph()
-    pin = pin_tag(sink_node_tag, "git", "in")
+    pin = pin_tag(sink_node_tag, "gh", "in")
     if bus is None or not bus.connected(pin):
         return None
     return str(bus.read(pin, "") or "").strip()
