@@ -5,7 +5,7 @@ drops only once that pull leaves the mergeable queue.
 
 The mergeable list refreshes only when ``poll_remote`` is called. Callers
 own the schedule; this node does not poll on a timer, at startup, or while idle.
-Changing the GIT cable clears the board. A poll result is applied only for
+Changing the gh cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
 repo cannot repaint the new one. Reject closes the pull request on the repo
 the row was listed for. This node does not call GitHub's merge endpoint.
@@ -32,9 +32,9 @@ from samdesk_contracts import (
     log_fe_error,
 )
 from samdesk_contracts.cables import (
-    add_git_pin,
+    add_gh_pin,
     add_when_pin,
-    connected_git_url,
+    connected_gh_url,
     current_graph,
 )
 from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
@@ -352,7 +352,7 @@ class PRManager:
         # The worker reads rows while the UI thread replaces them.
         self._items_lock = threading.Lock()
         values = coerce_parameters(parameters)
-        # Repo URL comes only from the GIT sink, copied in on each frame.
+        # Repo URL comes only from the GH sink, copied in on each frame.
         self._current_repo_url = ""
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._items: dict[int, MergeIssue] = {}
@@ -387,7 +387,7 @@ class PRManager:
             dpg.configure_item(tag, fill=color, color=color)
 
     def _sync_url_from_connection(self) -> None:
-        url = connected_git_url(self._root_tag) or ""
+        url = connected_gh_url(self._root_tag) or ""
         with self._url_lock:
             previous = self._current_repo_url
             self._current_repo_url = url
@@ -484,7 +484,7 @@ class PRManager:
         return self._on_dismiss_row("", None, issue_id)
 
     def poll_remote(self) -> None:
-        """Refresh mergeable PRs once from the cabled git remote.
+        """Refresh mergeable PRs once from the cabled gh remote.
 
         A WHEN cable calls this, and so can an orchestrator.
         Callers own the schedule: frequency, backoff, and when to run.
@@ -1143,15 +1143,15 @@ class PRManager:
             on_pulse=self.poll_remote,
             caption="",
         )
-        git_pin = add_git_pin(tag_prefix, role="in", node="pr_manager", caption="")
-        for pin in (when_pin, git_pin):
+        gh_pin = add_gh_pin(tag_prefix, role="in", node="pr_manager", caption="")
+        for pin in (when_pin, gh_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         self._seat_poll_pin(when_pin)
         layout.tooltip(when_pin, "poll the remote")
 
         with self._layout:
-            head = dpg.add_group(parent=git_pin)
+            head = dpg.add_group(parent=gh_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -1159,7 +1159,7 @@ class PRManager:
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · red: GitHub error · grey: no GIT cable",
+                    tooltip="green: repo read · red: GitHub error · grey: no gh cable",
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -1326,7 +1326,7 @@ def dismiss(tag_prefix: str, ticket_id: object) -> bool:
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current parameter values of the instance hosted under ``tag_prefix``.
 
-    The repo URL is not a parameter; it arrives on the GIT sink.
+    The repo URL is not a parameter; it arrives on the GH sink.
     """
     depth_tag = f"{tag_prefix}::max_depth"
     if not dpg.does_item_exist(depth_tag):

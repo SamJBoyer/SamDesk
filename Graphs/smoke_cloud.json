@@ -170,15 +170,15 @@
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {

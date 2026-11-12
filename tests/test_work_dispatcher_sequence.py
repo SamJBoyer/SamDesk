@@ -189,7 +189,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     gate = harness.drop("work_dispatcher")
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
-    assert gate.exists("git.in")
+    assert gate.exists("gh.in")
     assert gate.exists("when.in")
     assert gate.exists("whatwhy.out")
     assert not gate.exists("why.out")
@@ -223,7 +223,7 @@ def test_when_cable_fetches_the_remote(
     git = harness.drop("git")
     before = len(harness.board.cables.links)
     harness.board.on_link(
-        "graph_editor", (pin_tag(git.tag_prefix, "git", "out"), dst)
+        "graph_editor", (pin_tag(git.tag_prefix, "gh", "out"), dst)
     )
     assert len(harness.board.cables.links) == before
     assert "blocked" in harness.board.cables.last_note
@@ -279,7 +279,7 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
         node = WorkDispatcher()
         node._tickets[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_git_url", lambda _tag: REPO_URL
+            "work_dispatcher_app.connected_gh_url", lambda _tag: REPO_URL
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == REPO_URL
@@ -289,7 +289,7 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
 
 
 def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
-    """Moving the GIT cable clears the board and drops a late result for the old URL.
+    """Moving the gh cable clears the board and drops a late result for the old URL.
 
     A message with no URL still applies. Previews feed the board that way.
     """
@@ -307,7 +307,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._set_label_items = labels.append
         node._set_status = lambda text, color: statuses.append(text)
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_git_url", lambda _tag: other
+            "work_dispatcher_app.connected_gh_url", lambda _tag: other
         )
 
         node._sync_url_from_connection()
@@ -344,7 +344,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         assert statuses[-1] == "Idle"
 
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_git_url", lambda _tag: ""
+            "work_dispatcher_app.connected_gh_url", lambda _tag: ""
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == ""

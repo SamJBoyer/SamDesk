@@ -41,7 +41,7 @@ def test_when_pins_accept_a_match_and_refuse_git(harness) -> None:
     git = harness.drop("git")
     src = pin_tag(node.tag_prefix, "when", "out")
     other_in = pin_tag(other.tag_prefix, "when", "in")
-    git_out = pin_tag(git.tag_prefix, "git", "out")
+    git_out = pin_tag(git.tag_prefix, "gh", "out")
     node_in = pin_tag(node.tag_prefix, "when", "in")
 
     harness.board.on_link("graph_editor", (src, other_in))

@@ -3,7 +3,7 @@
 A person sends CloudFactory at an open pull request GitHub marks
 `mergeable: false`.
 
-The repo URL comes from a GIT sink. A WHEN sink (`poll_remote`) fetches the
+The repo URL comes from a GH sink. A WHEN sink (`poll_remote`) fetches the
 remote when a WHEN cable fires. There is no timer. A connection
 lamp and a depth field size the list. The list reserves that many rows
 whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a

@@ -165,7 +165,7 @@ _COSTUMES: dict[str, NodeCostume] = {
         (168, 58, 132, 255),
     ),
     "git": NodeCostume(
-        "  GIT",
+        "  GH ACCESS NODE",
         "05   remote",
         _BLUE_TITLE,
         _BLUE_HOVER,

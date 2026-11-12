@@ -28,7 +28,7 @@ PARAMETERS = load_parameter_names(__file__)
 def get_fe_spec(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> FeSpec | None:
-    """FE spec. The repo URL arrives on the GIT sink, not as a parameter."""
+    """FE spec. The repo URL arrives on the GH sink, not as a parameter."""
     values = normalize_parameters(parameters, PARAMETERS)
 
     def build(parent: str, **kwargs: object) -> None:
