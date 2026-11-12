@@ -146,8 +146,8 @@ class DisplayEngine:
             return None
         return [float(screen[0]), float(screen[1])], [float(grid[0]), float(grid[1])]
 
-    def _editor_grid_sample(self) -> Optional[tuple[list[float], list[float]]]:
-        """A live screen↔grid pair. Hidden REF_NODE rects are not usable."""
+    def _anchored_grid_sample(self) -> Optional[tuple[list[float], list[float]]]:
+        """Screen↔grid pair from a real node. The probe does not count."""
         for member in self.model.members.values():
             sample = self._grid_sample(member.hosted_tag())
             if sample is not None:
@@ -159,7 +159,32 @@ class DisplayEngine:
                 sample = self._grid_sample(child)
                 if sample is not None:
                     return sample
+        return None
+
+    def _editor_grid_sample(self) -> Optional[tuple[list[float], list[float]]]:
+        """A live screen↔grid pair. Hidden REF_NODE rects are not usable."""
+        sample = self._anchored_grid_sample()
+        if sample is not None:
+            return sample
         return self._grid_sample(REF_NODE)
+
+    def _sync_ref_node(self) -> None:
+        """Keep the probe off the minimap while another node can anchor the view.
+
+        ``graph_ref_node`` has an empty title, so its rect is zero-width.
+        ImNodes still strokes every minimap node with a 1px outline that is
+        not scaled, and that stroke is the white speck. Hide the probe once a
+        real node exists; show it again when the board is empty so drop and
+        wheel zoom still have a screen↔grid pair.
+        """
+        if not dpg.does_item_exist(REF_NODE):
+            return
+        anchor = self._anchored_grid_sample() is not None
+        shown = bool(dpg.is_item_shown(REF_NODE))
+        if anchor and shown:
+            dpg.hide_item(REF_NODE)
+        elif not anchor and not shown:
+            dpg.show_item(REF_NODE)
 
     def editor_drop_pos(self) -> list[float]:
         """Map the live pointer to node_editor grid coordinates."""
@@ -466,9 +491,11 @@ class DisplayEngine:
         seated = self.cables.restore_connections(self.model.connections)
         if seated:
             log.info("Seated %s saved cable(s)", seated)
+        self._sync_ref_node()
 
     def sync_members(self) -> None:
         """Sync node positions into the model and refresh selection chrome."""
+        self._sync_ref_node()
         for member in list(self.model.members.values()):
             if member.is_hosted():
                 self._sync_member_world_position(member)

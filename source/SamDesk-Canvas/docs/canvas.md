@@ -41,7 +41,7 @@ Boot opens the last graph recorded in `Graphs/CURRENT` when that file still poin
 | `catalog_sidebar::body` | Catalog palette; drag payload type `SAMDESK_NODE`, key `samdesk:<name>` |
 | `graph_editor_host` | Center panel (`canvas`) wrapping the node editor |
 | `graph_editor` | `dpg.node_editor` (link / delink callbacks; wheel zoom on the host) |
-| `graph_ref_node` | Invisible probe node used to map screen mouse → editor-grid (drop / wheel zoom) |
+| `graph_ref_node` | Probe node for screen mouse → editor-grid (drop / wheel zoom). Hidden while any other node is shown so the minimap does not stroke its empty title |
 | `supervisor_panel_window` | Right panel (`supervisor`); collapsible (not a Catalog entry) |
 | `supervisor_panel_window::toggle` | `supervisor` header — click to collapse / expand; stays visible as a rail |
 | `supervisor_panel_window::body` | Supervisor tab contents |
