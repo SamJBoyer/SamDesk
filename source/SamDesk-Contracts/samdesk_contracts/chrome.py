@@ -141,13 +141,13 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_HOVER,
     ),
     "cloud_factory": NodeCostume(
-        "  CLOUDFACTORY",
+        "  CURSOR CLOUD FACTORY",
         "02   factory",
         _PURPLE_TITLE,
         _PURPLE_HOVER,
     ),
     "cloud_remote": NodeCostume(
-        "  CLOUDREMOTE",
+        "  CURSOR REMOTE FACTORY",
         "09   machine",
         _PURPLE_TITLE,
         _PURPLE_HOVER,

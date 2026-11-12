@@ -129,11 +129,10 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
 
         _seed_ticket(remote)
         harness.pump(2)
-        _assert_columns(remote, zoom)
+        _assert_columns(remote, zoom, complete=True)
         assert dpg.does_item_exist(remote.tag("error_lamp"))
         assert dpg.does_item_exist(remote.tag("remote_combo"))
-        assert not dpg.does_item_exist(remote.tag("complete_list"))
-        assert not dpg.does_item_exist(remote.tag("dismiss_btn"))
+        assert dpg.does_item_exist(remote.tag("max_depth"))
 
     zoom = 0.4
     harness.board.zoom = zoom

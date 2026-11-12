@@ -1,1 +1,2 @@
 - MACHINE # locally hosted machine this node launches agents on
+- MAX_DEPTH # rows each well reserves; extra orders scroll

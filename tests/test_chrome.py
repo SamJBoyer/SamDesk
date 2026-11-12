@@ -32,7 +32,9 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     assert pulse.title.strip() == "WORKDISPATCHER"
     assert "gate" in pulse.caption
     factory = costume_for("cloud_factory")
-    assert "FACTORY" in factory.title
+    assert factory.title.strip() == "CURSOR CLOUD FACTORY"
+    remote = costume_for("cloud_remote")
+    assert remote.title.strip() == "CURSOR REMOTE FACTORY"
     merge = costume_for("merge_manager")
     assert merge.title.strip() == "MERGEMANAGER"
     assert "merge" in merge.caption
