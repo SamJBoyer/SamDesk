@@ -371,7 +371,7 @@ def attach_factory(harness, source, manager=None):
 
 
 def signal_poll(driver) -> None:
-    """Fire a node's poll the way a POLL or WILDCARD cable would."""
+    """Fire a node's poll the way a WHEN cable would."""
     name = getattr(driver, "node_name", "")
     if name == "merge_manager":
         from merge_manager_app import poll_remote

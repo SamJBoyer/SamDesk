@@ -196,15 +196,15 @@
     {
       "src": {
         "member_id": "68465d8e-c7bd-4b90-bdf2-e5bb16994139",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
-        "name": "wildcard",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
@@ -235,15 +235,15 @@
     {
       "src": {
         "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "poll",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {

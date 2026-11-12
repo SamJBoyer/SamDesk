@@ -28,9 +28,8 @@ SIGNAL = (64, 220, 255, 255)
 COLOR = (232, 92, 196, 255)
 GATE = (255, 186, 72, 255)
 # WORK is the addressing accent: purple, so a WORK cable is not a cyan SIGNAL link.
-# Git reuses SIGNAL. WILDCARD and POLL reuse GATE; they are triggers, not new accents.
+# Git reuses SIGNAL. WHEN reuses GATE; it is a trigger, not a new accent.
 WORK = (176, 96, 255, 255)
-WILDCARD = GATE
 
 # Semantic status. The only mapping for success, failure, pending, and
 # warning. Cable accents (SIGNAL, COLOR, GATE, WORK) stay on pins and links.

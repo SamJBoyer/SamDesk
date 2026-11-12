@@ -41,8 +41,8 @@ from samdesk_contracts.human_gate import (
 )
 from samdesk_contracts.cables import (
     add_git_pin,
-    add_poll_pin,
     add_whatwhy_pin,
+    add_when_pin,
     connected_git_url,
     current_graph,
 )
@@ -358,7 +358,7 @@ class WorkDispatcher:
         # the title row so it does not open a blank band. Same seating as
         # Merge Manager: content lives on the pin attributes, not in a
         # scrolling content window.
-        poll_pin = add_poll_pin(
+        when_pin = add_when_pin(
             tag_prefix,
             role="in",
             node="work_dispatcher",
@@ -371,11 +371,11 @@ class WorkDispatcher:
         whatwhy_pin = add_whatwhy_pin(
             tag_prefix, role="out", node="work_dispatcher", caption=""
         )
-        for pin in (poll_pin, git_pin, whatwhy_pin):
+        for pin in (when_pin, git_pin, whatwhy_pin):
             _hide_pin_spacer(pin)
-        self._seat_poll_pin(poll_pin)
+        self._seat_poll_pin(when_pin)
         layout.tooltip(git_pin, "git sink")
-        layout.tooltip(poll_pin, "poll the remote")
+        layout.tooltip(when_pin, "poll the remote")
         layout.tooltip(whatwhy_pin, "whatwhy")
 
         with self._layout:
@@ -580,7 +580,7 @@ class WorkDispatcher:
     def poll_remote(self) -> None:
         """Fetch labeled issues from the cabled git remote.
 
-        A POLL or WILDCARD cable calls this. The git URL is copied here, on
+        A WHEN cable calls this. The git URL is copied here, on
         the UI thread, and the fetch runs once. Nothing polls on a timer.
         """
         self._sync_url_from_connection()

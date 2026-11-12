@@ -26,7 +26,7 @@ from samdesk_contracts.chrome import (
 )
 
 from engine import fonts
-from engine.zoom import GRID_BASE, grid_spacing, snap_style
+from engine.zoom import GRID_BASE, floor_style, grid_spacing, snap_style
 
 log = logging.getLogger("samdesk.canvas")
 
@@ -47,7 +47,7 @@ def bind_ui_fonts() -> None:
             with dpg.font_registry(tag="font_registry"):
                 dpg.add_font(regular, 16, tag="font_body")
                 dpg.add_font(bold or regular, 18, tag="font_title")
-                for size in range(8, 41):
+                for size in range(6, 41):
                     dpg.add_font(regular, size, tag=f"font_node_{size}")
         dpg.bind_font("font_body")
     except Exception:
@@ -74,9 +74,12 @@ def apply_theme_zoom(zoom: float) -> None:
             snapped = snap_style(x * zoom, x)
             dpg.set_value(item, [snapped, snapped])
         else:
+            # x is the horizontal axis and stays rounded. y is the vertical
+            # axis (padding, spacing) and floors so a stack of rows cannot
+            # grow past zoom times its height at 1.0.
             dpg.set_value(
                 item,
-                [snap_style(x * zoom, x), snap_style(y * zoom, y)],
+                [snap_style(x * zoom, x), floor_style(y * zoom)],
             )
     if _GRID_SPACING_ITEM is not None and dpg.does_item_exist(_GRID_SPACING_ITEM):
         spacing = float(grid_spacing(zoom))

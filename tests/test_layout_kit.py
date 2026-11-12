@@ -151,7 +151,7 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
 
 def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
     """Independent rounding used to make the row wider and taller than the well."""
-    from samdesk_contracts.zoom import scaled_size, snap_style, zoom_after_wheel
+    from samdesk_contracts.zoom import floor_style, scaled_size, snap_style, zoom_after_wheel
 
     fixed = (layout.W_XS, layout.LAMP)
     base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
@@ -182,14 +182,22 @@ def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
         )
         saw_wide = saw_wide or old > available
 
-        pad_y = int(snap_style(layout.FRAME_PADDING[1] * zoom, layout.FRAME_PADDING[1]))
-        gap_y = int(snap_style(layout.ITEM_SPACING[1] * zoom, layout.ITEM_SPACING[1]))
+        pad_y = int(floor_style(layout.FRAME_PADDING[1] * zoom))
+        gap_y = int(floor_style(layout.ITEM_SPACING[1] * zoom))
         row = layout.fitted_row_height(zoom)
+        font = max(layout._NODE_FONT_MIN, int(floor_style(16 * zoom)))
+        assert row == font + 2 * pad_y
         content_h = 3 * row + 2 * gap_y
         assert layout.fitted_well_height(3, zoom) == content_h + 2 * pad_y
+        assert row <= layout.ROW_H * zoom + 1e-9
+        assert layout.fitted_well_height(3, zoom) <= layout.well_height(3) * zoom + 1e-9
+        # Rounding each vertical piece still overshoots one rounded blob.
+        # That is why the row floors and the canvas pads the node afterward.
+        old_gap = int(snap_style(layout.ITEM_SPACING[1] * zoom, layout.ITEM_SPACING[1]))
+        old_pad = int(snap_style(layout.FRAME_PADDING[1] * zoom, layout.FRAME_PADDING[1]))
         old_h = scaled_size(layout.well_height(3), zoom)
-        old_content = 3 * scaled_size(layout.ROW_H, zoom) + 2 * gap_y
-        saw_tall = saw_tall or old_content + 2 * pad_y > old_h
+        old_content = 3 * scaled_size(layout.ROW_H, zoom) + 2 * old_gap
+        saw_tall = saw_tall or old_content + 2 * old_pad > old_h
 
     assert saw_wide and saw_tall
     assert layout.fitted_well_height(3, 1.0) == layout.well_height(3)

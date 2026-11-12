@@ -228,6 +228,9 @@ def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
     if kind is None:
         raise GraphError(f"{label}: connection {index} has no kind")
     kind_text = str(kind).strip()
+    # Clock cables that are no longer kinds. The live link is WHEN.
+    if kind_text in {"wildcard", "poll"}:
+        kind_text = "when"
     if kind_text not in PIN_KINDS:
         raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
     return {"src": src, "dst": dst, "kind": kind_text}

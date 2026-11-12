@@ -32,7 +32,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="work_dispatcher",
-        description="Dispatch labeled GitHub issues. A POLL or WILDCARD cable refreshes the remote.",
+        description="Dispatch labeled GitHub issues. A WHEN cable refreshes the remote.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

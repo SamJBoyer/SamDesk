@@ -29,7 +29,7 @@ def test_pr_manager_lists_mergeable_pulls_and_reject_closes(fake_gh, harness) ->
 
     assert manager.get("status_text") == "Idle"
     assert manager.suffixes(r"^name::") == []
-    assert manager.exists("poll.in")
+    assert manager.exists("when.in")
     assert fake_gh.pr_lists == 0
     assert fake_gh.pr_views == 0
 

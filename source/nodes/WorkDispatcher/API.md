@@ -15,14 +15,14 @@ Clears the board. The next POLL_REMOTE fetches that queue; this call does not.
 False when that tag is not hosted.
 
 POLL_REMOTE(tag_prefix)
-Fetch labeled issues once. Callers own the schedule. A POLL or WILDCARD cable
+Fetch labeled issues once. Callers own the schedule. A WHEN cable
 is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly.
 
 </API>
 <connections>
 
 Sink for GIT
-Sink for POLL
+Sink for WHEN
 Source for WHATWHY 
 
 </connections>

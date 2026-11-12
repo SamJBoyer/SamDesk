@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine.cables import CableGraph, Link
 from samdesk_contracts.cables import (
     bind_graph,
     connected_json,
@@ -37,7 +36,9 @@ def _packet(delivery: str, action: str, number: int, title: str) -> dict:
     }
 
 
-def _link(src: str, dst: str, item: str) -> Link:
+def _link(src: str, dst: str, item: str):
+    from engine.cables import Link
+
     return Link(
         item=item,
         src=src,
@@ -90,6 +91,8 @@ def test_opening_onto_a_log_does_not_replay_it(tmp_path: Path) -> None:
 
 
 def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
+    from engine.cables import CableGraph
+
     bus = CableGraph()
     src = pin_tag("source", "json", "out")
     first = pin_tag("one", "json", "in")
@@ -121,6 +124,8 @@ def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
 
 
 def test_a_delivery_from_the_same_source_does_not_reenter() -> None:
+    from engine.cables import CableGraph
+
     bus = CableGraph()
     src = pin_tag("source", "json", "out")
     dst = pin_tag("sink", "json", "in")
@@ -139,7 +144,7 @@ def test_a_delivery_from_the_same_source_does_not_reenter() -> None:
 
 
 def test_recorded_sample_faces_as_an_opened_pull() -> None:
-    path = ROOT / "metrics" / "ingress" / "pull-requests.jsonl"
+    path = ROOT / "tests" / "fixtures" / "json_cable" / "pull-requests.jsonl"
     first = path.read_text(encoding="utf-8").splitlines()[0]
     pkt = packet_from_line(first)
     assert pkt is not None

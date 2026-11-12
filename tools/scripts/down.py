@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Stop the operator stack (Canvas, Selkies, ingress, ngrok).
+"""Stop the operator stack (canvas, Selkies, server).
 
     python scripts/down.py
 
-Ingress and ngrok are compose services too, so one ``compose down`` stops the
-whole stack. Nothing it started runs on the host.
+``server`` is one compose service. It runs the webhook receiver and spawns
+ngrok. One ``compose down`` stops that service with the rest of the stack.
+Nothing it started runs on the host.
 """
 
 from __future__ import annotations

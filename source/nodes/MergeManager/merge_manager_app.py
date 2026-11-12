@@ -31,8 +31,8 @@ from samdesk_contracts import (
 )
 from samdesk_contracts.cables import (
     add_git_pin,
-    add_poll_pin,
     add_whatwhy_pin,
+    add_when_pin,
     connected_git_url,
     current_graph,
 )
@@ -202,7 +202,7 @@ class MergeManager:
         # The GIT sink sits on the row whose lamp reports that cable, and the
         # WHATWHY source on the row that picks what gets dispatched. The poll
         # jack shares the title row so it does not open a blank band.
-        poll_pin = add_poll_pin(
+        when_pin = add_when_pin(
             tag_prefix,
             role="in",
             node="merge_manager",
@@ -213,11 +213,11 @@ class MergeManager:
         whatwhy_pin = add_whatwhy_pin(
             tag_prefix, role="out", node="merge_manager", caption=""
         )
-        for pin in (poll_pin, git_pin, whatwhy_pin):
+        for pin in (when_pin, git_pin, whatwhy_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
-        self._seat_poll_pin(poll_pin)
-        layout.tooltip(poll_pin, "poll the remote")
+        self._seat_poll_pin(when_pin)
+        layout.tooltip(when_pin, "poll the remote")
         layout.tooltip(whatwhy_pin, "whatwhy")
 
         with self._layout:
@@ -416,7 +416,7 @@ class MergeManager:
     def poll_remote(self) -> None:
         """Fetch conflicting pulls from the cabled git remote.
 
-        A POLL or WILDCARD cable calls this. The git URL is copied here, on
+        A WHEN cable calls this. The git URL is copied here, on
         the UI thread, and the fetch runs once. Nothing polls on a timer.
         """
         self._sync_url_from_connection()
