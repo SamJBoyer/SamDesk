@@ -56,24 +56,85 @@
         "node_name": "pulse"
       }
     },
-    "84ea5d87-ae14-4a27-9e97-49536a096c58": {
-      "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
+    "93c485b5-b287-4262-a793-145ad04a0641": {
+      "member_id": "93c485b5-b287-4262-a793-145ad04a0641",
       "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
+      "nickname": "work_stage",
+      "node_name": "work_stage",
       "position": [
-        1074.0,
-        -166.0
+        1252.3403,
+        -191.25880000000006
+      ],
+      "parameters": {},
+      "data": {
+        "width": 190.0,
+        "height": 120.0,
+        "node_name": "work_stage"
+      }
+    },
+    "0e76ee1b-6b14-49e0-8d47-3f4ab3f7c34b": {
+      "member_id": "0e76ee1b-6b14-49e0-8d47-3f4ab3f7c34b",
+      "type": "samdesk",
+      "nickname": "pulse",
+      "node_name": "pulse",
+      "position": [
+        531.8403,
+        -362.8588000000001
+      ],
+      "parameters": {},
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "pulse"
+      }
+    },
+    "82973a00-a81b-4c6a-b8ec-04bcd80df317": {
+      "member_id": "82973a00-a81b-4c6a-b8ec-04bcd80df317",
+      "type": "samdesk",
+      "nickname": "cloud_factory",
+      "node_name": "cloud_factory",
+      "position": [
+        1614.0,
+        -160.0
       ],
       "parameters": {},
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_remote"
+        "node_name": "cloud_factory"
+      }
+    },
+    "32b799e5-7337-4d0c-836a-3138f2568b9c": {
+      "member_id": "32b799e5-7337-4d0c-836a-3138f2568b9c",
+      "type": "samdesk",
+      "nickname": "model",
+      "node_name": "model",
+      "position": [
+        564.0,
+        -524.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 668.0,
+        "height": 98.0,
+        "node_name": "model"
       }
     }
   },
   "connections": [
+    {
+      "src": {
+        "member_id": "0e76ee1b-6b14-49e0-8d47-3f4ab3f7c34b",
+        "name": "wildcard",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "93c485b5-b287-4262-a793-145ad04a0641",
+        "name": "wildcard",
+        "role": "in"
+      },
+      "kind": "wildcard"
+    },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
@@ -86,6 +147,19 @@
         "role": "in"
       },
       "kind": "git"
+    },
+    {
+      "src": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "whatwhy",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "93c485b5-b287-4262-a793-145ad04a0641",
+        "name": "whatwhy",
+        "role": "in"
+      },
+      "kind": "whatwhy"
     },
     {
       "src": {
