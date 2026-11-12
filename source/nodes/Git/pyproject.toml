@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "git-node"
 version = "0.1.0"
-description = "SamDesk GIT source: a repo URL broadcast on a GIT pin"
+description = "SamDesk GH Access Node: a repo URL broadcast on a gh pin"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",

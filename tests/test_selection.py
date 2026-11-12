@@ -41,15 +41,15 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     harness.board.on_link(
         NODE_EDITOR,
         (
-            pin_tag(git.tag_prefix, "git", "out"),
-            pin_tag(near.tag_prefix, "git", "in"),
+            pin_tag(git.tag_prefix, "gh", "out"),
+            pin_tag(near.tag_prefix, "gh", "in"),
         ),
     )
     harness.board.on_link(
         NODE_EDITOR,
         (
-            pin_tag(git.tag_prefix, "git", "out"),
-            pin_tag(far.tag_prefix, "git", "in"),
+            pin_tag(git.tag_prefix, "gh", "out"),
+            pin_tag(far.tag_prefix, "gh", "in"),
         ),
     )
     harness.pump(2)
@@ -71,8 +71,8 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     assert far.tag_prefix not in selected
 
     ends = _link_ends(NODE_EDITOR)
-    assert pin_tag(near.tag_prefix, "git", "in") in ends
-    assert pin_tag(far.tag_prefix, "git", "in") in ends
+    assert pin_tag(near.tag_prefix, "gh", "in") in ends
+    assert pin_tag(far.tag_prefix, "gh", "in") in ends
     assert not dpg.does_item_exist(f"{git.tag_prefix}::close")
 
     harness.screenshot("selection")

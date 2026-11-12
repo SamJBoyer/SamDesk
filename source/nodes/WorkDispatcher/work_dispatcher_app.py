@@ -1,6 +1,6 @@
 """Ticket Dispatcher — a human gate that hands labeled git issues to CloudFactory.
 
-Changing the GIT cable clears the board. A poll result is applied only for
+Changing the gh cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
 repo cannot repaint the new one.
 """
@@ -40,10 +40,10 @@ from samdesk_contracts.human_gate import (
     parse_github_repo,
 )
 from samdesk_contracts.cables import (
-    add_git_pin,
+    add_gh_pin,
     add_whatwhy_pin,
     add_when_pin,
-    connected_git_url,
+    connected_gh_url,
     current_graph,
 )
 from samdesk_contracts.wire import cloud as cloud_wire
@@ -311,7 +311,7 @@ class WorkDispatcher:
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         values = coerce_parameters(parameters)
-        # Repo URL comes only from the GIT sink, copied in on each frame.
+        # Repo URL comes only from the GH sink, copied in on each frame.
         self._current_repo_url = ""
         self._label = values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
@@ -364,21 +364,21 @@ class WorkDispatcher:
             on_pulse=self.poll_remote,
             caption="",
         )
-        git_pin = add_git_pin(
+        gh_pin = add_gh_pin(
             tag_prefix, role="in", node="work_dispatcher", caption=""
         )
         whatwhy_pin = add_whatwhy_pin(
             tag_prefix, role="out", node="work_dispatcher", caption=""
         )
-        for pin in (when_pin, git_pin, whatwhy_pin):
+        for pin in (when_pin, gh_pin, whatwhy_pin):
             _hide_pin_spacer(pin)
         self._seat_poll_pin(when_pin)
-        layout.tooltip(git_pin, "git sink")
+        layout.tooltip(gh_pin, "gh sink")
         layout.tooltip(when_pin, "poll the remote")
         layout.tooltip(whatwhy_pin, "whatwhy")
 
         with self._layout:
-            head = dpg.add_group(parent=git_pin)
+            head = dpg.add_group(parent=gh_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -507,7 +507,7 @@ class WorkDispatcher:
         _LIVE.pop(self._root_tag, None)
 
     def _sync_url_from_connection(self) -> None:
-        url = connected_git_url(self._root_tag) or ""
+        url = connected_gh_url(self._root_tag) or ""
         with self._state_lock:
             previous = self._current_repo_url
             self._current_repo_url = url
@@ -577,9 +577,9 @@ class WorkDispatcher:
         return self._label == chosen
 
     def poll_remote(self) -> None:
-        """Fetch labeled issues from the cabled git remote.
+        """Fetch labeled issues from the cabled gh remote.
 
-        A WHEN cable calls this. The git URL is copied here, on
+        A WHEN cable calls this. The gh URL is copied here, on
         the UI thread, and the fetch runs once. Nothing polls on a timer.
         """
         self._sync_url_from_connection()
@@ -1132,7 +1132,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GIT sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
+    it arrives on the GH sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
     rows the queue shows before it scrolls (default 2, limit 20).
     """
     label_tag = f"{tag_prefix}::label_combo"

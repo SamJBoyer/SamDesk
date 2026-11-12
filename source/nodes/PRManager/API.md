@@ -35,7 +35,7 @@ A WHEN cable is the usual caller; an orchestrator may call
 </API>
 <connections>
 
-Sink for GIT
+Sink for GH
 Sink for WHEN
 
 </connections>

@@ -87,7 +87,7 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     git.set("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
-        (pin_tag(git.tag_prefix, "git", "out"), pin_tag(sink.tag_prefix, "git", "in")),
+        (pin_tag(git.tag_prefix, "gh", "out"), pin_tag(sink.tag_prefix, "gh", "in")),
     )
     harness.pump(2)
     rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, sink)]

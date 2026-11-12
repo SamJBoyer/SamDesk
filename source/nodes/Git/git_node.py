@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Git (FE-only GIT source)."""
+"""SamDesk.nodes entry point for GH Access Node (FE-only GH source)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="git",
-        description="GIT source. Broadcasts a repo URL on a GIT pin.",
+        description="GH Access Node. Broadcasts a repo URL on a gh pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

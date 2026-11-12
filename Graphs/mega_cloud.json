@@ -156,7 +156,8 @@
         -130.27420000000006
       ],
       "parameters": {
-        "MACHINE": ""
+        "MACHINE": "",
+        "MAX_DEPTH": "2"
       },
       "data": {
         "width": 460.0,
@@ -190,10 +191,12 @@
       "nickname": "cloud_factory",
       "node_name": "cloud_factory",
       "position": [
-        1508.0,
-        -378.0
+        1404.4043100000001,
+        -371.31485000000015
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 460.0,
         "height": 152.0,
@@ -218,28 +221,28 @@
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "poll",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
         "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "poll",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {
@@ -256,42 +259,55 @@
     },
     {
       "src": {
+        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
+        "name": "upper",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "703d6585-e852-4675-aeaa-10c101eed45c",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "3698e899-ebc1-48da-b646-4a4b67056a1d",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
@@ -309,15 +325,15 @@
     {
       "src": {
         "member_id": "6feaa4bd-508a-4824-a74c-e9a916652bff",
-        "name": "wildcard",
+        "name": "when",
         "role": "out"
       },
       "dst": {
         "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "wildcard",
+        "name": "when",
         "role": "in"
       },
-      "kind": "wildcard"
+      "kind": "when"
     },
     {
       "src": {

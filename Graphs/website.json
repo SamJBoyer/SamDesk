@@ -268,28 +268,28 @@
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "48db8407-d387-4487-9297-8d213b86895a",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
@@ -372,28 +372,28 @@
     {
       "src": {
         "member_id": "b2ca132f-1acb-4c43-b24f-d91ed87bc578",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "41efc2d9-5309-4824-8c02-757c15020864",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     },
     {
       "src": {
         "member_id": "b2ca132f-1acb-4c43-b24f-d91ed87bc578",
-        "name": "git",
+        "name": "gh",
         "role": "out"
       },
       "dst": {
         "member_id": "424784f3-bf70-4a80-9a39-aa94b52c894f",
-        "name": "git",
+        "name": "gh",
         "role": "in"
       },
-      "kind": "git"
+      "kind": "gh"
     }
   ]
 }

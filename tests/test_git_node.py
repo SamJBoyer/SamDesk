@@ -1,4 +1,4 @@
-"""Git node: GIT source pin broadcasts a repo URL onto cabled sinks."""
+"""GH Access Node: GH source pin broadcasts a repo URL onto cabled sinks."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ GIT_URL = "https://github.com/acme/widgets"
 
 
 def _link_git(harness, source, sink) -> None:
-    src = pin_tag(source.tag_prefix, "git", "out")
-    dst = pin_tag(sink.tag_prefix, "git", "in")
+    src = pin_tag(source.tag_prefix, "gh", "out")
+    dst = pin_tag(sink.tag_prefix, "gh", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
 
@@ -31,20 +31,20 @@ def test_git_node_hosts_url_light_and_source_pin(harness) -> None:
     git = harness.drop("git")
     assert git.exists("git_url")
     assert git.exists("conn_light")
-    assert git.exists("git.out")
+    assert git.exists("gh.out")
 
 
 def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     git = harness.drop("git")
     dispatcher = harness.drop("work_dispatcher")
     factory = harness.drop("cloud_factory")
-    src = pin_tag(git.tag_prefix, "git", "out")
-    git_in = pin_tag(dispatcher.tag_prefix, "git", "in")
+    src = pin_tag(git.tag_prefix, "gh", "out")
+    git_in = pin_tag(dispatcher.tag_prefix, "gh", "in")
     work_in = pin_tag(factory.tag_prefix, "where", "in")
 
-    assert dispatcher.exists("git.in")
-    assert harness.drop("merge_manager").exists("git.in")
-    assert harness.drop("git_issue_builder").exists("git.in")
+    assert dispatcher.exists("gh.in")
+    assert harness.drop("merge_manager").exists("gh.in")
+    assert harness.drop("git_issue_builder").exists("gh.in")
     harness.board.on_link("graph_editor", (src, git_in))
     assert harness.board.cables.connected(git_in)
     assert "linked" in harness.board.cables.last_note
@@ -68,7 +68,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> N
 
     assert not dispatcher.exists("git_url")
     assert not splice.exists("git_url")
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "git", "out")) == GIT_URL
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "gh", "out")) == GIT_URL
 
     def _fed() -> bool:
         return (
@@ -76,7 +76,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> N
             and splice.get("status_text").startswith("Connected")
         )
 
-    harness.wait_until(_fed, message="cabled sinks to poll the GIT URL")
+    harness.wait_until(_fed, message="cabled sinks to poll the gh URL")
 
 
 def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
@@ -95,8 +95,27 @@ def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     assert radius == pytest.approx(LAMP_RADIUS * zoom)
 
 
+def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness) -> None:
+    from git_app import get_remote_status, set_gh_url
+
+    git = harness.drop("git")
+    assert get_remote_status(git.tag_prefix) == "idle"
+    assert get_remote_status("missing") == ""
+
+    set_gh_url(git.tag_prefix, f"  {GIT_URL}  ")
+    assert git.get("git_url") == GIT_URL
+    assert get_remote_status(git.tag_prefix) == "checking"
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "gh", "out")) == GIT_URL
+
+    set_gh_url(git.tag_prefix, "   ")
+    assert git.get("git_url") == ""
+    assert get_remote_status(git.tag_prefix) == "idle"
+
+
 def test_git_enter_paints_pending_before_the_check(harness) -> None:
     """Red means unreachable. Enter has not checked yet, so the lamp is pending."""
+    from git_app import get_remote_status
+
     git = harness.drop("git")
 
     def color():
@@ -104,12 +123,16 @@ def test_git_enter_paints_pending_before_the_check(harness) -> None:
 
     git.type_into("git_url", GIT_URL)
     assert color()[:3] == STATUS_PENDING[:3]
+    assert get_remote_status(git.tag_prefix) == "checking"
 
     git.type_into("git_url", "   ")
     assert color()[:3] == MUTED[:3]
+    assert get_remote_status(git.tag_prefix) == "idle"
 
 
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
+    from git_app import get_remote_status
+
     git = harness.drop("git")
     git.type_into("git_url", GIT_URL)
 
@@ -120,9 +143,11 @@ def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
         lambda: color()[:3] == STATUS_OK[:3],
         message="git lamp to go green on a reachable repo",
     )
+    assert get_remote_status(git.tag_prefix) == "reachable"
 
     fake_gh.repo_error = "Not Found"
     harness.wait_until(
         lambda: color()[:3] == STATUS_FAIL[:3],
         message="git lamp to go red when the remote fails",
     )
+    assert get_remote_status(git.tag_prefix) == "unreachable"

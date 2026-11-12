@@ -43,6 +43,7 @@ _SEAT_ON = {
     "why": "whatwhy",
     "wildcard": "when",
     "poll": "when",
+    "git": "gh",
 }
 
 
@@ -50,7 +51,7 @@ def _saved_pin(end: dict, default_role: str) -> str:
     """Pin tag for a saved cable end.
 
     A WHY end seats on WHATWHY. A pin named wildcard, and a clock pin named
-    poll, seat on WHEN.
+    poll, seat on WHEN. A pin named git seats on GH.
     """
     host = hosted_node_tag(str(end.get("member_id") or ""))
     name = str(end.get("name") or "")
@@ -76,7 +77,7 @@ _KIND_COLOR = {
     "whatwhy": WORK,
     "where": WORK,
     "model": COLOR,
-    "git": SIGNAL,
+    "gh": SIGNAL,
     "folder": SIGNAL,
     "json": COLOR,
     "when": GATE,
@@ -85,7 +86,7 @@ _KIND_COLOR = {
 # Discrete cables: emitting on the source calls the sink's bound method.
 _PULSE_KINDS = frozenset({"when"})
 # Cables that carry a name (a repo URL, a folder grant): lit while it is set.
-_NAME_KINDS = frozenset({"git", "folder"})
+_NAME_KINDS = frozenset({"gh", "folder"})
 
 
 @dataclass
@@ -142,7 +143,7 @@ class CableGraph:
         self.pin_themes["whatwhy"] = self._pin_theme(WORK)
         self.pin_themes["where"] = self._pin_theme(WORK)
         self.pin_themes["model"] = self._pin_theme(COLOR)
-        self.pin_themes["git"] = self._pin_theme(SIGNAL)
+        self.pin_themes["gh"] = self._pin_theme(SIGNAL)
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["json"] = self._pin_theme(COLOR)
         self.pin_themes["when"] = self._pin_theme(GATE)
