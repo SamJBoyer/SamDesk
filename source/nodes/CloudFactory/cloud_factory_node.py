@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for CloudFactory (FE + BE).
+"""SamDesk.nodes entry point for the Cursor Cloud Factory (FE + BE).
 
 FE: queued orders and running agents (requires ``[canvas]``).
 BE: CloudFactoryManager, which launches Cursor cloud agents and follows them.
@@ -42,7 +42,7 @@ def get_fe_spec(
 
     return FeSpec(
         name=NODE_NAME,
-        description="Run agents in the cloud — queued, running, and completed orders.",
+        description="Cursor Cloud Factory — queued, running, and completed orders.",
         icon=icon,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

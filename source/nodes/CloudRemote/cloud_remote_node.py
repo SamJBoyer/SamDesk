@@ -1,6 +1,6 @@
-"""SamDesk.nodes entry point for CloudRemote (FE + BE).
+"""SamDesk.nodes entry point for the Cursor Remote Factory (FE + BE).
 
-FE: machine dropdown, queued orders, running agents.
+FE: remote dropdown, queued orders, running agents, completed orders.
 BE: CloudRemoteManager, which launches Cursor cloud agents onto that machine.
 """
 
@@ -41,14 +41,16 @@ def get_fe_spec(
 
     return FeSpec(
         name=NODE_NAME,
-        description="Run a cloud agent on a local machine — pick the machine, then abort from the board.",
+        description="Cursor Remote Factory — pick a remote, then queued, running, and completed orders.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
         build=build,
         backends=(NODE_NAME,),
         parameters=PARAMETERS,
-        backend_parameters=values,
+        backend_parameters={
+            key: values[key] for key in ("MACHINE",) if key in values
+        },
         read_parameters=read_parameters,
         native_graph=True,
     )

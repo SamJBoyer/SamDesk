@@ -62,14 +62,14 @@ uses green for `ok` and orange for `warn`.
 |---|---|---|---|
 | Pulse | `  PULSE` | `06   timer` | red |
 | WorkDispatcher | `  WORKDISPATCHER` | `01   gate` | orange |
-| CloudFactory | `  CLOUDFACTORY` | `02   factory` | purple |
-| CloudRemote | `  CLOUDREMOTE` | `09   machine` | purple |
+| CloudFactory | `  CURSOR CLOUD FACTORY` | `02   factory` | purple |
+| CloudRemote | `  CURSOR REMOTE FACTORY` | `09   machine` | purple |
 | MergeManager | `  MERGEMANAGER` | `03   merge` | orange |
 | Git | `  GIT` | `05   remote` | blue |
 | GitIssueBuilder | `  ISSUEBUILDER` | `10   issue` | blue |
 | Folder | `  FOLDER` | `11   local` | olive |
 
-Cloud Factory and Cloud Remote share a purple ring. WorkDispatcher and MergeManager share an orange ring. Git and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
+Cursor Cloud Factory and Cursor Remote Factory share a purple ring. WorkDispatcher and MergeManager share an orange ring. Git and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
 the FE. Delete removes the selected member. A selected node lifts its title

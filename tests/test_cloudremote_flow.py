@@ -751,5 +751,84 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
 
     assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
     assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
+    assert dpg.get_value(fe.tag("complete_heading_tip")) == "offline"
     assert fe.items("remote_combo")[:1] == ["devbox"]
     assert fe.exists("error_lamp")
+
+
+@pytest.mark.canvas
+@pytest.mark.redis
+def test_remote_api_lists_ids_and_acts_on_them(harness, redis_client, read_stream) -> None:
+    """Public methods take the ids their list calls return."""
+    from cloud_remote_frontend.app import (
+        abort_cloud_agent,
+        dismiss_completed_order,
+        get_completed_order_status,
+        list_available_remote,
+        list_completed_orders,
+        list_queued_orders,
+        list_running_cloud_agents,
+        remove_queued_order,
+        select_available_remote,
+    )
+
+    redis_client.hset(
+        remote_wire.CLOUDMACHINES_KEY,
+        mapping={"names": remote_wire.machine_names_json(["devbox", "laptop"])},
+    )
+    queued_id = store_order(redis_client, title="queued ticket")
+    running_id = store_order(redis_client, title="running ticket")
+    done_id = store_order(redis_client, title="done ticket")
+    redis_client.hset(
+        remote_wire.remoterun_key("bc-remote01"),
+        mapping=remote_wire.remoterun_fields(
+            order_id=running_id,
+            repo_url=REPO_URL,
+            title="running ticket",
+            status=remote_wire.STATUS_RUNNING,
+            machine="devbox",
+        ),
+    )
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(
+            order_id=done_id,
+            status=remote_wire.STATUS_FINISHED,
+            agent_id="bc-done01",
+            pr_url="https://github.com/acme/widgets/pull/9",
+        ),
+        stream=False,
+    )
+    fe = harness.drop("cloud_remote")
+
+    harness.wait_until(
+        lambda: list_queued_orders(fe.tag_prefix) == [queued_id]
+        and list_running_cloud_agents(fe.tag_prefix) == [running_id]
+        and list_completed_orders(fe.tag_prefix) == [done_id]
+        and list_available_remote(fe.tag_prefix) == ["devbox", "laptop"],
+        message="the remote board to list order ids and remote ids",
+    )
+    assert get_completed_order_status(fe.tag_prefix, done_id) == remote_wire.STATUS_FINISHED
+    assert get_completed_order_status(fe.tag_prefix, queued_id) == ""
+    assert abort_cloud_agent(fe.tag_prefix, "bc-remote01") is False
+    assert select_available_remote(fe.tag_prefix, "no-such-remote") is False
+    assert select_available_remote(fe.tag_prefix, "laptop") is True
+    assert (
+        redis_client.hget(remote_wire.cloudtarget_key(fe.member_id), "machine")
+        == "laptop"
+    )
+    assert fe.get("remote_combo") == "laptop"
+
+    assert remove_queued_order(fe.tag_prefix, queued_id) is True
+    assert abort_cloud_agent(fe.tag_prefix, running_id) is True
+    assert list_queued_orders(fe.tag_prefix) == []
+    assert list_running_cloud_agents(fe.tag_prefix) == []
+    assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id, done_id}
+    assert get_completed_order_status(fe.tag_prefix, queued_id) == remote_wire.STATUS_CANCELLED
+    assert get_completed_order_status(fe.tag_prefix, running_id) == remote_wire.STATUS_CANCELLED
+    before = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
+    assert dismiss_completed_order(fe.tag_prefix, done_id) is True
+    assert dismiss_completed_order(fe.tag_prefix, done_id) is False
+    after = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
+    assert after == before
+    assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id}
