@@ -426,17 +426,17 @@ def test_ticket_dispatcher_reports_an_undelivered_order(dpg_context, monkeypatch
     node._root_tag = "gate"
     app._LIVE["gate"] = node
     try:
-        node._tickets[9] = IssueTicket(9, "unheard", "body", REPO_URL)
+        node._rows[9] = IssueTicket(9, "unheard", "body", REPO_URL)
 
         def undelivered(*_a, **_k):
             raise work_wire.WorkUndelivered("nobody listens", order_id="o-9", sink_id="x")
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", undelivered)
         assert app.send_ticket("gate", 9) is False
-        assert 9 in node._tickets  # nothing was delivered, so the ticket stays
+        assert 9 in node._rows  # nothing was delivered, so the ticket stays
         assert "o-9" not in node._session_orders
 
-        node._tickets[10] = IssueTicket(10, "half", "body", REPO_URL)
+        node._rows[10] = IssueTicket(10, "half", "body", REPO_URL)
 
         def half(*_a, **_k):
             raise work_wire.WorkUndelivered("one missed", delivered=["o-10"])
@@ -444,7 +444,7 @@ def test_ticket_dispatcher_reports_an_undelivered_order(dpg_context, monkeypatch
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", half)
         app.send_ticket("gate", 10)
         assert "o-10" in node._session_orders  # the one that landed is claimed
-        assert 10 not in node._tickets
+        assert 10 not in node._rows
     finally:
         app._LIVE.pop("gate", None)
 

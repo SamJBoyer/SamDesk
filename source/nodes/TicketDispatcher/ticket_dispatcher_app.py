@@ -8,23 +8,22 @@ repo cannot repaint the new one.
 from __future__ import annotations
 
 import queue
-import threading
 import time
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
-from samdesk_contracts import (
-    clear_fe_error,
-    coerce_parameters,
-    log_fe_error,
-    redis_connect,
-    resolve_redis_url,
-)
+from samdesk_contracts import log_fe_error
 from samdesk_ui import layout
+from samdesk_ui.board import (
+    PollBoard,
+    clamp_depth,
+    hide_pin_spacers,
+    row_id,
+    row_theme,
+)
 from samdesk_contracts.chrome import (
-    FRAME,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
@@ -45,8 +44,6 @@ from samdesk_ui.cables import (
     add_gh_pin,
     add_whatwhy_pin,
     add_when_pin,
-    connected_gh_url,
-    current_graph,
 )
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
@@ -55,7 +52,6 @@ from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
 )
-from samdesk_ui.zoom import scaled_size, snap_style
 
 DEFAULT_LABEL = LABEL_AGENT_READY
 
@@ -86,60 +82,9 @@ MAX_DEPTH_LIMIT = 20
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
 
-ELLIPSIS = "…"
 
 # Keep live instances alive while their embed windows exist.
 _LIVE: dict[str, "TicketDispatcher"] = {}
-
-_ROW_THEME = "TicketDispatcher::row_theme"
-
-
-def _row_theme() -> str:
-    """Rows read as a list: labels start at the left, a disarmed row goes quiet."""
-    if dpg.does_item_exist(_ROW_THEME):
-        return _ROW_THEME
-    with dpg.theme(tag=_ROW_THEME):
-        with dpg.theme_component(dpg.mvButton):
-            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
-        with dpg.theme_component(dpg.mvButton, enabled_state=False):
-            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
-            dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
-            dpg.add_theme_color(dpg.mvThemeCol_Button, FRAME)
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
-    return _ROW_THEME
-
-
-def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
-    """Height of the blank under ``filled`` rows inside a ``shown``-row well.
-
-    Zero when every reserved row is occupied. The theme's gap ahead of the
-    blank is not part of this height, so the well does not grow a scrollbar.
-    """
-    shown = max(1, int(shown))
-    filled = max(0, int(filled))
-    if filled >= shown:
-        return 0
-    gap = int(snap_style(layout.ITEM_SPACING[1] * float(zoom), layout.ITEM_SPACING[1]))
-    row_h = layout.fitted_row_height(zoom)
-    inner = shown * row_h + (shown - 1) * gap
-    if filled <= 0:
-        return max(1, inner)
-    return max(0, inner - filled * row_h - filled * gap)
-
-
-def _clamp_depth(value: object) -> int:
-    try:
-        depth = int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_DEPTH
-    return max(1, min(MAX_DEPTH_LIMIT, depth))
-
-
-def _hide_pin_spacer(pin: str) -> None:
-    for spacer in dpg.get_item_children(pin, 1) or ():
-        dpg.configure_item(spacer, show=False)
-
 
 @dataclass
 class IssueTicket:
@@ -149,18 +94,6 @@ class IssueTicket:
     url: str
     failed: bool = False
     reason: str = ""
-
-
-def _ticket_id(value: object) -> Optional[int]:
-    """Issue number from LIST_TICKETS. ``None`` when it is not a positive id."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value > 0 else None
-    text = str(value or "").strip().lstrip("#")
-    if text.isdigit() and int(text) > 0:
-        return int(text)
-    return None
 
 
 def _order_target(fields: Mapping[str, str]) -> Optional[tuple[tuple[str, str], int]]:
@@ -313,44 +246,22 @@ def _issue_claims(
     return claims
 
 
-class TicketDispatcher:
+class TicketDispatcher(PollBoard):
+    NODE = "TicketDispatcher"
+    WELL = "ticket_scroll"
+    ROW_GROUP = "ticket_row_{}"
+    ROW_BUTTON = "ticket_btn_{}"
+    live = _LIVE
+
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        self._ui_queue: queue.Queue = queue.Queue()
-        self._stop = threading.Event()
-        self._wake = threading.Event()
-        self._poll_thread: Optional[threading.Thread] = None
-        self._state_lock = threading.Lock()
-        values = coerce_parameters(parameters)
-        # Repo URL comes only from the GH sink, copied in on each frame.
-        self._current_repo_url = ""
-        self._label = values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
-        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
+        super().__init__(parameters)
+        self._label = self._values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._labels_for = ""
-        self._tickets: dict[int, IssueTicket] = {}
         # Orders this node published, with when (``time.monotonic``). A WORK
         # hash nobody has picked up yet is only known to be live while this
         # process remembers sending it, and only for ``SESSION_CLAIM_TTL_SEC``.
         self._session_orders: dict[str, float] = {}
-        self._redis: Optional[redis.Redis] = None
-        self.redis_url = resolve_redis_url()
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._row_layouts: dict[int, layout.LayoutScope] = {}
-        self._zoom = 1.0
-        self._connect_redis()
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
-
-    def _connect_redis(self) -> None:
-        try:
-            self._redis = redis_connect(
-                self.redis_url,
-                socket_connect_timeout=2,
-            )
-            self._redis.ping()
-        except (redis.RedisError, OSError, ValueError):
-            self._redis = None
 
     def build_ui(
         self,
@@ -382,7 +293,7 @@ class TicketDispatcher:
             tag_prefix, role="out", node="TicketDispatcher", caption=""
         )
         for pin in (when_pin, gh_pin, whatwhy_pin):
-            _hide_pin_spacer(pin)
+            hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
         layout.tooltip(gh_pin, "gh sink")
         layout.tooltip(when_pin, "poll the remote")
@@ -458,98 +369,6 @@ class TicketDispatcher:
         self._start_services()
         _LIVE[tag_prefix] = self
 
-    def _seat_poll_pin(self, pin: str) -> None:
-        """Park the When sink above the body so it sits under the title bar."""
-        node = self._root_tag
-        if not dpg.does_item_exist(node):
-            return
-        children = dpg.get_item_children(node, slot=1) or []
-        if not children:
-            return
-        if dpg.does_item_exist(pin):
-            dpg.move_item(pin, parent=node, before=children[0])
-
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
-
-    def _attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
-            bus.attach(
-                key,
-                evaluate=self._evaluate,
-                apply_zoom=self._apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def _start_services(self) -> None:
-        if self._poll_thread and self._poll_thread.is_alive():
-            return
-        self._stop.clear()
-        self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True)
-        self._poll_thread.start()
-
-    def _evaluate(self, dt: float) -> None:
-        _ = dt
-        self._on_frame()
-
-    def _on_frame(self) -> None:
-        if not dpg.does_item_exist(self._root_tag):
-            return
-        self._sync_url_from_connection()
-        self._drain_ui_queue()
-
-    def shutdown(self) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._poll_thread:
-            self._poll_thread.join(timeout=2.0)
-            self._poll_thread = None
-        client, self._redis = self._redis, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
-        _LIVE.pop(self._root_tag, None)
-
-    def _sync_url_from_connection(self) -> None:
-        url = connected_gh_url(self._root_tag) or ""
-        with self._state_lock:
-            previous = self._current_repo_url
-            self._current_repo_url = url
-        if previous == url:
-            return
-        # First attach only records the URL. Cabling git does not fetch, and
-        # the board stays Idle until a poll. Moving or dropping the cable
-        # clears tickets that belonged to the previous URL.
-        if not previous:
-            return
-        self._clear_board()
-
-    def _clear_board(self) -> None:
-        self._clear_rows()
-        if self._current_repo_url:
-            self._set_status("Idle", MUTED)
-        else:
-            self._set_status("No Git connection", MUTED)
-
-    def _accepts_repo(self, fetched_for: object) -> bool:
-        """Poll messages carry the URL they were fetched for. Fixtures omit it."""
-        if fetched_for is None:
-            return True
-        return str(fetched_for) == self._current_repo_url
-
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Remember the label. The next poll input fetches that queue."""
         _ = sender, user_data
@@ -569,16 +388,16 @@ class TicketDispatcher:
                 "failed": "1" if ticket.failed else "",
                 "reason": ticket.reason,
             }
-            for ticket in self._tickets.values()
+            for ticket in self._rows.values()
         ]
 
     def send_ticket(self, ticket_id: object) -> bool:
         """Dispatch one id from LIST_TICKETS. Same path as the row button."""
-        issue_id = _ticket_id(ticket_id)
-        if issue_id is None or issue_id not in self._tickets:
+        issue_id = row_id(ticket_id)
+        if issue_id is None or issue_id not in self._rows:
             return False
         self._on_ticket_pressed(None, None, issue_id)
-        return issue_id not in self._tickets
+        return issue_id not in self._rows
 
     def change_target_label(self, label: str) -> bool:
         """Point the label combo at ``label``. The next poll fetches that queue."""
@@ -592,44 +411,6 @@ class TicketDispatcher:
                 dpg.configure_item(tag, items=items)
             dpg.set_value(tag, chosen)
         return self._label == chosen
-
-    def poll_remote(self) -> None:
-        """Fetch labeled issues from the cabled gh remote.
-
-        A WHEN cable calls this. The gh URL is copied here, on
-        the UI thread, and the fetch runs once. Nothing polls on a timer.
-        """
-        self._sync_url_from_connection()
-        self._wake.set()
-
-    def _clear_rows(self) -> None:
-        for ticket_id in list(self._tickets):
-            self._remove_ticket(ticket_id)
-        self._apply_layout()
-
-    def _remove_ticket(self, ticket_id: int) -> None:
-        row = self._tag(f"ticket_row_{ticket_id}")
-        if dpg.does_item_exist(row):
-            dpg.delete_item(row)
-        self._tickets.pop(ticket_id, None)
-        scope = self._row_layouts.pop(ticket_id, None)
-        if scope is not None:
-            scope.release()
-
-    def _poll_loop(self) -> None:
-        while not self._stop.is_set():
-            self._wake.wait()
-            if self._stop.is_set():
-                return
-            self._wake.clear()
-            try:
-                self._fetch_once()
-            except Exception as exc:  # noqa: BLE001 - a later poll must still run
-                with self._state_lock:
-                    url = self._current_repo_url
-                message = f"Poll failed: {exc}"
-                log_fe_error("TicketDispatcher", message, exc, instance=self._root_tag)
-                self._ui_queue.put(("status", message, STATUS_FAIL, url))
 
     def _fetch_once(self) -> None:
         with self._state_lock:
@@ -769,22 +550,6 @@ class TicketDispatcher:
                     continue
                 self._sync_tickets(msg[1])
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
-
-    def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
-        status = self._tag("status_text")
-        if dpg.does_item_exist(status):
-            dpg.set_value(status, text)
-            dpg.configure_item(status, color=color)
-        self._set_conn_light(color)
-        if color == STATUS_FAIL:
-            log_fe_error("TicketDispatcher", text, instance=self._root_tag)
-        else:
-            clear_fe_error("TicketDispatcher", instance=self._root_tag)
-
     def _set_label_items(self, labels: list[str]) -> None:
         tag = self._tag("label_combo")
         if not dpg.does_item_exist(tag):
@@ -794,83 +559,6 @@ class TicketDispatcher:
             items.insert(0, self._label)
         dpg.configure_item(tag, items=items)
         dpg.set_value(tag, self._label)
-
-    def _visible_rows(self) -> int:
-        """Rows the well reserves. MAX_DEPTH is claimed up front.
-
-        A submission larger than the cap is still seated, and the list
-        scrolls. Nothing is dropped or rejected. Fewer tickets do not shrink
-        the node.
-        """
-        return self._max_depth
-
-    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
-        _ = user_data
-        depth = _clamp_depth(
-            app_data if app_data is not None else dpg.get_value(sender)
-        )
-        self._max_depth = depth
-        if dpg.does_item_exist(sender):
-            dpg.set_value(sender, depth)
-        self._apply_layout()
-
-    def _apply_layout(self) -> None:
-        scroll = self._tag("ticket_scroll")
-        if dpg.does_item_exist(scroll):
-            # The well is not on ``self._layout``. Its height is MAX_DEPTH,
-            # which changes only when the depth field does.
-            dpg.configure_item(
-                scroll,
-                width=scaled_size(layout.W_XL, self._zoom),
-                height=layout.fitted_well_height(self._visible_rows(), self._zoom),
-                show=True,
-            )
-        self._hold_depth()
-
-    def _hold_depth(self) -> None:
-        """Fill the rows MAX_DEPTH reserved that no ticket is using.
-
-        A child window publishes no screen rect, so the unused part of the
-        queue would not hold the node open. The filler sits under the tickets.
-        """
-        scroll = self._tag("ticket_scroll")
-        pad = self._tag("depth_pad")
-        if not dpg.does_item_exist(scroll):
-            return
-        height = _reserved_pad_height(len(self._tickets), self._visible_rows(), self._zoom)
-        if height <= 0:
-            if dpg.does_item_exist(pad):
-                dpg.delete_item(pad)
-            return
-        pad_x = int(snap_style(layout.FRAME_PADDING[0] * self._zoom, layout.FRAME_PADDING[0]))
-        width = max(1, scaled_size(layout.W_XL, self._zoom) - 2 * pad_x)
-        if dpg.does_item_exist(pad):
-            dpg.configure_item(pad, width=width, height=height)
-            dpg.move_item(pad, parent=scroll)
-            return
-        dpg.add_drawlist(parent=scroll, tag=pad, width=width, height=height)
-
-    def _fit_row_widths(self) -> None:
-        """Match each ticket row to the well's inner width after pixel snapping.
-
-        Scaling the lamp and the label independently is a pixel wider than
-        the padded well at some wheel steps, which scrolls the row sideways.
-        """
-        flex = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, self._zoom)
-        for ticket_id in self._tickets:
-            btn = self._tag(f"ticket_btn_{ticket_id}")
-            if dpg.does_item_exist(btn):
-                dpg.configure_item(btn, width=flex)
-
-    def _apply_zoom(self, zoom: float) -> None:
-        self._zoom = float(zoom)
-        self._layout.apply_zoom(self._zoom)
-        for scope in self._row_layouts.values():
-            scope.apply_zoom(self._zoom)
-        self._fit_row_widths()
-        self._apply_layout()
-        for ticket in self._tickets.values():
-            self._label_ticket(ticket)
 
     def _sync_tickets(self, issues: list[IssueTicket]) -> None:
         """Replace the board with the latest set; drop anything else.
@@ -882,17 +570,17 @@ class TicketDispatcher:
         """
         visible = list(issues)
         live_ids = {issue.id for issue in visible}
-        for ticket_id in list(self._tickets):
+        for ticket_id in list(self._rows):
             if ticket_id not in live_ids:
-                self._remove_ticket(ticket_id)
+                self._drop_row(ticket_id)
         for issue in visible:
             self._ensure_ticket_row(issue)
         self._apply_layout()
 
     def _ensure_ticket_row(self, ticket: IssueTicket) -> None:
         row_tag = self._tag(f"ticket_row_{ticket.id}")
-        previous = self._tickets.get(ticket.id)
-        self._tickets[ticket.id] = ticket
+        previous = self._rows.get(ticket.id)
+        self._rows[ticket.id] = ticket
         if dpg.does_item_exist(row_tag):
             if (
                 previous is not None
@@ -946,7 +634,7 @@ class TicketDispatcher:
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
-        dpg.bind_item_theme(btn, _row_theme())
+        dpg.bind_item_theme(btn, row_theme("TicketDispatcher"))
         self._add_tip(btn, ticket.name)
         # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
         if ticket.failed:
@@ -966,12 +654,12 @@ class TicketDispatcher:
     def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
         if ticket.failed:
             return STATUS_FAIL
-        if ticket.id in self._tickets:
+        if ticket.id in self._rows:
             return STATUS_WARN
         return MUTED
 
     def _paint_ticket(self, ticket: IssueTicket) -> None:
-        self._label_ticket(ticket)
+        self._label_row(ticket)
         dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
         if dpg.does_item_exist(dot):
             color = self._lamp_color(ticket)
@@ -991,48 +679,7 @@ class TicketDispatcher:
         elif dpg.does_item_exist(fail_tag):
             dpg.delete_item(fail_tag)
 
-    def _add_tip(self, tag: str, text: str) -> None:
-        if dpg.does_item_exist(f"{tag}::tip"):
-            return
-        with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
-            dpg.add_text(text, wrap=layout.W_XL, tag=f"{tag}::tip_text")
-
-    def _set_tip(self, tag: str, text: str) -> None:
-        tip_text = f"{tag}::tip_text"
-        if dpg.does_item_exist(tip_text):
-            dpg.set_value(tip_text, text)
-            return
-        if dpg.does_item_exist(tag):
-            self._add_tip(tag, text)
-
-    def _fit(self, text: str, item: str, width: float) -> str:
-        """``text`` shortened with an ellipsis so it fits ``width`` px in ``item``'s font."""
-        font = 0
-        cur = item
-        while cur and dpg.does_item_exist(cur):
-            try:
-                bound = dpg.get_item_font(cur)
-            except Exception:
-                bound = 0
-            if bound:
-                font = bound
-                break
-            cur = dpg.get_item_parent(cur)
-
-        def measure(value: str) -> float:
-            size = dpg.get_text_size(value, font=font) if font else dpg.get_text_size(value)
-            if not size or size[0] <= 0:
-                return len(value) * 9.0 * self._zoom
-            return float(size[0])
-
-        if measure(text) <= width:
-            return text
-        cut = text
-        while cut and measure(cut + ELLIPSIS) > width:
-            cut = cut[:-1]
-        return cut + ELLIPSIS
-
-    def _label_ticket(self, ticket: IssueTicket) -> None:
+    def _label_row(self, ticket: IssueTicket) -> None:
         btn = self._tag(f"ticket_btn_{ticket.id}")
         if not dpg.does_item_exist(btn):
             return
@@ -1044,7 +691,7 @@ class TicketDispatcher:
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
         _ = sender, app_data
         issue_id = user_data
-        ticket = self._tickets.get(issue_id)
+        ticket = self._rows.get(issue_id)
         if ticket is None:
             return
 
@@ -1095,7 +742,7 @@ class TicketDispatcher:
             if dpg.does_item_exist(status):
                 self._set_status(message, STATUS_FAIL)
             if exc.delivered:
-                self._remove_ticket(issue_id)
+                self._drop_row(issue_id)
                 self._apply_layout()
             return
         except WorkUnrouted:
@@ -1126,7 +773,7 @@ class TicketDispatcher:
             return
 
         note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
-        self._remove_ticket(issue_id)
+        self._drop_row(issue_id)
         self._apply_layout()
         if dpg.does_item_exist(status):
             self._set_status(note, STATUS_PENDING)
@@ -1190,7 +837,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     label = (dpg.get_value(label_tag) or "").strip()
     return {
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
-        PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag))),
+        PARAM_MAX_DEPTH: str(clamp_depth(dpg.get_value(depth_tag))),
     }
 
 

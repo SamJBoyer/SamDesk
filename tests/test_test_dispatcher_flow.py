@@ -340,7 +340,7 @@ def test_a_skill_deleted_from_disk_drops_out_on_the_next_poll(
 ) -> None:
     import test_dispatcher_app as app
 
-    monkeypatch.setattr(app, "connected_gh_url", lambda _tag: REPO)
+    monkeypatch.setattr("samdesk_ui.board.connected_gh_url", lambda _tag: REPO)
     keep = _write_skill(isolated, "alpha")
     gone = _write_skill(isolated, "beta")
     node = _node()
@@ -371,7 +371,7 @@ def _next(node, timeout: float = 5.0) -> tuple:
 def test_poll_remote_wakes_one_fetch(dpg_context, fake_gh, monkeypatch) -> None:
     import test_dispatcher_app as app
 
-    monkeypatch.setattr(app, "connected_gh_url", lambda _tag: REPO)
+    monkeypatch.setattr("samdesk_ui.board.connected_gh_url", lambda _tag: REPO)
     fake_gh.add_pull_request(7, head="topic", title="first", base="main")
     fake_gh.add_pull_request(8, head="other", title="second", base="main")
     node = _node(url="")
@@ -405,7 +405,7 @@ def test_poll_remote_wakes_one_fetch(dpg_context, fake_gh, monkeypatch) -> None:
 def test_each_poll_remote_is_another_fetch(dpg_context, fake_gh, monkeypatch) -> None:
     import test_dispatcher_app as app
 
-    monkeypatch.setattr(app, "connected_gh_url", lambda _tag: REPO)
+    monkeypatch.setattr("samdesk_ui.board.connected_gh_url", lambda _tag: REPO)
     fake_gh.add_pull_request(7, head="topic")
     node = _node(url="")
     node._start_services()
@@ -427,7 +427,7 @@ def test_each_poll_remote_is_another_fetch(dpg_context, fake_gh, monkeypatch) ->
 def test_poll_remote_with_no_cable_wakes_a_fetch_that_says_so(dpg_context, fake_gh, monkeypatch) -> None:
     import test_dispatcher_app as app
 
-    monkeypatch.setattr(app, "connected_gh_url", lambda _tag: None)
+    monkeypatch.setattr("samdesk_ui.board.connected_gh_url", lambda _tag: None)
     node = _node(url="")
     node._start_services()
     try:
@@ -442,7 +442,7 @@ def test_poll_remote_with_no_cable_wakes_a_fetch_that_says_so(dpg_context, fake_
 def test_poll_remote_failure_wakes_a_fetch_that_reports_it(dpg_context, fake_gh, monkeypatch) -> None:
     import test_dispatcher_app as app
 
-    monkeypatch.setattr(app, "connected_gh_url", lambda _tag: REPO)
+    monkeypatch.setattr("samdesk_ui.board.connected_gh_url", lambda _tag: REPO)
     fake_gh.repo_error = "HTTP 401: Bad credentials"
     node = _node(url="")
     node._start_services()

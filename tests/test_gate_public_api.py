@@ -101,7 +101,7 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
     node._redis = object()
     _host(app, node)
     try:
-        node._tickets[41] = IssueTicket(41, "queued-ticket", "Do the thing.", REPO)
+        node._rows[41] = IssueTicket(41, "queued-ticket", "Do the thing.", REPO)
         listed = app.list_tickets("gate")
         assert listed == [
             {
@@ -126,18 +126,18 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
         assert sent["contract"]["title"] == "queued-ticket"
         assert app.list_tickets("gate") == []
 
-        node._tickets[9] = IssueTicket(9, "stuck", "body", REPO)
+        node._rows[9] = IssueTicket(9, "stuck", "body", REPO)
 
         def unrouted(*_args, **_kwargs):
             raise WorkUnrouted("no sink")
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", unrouted)
         assert app.send_ticket("gate", 9) is False
-        assert 9 in node._tickets
+        assert 9 in node._rows
 
         assert app.change_target_label("gate", "docs") is True
         assert node._label == "docs"
-        assert node._tickets == {}
+        assert node._rows == {}
         assert app.change_target_label("gate", "  ") is True
         assert node._label == "agent-ready"
     finally:

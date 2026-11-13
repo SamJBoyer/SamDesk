@@ -144,7 +144,7 @@ def test_ticket_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
     assert height() == fitted_well_height(5, 1.0)
     for n in range(1, 4):
         assert gate.exists(f"ticket_btn_{n}")
-    assert len(inst._tickets) == 3
+    assert len(inst._rows) == 3
     assert read_parameters(gate.tag_prefix)["MAX_DEPTH"] == "5"
 
 
@@ -169,7 +169,7 @@ def test_ticket_dispatcher_at_capacity_scrolls_like_merge_resolver(harness) -> N
         return dpg.get_item_configuration(gate.require("ticket_scroll"))["height"]
 
     assert height() == fitted_well_height(2, 1.0)
-    assert len(inst._tickets) == 6
+    assert len(inst._rows) == 6
     gate.set("max_depth", 5)
     gate.fire("max_depth", 5)
     assert height() == fitted_well_height(5, 1.0)

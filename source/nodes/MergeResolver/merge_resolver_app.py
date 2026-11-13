@@ -15,29 +15,21 @@ from __future__ import annotations
 
 import math
 import queue
-import threading
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 import redis
-from samdesk_contracts import (
-    clear_fe_error,
-    coerce_parameters,
-    log_fe_error,
-    redis_connect,
-    resolve_redis_url,
-)
+from samdesk_contracts import clear_fe_error, log_fe_error
 from samdesk_ui import layout
+from samdesk_ui.board import PollBoard, clamp_depth, plural, row_id, row_theme
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
     add_gh_pin,
     add_whatwhy_pin,
     add_when_pin,
-    connected_gh_url,
-    current_graph,
 )
-from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 from samdesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -51,7 +43,6 @@ from samdesk_contracts.wire.work import (
     WorkUnrouted,
 )
 from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
-from samdesk_ui.zoom import scaled_size, snap_style
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -68,7 +59,6 @@ COLOR_CONFLICT = STATUS_FAIL
 COLOR_FIXING = STATUS_PENDING
 COLOR_DIM = MUTED
 
-ELLIPSIS = "…"
 
 FIX_INSTRUCTIONS = """Pull request #{pr} on branch `{branch}` no longer merges into `{base}`.
 {url}
@@ -79,55 +69,6 @@ change nothing the conflict does not require. Run the tests the conflicting \
 files touch before you push.
 
 {detail}"""
-
-
-def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
-    """Height of the blank under ``filled`` rows inside a ``shown``-row well.
-
-    Zero when every reserved row is occupied. The theme's gap ahead of the
-    blank is not part of this height, so the well does not grow a scrollbar.
-    """
-    shown = max(1, int(shown))
-    filled = max(0, int(filled))
-    if filled >= shown:
-        return 0
-    gap = int(snap_style(layout.ITEM_SPACING[1] * float(zoom), layout.ITEM_SPACING[1]))
-    row_h = layout.fitted_row_height(zoom)
-    inner = shown * row_h + (shown - 1) * gap
-    if filled <= 0:
-        return max(1, inner)
-    return max(0, inner - filled * row_h - filled * gap)
-
-
-def _clamp_depth(value: object) -> int:
-    try:
-        depth = int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_DEPTH
-    return max(1, min(MAX_DEPTH_LIMIT, depth))
-
-
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
-
-
-_ROW_THEME = "MergeResolver::row_theme"
-
-
-def _row_theme() -> str:
-    """Rows read as a list: labels start at the left, a disarmed row goes quiet."""
-    if dpg.does_item_exist(_ROW_THEME):
-        return _ROW_THEME
-    with dpg.theme(tag=_ROW_THEME):
-        with dpg.theme_component(dpg.mvButton):
-            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
-        with dpg.theme_component(dpg.mvButton, enabled_state=False):
-            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
-            dpg.add_theme_color(dpg.mvThemeCol_Text, MUTED)
-            dpg.add_theme_color(dpg.mvThemeCol_Button, FRAME)
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, FRAME)
-            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, FRAME)
-    return _ROW_THEME
 
 
 # Keep live instances alive while their embed windows exist.
@@ -143,54 +84,24 @@ class GateRow:
     base: str
 
 
-def _ticket_id(value: object) -> Optional[int]:
-    """Pull number from LIST_TICKETS. ``None`` when it is not a positive id."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value > 0 else None
-    text = str(value or "").strip().lstrip("#")
-    if text.isdigit() and int(text) > 0:
-        return int(text)
-    return None
+class MergeResolver(PollBoard):
+    NODE = "MergeResolver"
+    WELL = "issue_scroll"
+    ROW_GROUP = "issue_row_{}"
+    ROW_BUTTON = "issue_btn_{}"
+    live = _LIVE
 
-
-class MergeResolver:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        self._ui_queue: queue.Queue = queue.Queue()
-        self._stop = threading.Event()
-        self._wake = threading.Event()
-        self._poll_thread: Optional[threading.Thread] = None
-        self._state_lock = threading.Lock()
-        values = coerce_parameters(parameters)
-        # Repo URL comes only from the GH sink, copied in on each frame.
-        self._current_repo_url = ""
-        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
-        self._rows: dict[int, GateRow] = {}
+        super().__init__(parameters)
         # Dispatched PRs. They stay on the board as "fixing" until GitHub
         # drops them. A null mergeable does not drop them.
         self._stale: set[int] = set()
-        self._redis: Optional[redis.Redis] = None
-        self.redis_url = resolve_redis_url()
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._row_layouts: dict[int, layout.LayoutScope] = {}
-        self._zoom = 1.0
         self._clock = 0.0
-        self._connect_redis()
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    def _report_poll_failure(self, message: str, exc: BaseException, url: str) -> None:
+        self._ui_queue.put(("conn", False, url))
+        self._ui_queue.put(("status", message, COLOR_CONFLICT, str(exc), url))
 
-    def _connect_redis(self) -> None:
-        try:
-            self._redis = redis_connect(
-                self.redis_url,
-                socket_connect_timeout=2,
-            )
-            self._redis.ping()
-        except (redis.RedisError, OSError, ValueError):
-            self._redis = None
 
     def build_ui(
         self,
@@ -273,38 +184,6 @@ class MergeResolver:
         self._start_services()
         _LIVE[tag_prefix] = self
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
-
-    def _attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
-            bus.attach(
-                key,
-                evaluate=self._evaluate,
-                apply_zoom=self._apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def _start_services(self) -> None:
-        if self._poll_thread and self._poll_thread.is_alive():
-            return
-        self._stop.clear()
-        self._poll_thread = threading.Thread(
-            target=self._poll_loop, name="auto-integrate-poll", daemon=True
-        )
-        self._poll_thread.start()
-
     def _evaluate(self, dt: float) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
@@ -313,51 +192,7 @@ class MergeResolver:
         self._drain_ui_queue()
         self._pulse_fixing()
 
-    def shutdown(self) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._poll_thread:
-            self._poll_thread.join(timeout=2.0)
-            self._poll_thread = None
-        client, self._redis = self._redis, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
-        _LIVE.pop(self._root_tag, None)
-
-    def _seat_poll_pin(self, pin: str) -> None:
-        """Park the poll jack above the body so it sits under the title bar."""
-        node = self._root_tag
-        if not dpg.does_item_exist(node):
-            return
-        children = dpg.get_item_children(node, slot=1) or []
-        if not children:
-            return
-        if dpg.does_item_exist(pin):
-            dpg.move_item(pin, parent=node, before=children[0])
-
     # --- input ---
-
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
-
-    def _sync_url_from_connection(self) -> None:
-        url = connected_gh_url(self._root_tag) or ""
-        with self._state_lock:
-            previous = self._current_repo_url
-            self._current_repo_url = url
-        if previous == url:
-            return
-        # First attach only records the URL. Cabling git does not fetch, and
-        # the board stays Idle until a poll. Moving or dropping the cable
-        # clears rows and fixes that belonged to the previous URL.
-        if not previous:
-            return
-        self._clear_board()
 
     def _clear_board(self) -> None:
         for rid in list(self._rows):
@@ -368,21 +203,6 @@ class MergeResolver:
             self._set_status("Connected", COLOR_DIM, "reading the repo")
         else:
             self._set_status("No Git connection", COLOR_DIM, "")
-
-    def _accepts_repo(self, fetched_for: object) -> bool:
-        """Poll messages carry the URL they were fetched for. Fixtures omit it."""
-        if fetched_for is None:
-            return True
-        return str(fetched_for) == self._current_repo_url
-
-    def _drop_row(self, rid: int) -> None:
-        tag = self._tag(f"issue_row_{rid}")
-        if dpg.does_item_exist(tag):
-            dpg.delete_item(tag)
-        self._rows.pop(rid, None)
-        scope = self._row_layouts.pop(rid, None)
-        if scope is not None:
-            scope.release()
 
     def _sync_rows(
         self, rows: list[GateRow], unscored: Optional[list[int]] = None
@@ -418,38 +238,13 @@ class MergeResolver:
 
     def send_ticket(self, ticket_id: object) -> bool:
         """Send one id from LIST_TICKETS. Same path as the row button."""
-        issue_id = _ticket_id(ticket_id)
+        issue_id = row_id(ticket_id)
         if issue_id is None or issue_id not in self._rows or issue_id in self._stale:
             return False
         self._on_row_pressed(None, None, issue_id)
         return issue_id in self._stale
 
-    def poll_remote(self) -> None:
-        """Fetch conflicting pulls from the cabled gh remote.
-
-        A WHEN cable calls this. The gh URL is copied here, on
-        the UI thread, and the fetch runs once. Nothing polls on a timer.
-        """
-        self._sync_url_from_connection()
-        self._wake.set()
-
     # --- polling ---
-
-    def _poll_loop(self) -> None:
-        while not self._stop.is_set():
-            self._wake.wait()
-            if self._stop.is_set():
-                return
-            self._wake.clear()
-            try:
-                self._fetch_once()
-            except Exception as exc:  # noqa: BLE001 - a later poll must still run
-                with self._state_lock:
-                    url = self._current_repo_url
-                message = f"Poll failed: {exc}"
-                log_fe_error("MergeResolver", message, exc, instance=self._root_tag)
-                self._ui_queue.put(("conn", False, url))
-                self._ui_queue.put(("status", message, COLOR_CONFLICT, str(exc), url))
 
     def _fetch_once(self) -> None:
         with self._state_lock:
@@ -572,7 +367,7 @@ class MergeResolver:
         if not total:
             self._set_status("Connected · all clear", COLOR_LIVE, "every open PR merges")
             return
-        parts = ["Connected", _plural(total, "conflict")]
+        parts = ["Connected", plural(total, "conflict")]
         if fixing:
             parts.append(f"{fixing} fixing")
         waiting = total - fixing - blocked
@@ -580,90 +375,10 @@ class MergeResolver:
         # stuck, so those rows stay red.
         color = COLOR_FIXING if fixing and waiting == 0 else COLOR_CONFLICT
         detail = (
-            f"{_plural(waiting, 'PR')} waiting for an agent · "
+            f"{plural(waiting, 'PR')} waiting for an agent · "
             f"{fixing} being fixed · {blocked} without a head branch"
         )
         self._set_status(" · ".join(parts), color, detail)
-
-    def _add_tip(self, tag: str, text: str) -> None:
-        with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
-            dpg.add_text(text, wrap=layout.W_XL, tag=f"{tag}::tip_text")
-
-    def _set_tip(self, tag: str, text: str) -> None:
-        tip_text = f"{tag}::tip_text"
-        if dpg.does_item_exist(tip_text):
-            dpg.set_value(tip_text, text)
-
-    def _visible_rows(self) -> int:
-        """Rows the well reserves. MAX_DEPTH is claimed up front."""
-        return self._max_depth
-
-    def _apply_layout(self) -> None:
-        scroll = self._tag("issue_scroll")
-        if dpg.does_item_exist(scroll):
-            # The well is not on ``self._layout``. Its height is MAX_DEPTH,
-            # which changes only when the depth field does.
-            dpg.configure_item(
-                scroll,
-                width=scaled_size(layout.W_XL, self._zoom),
-                height=layout.fitted_well_height(self._visible_rows(), self._zoom),
-                show=True,
-            )
-        self._hold_depth()
-
-    def _hold_depth(self) -> None:
-        """Fill the rows MAX_DEPTH reserved that no conflict is using.
-
-        A child window publishes no screen rect, so the unused part of the
-        queue would not hold the node open. The filler sits under the rows.
-        """
-        scroll = self._tag("issue_scroll")
-        pad = self._tag("depth_pad")
-        if not dpg.does_item_exist(scroll):
-            return
-        height = _reserved_pad_height(len(self._rows), self._visible_rows(), self._zoom)
-        if height <= 0:
-            if dpg.does_item_exist(pad):
-                dpg.delete_item(pad)
-            return
-        pad_x = int(snap_style(layout.FRAME_PADDING[0] * self._zoom, layout.FRAME_PADDING[0]))
-        width = max(1, scaled_size(layout.W_XL, self._zoom) - 2 * pad_x)
-        if dpg.does_item_exist(pad):
-            dpg.configure_item(pad, width=width, height=height)
-            dpg.move_item(pad, parent=scroll)
-            return
-        dpg.add_drawlist(parent=scroll, tag=pad, width=width, height=height)
-
-    def _fit_row_widths(self) -> None:
-        """Match each row to the well's inner width after pixel snapping.
-
-        Scaling the lamp and the label independently is a pixel wider than the
-        padded well at some wheel steps (0.909), which scrolls the row sideways.
-        """
-        flex = layout.fitted_flex_width((layout.LAMP,), layout.W_XL, self._zoom)
-        for rid in self._rows:
-            btn = self._tag(f"issue_btn_{rid}")
-            if dpg.does_item_exist(btn):
-                dpg.configure_item(btn, width=flex)
-
-    def _apply_zoom(self, zoom: float) -> None:
-        self._zoom = float(zoom)
-        self._layout.apply_zoom(self._zoom)
-        for scope in self._row_layouts.values():
-            scope.apply_zoom(self._zoom)
-        self._fit_row_widths()
-        self._apply_layout()
-        for row in self._rows.values():
-            self._label_row(row)
-
-    def _on_depth_changed(self, sender, app_data, user_data=None) -> None:
-        depth = _clamp_depth(
-            app_data if app_data is not None else dpg.get_value(sender)
-        )
-        self._max_depth = depth
-        if dpg.does_item_exist(sender):
-            dpg.set_value(sender, depth)
-        self._apply_layout()
 
     def _row_state(self, row: GateRow) -> str:
         if not row.branch:
@@ -690,33 +405,6 @@ class MergeResolver:
             lines.append(f"{row.branch} → {row.base or DEFAULT_STARTING_REF}")
         lines.append(lead)
         return "\n".join(lines)
-
-    def _fit(self, text: str, item: str, width: float) -> str:
-        """``text`` shortened with an ellipsis so it fits ``width`` px in ``item``'s font."""
-        font = 0
-        cur = item
-        while cur and dpg.does_item_exist(cur):
-            try:
-                bound = dpg.get_item_font(cur)
-            except Exception:
-                bound = 0
-            if bound:
-                font = bound
-                break
-            cur = dpg.get_item_parent(cur)
-
-        def measure(value: str) -> float:
-            size = dpg.get_text_size(value, font=font) if font else dpg.get_text_size(value)
-            if not size or size[0] <= 0:
-                return len(value) * 9.0 * self._zoom
-            return float(size[0])
-
-        if measure(text) <= width:
-            return text
-        cut = text
-        while cut and measure(cut + ELLIPSIS) > width:
-            cut = cut[:-1]
-        return cut + ELLIPSIS
 
     def _label_row(self, row: GateRow) -> None:
         btn = self._tag(f"issue_btn_{row.id}")
@@ -761,7 +449,7 @@ class MergeResolver:
                 scope=scope,
             )
             self._add_tip(self._tag(f"issue_btn_{row.id}"), "")
-            dpg.bind_item_theme(self._tag(f"issue_btn_{row.id}"), _row_theme())
+            dpg.bind_item_theme(self._tag(f"issue_btn_{row.id}"), row_theme("MergeResolver"))
             self._row_layouts[row.id] = scope
             if self._zoom != 1.0:
                 scope.apply_zoom(self._zoom)
@@ -917,7 +605,7 @@ class MergeResolver:
         self._show_summary()
         self._set_tip(
             self._tag("status_text"),
-            f"#{issue_id} sent to {_plural(len(order_ids), 'WORK sink')} on {branch}",
+            f"#{issue_id} sent to {plural(len(order_ids), 'WORK sink')} on {branch}",
         )
 
 
@@ -966,7 +654,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     depth_tag = f"{tag_prefix}::max_depth"
     if not dpg.does_item_exist(depth_tag):
         return {}
-    return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
+    return {PARAM_MAX_DEPTH: str(clamp_depth(dpg.get_value(depth_tag)))}
 
 
 _PREVIEW_ROWS = {

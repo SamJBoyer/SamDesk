@@ -44,7 +44,7 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
         )
-        assert sorted(node._tickets) == [1, 2, 3]
+        assert sorted(node._rows) == [1, 2, 3]
         assert node._visible_rows() == 5
     finally:
         dpg.destroy_context()
@@ -67,7 +67,7 @@ def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
         )
-        assert len(node._tickets) == 7
+        assert len(node._rows) == 7
         assert node._visible_rows() == 5
     finally:
         dpg.destroy_context()
@@ -286,13 +286,13 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
     dpg = _open_context()
     try:
         node = TicketDispatcher()
-        node._tickets[41] = IssueTicket(41, "queued", "body", "")
+        node._rows[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
-            "ticket_dispatcher_app.connected_gh_url", lambda _tag: REPO_URL
+            "samdesk_ui.board.connected_gh_url", lambda _tag: REPO_URL
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == REPO_URL
-        assert 41 in node._tickets
+        assert 41 in node._rows
     finally:
         dpg.destroy_context()
 
@@ -311,18 +311,18 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node = TicketDispatcher()
         other = "https://github.com/acme/other"
         node._current_repo_url = REPO_URL
-        node._tickets[41] = IssueTicket(41, "old", "body", REPO_URL)
+        node._rows[41] = IssueTicket(41, "old", "body", REPO_URL)
         labels: list[list[str]] = []
         statuses: list[str] = []
         node._set_label_items = labels.append
         node._set_status = lambda text, color: statuses.append(text)
         monkeypatch.setattr(
-            "ticket_dispatcher_app.connected_gh_url", lambda _tag: other
+            "samdesk_ui.board.connected_gh_url", lambda _tag: other
         )
 
         node._sync_url_from_connection()
         assert node._current_repo_url == other
-        assert node._tickets == {}
+        assert node._rows == {}
         assert statuses == ["Idle"]
 
         node._ui_queue.put(
@@ -333,7 +333,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         )
         node._ui_queue.put(("labels", ["docs"], REPO_URL))
         node._drain_ui_queue()
-        assert node._tickets == {}
+        assert node._rows == {}
         assert labels == []
         assert statuses == ["Idle"]
 
@@ -342,7 +342,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._ui_queue.put(("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, other))
         node._ui_queue.put(("labels", ["docs"], other))
         node._drain_ui_queue()
-        assert list(node._tickets) == [7]
+        assert list(node._rows) == [7]
         assert labels == [["docs"]]
         assert statuses[-1].startswith("Connected")
 
@@ -350,15 +350,15 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._ui_queue.put(("sync", [preview]))
         node._ui_queue.put(("status", "Idle", STATUS_OK))
         node._drain_ui_queue()
-        assert list(node._tickets) == [8]
+        assert list(node._rows) == [8]
         assert statuses[-1] == "Idle"
 
         monkeypatch.setattr(
-            "ticket_dispatcher_app.connected_gh_url", lambda _tag: ""
+            "samdesk_ui.board.connected_gh_url", lambda _tag: ""
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == ""
-        assert node._tickets == {}
+        assert node._rows == {}
         assert statuses[-1] == "No Git connection"
     finally:
         dpg.destroy_context()

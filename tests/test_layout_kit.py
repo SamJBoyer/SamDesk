@@ -284,7 +284,7 @@ def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5
-    node._tickets = {
+    node._rows = {
         1: IssueTicket(1, "a", "", ""),
         2: IssueTicket(2, "b", "", ""),
         3: IssueTicket(3, "c", "", ""),
@@ -295,7 +295,7 @@ def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     assert cfg["height"] == layout.fitted_well_height(5, node._zoom)
     assert cfg["width"] == scaled_size(layout.W_XL, node._zoom)
     assert cfg["show"] is True
-    node._tickets = {}
+    node._rows = {}
     node._apply_layout()
     empty = dpg.get_item_configuration("board::ticket_scroll")
     assert empty["show"] is True
