@@ -14,7 +14,7 @@ only a PUBLISH does.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from samdesk_contracts.wire._fields import (
     bool_field,
@@ -44,6 +44,12 @@ WORK_CONTRACT_FIELDS = (
     "sink_id",
 )
 
+# Optional. The pull request number a fix order is for. TestDispatcher and
+# MergeResolver set it. A factory that sees it treats the order as a fix on
+# that pull's branch whatever the branch is called; absent, the factory still
+# infers a fix from ``ref`` (anything but dev / agents / master / main).
+FIXES_PR_FIELD = "fixes_pr"
+
 _BOOL_KEYS = frozenset({"auto_pr"})
 _PICTURE_KEYS = frozenset({"pictures"})
 _TEXT_KEYS = frozenset({"instructions"})
@@ -51,6 +57,33 @@ _TEXT_KEYS = frozenset({"instructions"})
 
 class WorkUnrouted(ValueError):
     """Dispatch was asked with no WORK sink cabled to the source."""
+
+
+class WorkUndelivered(WorkUnrouted):
+    """The order was posted but nothing was subscribed to the sink's channel.
+
+    PUBLISH reported zero receivers, so no node will ever wake for this order.
+    It subclasses ``WorkUnrouted`` so an existing ``except WorkUnrouted`` still
+    catches it; a caller that wants a better message catches this one first.
+
+    The ``WORK:<order_id>`` hash is left in place (it is the only record of
+    what was lost, and a hash never starts work on its own). ``delivered``
+    lists the orders of the same dispatch that did reach a listener, so a
+    caller can still claim those.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        order_id: str = "",
+        sink_id: str = "",
+        delivered: Sequence[str] = (),
+    ) -> None:
+        super().__init__(message)
+        self.order_id = order_id
+        self.sink_id = sink_id
+        self.delivered = list(delivered)
 
 
 def new_order_id() -> str:
@@ -115,7 +148,12 @@ def stringify_work(contract: Mapping[str, Any]) -> dict[str, str]:
 def dispatch_work(
     redis: Any, sink_id: str, contract: Mapping[str, Any]
 ) -> str:
-    """HSET the contract, then PUBLISH the hash key on the sink's channel."""
+    """HSET the contract, then PUBLISH the hash key on the sink's channel.
+
+    Raises ``WorkUndelivered`` when PUBLISH reaches no subscriber: the sink's
+    node is not running or is between reconnects, and the order would
+    otherwise be reported as sent while nothing listens. The hash stays.
+    """
     sink = stripped(sink_id)
     if not sink:
         raise ValueError("WORK dispatch requires a sink_id")
@@ -129,7 +167,14 @@ def dispatch_work(
         fields["issue"] = fields["ticket"]
     key = work_key(order_id)
     redis.hset(key, mapping=fields)
-    publish_fields(redis, work_channel(sink), work_ref_fields(key=key))
+    receivers = publish_fields(redis, work_channel(sink), work_ref_fields(key=key))
+    if receivers < 1:
+        raise WorkUndelivered(
+            f"nothing is listening on {work_channel(sink)} — order {order_id} "
+            "was not delivered",
+            order_id=order_id,
+            sink_id=sink,
+        )
     return order_id
 
 
@@ -181,6 +226,7 @@ def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:
         "issue": stripped(fields.get("issue") or fields.get("ticket")),
         "graphtype": stripped(fields.get("graphtype")),
         "graph": stripped(fields.get("graph")),
+        FIXES_PR_FIELD: stripped(fields.get(FIXES_PR_FIELD)).lstrip("#"),
         "who": who or model,
         "what": repo,
         "when": stripped(fields.get("when")) or "now",
@@ -211,11 +257,25 @@ def dispatch_to_connected_sinks(
     source_id = member_id_from_node(source_node_tag)
     graph = current_graph_name()
     order_ids: list[str] = []
+    missed: list[WorkUndelivered] = []
     for sink in sinks:
         payload = dict(contract)
         payload.setdefault("graphtype", sink.get("graphtype") or "")
         payload.setdefault("graph", graph)
         payload["source_id"] = source_id
         payload["order_id"] = new_order_id()
-        order_ids.append(dispatch_work(redis, sink["sink_id"], payload))
+        try:
+            order_ids.append(dispatch_work(redis, sink["sink_id"], payload))
+        except WorkUndelivered as exc:
+            # Keep going: one dead sink must not strand the others.
+            missed.append(exc)
+    if missed:
+        first = missed[0]
+        raise WorkUndelivered(
+            f"{len(missed)} of {len(sinks)} {pin.upper()} sink(s) have no listener "
+            f"({', '.join(m.sink_id for m in missed)})",
+            order_id=first.order_id,
+            sink_id=first.sink_id,
+            delivered=order_ids,
+        )
     return order_ids

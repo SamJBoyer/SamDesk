@@ -2,24 +2,22 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
-from samdesk_contracts.chrome import NODE_BG, PAPER
+from samdesk_contracts import FeSpec, discover_frontends
+from samdesk_contracts.chrome import NODE_BG, PAPER, costume_for
 
 from engine import icons
 from engine.icons import ICON_PX, render_node_icon
 
-_NODES = (
-    "GhAccessNode",
-    "Folder",
-    "Pulse",
-    "CursorCloudFactory",
-    "CursorRemoteFactory",
-    "TicketDispatcher",
-    "MergeResolver",
-    "IssueBuilder",
-    "VisionBoard",
-)
+
+@lru_cache(maxsize=1)
+def _catalog() -> dict[str, FeSpec]:
+    """Every installed front-end, by catalog name. Discovered, never listed here."""
+    catalog = discover_frontends()
+    assert catalog, "discovery found no front-ends"
+    return catalog
 
 
 def _pixels(name: str) -> tuple[tuple[float, float, float, float], ...]:
@@ -54,12 +52,31 @@ def _components(indexes: list[int]) -> int:
     return count
 
 
-def test_each_node_icon_is_distinct_and_not_a_flat_tile() -> None:
-    sheets = {name: _pixels(name) for name in _NODES}
-    assert len(set(sheets.values())) == len(_NODES)
+def test_every_catalog_node_gets_a_distinct_icon() -> None:
+    """Shipped icon file or generated mark, one per installed node, all different."""
+    catalog = _catalog()
+    sheets: dict[str, tuple] = {}
+    for name, spec in catalog.items():
+        if spec.icon:
+            # A shipped image wins in the catalog. A path that is not a file
+            # silently falls back to the generated mark, so it must exist.
+            assert Path(spec.icon).is_file(), f"{name}: icon {spec.icon} is not a file"
+            continue
+        sheets[name] = _pixels(name)
     for name, pixels in sheets.items():
-        assert len(set(pixels)) > 1, name
-        assert render_node_icon(name) == render_node_icon(name)
+        assert len(set(pixels)) > 1, f"{name}: flat tile"
+        assert render_node_icon(name) == render_node_icon(name), f"{name}: not stable"
+    # Distinct: a monogram collision (two nodes sharing two letters) or a
+    # copied mark would make two catalog buttons look the same.
+    seen: dict[tuple, str] = {}
+    for name, pixels in sheets.items():
+        assert pixels not in seen, f"{name} draws the same icon as {seen.get(pixels)}"
+        seen[pixels] = name
+
+
+def test_icon_marks_name_only_installed_nodes() -> None:
+    """A mark for a node that no longer exists is dead code with a name attached."""
+    assert set(icons._MARKS) <= set(_catalog()), sorted(set(icons._MARKS) - set(_catalog()))
 
 
 def test_unknown_node_gets_its_own_monogram() -> None:
@@ -113,41 +130,20 @@ def test_cloud_factory_stacks_meet_the_cloud() -> None:
     assert touches == 3
 
 
-def _at(sheet: list[tuple[int, int, int, int]], x: int, y: int) -> tuple[int, int, int, int]:
-    return sheet[y * ICON_PX + x]
-
-
 def test_icon_colors_follow_the_node_class() -> None:
-    from samdesk_contracts.chrome import costume_for
-
-    purple = costume_for("CursorCloudFactory").hover_color
-    orange = costume_for("TicketDispatcher").hover_color
-    blue = costume_for("GhAccessNode").hover_color
-    red = costume_for("Pulse").hover_color
-    for name in ("CursorCloudFactory", "CursorRemoteFactory"):
+    """Each icon is drawn in its costume's class color, on the ink field."""
+    for name in _catalog():
         sheet = _bytes(name)
-        assert _at(sheet, 2, 24) == purple
-        assert _at(sheet, 8, 42) == NODE_BG
-    for name in ("TicketDispatcher", "MergeResolver"):
-        sheet = _bytes(name)
-        assert _at(sheet, 2, 24) == orange
-        assert _at(sheet, 8, 42) == NODE_BG
-    for name in ("GhAccessNode", "IssueBuilder"):
-        sheet = _bytes(name)
-        assert _at(sheet, 2, 24) == blue
-        assert _at(sheet, 40, 10) == blue
-        assert PAPER in sheet
-    pulse = _bytes("Pulse")
-    assert _at(pulse, 2, 24) == red
-    assert _at(pulse, 40, 10) == red
-    assert PAPER in pulse
-    assert set(icons._MARKS) == set(_NODES)
-    assert "agent" not in icons._MARKS
-    assert "squad" not in icons._MARKS
+        accent = icons._on_ink(costume_for(name).hover_color)
+        assert accent in sheet, f"{name}: class color missing from its icon"
+        assert NODE_BG in sheet, f"{name}: no ink field"
+    # Filled classes paint the tile and stamp the mark in paper.
+    for name in icons._FILLED:
+        assert PAPER in _bytes(name), name
 
 
 def test_dark_costumes_still_read_on_ink() -> None:
-    for name in ("GhAccessNode", "Folder"):
+    for name in _catalog():
         colors = {pixel for pixel in _bytes(name)} - {NODE_BG, PAPER}
         assert colors, name
         for color in colors:

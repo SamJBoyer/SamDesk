@@ -236,7 +236,9 @@ def redis_server_command() -> list[str]:
 
     Bind every interface so the compose publish (``127.0.0.1:6379`` on the
     host) can reach it. Docker's proxy does not arrive on container loopback.
-    The host publish is what keeps Redis off other host interfaces.
+    The host publish is what keeps Redis off other host interfaces, and the
+    compose ``bus`` network (canvas and redis-insight only) keeps it away from
+    the internet-facing ``server`` container. There is no password.
     Persistence is off: the bus is recreated with the container.
     """
     return [

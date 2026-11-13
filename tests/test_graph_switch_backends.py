@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from engine.display_engine import NODE_EDITOR, DisplayEngine
+from engine.graph_model import GraphError
 from engine.samdesk_member import hosted_node_tag
 from samdesk_contracts.pubsub import CANVAS_GRAPH, LocalPubSub, bind_pubsub
 
@@ -39,14 +41,18 @@ class _FakeSupervisor:
         return "launch-1"
 
 
-def _member(endpoint: str = "CursorCloudFactory", member_id: str = "m-1"):
+def _member(
+    endpoint: str = "CursorCloudFactory",
+    member_id: str = "m-1",
+    backend_parameters: dict | None = None,
+):
     return SimpleNamespace(
         member_id=member_id,
         name=endpoint,
         spec=SimpleNamespace(
             name=endpoint,
             backends=(endpoint,),
-            backend_parameters={},
+            backend_parameters=dict(backend_parameters or {}),
         ),
     )
 
@@ -102,8 +108,7 @@ def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
     client = _FakeSupervisor(
         [
             {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
-            {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
-            {"node_endpoint": "machine_factory", "unique_id": "mf-1"},
+            {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
         ]
     )
     monkeypatch.setattr(
@@ -197,7 +202,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
     client = _FakeSupervisor(
         [
             {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
-            {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
+            {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
         ]
     )
     monkeypatch.setattr(
@@ -240,7 +245,7 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
     client = _FakeSupervisor(
         [
             {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
-            {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
+            {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
         ]
     )
     monkeypatch.setattr(
@@ -344,3 +349,226 @@ def test_delete_selected_with_no_nodes_does_not_publish(
     assert client.kills == []
     assert "m-1" in model.members
     assert heard == []
+
+
+# --- graph switch keeps the back-ends the next graph also needs ---
+
+
+def _running(endpoint: str, unique_id: str, **parameters: str) -> dict[str, str]:
+    """A ``list_running`` row: the parameters are what the BE was launched with."""
+    return {
+        "node_endpoint": endpoint,
+        "unique_id": unique_id,
+        "parameters": json.dumps(parameters, sort_keys=True),
+    }
+
+
+def _switch(
+    monkeypatch: pytest.MonkeyPatch,
+    client: _FakeSupervisor,
+    outgoing: list,
+    incoming: list,
+) -> DisplayEngine:
+    """Run ``load_graph`` from a board of ``outgoing`` members to one of ``incoming``."""
+    monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
+    monkeypatch.setattr("engine.display_engine.remember_last_graph", lambda _p: None)
+    monkeypatch.setattr("engine.display_engine.apply_theme_zoom", lambda _z: None)
+    model = SimpleNamespace(
+        path=Path("old.json"),
+        members={m.member_id: m for m in outgoing},
+        connections=[],
+    )
+    prepared = SimpleNamespace(members={m.member_id: m for m in incoming})
+
+    def load_from(path, prepared=None):
+        model.path = Path(path)
+        model.members = dict(prepared.members)
+
+    model.prepare = lambda _path: prepared
+    model.load_from = load_from
+    engine = DisplayEngine(model)
+    engine.cables = MagicMock()
+    engine.cables.restore_connections.return_value = 0
+    monkeypatch.setattr(engine, "host_member", lambda _member: None)
+    monkeypatch.setattr(engine, "_sync_ref_node", lambda: None)
+    engine.load_graph(Path("new.json"))
+    return engine
+
+
+def test_switch_keeps_a_backend_the_next_graph_launches_the_same_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
+
+    _switch(monkeypatch, client, [_member("CursorCloudFactory", "m-1")], [_member("CursorCloudFactory", "m-1")])
+
+    assert client.kills == []
+    assert client.launches == []
+
+
+def test_switch_relaunches_a_backend_when_the_member_id_differs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The BE listens on ``WORK:<MEMBER_ID>``, so another member needs a new BE."""
+    client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
+
+    _switch(monkeypatch, client, [_member("CursorCloudFactory", "m-1")], [_member("CursorCloudFactory", "m-2")])
+
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
+    assert [(endpoint, params["MEMBER_ID"]) for endpoint, params in client.launches] == [
+        ("CursorCloudFactory", "m-2")
+    ]
+
+
+def test_switch_relaunches_a_backend_when_its_parameters_differ(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor(
+        [_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1", REPO="old")]
+    )
+
+    _switch(
+        monkeypatch,
+        client,
+        [_member("CursorCloudFactory", "m-1", {"REPO": "old"})],
+        [_member("CursorCloudFactory", "m-1", {"REPO": "new"})],
+    )
+
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
+    assert [params["REPO"] for _endpoint, params in client.launches] == ["new"]
+
+
+def test_switch_kills_only_the_backends_the_next_graph_drops_or_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor(
+        [
+            _running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1"),
+            _running("CursorRemoteFactory", "cr-1", MEMBER_ID="m-2"),
+        ]
+    )
+
+    # Cloud stays as it was; Remote is not in the next graph.
+    _switch(
+        monkeypatch,
+        client,
+        [_member("CursorCloudFactory", "m-1"), _member("CursorRemoteFactory", "m-2")],
+        [_member("CursorCloudFactory", "m-1")],
+    )
+
+    assert client.kills == [("CursorRemoteFactory", "cr-1")]
+    assert client.launches == []
+
+
+def test_switch_launches_a_backend_only_the_next_graph_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
+
+    _switch(
+        monkeypatch,
+        client,
+        [_member("CursorCloudFactory", "m-1")],
+        [_member("CursorCloudFactory", "m-1"), _member("CursorRemoteFactory", "m-2")],
+    )
+
+    assert client.kills == []
+    assert [endpoint for endpoint, _params in client.launches] == ["CursorRemoteFactory"]
+
+
+def test_switch_with_the_supervisor_down_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Down(_FakeSupervisor):
+        def backend_ok(self) -> bool:
+            return False
+
+    client = _Down([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
+    engine = DisplayEngine(MagicMock())
+    monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
+
+    assert engine._reusable_backends({"CursorCloudFactory"}, {"CursorCloudFactory": {"MEMBER_ID": "m-1"}}) == set()
+
+
+# --- delete_graph swaps first, then deletes ---
+
+
+def _real_graph(path: Path, *members: str) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    mid: {"type": "samdesk", "node_name": "CursorCloudFactory", "member_id": mid}
+                    for mid in members
+                },
+                "connections": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _graph_board(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opened: Path) -> DisplayEngine:
+    import engine.graph_model as gm
+    from samdesk_contracts import FeSpec
+
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(tmp_path))
+    spec = FeSpec(
+        name="CursorCloudFactory",
+        description="",
+        icon=None,
+        default_width=160,
+        default_height=120,
+        build=lambda *a, **k: None,
+    )
+    monkeypatch.setattr(gm, "get_fe_spec", lambda name, parameters=None: spec)
+    monkeypatch.setattr(gm.SamDeskMember, "destroy_node", lambda self: None)
+    monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: _FakeSupervisor([]))
+    monkeypatch.setattr("engine.display_engine.apply_theme_zoom", lambda _z: None)
+    model = gm.GraphModel(opened)
+    model.load()
+    engine = DisplayEngine(model)
+    engine.cables = MagicMock()
+    engine.cables.restore_connections.return_value = 0
+    engine.cables.export_connections.return_value = []
+    monkeypatch.setattr(engine, "host_member", lambda _member: None)
+    monkeypatch.setattr(engine, "_sync_ref_node", lambda: None)
+    return engine
+
+
+def test_delete_graph_falls_back_to_the_first_valid_graph_then_deletes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _real_graph(tmp_path / "a.json", "a-1")
+    (tmp_path / "b.json").write_text("not json", encoding="utf-8")
+    _real_graph(tmp_path / "c.json", "c-1")
+    engine = _graph_board(monkeypatch, tmp_path, tmp_path / "a.json")
+
+    engine.delete_graph()
+
+    assert engine.model.path == tmp_path / "c.json"
+    assert set(engine.model.members) == {"c-1"}
+    assert not (tmp_path / "a.json").exists()
+    assert (tmp_path / "b.json").exists()  # the broken file was skipped, not touched
+    assert (tmp_path / "c.json").exists()
+
+
+def test_delete_graph_keeps_the_file_when_no_fallback_can_be_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _real_graph(tmp_path / "a.json", "a-1")
+    _real_graph(tmp_path / "b.json", "b-1")
+    engine = _graph_board(monkeypatch, tmp_path, tmp_path / "a.json")
+    original = (tmp_path / "a.json").read_text(encoding="utf-8")
+
+    def refuse(_path):
+        raise GraphError("b.json: cannot be loaded")
+
+    monkeypatch.setattr(engine.model, "prepare", refuse)
+
+    with pytest.raises(GraphError, match="a.json not deleted"):
+        engine.delete_graph()
+
+    assert engine.model.path == tmp_path / "a.json"
+    assert set(engine.model.members) == {"a-1"}
+    assert (tmp_path / "a.json").read_text(encoding="utf-8") == original

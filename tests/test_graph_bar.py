@@ -84,7 +84,7 @@ def test_ticket_dispatcher_boots_label_and_repo_from_the_git_cable(
 
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
-    """``SAMDESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo Graphs/."""
+    """``SAMDESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo graphs/."""
     from engine.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
     from panels.file_explorer import SELECT_TAG
 
@@ -397,7 +397,8 @@ def test_loading_another_graph_replaces_the_board(
                         "type": "samdesk",
                         "node_name": "MergeResolver",
                         "position": [40.0, 40.0],
-                        "parameters": {"GIT_URL": GIT_URL},
+                        # MergeResolver's only declared parameter is MAX_DEPTH.
+                        "parameters": {"MAX_DEPTH": "3"},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
@@ -416,7 +417,11 @@ def test_loading_another_graph_replaces_the_board(
     assert not dropped.is_hosted()
     manager = harness.driver_for("MergeResolver")
     assert manager.exists("issue_scroll")
+    # The saved parameter reached the rebuilt node, so the load rebuilt it from
+    # the file and did not reuse the catalog spec.
+    assert manager.get("max_depth") == 3
     assert not manager.exists("git_url")
+    assert harness.model.members["pm-1"].name == "MergeResolver"
 
 
 def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
@@ -428,7 +433,8 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
         def __init__(self) -> None:
             self.running = [
                 {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-old"},
-                {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
+                # A real back-end that is alive but is not a member of either graph.
+                {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
             ]
             self.kills: list[tuple[str, str]] = []
             self.launches: list[tuple[str, object]] = []
@@ -487,7 +493,9 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
     harness.load_graph(next_graph)
 
     assert ("CursorCloudFactory", "cf-old") in client.kills
-    assert all(endpoint != "voice_deck" for endpoint, _ in client.kills)
+    # Only the outgoing board's back-ends die. A live BE no member names stays.
+    assert all(endpoint != "CursorRemoteFactory" for endpoint, _ in client.kills)
+    assert all(endpoint != "CursorRemoteFactory" for endpoint, _ in client.launches)
     assert any(endpoint == "CursorCloudFactory" for endpoint, _ in client.launches)
     launched = [params for endpoint, params in client.launches if endpoint == "CursorCloudFactory"]
     assert launched and launched[-1]["MEMBER_ID"] == "cf-2"

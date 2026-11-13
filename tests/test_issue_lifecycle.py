@@ -25,18 +25,23 @@ TITLE = "Document the reset"
 
 def place_order(redis_client, *, issue: str, order_id: str = "", repo_url: str = REPO_URL) -> str:
     order_id = order_id or wire.new_order_id()
-    work_wire.dispatch_work(
-        redis_client,
-        TEST_SINK_ID,
-        {
-            "order_id": order_id,
-            "repo_url": repo_url,
-            "title": TITLE,
-            "instructions": INSTRUCTIONS,
-            "auto_pr": True,
-            "issue": issue,
-        },
-    )
+    try:
+        work_wire.dispatch_work(
+            redis_client,
+            TEST_SINK_ID,
+            {
+                "order_id": order_id,
+                "repo_url": repo_url,
+                "title": TITLE,
+                "instructions": INSTRUCTIONS,
+                "auto_pr": True,
+                "issue": issue,
+            },
+        )
+    except getattr(work_wire, "WorkUndelivered", ()):
+        # No factory is subscribed in these tests. dispatch_work reports that,
+        # and leaves the WORK hash these tests read in place.
+        pass
     return order_id
 
 

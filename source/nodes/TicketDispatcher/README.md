@@ -16,6 +16,9 @@ and a person applies it. Which tickets are taken comes from Redis, the
 registry the factories already keep: a ticket is hidden while it has a live
 `CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an
 order held in a `CLOUDQUEUE`, or an order this node sent since it started.
+That last claim lasts 15 minutes (`SESSION_CLAIM_TTL_SEC`): if no run, queue
+entry, or settled row has appeared by then, the order is taken to have been
+lost and the ticket comes back.
 A ticket whose newest order ended in `startup_error` or `error` stays on
 the board with a red lamp and the reason (`could not start` or `run failed`)
 on the tooltip; the same click dispatches it again. A cancelled or rejected
@@ -33,5 +36,12 @@ The ticket well reserves that many rows, so the node keeps its height as
 issues arrive and leave, then scrolls. A poll that returns more issues than
 the cap still seats every issue; nothing is dropped, blocked, or rejected.
 The depth field on the label row is what Capture writes back.
+
+If nothing is listening on a cabled sink (the work stage or factory is not
+running), the dispatch is refused with `WorkUndelivered`: the status line says
+*Not delivered*, the ticket stays, and nothing is claimed. When only some sinks
+were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll
+shows as `Poll failed: …` on the status line and in the canvas log; the next
+poll still runs.
 
 GitHub reads live in `samdesk_contracts.human_gate`.

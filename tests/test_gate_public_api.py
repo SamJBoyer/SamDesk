@@ -90,6 +90,7 @@ def _host(module, node, tag: str = "gate") -> str:
     return tag
 
 
+@pytest.mark.canvas
 def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
     import ticket_dispatcher_app as app
     from samdesk_contracts.wire.work import WorkUnrouted
@@ -143,6 +144,7 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
         app._LIVE.pop("gate", None)
 
 
+@pytest.mark.canvas
 def test_ticket_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
     import dearpygui.dearpygui as dpg
     import ticket_dispatcher_app as app
@@ -165,6 +167,7 @@ def test_ticket_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> 
         app._LIVE.pop("gate", None)
 
 
+@pytest.mark.canvas
 def test_merge_resolver_lists_and_sends(dpg_context, monkeypatch) -> None:
     import merge_resolver_app as app
     from merge_resolver_app import GateRow, MergeResolver

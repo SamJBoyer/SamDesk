@@ -9,7 +9,8 @@ canvas port is reachable. A stack that is already up keeps the secrets and
 folder mounts it started with; ``up.py`` recreates it with new ones. The
 ``server`` service (webhook receiver and ngrok) starts with the rest, or alone
 beside a canvas that is already running, and the last lines name the public
-address.
+address. A canvas container that is running but never answers on Selkies' port
+is restarted (``compose restart canvas``); ``up -d`` would not touch it.
 """
 
 from __future__ import annotations
@@ -223,7 +224,24 @@ def _ensure_stack() -> bool:
             if not _start_entrance():
                 print("could not start the server; the canvas is unaffected")
             return True
-        print("Port never opened; restarting the stack...")
+        # `compose up -d` would do nothing here: the container is running and
+        # its config is unchanged. Restart the canvas itself.
+        print("Port never opened; restarting the canvas container...")
+        env, notes = compose_env()
+        for line in notes:
+            print(line)
+        if _compose(["restart", "canvas"], env) == 0:
+            if _wait_for_canvas():
+                print(f"Canvas ready at {CANVAS_URL}")
+                if not _start_entrance():
+                    print("could not start the server; the canvas is unaffected")
+                return True
+            print(
+                f"canvas restarted but {CANVAS_URL} never became reachable.",
+                file=sys.stderr,
+            )
+            return False
+        print("compose restart failed; trying a full start...")
 
     print("Starting SamDesk containers...")
     env, notes = compose_env()

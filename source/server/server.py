@@ -39,6 +39,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -70,6 +71,7 @@ POLL_SECONDS = 2.0
 RETRY_FIRST_SECONDS = 5.0
 RETRY_MAX_SECONDS = 60.0
 MAX_BODY = 25 * 1024 * 1024  # GitHub caps a delivery at 25 MB
+REQUEST_TIMEOUT = 30.0  # seconds a client may stall on the socket
 
 
 def route(
@@ -102,9 +104,11 @@ def signature_ok(body: bytes, header: str, secret: str) -> bool:
         return False
     digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     expected = "sha256=" + digest
-    if len(given) != len(expected):
-        return False
-    return hmac.compare_digest(given, expected)
+    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str, and a
+    # hostile header must be a 401, not an unhandled exception.
+    return hmac.compare_digest(
+        given.encode("utf-8", "replace"), expected.encode("utf-8")
+    )
 
 
 def read_secret(name: str, folder: str = "") -> str:
@@ -146,18 +150,36 @@ def ngrok_env(token: str) -> dict[str, str]:
     return env
 
 
+REDACTED_TOKEN = "[redacted:NGROK_AUTHTOKEN]"
+# ngrok spells its log levels "eror" and "crit"; "error" is accepted too.
+_FAILURE_LEVEL = re.compile(r'"lvl"\s*:\s*"(?:eror|error|crit)"')
+_NGROK_CODE = re.compile(r"ERR_NGROK_\d+")
+# An authtoken ngrok refuses: ERR_NGROK_105 (malformed) and ERR_NGROK_107 (rejected).
+_BAD_TOKEN_CODES = ("ERR_NGROK_105", "ERR_NGROK_107")
+
+
+def redact_token(line: str, token: str) -> str:
+    """``line`` with the authtoken value replaced. The rest of the line stays readable."""
+    if not token:
+        return line or ""
+    return (line or "").replace(token, REDACTED_TOKEN)
+
+
 def ngrok_failure(line: str) -> str:
-    """A short reason from one ngrok log line, or empty when the line is not a failure."""
+    """A short reason from one ngrok log line, or empty when the line is not a failure.
+
+    The result is built here, never copied from the line, so whatever ngrok
+    printed (a token, a URL) cannot reach ``state.json`` or the console.
+    """
     text = line or ""
-    if "ERR_NGROK" not in text and '"lvl":"error"' not in text and '"lvl":"crit"' not in text:
+    found = _NGROK_CODE.search(text)
+    if found is None and _FAILURE_LEVEL.search(text) is None:
         return ""
     if "too old" in text:
         return "ngrok agent is too old; rebuild the server image"
-    code = ""
-    for part in text.replace(",", " ").replace(":", " ").split():
-        if part.startswith("ERR_NGROK"):
-            code = part.strip("\"'")
-            break
+    code = found.group(0) if found else ""
+    if code in _BAD_TOKEN_CODES:
+        return f"ngrok rejected NGROK_AUTHTOKEN ({code}); check the token"
     if code:
         return f"ngrok failed ({code})"
     return "ngrok failed to open a tunnel"
@@ -278,19 +300,51 @@ def remember_delivery(event: str, delivery: str, raw: bytes, folder: Path | None
         _append(target / PULL_REQUESTS_NAME, packet)
 
 
+def content_length(header: str | None) -> int | None:
+    """The declared body size, ``0`` when absent, or ``None`` when it is not a plain count.
+
+    Only ASCII digits count: no sign, no spaces inside, no ``0x``, no unicode
+    digits. A value past ``MAX_BODY`` is returned as is so the caller can 413.
+    """
+    value = (header or "").strip()
+    if not value:
+        return 0
+    if not (value.isascii() and value.isdigit()):
+        return None
+    if len(value) > 12:  # far past MAX_BODY; also keeps int() cheap
+        return MAX_BODY + 1
+    return int(value)
+
+
 class _Handler(BaseHTTPRequestHandler):
     webhook_secret = ""
+    # Applied to the connection socket: a client that stalls mid-header or
+    # mid-body frees its thread instead of holding it open forever.
+    timeout = REQUEST_TIMEOUT
 
     def log_message(self, fmt: str, *args: object) -> None:
         _ = fmt, args
 
+    def _refuse(self, status: int) -> None:
+        self.close_connection = True
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
     def _serve(self) -> None:
-        length = int(self.headers.get("Content-Length") or "0")
-        if length > MAX_BODY:
-            self.send_response(413)
-            self.end_headers()
+        length = content_length(self.headers.get("Content-Length"))
+        if length is None:
+            self._refuse(400)
             return
-        body = self.rfile.read(length) if length else b""
+        if length > MAX_BODY:
+            self._refuse(413)
+            return
+        try:
+            body = self.rfile.read(length) if length else b""
+        except OSError:  # includes the socket timeout
+            self._refuse(408)
+            return
         status, payload = route(
             self.command,
             self.path,
@@ -368,9 +422,10 @@ def run_ngrok(token: str, domain: str) -> None:
         )
         if process.stdout is not None:
             for line in process.stdout:
-                if "authtoken" in line.lower():
-                    continue
-                failure = ngrok_failure(line)
+                # Redact the value, keep the line: an invalid-token failure
+                # (ERR_NGROK_105 / 107) mentions the authtoken and must still
+                # reach ngrok_failure.
+                failure = ngrok_failure(redact_token(line, token))
                 if failure:
                     update_state(error=failure)
                     print(failure, flush=True)

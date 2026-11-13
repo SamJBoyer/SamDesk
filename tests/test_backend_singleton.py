@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 
+import pytest
 from samdesk_contracts import BeSpec
 from samdesk_contracts.node_runtime import heartbeat_key
 from samdesk_contracts.supervisor_client import (
@@ -11,7 +12,7 @@ from samdesk_contracts.supervisor_client import (
     LAUNCHREQUEST_STREAM,
     running_nodes_key,
 )
-from supervisor.engine import ExecutionEngine
+from supervisor.engine import ExecutionEngine, NodeKillError
 from supervisor.process_registry import ManagedProcess
 from supervisor.stream_server import iter_control_messages
 
@@ -250,3 +251,90 @@ def test_a_handler_failure_stays_pending() -> None:
     assert bus.acks == []
     assert server._handler_attempts[(KILLREQUEST_STREAM, "8-1")] == 1
     assert _MAX_HANDLER_ATTEMPTS >= 1
+
+
+def test_kill_of_an_untracked_process_asks_it_to_shut_down(monkeypatch) -> None:
+    """After a Supervisor restart the registry is empty; the BE must still stop."""
+    from samdesk_contracts.node_runtime import shutdown_key
+
+    client = _Redis()
+    engine, _ = _engine(monkeypatch, client)
+    client.hset(
+        running_nodes_key("old"),
+        mapping={"node_endpoint": "CursorCloudFactory", "unique_id": "old"},
+    )
+    assert engine.registry.get("old") is None
+
+    engine.kill("CursorCloudFactory", "old")
+
+    assert client.hashes[shutdown_key("old")] == {"value": "1"}
+    assert running_nodes_key("old") not in client.hashes
+
+
+def test_a_refused_kill_does_not_request_a_shutdown(monkeypatch) -> None:
+    from samdesk_contracts.node_runtime import shutdown_key
+
+    client = _Redis()
+    engine, _ = _engine(monkeypatch, client)
+    client.hset(
+        running_nodes_key("old"),
+        mapping={"node_endpoint": "CursorCloudFactory", "unique_id": "old"},
+    )
+    with pytest.raises(NodeKillError):
+        engine.kill("CursorRemoteFactory", "old")
+    assert shutdown_key("old") not in client.hashes
+    assert running_nodes_key("old") in client.hashes
+
+
+def test_kill_all_asks_untracked_processes_to_shut_down(monkeypatch) -> None:
+    from samdesk_contracts.node_runtime import shutdown_key
+
+    client = _Redis()
+    engine, _ = _engine(monkeypatch, client)
+    for uid in ("old-a", "old-b"):
+        client.hset(
+            running_nodes_key(uid),
+            mapping={"node_endpoint": "CursorCloudFactory", "unique_id": uid},
+        )
+
+    engine.kill_all()
+
+    for uid in ("old-a", "old-b"):
+        assert client.hashes[shutdown_key(uid)] == {"value": "1"}
+        assert running_nodes_key(uid) not in client.hashes
+
+
+def test_an_exited_child_is_not_force_killed_by_pid(monkeypatch) -> None:
+    """Windows reuses pids: ``taskkill /F`` on an exited child could hit a stranger."""
+    from supervisor import process_registry
+
+    calls: list[tuple[int, bool]] = []
+    monkeypatch.setattr(
+        process_registry, "_taskkill", lambda pid, force: calls.append((pid, force))
+    )
+    monkeypatch.setattr(process_registry.sys, "platform", "win32")
+
+    exited = _Proc(pid=4242)
+    exited.terminate()
+    entry = ManagedProcess(
+        unique_id="u-exited",
+        node_endpoint="CursorCloudFactory",
+        parameters="",
+        command=[],
+        cwd="",
+        process=exited,
+    )
+    process_registry.ProcessRegistry._shutdown_one(entry, grace_seconds=0.0)
+    assert calls == []
+
+    stubborn = _Proc(pid=4343)
+    entry = ManagedProcess(
+        unique_id="u-live",
+        node_endpoint="CursorCloudFactory",
+        parameters="",
+        command=[],
+        cwd="",
+        process=stubborn,
+    )
+    process_registry.ProcessRegistry._shutdown_one(entry, grace_seconds=0.0)
+    assert calls == [(4343, False), (4343, True)]

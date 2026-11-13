@@ -89,6 +89,7 @@ def test_a_name_this_computer_lacks_is_refused_by_name(bus, granted) -> None:
     assert caught.value.name == "research"
 
 
+@pytest.mark.canvas
 def test_folder_node_broadcasts_the_picked_grant(bus, granted) -> None:
     from folder_app import (
         COLOR_DIM,

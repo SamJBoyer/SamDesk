@@ -11,8 +11,14 @@ fetched for.
 
 Pressing a row publishes a WHATWHY hash. `what` / `repo_url` is the cabled
 repo. `why` / `instructions` is the text of the selected `SKILL.md`. `ref` is
-that pull request's branch, and `issue` is its number. The row leaves the
-board until the next poll, which shows the pull again while it is still open.
+that pull request's branch, `issue` is its number, and `fixes_pr` is the same
+number, so a pull whose head is `dev` or `main` is not mistaken for a new-pull
+order. The row leaves the board, and stays off it while that pull and skill are
+in hand: this node remembers what it sent (15 minutes, `INFLIGHT_TTL_SEC`, or
+until its run ends) and, when Redis is readable, also looks for a live
+`CLOUDRUN` / `REMOTERUN` or a `CLOUDQUEUE` order for the pull and the skill. A
+finished run releases it, and another skill can still be sent. A dispatch with
+nothing listening (`WorkUndelivered`) leaves the row on the board.
 
 `MAX_DEPTH` matches Ticket Dispatcher and Merge Resolver (default 2, limit
 20). The well reserves that many rows, then scrolls.

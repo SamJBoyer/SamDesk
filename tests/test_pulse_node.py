@@ -35,13 +35,14 @@ def test_pulse_hosts_timer_pad_and_when_pins(harness) -> None:
     assert not node.exists("wildcard.out")
 
 
-def test_when_pins_accept_a_match_and_refuse_git(harness) -> None:
+def test_when_pins_accept_a_match_and_refuse_gh(harness) -> None:
+    """A WHEN sink takes a WHEN source and refuses a GH source (kind ``gh``)."""
     node = harness.drop("Pulse")
     other = harness.drop("Pulse")
-    git = harness.drop("GhAccessNode")
+    gh = harness.drop("GhAccessNode")
     src = pin_tag(node.tag_prefix, "when", "out")
     other_in = pin_tag(other.tag_prefix, "when", "in")
-    git_out = pin_tag(git.tag_prefix, "gh", "out")
+    gh_out = pin_tag(gh.tag_prefix, "gh", "out")
     node_in = pin_tag(node.tag_prefix, "when", "in")
 
     harness.board.on_link("graph_editor", (src, other_in))
@@ -49,7 +50,7 @@ def test_when_pins_accept_a_match_and_refuse_git(harness) -> None:
     assert "linked" in harness.board.cables.last_note
 
     before = len(harness.board.cables.links)
-    harness.board.on_link("graph_editor", (git_out, node_in))
+    harness.board.on_link("graph_editor", (gh_out, node_in))
     assert len(harness.board.cables.links) == before
     assert not harness.board.cables.connected(node_in)
     assert "blocked" in harness.board.cables.last_note

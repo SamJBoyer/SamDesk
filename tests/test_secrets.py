@@ -133,3 +133,29 @@ def test_supervisor_launch_passes_only_declared_secrets(monkeypatch, tmp_path) -
     assert ENV_SECRETS_DIR not in env
     assert env["SAMDESK_UNIQUE_ID"] == "u-1"
     assert env["SAMDESK_NODE"] == "probe"
+
+
+def test_scoped_env_strips_every_op_variable_unless_declared() -> None:
+    base = {
+        "PATH": "/bin",
+        "OPENAI_BASE": "kept",  # starts with OP but is not OP_
+        "OP_SESSION_myaccount": "session-token-value",
+        "OP_CONNECT_HOST": "http://connect:8080",
+        "OP_CONNECT_TOKEN": "connect-token-value",
+        "OP_BIOMETRIC_UNLOCK_ENABLED": "true",
+        "OP_SERVICE_ACCOUNT_TOKEN": "ops_service-account-token",
+        "op_session_lower": "case-does-not-matter",
+    }
+    env = scoped_env(base, ())
+    assert env == {"PATH": "/bin", "OPENAI_BASE": "kept"}
+
+
+def test_a_declared_op_name_is_still_delivered() -> None:
+    base = {
+        "PATH": "/bin",
+        "OP_VAULT_HINT": "vault-value-1",
+        "OP_SESSION_myaccount": "session-token-value",
+    }
+    env = scoped_env(base, ("OP_VAULT_HINT",))
+    assert env == {"PATH": "/bin", "OP_VAULT_HINT": "vault-value-1"}
+

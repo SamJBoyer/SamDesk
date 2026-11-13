@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
+import contextlib
 import inspect
 import logging
 import os
@@ -63,6 +65,16 @@ DEFAULT_MODEL = wire.DEFAULT_MODEL
 # order ref does not assume ``dev`` is present.
 BASE_BRANCH_CANDIDATES = ("dev", "agents", "master", "main")
 _LS_REMOTE_TIMEOUT_SEC = 30
+# One SDK call (bridge launch, repo list, create, send, list_runs, cancel) may
+# take this long before the manager thread gives up on it. Streams (Send,
+# ObserveRun) are not bounded here; they run on the loop, not under ``_run``.
+SDK_CALL_TIMEOUT_SEC = 120.0
+# Steps a launch can chain under one ``_run``: bridge, create, send, clean-up.
+_LAUNCH_STEPS = 4
+
+
+class SdkCallTimeout(AgentRunError):
+    """An SDK call did not answer within the call limit and was cancelled."""
 
 # Cloud agents run unattended, so the prompt has to carry what a person would
 # otherwise supply in review: stay small, and leave the branch in a state a
@@ -349,6 +361,19 @@ def cloud_launch_options(
     return options
 
 
+async def _bounded(awaitable: Any) -> Any:
+    """Await one SDK step for at most ``SDK_CALL_TIMEOUT_SEC``.
+
+    A hang raises ``TimeoutError`` from inside the coroutine, where launch's own
+    handlers still run (``send`` times out, the half-started agent is cancelled).
+    """
+    limit = SDK_CALL_TIMEOUT_SEC
+    try:
+        return await asyncio.wait_for(awaitable, limit)
+    except asyncio.TimeoutError:
+        raise TimeoutError(f"Cursor SDK call timed out after {limit:g}s") from None
+
+
 def _first_attr(obj: Any, *names: str) -> str:
     """Read the first attribute that exists, camelCase or snake_case.
 
@@ -379,6 +404,8 @@ class CursorCloudFactory:
         )
         self.model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self._client: Any = None
+        self._client_lock: Optional[asyncio.Lock] = None
+        self._call_timeout = SDK_CALL_TIMEOUT_SEC
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._loop_thread: Optional[threading.Thread] = None
         self._follows: dict[str, asyncio.Task[Any]] = {}
@@ -439,7 +466,7 @@ class CursorCloudFactory:
                 options["repos"][0]["startingRef"],
                 f" machine={machine}" if machine else "",
             )
-            return self._run(
+            return self._run_launch(
                 self._async_launch(
                     model=chosen,
                     cloud=CloudAgentOptions(**options),
@@ -456,8 +483,10 @@ class CursorCloudFactory:
                         "title": title,
                         "model": chosen,
                     },
-                )
+                ),
             )
+        except SdkCallTimeout as exc:
+            raise AgentStartupError(str(exc)) from exc
         except AgentError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -482,17 +511,22 @@ class CursorCloudFactory:
         repo_checked: bool = False,
         trace_fields: Optional[Mapping[str, str]] = None,
     ) -> RunHandle:
-        client = await self._ensure_client()
+        try:
+            client = await _bounded(self._ensure_client())
+        except TimeoutError as exc:
+            raise AgentStartupError(f"Cursor bridge did not start: {exc}") from exc
         # ``launch`` already asked. A direct caller still has to.
         if repo_url and not repo_checked:
             await self._ensure_repo_connected(client, repo_url)
         try:
-            agent = await client.agents.create(
-                model=model_selection(model) or model,
-                api_key=self.api_key,
-                # Always explicit: with neither runtime set the SDK quietly runs
-                # locally, which would run a "cloud" job on this machine.
-                cloud=cloud,
+            agent = await _bounded(
+                client.agents.create(
+                    model=model_selection(model) or model,
+                    api_key=self.api_key,
+                    # Always explicit: with neither runtime set the SDK quietly runs
+                    # locally, which would run a "cloud" job on this machine.
+                    cloud=cloud,
+                )
             )
         except Exception as exc:  # noqa: BLE001
             raise self._startup_error(exc, "cloud agent could not be created") from exc
@@ -508,7 +542,7 @@ class CursorCloudFactory:
                 text += (
                     "\n\nReference images are attached. Use them as visual context."
                 )
-            run = await agent.send(prompt_payload(text, pictures or ()))
+            run = await _bounded(agent.send(prompt_payload(text, pictures or ())))
         except Exception as exc:  # noqa: BLE001
             # The agent exists but has no work: stop the run rather than leaving
             # a billable VM behind. ``close()`` only drops the local handle.
@@ -728,6 +762,18 @@ class CursorCloudFactory:
     async def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
+        # Created here, on the SDK loop, with no await before the assignment:
+        # every caller shares it. Without the lock, two callers could both see
+        # ``None`` while ``launch_bridge`` is awaited and start two bridges.
+        lock = getattr(self, "_client_lock", None)
+        if lock is None:
+            lock = self._client_lock = asyncio.Lock()
+        async with lock:
+            if self._client is not None:
+                return self._client
+            return await self._launch_client()
+
+    async def _launch_client(self) -> Any:
         try:
             from cursor_sdk.asyncio import AsyncClient
         except ImportError as exc:
@@ -772,9 +818,50 @@ class CursorCloudFactory:
         self._loop_thread = thread
 
     def _run(self, coro: Any) -> Any:
+        """Run ``coro`` on the SDK loop and wait for it, but not forever.
+
+        The manager has one thread. An SDK call that never answers (a hung
+        bridge, a ``create`` or ``cancel`` that never returns) would stop every
+        order and every run poll behind it. After the call limit
+        (``SDK_CALL_TIMEOUT_SEC`` unless ``_limited`` widened or narrowed it)
+        the coroutine is cancelled and ``SdkCallTimeout`` (an ``AgentRunError``)
+        is raised. ``launch`` re-raises it as ``AgentStartupError``.
+        """
         self._ensure_loop()
         assert self._loop is not None
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+        limit = self._call_timeout
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=limit)
+        except concurrent.futures.TimeoutError as exc:
+            if future.done():
+                raise  # the coroutine itself raised a TimeoutError
+            future.cancel()
+            raise SdkCallTimeout(
+                f"Cursor SDK call timed out after {limit:g}s"
+            ) from exc
+
+    def _run_launch(self, coro: Any) -> Any:
+        """``_run`` for the whole launch: bridge, create, send and clean-up.
+
+        Each of those steps is bounded on its own (``_bounded``) so a hung
+        ``send`` is cancelled from inside; this wider limit is only the backstop.
+        """
+        with self._limited(SDK_CALL_TIMEOUT_SEC * _LAUNCH_STEPS):
+            return self._run(coro)
+
+    @contextlib.contextmanager
+    def _limited(self, seconds: float):
+        """Use ``seconds`` as the ``_run`` limit inside the block.
+
+        Only the manager thread calls ``_run``, so one attribute is enough.
+        """
+        before = self._call_timeout
+        self._call_timeout = float(seconds)
+        try:
+            yield
+        finally:
+            self._call_timeout = before
 
     def bind_on_agent(self, callback: Optional[Callable[[str, str], None]]) -> None:
         """Register ``(agent_id, run_id)`` the moment Cursor mints the agent.
@@ -877,6 +964,8 @@ class CursorCloudFactory:
         except Exception:  # noqa: BLE001
             self.log.debug("SDK client close failed", exc_info=True)
             self._client = None
+        # A lock belongs to the loop it was first used on; the next loop gets its own.
+        self._client_lock = None
         loop = self._loop
         thread = self._loop_thread
         self._loop = None
@@ -934,8 +1023,8 @@ class CursorCloudFactory:
         if not agent_id:
             return
         try:
-            client = await self._ensure_client()
-            run = await self._async_latest_run(agent_id)
-            await self._stop_run(client, agent_id, run)
+            client = await _bounded(self._ensure_client())
+            run = await _bounded(self._async_latest_run(agent_id))
+            await _bounded(self._stop_run(client, agent_id, run))
         except Exception:  # noqa: BLE001
             self.log.debug("Could not clean up a half-started agent", exc_info=True)

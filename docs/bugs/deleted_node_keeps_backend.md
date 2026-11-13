@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed. Verified by reading: `DisplayEngine.delete_selected` (`source/canvas/engine/display_engine.py:225-283`) queues KILLREQUEST for `outgoing - staying` endpoints, logs `Deleted node ... member_id=...`, and calls `_notify_graph_changed`. `tests/test_graph_switch_backends.py` covers it (`test_delete_selected_kills_the_backend_and_records_the_graph`, `test_delete_selected_keeps_a_backend_another_member_still_lists`). Caveat: the kill is per endpoint, not per member; see `one_backend_per_endpoint_serves_one_member.md`.
+
 # Deleting a node leaves its backend running
 
 Found 2026-10-10 in session `2026-10-10T18-20-30Z`. The canvas opened

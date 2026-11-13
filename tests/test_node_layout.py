@@ -77,7 +77,7 @@ def _cases() -> list:
         marks = []
         reason = KNOWN_FAILING.get(spec.name)
         if reason:
-            marks.append(pytest.mark.xfail(reason=reason, strict=False))
+            marks.append(pytest.mark.xfail(reason=reason, strict=True))
         for state in nh.available_states(spec.name):
             params.append(pytest.param(spec.name, state, marks=marks, id=f"{spec.name}-{state}"))
     return params

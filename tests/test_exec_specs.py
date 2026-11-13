@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 
 def test_be_nodes_declare_their_launch_endpoints() -> None:
     from samdesk_contracts import KIND_MACHINE
@@ -58,21 +60,44 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     assert pulse_be() is None
 
 
-def test_remaining_nodes_do_not_declare_tools() -> None:
-    import cloud_factory_node
-    import cloud_remote_node
-    import gh_access_node
-    import merge_resolver_node
-    import pulse_node
-    import ticket_dispatcher_node
+def test_repo_nodes_declare_no_tools() -> None:
+    """Discovery runs every node's ``get_tool_spec`` (when it has one) and keeps non-None."""
+    from samdesk_contracts import discovery
 
-    for mod in (
-        cloud_factory_node,
-        cloud_remote_node,
-        gh_access_node,
-        merge_resolver_node,
-        pulse_node,
-        ticket_dispatcher_node,
-    ):
-        fn = getattr(mod, "get_tool_spec", None)
-        assert fn is None or fn() is None
+    assert discovery.discover_tools() == {}
+
+
+def _manifest_dirs() -> dict[str, Path]:
+    from samdesk_contracts import discovery
+
+    return {name: directory for name, _module, directory in discovery.iter_node_manifests()}
+
+
+def test_every_node_spec_is_consistent_with_its_folder() -> None:
+    """FE/BE specs line up with ``parameters.yaml`` and each other, for every node."""
+    from samdesk_contracts import discover_backends, discover_frontends
+    from samdesk_contracts.exec_spec import NODE_KINDS
+    from samdesk_contracts.parameters import load_parameter_names
+
+    dirs = _manifest_dirs()
+    frontends = discover_frontends()
+    backends = discover_backends()
+    assert set(frontends) == set(dirs)
+    # A back-end with no front-end to launch it would never start.
+    assert set(backends) <= set(frontends)
+
+    for name, spec in sorted(frontends.items()):
+        assert spec.name == name
+        assert spec.description.strip(), name
+        assert spec.default_width > 0 and spec.default_height > 0, name
+        assert spec.kind in NODE_KINDS, name
+        assert spec.native_graph is True, name
+        # The declared parameter names are the node's own parameters.yaml.
+        assert spec.parameters == tuple(load_parameter_names(dirs[name])), name
+        if spec.parameters:
+            assert spec.read_parameters is not None, name
+        # The FE launches exactly the BE this node ships, or none.
+        shipped = (backends[name].name,) if name in backends else ()
+        assert spec.backends == shipped, name
+        if name in backends:
+            assert backends[name].argv, name

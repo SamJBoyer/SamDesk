@@ -127,8 +127,11 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments = @()) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $Exe @Arguments
-        return $LASTEXITCODE
+        # stdout goes to the console, not the function output: otherwise the
+        # caller gets an array of output lines plus the code and every
+        # "if ($code -ne 0)" reads that array as a failure.
+        & $Exe @Arguments | Out-Host
+        return [int]$LASTEXITCODE
     } finally {
         $ErrorActionPreference = $old
     }

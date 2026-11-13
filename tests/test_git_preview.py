@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
+import pytest
 
 from gh_access_app import COLOR_ERR, COLOR_OK, GhAccessNode, _LIVE, preview_fixtures
 
 
+@pytest.mark.canvas
 def test_preview_fixture_keeps_its_color_when_a_poll_lands_late() -> None:
     """A GitHub call can outlive the fixture's join and queue another color."""
     tag = "preview::git"

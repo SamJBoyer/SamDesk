@@ -66,6 +66,8 @@ services:
       # The checkout: source/ is the code, graphs/ and output/ sit beside it.
       # Discovery reads the mount; a new node does not rebuild the image.
       - ..:/workspace
+    networks:
+      - bus
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stdin_open: true
@@ -95,6 +97,8 @@ services:
       RI_REDIS_ALIAS: samdesk
     depends_on:
       - canvas
+    networks:
+      - bus
     volumes:
       - redis-insight:/data
 
@@ -105,6 +109,7 @@ services:
   # authtoken arrive as files here and nowhere else. server.py is bind-mounted;
   # the image holds only Python and the ngrok agent. With no authtoken the
   # receiver still runs and the rest of the stack carries on.
+  # Own network (`ingress`): see the networks note at the bottom.
   server:
     build:
       context: ./server
@@ -121,6 +126,8 @@ services:
     secrets:
       - GITHUB_WEBHOOK_SECRET
       - NGROK_AUTHTOKEN
+    networks:
+      - ingress
     volumes:
       - ./server/server.py:/app/server.py:ro
       # Signed pull_request packets land here for the Webhook node.
@@ -147,6 +154,17 @@ secrets:
     environment: GITHUB_WEBHOOK_SECRET
   NGROK_AUTHTOKEN:
     environment: NGROK_AUTHTOKEN
+
+# Two networks, so the internet-facing server cannot reach the Redis bus. Redis
+# in canvas listens on every container interface with no password
+# (docker/entrypoint.py); whoever can
+# connect to canvas:6379 can XADD SUPERVISOR:LAUNCHREQUEST. Only canvas and
+# redis-insight share `bus`. The server needs outbound internet for ngrok and
+# its bind-mounted output/ingress folder, nothing else, so it sits alone on
+# `ingress`.
+networks:
+  bus: {}
+  ingress: {}
 
 volumes:
   redis-insight:

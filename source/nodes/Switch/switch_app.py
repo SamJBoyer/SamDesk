@@ -12,14 +12,21 @@ import threading
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout, redis_connect, resolve_redis_url
+import redis
+from samdesk_contracts import (
+    clear_fe_error,
+    layout,
+    log_fe_error,
+    redis_connect,
+    resolve_redis_url,
+)
 from samdesk_contracts.cables import (
     add_where_pin,
     connected_addressed_sinks,
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, costume_for
+from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, STATUS_FAIL, costume_for
 from samdesk_contracts.hit_test import item_state, screen_rect
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire import work as work_wire
@@ -31,6 +38,11 @@ PIN_LOWER = "lower"
 PIN_IN = "where"
 
 TAP = "tap"
+TAP_TIP = "switch the live output"
+
+# The listener reconnects until shutdown. The wait doubles up to the cap.
+LISTEN_RETRY_SEC = 0.5
+LISTEN_RETRY_MAX_SEC = 8.0
 # Fallback before a font is loaded. build_ui measures the live face.
 DEFAULT_WIDTH = layout.label_control_width(8 * 9) + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 4 * layout.ROW_H + 3 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
@@ -201,6 +213,10 @@ class Switch:
         self._built = False
         self._idle_theme = None
         self._hot_theme = None
+        self._fault_theme = None
+        # What the listener thread last failed at. Empty is healthy. The UI
+        # thread paints it on the tap button.
+        self._fault = ""
         self._face_w = layout.W_XS
         self._origin: tuple[float, float] | None = None
         self._im_ids: dict[int, int] = {}
@@ -227,6 +243,7 @@ class Switch:
         self._face_w = face_width()
         self._idle_theme = self._button_theme(_CLEAR, PAPER, PAPER)
         self._hot_theme = self._button_theme(GATE, INK, GATE)
+        self._fault_theme = self._button_theme(_CLEAR, STATUS_FAIL, STATUS_FAIL)
 
         with self._layout, dpg.node_attribute(
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
@@ -238,7 +255,7 @@ class Switch:
                 toggle,
                 TAP,
                 self._face_w,
-                tooltip="switch the live output",
+                tooltip=TAP_TIP,
                 callback=self._on_toggle,
             )
             layout.mark_label_width(toggle)
@@ -324,10 +341,26 @@ class Switch:
     def _paint(self) -> None:
         if not self._ui():
             return
-        theme = self._hot_theme if self._flash > 0.12 else self._idle_theme
+        if self._flash > 0.12:
+            theme = self._hot_theme
+        else:
+            theme = self._fault_theme if self._fault else self._idle_theme
         if theme is not None:
             dpg.bind_item_theme(self._tag("toggle"), theme)
+        self._paint_fault_tip()
         self._paint_arm()
+
+    def _paint_fault_tip(self) -> None:
+        """The reason rides on the tap tooltip while the switch is failing."""
+        tip = f"{self._tag('toggle')}::tip"
+        if not dpg.does_item_exist(tip):
+            return
+        children = dpg.get_item_children(tip, 1) or ()
+        if not children:
+            return
+        text = self._fault or TAP_TIP
+        if dpg.get_value(children[0]) != text:
+            dpg.set_value(children[0], text)
 
     def _paint_arm(self) -> None:
         shift = self._take_shift()
@@ -465,22 +498,89 @@ class Switch:
         except Exception:  # noqa: BLE001
             self._redis = None
 
+    def _drop_connection(self) -> None:
+        """Close the pubsub and the client so the next pass starts clean."""
+        inbox, self._inbox = self._inbox, None
+        if inbox is not None:
+            try:
+                inbox.close()
+            except Exception:  # noqa: BLE001
+                pass
+        client, self._redis = self._redis, None
+        closer = getattr(client, "close", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _listen(self) -> None:
-        try:
-            self._connect()
-            if self._redis is None or not self._member_id:
-                return
-            inbox = FieldInbox(self._redis, work_wire.work_channel(self._member_id))
-            inbox.listen()
-            self._inbox = inbox
-            self._listening.set()
-            while not self._stop.is_set():
-                for fields in inbox.drain(timeout=0.2):
-                    key = str(fields.get("key") or "")
-                    if key:
-                        self._forward(key)
-        except Exception:  # noqa: BLE001
-            return
+        """Hold the WORK subscription until shutdown.
+
+        A lost connection or a failed subscribe is retried with a growing wait
+        (``LISTEN_RETRY_SEC`` up to ``LISTEN_RETRY_MAX_SEC``). Each failure is
+        shown on the tap button and in the canvas log; the first good
+        subscribe clears it. An order published while the switch is between
+        connections is refused by the sender (``WorkUndelivered``).
+        """
+        wait = LISTEN_RETRY_SEC
+        while not self._stop.is_set():
+            try:
+                self._connect()
+                if self._redis is None:
+                    raise ConnectionError(f"Redis unreachable at {self.redis_url}")
+                if not self._member_id:
+                    return
+                inbox = FieldInbox(self._redis, work_wire.work_channel(self._member_id))
+                inbox.listen()
+                self._inbox = inbox
+                self._listening.set()
+                self._set_fault("")
+                wait = LISTEN_RETRY_SEC
+                self._pump(inbox)
+            except Exception as exc:  # noqa: BLE001 - the loop must outlive Redis
+                self._listening.clear()
+                self._drop_connection()
+                if self._stop.is_set():
+                    return
+                self._set_fault(f"listener down — {exc}", exc)
+                if self._stop.wait(wait):
+                    return
+                wait = min(wait * 2, LISTEN_RETRY_MAX_SEC)
+
+    def _pump(self, inbox: FieldInbox) -> None:
+        """Forward each published reference. One bad message does not end the loop."""
+        while not self._stop.is_set():
+            try:
+                batch = inbox.drain(timeout=0.2)
+            except ValueError as exc:  # an undecodable payload, not a lost link
+                self._set_fault(f"unreadable WORK signal — {exc}", exc)
+                continue
+            for fields in batch:
+                key = str(fields.get("key") or "")
+                if not key:
+                    continue
+                try:
+                    self._forward(key)
+                except Exception as exc:  # noqa: BLE001
+                    self._set_fault(f"could not forward {key} — {exc}", exc)
+                    if isinstance(
+                        exc,
+                        (
+                            redis.exceptions.ConnectionError,
+                            redis.exceptions.TimeoutError,
+                            OSError,
+                        ),
+                    ):
+                        raise
+
+    def _set_fault(self, text: str, exc: BaseException | None = None) -> None:
+        """Show (or clear, with empty text) what is wrong. Safe from any thread."""
+        self._fault = text
+        if text:
+            log_fe_error("Switch", text, exc, instance=self._root_tag)
+        else:
+            clear_fe_error("Switch", instance=self._root_tag)
 
     def ensure_listen(self, timeout: float = 3.0) -> bool:
         return self._listening.wait(timeout)
@@ -498,12 +598,29 @@ class Switch:
             connected_addressed_sinks(self._root_tag, self._route),
             member_id=self._member_id,
         )
-        sent = False
+        if not sinks:
+            # The order was consumed from the channel; say so instead of
+            # dropping it quietly. The hash stays for inspection.
+            self._set_fault(
+                f"no sink on the {self._route} output — "
+                f"order {fields.get('order_id') or key} not forwarded"
+            )
+            return
+        missed: list[work_wire.WorkUndelivered] = []
         for sink_id, payload in payloads_for(fields, sinks):
-            work_wire.dispatch_work(self._redis, sink_id, payload)
-            sent = True
-        if sent:
-            self._flash = 1.0
+            try:
+                work_wire.dispatch_work(self._redis, sink_id, payload)
+            except work_wire.WorkUndelivered as exc:
+                missed.append(exc)
+        if missed:
+            raise work_wire.WorkUndelivered(
+                f"sink not listening — {', '.join(m.sink_id for m in missed)} "
+                f"missed order {fields.get('order_id') or key}",
+                order_id=missed[0].order_id,
+                sink_id=missed[0].sink_id,
+            )
+        self._flash = 1.0
+        self._set_fault("")
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -514,16 +631,17 @@ class Switch:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        self._redis = None
+        self._drop_connection()
         if self._built:
             layer = self._tag("arm")
             if dpg.does_item_exist(layer):
                 dpg.delete_item(layer)
-            for theme in (self._idle_theme, self._hot_theme):
+            for theme in (self._idle_theme, self._hot_theme, self._fault_theme):
                 if theme is not None and dpg.does_item_exist(theme):
                     dpg.delete_item(theme)
         self._idle_theme = None
         self._hot_theme = None
+        self._fault_theme = None
         self._built = False
         _LIVE.pop(self._root_tag, None)
 

@@ -427,3 +427,42 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
         assert dpg.get_item_configuration(FPS_TAG)["color"][0] > 0.9
     finally:
         engine.shutdown()
+
+
+class _FrameBomb(Probe):
+    """Raises from ``on_frame``: the first time, then the same type, then a new type."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.raises: list[Exception] = []
+
+    def on_frame(self, dt: float) -> None:
+        super().on_frame(dt)
+        if self.raises:
+            raise self.raises.pop(0)
+
+
+@pytest.mark.canvas
+def test_a_panel_whose_on_frame_raises_does_not_stop_the_frame_loop(caplog) -> None:
+    """One panel's exception is logged once per panel + type; every frame still runs."""
+    bomb = _FrameBomb("left", LEFT, size=180)
+    bomb.raises = [RuntimeError("a"), RuntimeError("b"), ValueError("c")]
+    center = Probe("center", CENTER)
+    engine = _engine([bomb, center])
+    engine.boot()
+    try:
+        with caplog.at_level("ERROR", logger="samdesk.engine"):
+            for _ in range(4):
+                assert engine.step() is True
+        assert len(center.frames) == 4
+        assert len(bomb.frames) == 4
+        failures = [
+            record
+            for record in caplog.records
+            if "on_frame failed" in record.getMessage()
+        ]
+        # RuntimeError twice (logged once), then ValueError.
+        assert [record.exc_info[0] for record in failures] == [RuntimeError, ValueError]
+        assert engine.frames == 4
+    finally:
+        engine.shutdown()

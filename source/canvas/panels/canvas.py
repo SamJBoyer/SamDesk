@@ -36,6 +36,10 @@ class CanvasPanel(Panel):
         super().__init__()
         self.board = DisplayEngine(model)
         self.save_on_shutdown = save_on_shutdown
+        # Set once every member is hosted and the cables are seated. A boot
+        # that fails earlier shuts down with this False: saving then would
+        # write the live (still empty) cable set over the file's cables.
+        self._board_ready = False
 
     def build_menus(self) -> None:
         graph = self.host.menu(GRAPH_MENU)
@@ -93,6 +97,7 @@ class CanvasPanel(Panel):
 
     def ready(self) -> None:
         self.board.host_all_members()
+        self._board_ready = True
 
     def on_frame(self, dt: float) -> None:
         self.board.sync_members()
@@ -110,9 +115,10 @@ class CanvasPanel(Panel):
     def shutdown(self) -> None:
         board = self.board
         try:
-            if self.save_on_shutdown:
+            if self.save_on_shutdown and self._board_ready:
                 board.save_graph()
         finally:
+            self._board_ready = False
             board.pointer_elsewhere = None
             board.shutdown_bus()
             reset_node_themes()

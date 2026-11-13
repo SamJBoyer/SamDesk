@@ -28,7 +28,7 @@ from engine.graph_model import (
     GraphError,
     GraphModel,
     available_graphs,
-    read_graph_document,
+    is_graph_file,
     remember_last_graph,
 )
 from engine.samdesk_member import (
@@ -379,6 +379,67 @@ class DisplayEngine:
             endpoints.update(str(ep) for ep in (spec.backends or ()) if ep)
         return endpoints
 
+    @staticmethod
+    def _backend_parameters(member: SamDeskMember) -> dict[str, str]:
+        """What a BE launched for ``member`` starts with, ``MEMBER_ID`` included."""
+        spec = member.spec
+        parameters = dict(spec.backend_parameters or {}) if spec is not None else {}
+        parameters["MEMBER_ID"] = member.member_id
+        return parameters
+
+    def _backend_launches(
+        self, members: Iterable[SamDeskMember]
+    ) -> dict[str, dict[str, str]]:
+        """Endpoint -> launch parameters, as ``host_all_members`` would send them.
+
+        One BE runs per endpoint, so the first member that lists it decides.
+        """
+        plan: dict[str, dict[str, str]] = {}
+        for member in members:
+            spec = member.spec
+            if spec is None:
+                continue
+            for endpoint in spec.backends or ():
+                if endpoint and str(endpoint) not in plan:
+                    plan[str(endpoint)] = self._backend_parameters(member)
+        return plan
+
+    def _reusable_backends(
+        self, outgoing: set[str], wanted: dict[str, dict[str, str]]
+    ) -> set[str]:
+        """Outgoing endpoints whose running BE the incoming graph can keep.
+
+        Kept only when the incoming graph lists the endpoint and the running
+        process was launched with the parameters it would be launched with now.
+        Anything unknowable (Redis or the Supervisor down, no recorded
+        parameters) is not kept, so a graph switch falls back to kill + launch.
+        """
+        candidates = outgoing & set(wanted)
+        if not candidates:
+            return set()
+        try:
+            from samdesk_contracts import SupervisorClient
+            from samdesk_contracts.parameters import coerce_parameters
+
+            client = SupervisorClient()
+            if not client.redis_ok() or not client.backend_ok():
+                return set()
+            running = client.list_running()
+        except Exception:
+            log.exception("Could not read running BEs on graph switch")
+            return set()
+        keep: set[str] = set()
+        for endpoint in candidates:
+            want = coerce_parameters(wanted[endpoint])
+            for entry in running:
+                if (entry.get("node_endpoint") or "").strip() != endpoint:
+                    continue
+                if coerce_parameters(entry.get("parameters")) == want:
+                    keep.add(endpoint)
+                    log.info("Keeping running BE %s across the graph switch", endpoint)
+                    break
+        return keep
+
     def _kill_running_backends(self, endpoints: set[str]) -> set[str]:
         """Queue KILLREQUEST for running BEs whose endpoint is in ``endpoints``.
 
@@ -447,8 +508,7 @@ class DisplayEngine:
         if not endpoints:
             return
         node_name = spec.name
-        parameters = dict(spec.backend_parameters or {})
-        parameters["MEMBER_ID"] = member.member_id
+        parameters = self._backend_parameters(member)
         force = frozenset(force_relaunch or ())
         launched_now = launched if launched is not None else set()
         try:
@@ -677,10 +737,15 @@ class DisplayEngine:
         return choices
 
     def load_graph(self, path: Path) -> None:
-        """Open another graph: validate, swap the board, relaunch its BEs.
+        """Open another graph: validate, swap the board, launch the BEs it needs.
 
         ``GraphError`` propagates so the bar can show why a file was refused;
         the open graph is still intact when it does.
+
+        Back-ends stay up across a switch. A running BE is kept when the
+        incoming graph lists the same endpoint and would launch it with the
+        same parameters (``MEMBER_ID`` included: it listens on
+        ``WORK:<MEMBER_ID>``). Only the rest are killed and relaunched.
 
         Order matters: while old pins still exist, delete live cable widgets and
         their themes; kill outgoing member backends; then tear down frontends,
@@ -688,13 +753,16 @@ class DisplayEngine:
         still listed in ``list_running``.
         """
         candidate = Path(path)
-        # Validate before tearing cables or the board so refusal leaves both intact.
-        read_graph_document(candidate)
+        # Validate and build before tearing cables or the board so refusal
+        # leaves both intact.
+        prepared = self.model.prepare(candidate)
 
         outgoing = self._backend_endpoints_for(self.model.members.values())
+        wanted = self._backend_launches(prepared.members.values())
+        keep = self._reusable_backends(outgoing, wanted)
         self.cables.reset()
-        force_relaunch = self._kill_running_backends(outgoing)
-        self.model.load_from(candidate)
+        force_relaunch = self._kill_running_backends(outgoing - keep)
+        self.model.load_from(candidate, prepared=prepared)
         remember_last_graph(self.model.path)
         self.host_all_members(force_relaunch=force_relaunch)
         self._notify_graph_changed()
@@ -715,14 +783,31 @@ class DisplayEngine:
     def delete_graph(self) -> None:
         """Delete the open graph's file, then fall back to another one.
 
-        With nothing left to fall back to the board is cleared, and the model
-        keeps pointing at the deleted path so a later Save recreates it.
+        The fallback is the first other graph that loads. The swap happens
+        first and the file is deleted only once it succeeded, so a fallback
+        that fails leaves the deleted graph open and its file in place (and
+        nothing autosaves it back). With nothing to fall back to the board is
+        cleared, and the model keeps pointing at the deleted path so a later
+        Save recreates it.
         """
-        self.model.delete_file()
-        remaining = [p for p in available_graphs() if p != self.model.path]
-        if remaining:
-            self.load_graph(remaining[0])
+        doomed = self.model.path
+        refused: Optional[GraphError] = None
+        for fallback in available_graphs():
+            if fallback == doomed or not is_graph_file(fallback):
+                continue
+            try:
+                self.load_graph(fallback)
+            except GraphError as exc:
+                log.warning("Fallback graph %s not usable: %s", fallback.name, exc)
+                refused = refused or exc
+                continue
+            self.model.delete_file(doomed)
+            # load_graph announced the swap while the old file was still listed.
+            self._notify_graph_changed()
             return
+        if refused is not None:
+            raise GraphError(f"{doomed.name} not deleted: {refused}")
+        self.model.delete_file()
         outgoing = self._backend_endpoints_for(self.model.members.values())
         self.cables.reset()
         self._kill_running_backends(outgoing)

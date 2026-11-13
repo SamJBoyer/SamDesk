@@ -461,6 +461,9 @@ class CableGraph:
         for pin in list(self.pulse_handlers):
             if str(pin).startswith(prefix):
                 self.pulse_handlers.pop(pin, None)
+        for pin in list(self.json_handlers):
+            if str(pin).startswith(prefix):
+                self.json_handlers.pop(pin, None)
 
     def export_connections(self) -> list[dict]:
         """Snapshot live cables as graph ``connections`` records."""

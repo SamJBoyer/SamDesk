@@ -264,3 +264,39 @@ def test_install_icon_writes_valid_ico(tmp_path: Path) -> None:
     assert count == 1
     assert data[6] == 32
     assert data[7] == 32
+
+
+def _compose_service_networks(name: str) -> list[str]:
+    start = COMPOSE.index(f"\n  {name}:\n") + 1
+    nxt = re.compile(r"^(  [a-z#]|[a-z])", re.M).search(COMPOSE, start + len(name) + 4)
+    block = COMPOSE[start : nxt.start() if nxt else len(COMPOSE)].replace("\r\n", "\n")
+    found = re.search(r"^    networks:\n((?:      - [a-z_-]+\n)+)", block, re.M)
+    assert found, f"{name} must name its networks"
+    return re.findall(r"- ([a-z_-]+)", found.group(1))
+
+
+def test_the_internet_facing_server_cannot_reach_the_redis_bus() -> None:
+    """Redis in canvas has no password and binds 0.0.0.0, so the network is the wall.
+
+    Anything on the bus network can XADD SUPERVISOR:LAUNCHREQUEST. The server
+    (public, behind ngrok) must not share a network with canvas or Redis Insight.
+    """
+    canvas = _compose_service_networks("canvas")
+    insight = _compose_service_networks("redis-insight")
+    server = _compose_service_networks("server")
+    assert canvas == insight == ["bus"]
+    assert server == ["ingress"]
+    assert not set(server) & (set(canvas) | set(insight))
+    top = COMPOSE[COMPOSE.index("\nnetworks:\n") :].replace("\r\n", "\n")
+    assert re.search(r"^  bus:", top, re.M)
+    assert re.search(r"^  ingress:", top, re.M)
+    assert "default" not in top.split("\nvolumes:")[0]
+
+
+def test_the_server_service_never_talks_to_redis_or_the_canvas() -> None:
+    # The compose split above relies on this: server.py needs only its data
+    # folder and the internet, so it can live on a network with no bus on it.
+    source = (SOURCE / "server" / "server.py").read_text(encoding="utf-8")
+    code = source.split('"""', 2)[2]  # past the module docstring
+    for needle in ("redis", "6379", "canvas", "samdesk_contracts"):
+        assert needle not in code.lower(), needle

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Optional
@@ -39,7 +40,15 @@ from samdesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
 )
-from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import remote as remote_wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.work import (
+    FIXES_PR_FIELD,
+    WorkUndelivered,
+    WorkUnrouted,
+    dispatch_to_connected_sinks,
+)
 from samdesk_contracts.zoom import scaled_size, snap_style
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
@@ -54,6 +63,11 @@ DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM
 
 ELLIPSIS = "…"
 _SKILL_FILE = "SKILL.md"
+
+# A pull sent from this board stays off it while Redis shows a run or a queued
+# order for it. Redis may know nothing for a while (the stage or factory is
+# down), so a sent pull is held at most this long on that evidence alone.
+INFLIGHT_TTL_SEC = 15 * 60
 
 _LIVE: dict[str, "TestDispatcher"] = {}
 _ROW_THEME = "TestDispatcher::row_theme"
@@ -126,6 +140,86 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _pull_number(*sources: Mapping[str, str]) -> Optional[int]:
+    """The pull a run or WORK hash is about: ``fixes_pr``, else ``issue``."""
+    for source in sources:
+        for name in (FIXES_PR_FIELD, "issue"):
+            raw = str(source.get(name) or "").strip().lstrip("#")
+            if raw.isdigit() and int(raw) > 0:
+                return int(raw)
+    return None
+
+
+def _repo_pair(*sources: Mapping[str, str]) -> Optional[tuple[str, str]]:
+    """Lowercased ``(owner, repo)`` from ``repo_url`` or ``owner/name`` ``repo``."""
+    for source in sources:
+        parsed = parse_github_repo(str(source.get("repo_url") or ""))
+        if parsed:
+            return parsed[0].lower(), parsed[1].lower()
+        slug = str(source.get("repo") or "").strip()
+        if slug.count("/") == 1 and "://" not in slug:
+            owner, name = slug.split("/")
+            if owner and name:
+                return owner.lower(), name.lower()
+    return None
+
+
+@dataclass
+class InHand:
+    """What Redis says is already working on pulls of one repo."""
+
+    # ``(pull, skill)`` pairs with a live run or a remote-queue entry. An empty
+    # skill means the order did not say which skill it was (any skill is held).
+    held: set[tuple[int, str]]
+    # Orders whose run is live, queued for a remote machine, or already over.
+    live: set[str]
+    queued: set[str]
+    ended: set[str]
+
+    def holds(self, number: int, skill: str) -> bool:
+        return (number, skill) in self.held or (number, "") in self.held
+
+
+def pulls_in_hand(client, owner: str, repo: str) -> InHand:
+    """Pulls with a live ``CLOUDRUN`` / ``REMOTERUN`` or a ``CLOUDQUEUE`` order.
+
+    A run that has a ``pr_url`` or a terminal status is over: a finished test
+    run may be sent again. A run counts for the skill its WORK hash names;
+    with no WORK hash it holds the pull for every skill.
+    """
+    wanted = (owner.lower(), repo.lower())
+    held: set[tuple[int, str]] = set()
+    live: set[str] = set()
+    queued: set[str] = set()
+    ended: set[str] = set()
+
+    def note(source: Mapping[str, str], order_id: str) -> None:
+        work = client.hgetall(work_wire.work_key(order_id)) if order_id else {}
+        work = work or {}
+        if _repo_pair(source, work) != wanted:
+            return
+        number = _pull_number(source, work)
+        if number is not None:
+            held.add((number, str(work.get("skill") or "").strip()))
+
+    for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
+        for key in client.scan_iter(match=f"{prefix}*", count=100):
+            try:
+                run = cloud_wire.parse_cloudrun(client.hgetall(key))
+            except ValueError:
+                continue
+            if run["pr_url"] or run["status"] in cloud_wire.TERMINAL_STATUSES:
+                ended.add(run["order_id"])
+                continue
+            live.add(run["order_id"])
+            note(run, run["order_id"])
+    for key in client.scan_iter(match=f"{remote_wire.CLOUDQUEUE_PREFIX}*", count=100):
+        for order_id in remote_wire.parse_queue_ids(client.lrange(key, 0, -1)):
+            queued.add(order_id)
+            note({}, order_id)
+    return InHand(held=held, live=live, queued=queued, ended=ended)
+
+
 def _row_theme() -> str:
     """Rows read as a list: labels start at the left, a disarmed row goes quiet."""
     if dpg.does_item_exist(_ROW_THEME):
@@ -171,6 +265,9 @@ class TestDispatcher:
         self._skill_paths: dict[str, Path] = {}
         self._skill = ""
         self._rows: dict[int, PullTicket] = {}
+        # Sent from this board and not yet settled: ``(pull, skill)`` ->
+        # (order ids, when sent on ``time.monotonic``). Guarded by ``_state_lock``.
+        self._inflight: dict[tuple[int, str], tuple[tuple[str, ...], float]] = {}
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
@@ -363,6 +460,12 @@ class TestDispatcher:
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
+        client, self._redis = self._redis, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
         _LIVE.pop(self._root_tag, None)
 
     def _sync_url_from_connection(self) -> None:
@@ -435,8 +538,7 @@ class TestDispatcher:
         number = _ticket_id(ticket_id)
         if number is None or number not in self._rows or not self._rows[number].branch:
             return False
-        self._on_ticket_pressed(None, None, number)
-        return number not in self._rows
+        return self._press(number)
 
     def poll_remote(self) -> None:
         """Fetch open pulls from the cabled gh remote.
@@ -478,7 +580,73 @@ class TestDispatcher:
             if self._stop.is_set():
                 return
             self._wake.clear()
-            self._fetch_once()
+            try:
+                self._fetch_once()
+            except Exception as exc:  # noqa: BLE001 - a later poll must still run
+                with self._state_lock:
+                    url = self._current_repo_url
+                message = f"Poll failed: {exc}"
+                log_fe_error("TestDispatcher", message, exc, instance=self._root_tag)
+                self._ui_queue.put(("status", message, STATUS_FAIL, url))
+
+    def _inflight_keys(self) -> set[tuple[int, str]]:
+        with self._state_lock:
+            return set(self._inflight)
+
+    def _is_inflight(self, number: int) -> bool:
+        """Whether this board already has an order out for ``number`` and the skill."""
+        with self._state_lock:
+            return (number, self._skill) in self._inflight
+
+    def _remember_sent(self, number: int, skill: str, order_ids) -> None:
+        with self._state_lock:
+            self._inflight[(number, skill)] = (
+                tuple(str(order_id) for order_id in order_ids),
+                time.monotonic(),
+            )
+
+    def _settle_inflight(self, owner: str, repo: str) -> InHand | None:
+        """Forget sent orders that ended or aged out; return what Redis holds.
+
+        ``None`` when Redis cannot be read: sent orders then hold their pull
+        until ``INFLIGHT_TTL_SEC``. An order is released when its run ended,
+        when a settled row exists, or when nothing shows up in time.
+        """
+        client = self._redis
+        hand: InHand | None = None
+        if client is not None:
+            try:
+                hand = pulls_in_hand(client, owner, repo)
+            except Exception:  # noqa: BLE001 - unreadable is the same as absent
+                hand = None
+        now = time.monotonic()
+        with self._state_lock:
+            entries = list(self._inflight.items())
+        release: list[tuple[int, str]] = []
+        for key, (order_ids, sent_at) in entries:
+            if now - sent_at >= INFLIGHT_TTL_SEC:
+                release.append(key)
+                continue
+            if hand is None:
+                continue
+            if any(oid in hand.live or oid in hand.queued for oid in order_ids):
+                continue
+            if any(oid in hand.ended for oid in order_ids) or self._settled(client, order_ids):
+                release.append(key)
+        if release:
+            with self._state_lock:
+                for key in release:
+                    self._inflight.pop(key, None)
+        return hand
+
+    @staticmethod
+    def _settled(client, order_ids) -> bool:
+        try:
+            return any(
+                client.exists(cloud_wire.cloudsettled_key(oid)) for oid in order_ids
+            )
+        except (redis.RedisError, OSError):
+            return False
 
     def _fetch_once(self) -> None:
         with self._state_lock:
@@ -511,6 +679,12 @@ class TestDispatcher:
             self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL, url))
             return
 
+        # A pull with an order in hand stays off the board, even though GitHub
+        # still lists it open: a second click would start a second agent on
+        # the same branch.
+        hand = self._settle_inflight(owner, repo)
+        sent = self._inflight_keys()
+        skill = self._skill
         rows = [
             PullTicket(
                 id=pr.number,
@@ -520,6 +694,8 @@ class TestDispatcher:
                 base=pr.base,
             )
             for pr in pulls
+            if (pr.number, skill) not in sent
+            and not (hand is not None and hand.holds(pr.number, skill))
         ]
         note = f"Connected — {_plural(len(rows), 'open PR')}"
         self._ui_queue.put(("status", note, STATUS_OK, url))
@@ -619,6 +795,9 @@ class TestDispatcher:
             self._label_ticket(ticket)
 
     def _sync_tickets(self, rows: list[PullTicket]) -> None:
+        # A listing fetched before a click can land after it. Do not bring a
+        # pull back while an order for it is out.
+        rows = [row for row in rows if not self._is_inflight(row.id)]
         live_ids = {row.id for row in rows}
         for ticket_id in list(self._rows):
             if ticket_id not in live_ids:
@@ -767,21 +946,32 @@ class TestDispatcher:
 
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
         _ = sender, app_data
-        ticket = self._rows.get(user_data)
+        self._press(user_data)
+
+    def _press(self, number: int) -> bool:
+        """Dispatch pull ``number``. True when an order went out."""
+        ticket = self._rows.get(number)
         if ticket is None or not ticket.branch:
-            return
+            return False
 
         name, text, err = self._read_skill()
         if err:
             self._set_status(err, STATUS_FAIL)
-            return
+            return False
+
+        if self._is_inflight(ticket.id):
+            # Already sent with this skill and not settled. Never a second agent.
+            self._remove_ticket(ticket.id)
+            self._apply_layout()
+            self._set_status(f"#{ticket.id} already in hand", STATUS_WARN)
+            return False
 
         with self._state_lock:
             url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
             self._set_status("Unsupported URL", STATUS_FAIL)
-            return
+            return False
         owner, repo = parsed
         repo_url = normalize_repo_url(url, owner, repo)
 
@@ -796,6 +986,9 @@ class TestDispatcher:
             "why": text,
             "auto_pr": True,
             "issue": str(ticket.id),
+            # The order is a run on this pull, whatever its head branch is
+            # called (a head named ``dev`` or ``main`` is still not a new pull).
+            FIXES_PR_FIELD: str(ticket.id),
             "skill": name,
         }
 
@@ -803,29 +996,39 @@ class TestDispatcher:
             self._connect_redis()
         if self._redis is None:
             self._set_status("Redis unavailable", STATUS_FAIL)
-            return
+            return False
 
         try:
             order_ids = dispatch_to_connected_sinks(
                 self._redis, self._root_tag, contract, pin="whatwhy"
             )
+        except WorkUndelivered as exc:
+            self._set_status(f"Not delivered #{ticket.id}: {exc}", STATUS_FAIL)
+            if exc.delivered:
+                # Part of the dispatch landed: that order is in hand.
+                self._remember_sent(ticket.id, name, exc.delivered)
+                self._remove_ticket(ticket.id)
+                self._apply_layout()
+            return False
         except WorkUnrouted:
             self._set_status("no WHATWHY sink", STATUS_FAIL)
-            return
+            return False
         except ValueError as exc:
             self._set_status(f"Cannot dispatch #{ticket.id}: {exc}", STATUS_FAIL)
-            return
+            return False
         except redis.RedisError as exc:
             self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
             self._redis = None
-            return
+            return False
 
+        self._remember_sent(ticket.id, name, order_ids)
         self._remove_ticket(ticket.id)
         self._apply_layout()
         self._set_status(
             f"Dispatched #{ticket.id} → {_plural(len(order_ids), 'WORK')}",
             STATUS_PENDING,
         )
+        return True
 
 
 def build_ui(

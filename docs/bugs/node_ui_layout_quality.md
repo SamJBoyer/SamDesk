@@ -1,3 +1,5 @@
+Status (2026-11-13): implemented; this note is now a historical proposal. In tree: the layout kit (`source/contracts/samdesk_contracts/layout.py`: tokens, `node_body_theme`, `status_line`, `row`, `button`, `combo`, `list_well`, `list_row`, `fit_width`, `LayoutScope`), `tools/scripts/node_preview.py`, `tests/test_layout_kit.py`, `tests/test_node_layout.py` with an empty `KNOWN_FAILING` table, the node mode in `.cursor/skills/visual-qa/SKILL.md`, and `docs/policies/node-style.md`. No `width=-1` is left in `source/nodes/`. Leftovers: the visual-qa skill still names `scripts/node_preview.py` (the script is under `tools/scripts/`), and the `Docs/STYLE.md` and `Nodes/...` paths in the body are outdated. The tests were not run for this check.
+
 # Node UIs built by agents come out stretched and badly spaced: add a shared layout kit, node screenshots, and layout tests
 
 ## Problem

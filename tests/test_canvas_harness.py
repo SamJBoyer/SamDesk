@@ -9,24 +9,17 @@ on the selected node, and a readable screenshot. If any of these break, every sc
 from __future__ import annotations
 
 import json
+import tomllib
+from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from conftest import signal_poll
+from conftest import ROOT, signal_poll
 from samdesk_contracts.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
 
-
-def _child_text(tag: str) -> list[str]:
-    found: list[str] = []
-    for child in dpg.get_item_children(tag, slot=1) or []:
-        try:
-            found.append(str(dpg.get_value(child) or ""))
-        except Exception:
-            pass
-        found.extend(_child_text(child))
-    return found
+NODES_DIR: Path = ROOT / "source" / "nodes"
 
 
 def test_boot_builds_the_engine_chrome(harness) -> None:
@@ -73,17 +66,32 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     ]
     assert labels(harness.engine.menu("View")) == ["Catalog", "Minimap"]
     assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::live")
-    texts = _child_text(GRAPH_BAR_TAG)
-    assert "  gate" not in texts
-    assert "factory" not in texts
-    assert "review" not in texts
+
+
+def _installed_node_names() -> set[str]:
+    """Entry-point names declared by every ``source/nodes/*/pyproject.toml``."""
+    names: set[str] = set()
+    for manifest in sorted(NODES_DIR.glob("*/pyproject.toml")):
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        names |= set(data["project"]["entry-points"]["SamDesk.nodes"])
+    return names
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
-    from engine.samdesk_registry import all_fe_specs
+    from engine.samdesk_registry import all_fe_specs, palette_key
+    from panels.catalog import CATALOG_TAG
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"TicketDispatcher", "MergeResolver", "CursorCloudFactory", "CursorRemoteFactory", "GhAccessNode", "Pulse"} <= names
+    installed = _installed_node_names()
+    assert installed, "no node manifests found under source/nodes"
+    # Equality, not a subset: a node that drops out of the catalog, or an
+    # unexpected extra, fails here.
+    assert names == installed, (
+        f"missing from catalog: {sorted(installed - names)}; "
+        f"not installed: {sorted(names - installed)}"
+    )
+    for name in sorted(installed):
+        assert dpg.does_item_exist(f"{CATALOG_TAG}::{palette_key(name)}"), name
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:

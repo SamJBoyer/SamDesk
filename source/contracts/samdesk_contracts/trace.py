@@ -57,7 +57,7 @@ import redis
 from samdesk_contracts.log_session import safe_log_stem
 from samdesk_contracts.node_runtime import ENV_NODE
 from samdesk_contracts.paths import resolve_logs_root
-from samdesk_contracts.secrets import redact
+from samdesk_contracts.secrets import redact, redact_json
 from samdesk_contracts.supervisor_client import (
     TRACE_DB,
     redis_url_with_db,
@@ -234,7 +234,10 @@ class TraceFile:
         for key, value in fields.items():
             if key not in record:
                 record[key] = to_plain(value)
-        line = redact(json.dumps(record, ensure_ascii=False, default=str))
+        # Redact the values, then serialize: json.dumps escapes a quote,
+        # backslash, or newline inside a secret, and redacting the dumped text
+        # would miss it. The final pass still catches anything else.
+        line = redact(json.dumps(redact_json(record), ensure_ascii=False, default=str))
         entry = {
             "agent_id": self.agent_id,
             "graph": self.graph,
@@ -252,7 +255,9 @@ class TraceFile:
 
     def log(self, line: str, *, level: str = "INFO") -> None:
         """One short session line for this agent on ``AGENTLOG``."""
-        text = " ".join(str(line or "").split())
+        # Redact before collapsing whitespace: a secret that spans a newline
+        # only matches while the newline is still there.
+        text = " ".join(redact(str(line or "")).split())
         if not text:
             return
         self._xadd(

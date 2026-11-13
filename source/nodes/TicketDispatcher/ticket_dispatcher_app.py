@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -49,7 +50,11 @@ from samdesk_contracts.cables import (
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
-from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from samdesk_contracts.wire.work import (
+    WorkUndelivered,
+    WorkUnrouted,
+    dispatch_to_connected_sinks,
+)
 from samdesk_contracts.zoom import scaled_size, snap_style
 
 DEFAULT_LABEL = LABEL_AGENT_READY
@@ -59,6 +64,11 @@ CLAIMED = "claimed"
 FAILED = "failed"
 # CLOUDFINISHED entries read back when settling orders; newest first.
 FINISHED_LOOKBACK = 500
+# An order this process sent holds its ticket only while nothing else in Redis
+# knows it: no run, no remote queue entry, no settled row. If none of those
+# appears inside this window the order never reached a factory (a dead stage,
+# a factory that was not running), so the ticket returns to the board.
+SESSION_CLAIM_TTL_SEC = 15 * 60
 _FAILURE_REASONS = {
     cloud_wire.STATUS_STARTUP_ERROR: "could not start",
     cloud_wire.STATUS_ERROR: "run failed",
@@ -317,9 +327,10 @@ class TicketDispatcher:
         self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._labels_for = ""
         self._tickets: dict[int, IssueTicket] = {}
-        # Orders this node published. A WORK hash nobody has picked up yet is
-        # only known to be live while this process remembers sending it.
-        self._session_orders: set[str] = set()
+        # Orders this node published, with when (``time.monotonic``). A WORK
+        # hash nobody has picked up yet is only known to be live while this
+        # process remembers sending it, and only for ``SESSION_CLAIM_TTL_SEC``.
+        self._session_orders: dict[str, float] = {}
         self._redis: Optional[redis.Redis] = None
         self.redis_url = resolve_redis_url()
         self._root_tag = "primary"
@@ -504,6 +515,12 @@ class TicketDispatcher:
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
+        client, self._redis = self._redis, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
         _LIVE.pop(self._root_tag, None)
 
     def _sync_url_from_connection(self) -> None:
@@ -605,7 +622,14 @@ class TicketDispatcher:
             if self._stop.is_set():
                 return
             self._wake.clear()
-            self._fetch_once()
+            try:
+                self._fetch_once()
+            except Exception as exc:  # noqa: BLE001 - a later poll must still run
+                with self._state_lock:
+                    url = self._current_repo_url
+                message = f"Poll failed: {exc}"
+                log_fe_error("TicketDispatcher", message, exc, instance=self._root_tag)
+                self._ui_queue.put(("status", message, STATUS_FAIL, url))
 
     def _fetch_once(self) -> None:
         with self._state_lock:
@@ -659,6 +683,21 @@ class TicketDispatcher:
         self._labels_for = slug
         self._ui_queue.put(("labels", labels, fetched_for))
 
+    def _live_session_orders(self) -> set[str]:
+        """Order ids still inside the claim window. Older ones are forgotten."""
+        now = time.monotonic()
+        with self._state_lock:
+            for order_id, sent_at in list(self._session_orders.items()):
+                if now - sent_at >= SESSION_CLAIM_TTL_SEC:
+                    del self._session_orders[order_id]
+            return set(self._session_orders)
+
+    def _remember_orders(self, order_ids) -> None:
+        now = time.monotonic()
+        with self._state_lock:
+            for order_id in order_ids:
+                self._session_orders[str(order_id)] = now
+
     def _fetch_labeled(
         self,
         owner: str,
@@ -682,8 +721,7 @@ class TicketDispatcher:
             self._connect_redis()
         if self._redis is None:
             return False, [], "Redis unavailable — cannot tell which tickets are taken"
-        with self._state_lock:
-            sent = set(self._session_orders)
+        sent = self._live_session_orders()
         try:
             claims = _issue_claims(self._redis, owner, repo, sent)
         except (redis.RedisError, OSError) as exc:
@@ -1048,8 +1086,18 @@ class TicketDispatcher:
             order_ids = dispatch_to_connected_sinks(
                 self._redis, self._root_tag, contract, pin="whatwhy"
             )
-            with self._state_lock:
-                self._session_orders.update(order_ids)
+            self._remember_orders(order_ids)
+        except WorkUndelivered as exc:
+            # Orders that did reach a listener still hold the ticket.
+            self._remember_orders(exc.delivered)
+            message = f"Not delivered #{issue_id}: {exc}"
+            log_fe_error("TicketDispatcher", message, exc, instance=self._root_tag)
+            if dpg.does_item_exist(status):
+                self._set_status(message, STATUS_FAIL)
+            if exc.delivered:
+                self._remove_ticket(issue_id)
+                self._apply_layout()
+            return
         except WorkUnrouted:
             log_fe_error("TicketDispatcher", "no WHATWHY sink", instance=self._root_tag)
             if dpg.does_item_exist(status):

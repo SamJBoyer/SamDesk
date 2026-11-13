@@ -62,6 +62,11 @@ POLL_INTERVAL_SEC = 1.0
 RUN_POLL_INTERVAL_SEC = 10.0
 RECONNECT_WAIT_SEC = 3.0
 MAX_LAUNCH_ATTEMPTS = 3
+# What a run hash waits to do once a failed cancel finally lands. These ride on
+# the hash beside ``cancel_pending``; they are manager state, not wire fields.
+SETTLE_DROP = "drop"
+SETTLE_FIX_URL = "fix_url"
+SETTLE_FIX_DONE = "fix_done"
 _PR_NUMBER = re.compile(r"/pull/(\d+)(?:$|[/?#])")
 
 
@@ -222,6 +227,11 @@ class CloudFactoryManager:
             order, SimpleNamespace(run_id=run_id, run_key=agent_id)
         )
         fields["status"] = status
+        # Optional and only when the order set it, so an ordinary run hash keeps
+        # exactly the canonical CLOUDRUN fields.
+        fixes_pr = str(order.get(work_wire.FIXES_PR_FIELD) or "").strip().lstrip("#")
+        if fixes_pr:
+            fields[work_wire.FIXES_PR_FIELD] = fixes_pr
         self.redis.hset(self.wire.cloudrun_key(agent_id), mapping=fields)
 
     def _call_launch(self, order: dict[str, Any], on_agent: Any) -> Any:
@@ -435,6 +445,10 @@ class CloudFactoryManager:
 
         settled = 0
         for agent_id, run in self.live_runs():
+            if run.get("cancel_pending"):
+                # The outcome is already recorded. Only the VM is still up.
+                self._retry_cancel(agent_id, run)
+                continue
             done = self.settled_order(run["order_id"])
             if done and done["status"] == self.wire.STATUS_CANCELLED:
                 if self._honor_reject(agent_id, run):
@@ -496,25 +510,27 @@ class CloudFactoryManager:
             # second PR. Do not XADD CLOUDFINISHED — success lives on GitHub.
             # Call runtime.cancel, not self.cancel: the manager method writes
             # cancelled and would look like the operator killed a successful run.
+            # A failed cancel keeps the hash (``cancel_pending``) and the next
+            # poll retries the cancel alone; nothing is linked or published twice.
             if fixing:
-                # The existing pull is the handoff target. Leave status
-                # running and store the URL. Do not write Closes #N: the
-                # number is the pull itself.
-                self.redis.hset(
-                    self.wire.cloudrun_key(agent_id),
-                    mapping={"pr_url": pr_url},
-                )
+                # The existing pull is the handoff target. Store the URL only
+                # once the VM is stopped (a hash with a URL is no longer polled,
+                # so a cancel that failed would never be retried). Do not write
+                # Closes #N: the number is the pull itself.
+                if self._stop_vm(
+                    agent_id,
+                    run,
+                    {"settle": SETTLE_FIX_URL, "settle_url": pr_url},
+                ):
+                    self.redis.hset(
+                        self.wire.cloudrun_key(agent_id),
+                        mapping={"pr_url": pr_url},
+                    )
+                    self.log.info("Agent %s finished its fix on %s", agent_id, pr_url)
             else:
                 # The durable row is ``finished`` plus the URL, and the live
                 # hash goes away so it cannot be relaunched or scanned forever.
                 self._link_pull_request(run, pr_url)
-            try:
-                self.runtime.cancel(agent_id)
-            except AgentError as exc:
-                self.log.warning("Could not cancel handed-off agent %s: %s", agent_id, exc)
-            if fixing:
-                self.log.info("Agent %s finished its fix on %s", agent_id, pr_url)
-            else:
                 self._publish(
                     order_id=run["order_id"],
                     status=self.wire.STATUS_FINISHED,
@@ -522,7 +538,8 @@ class CloudFactoryManager:
                     pr_url=pr_url,
                     stream=False,
                 )
-                self._drop_run(agent_id, run)
+                if self._stop_vm(agent_id, run, {"settle": SETTLE_DROP}):
+                    self._drop_run(agent_id, run)
                 self.log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
             return True
 
@@ -547,18 +564,19 @@ class CloudFactoryManager:
         }:
             return False
 
-        if status == self.wire.STATUS_ERROR:
-            try:
-                self.runtime.cancel(agent_id)
-            except AgentError as exc:
-                self.log.warning("Could not cancel failed agent %s: %s", agent_id, exc)
-
         self._publish(
             order_id=run["order_id"],
             status=status,
             agent_id=agent_id,
         )
-        self._drop_run(agent_id, run)
+        # A run that failed may still be spending. Stop it, and keep the hash
+        # (``cancel_pending``) until it is stopped: the failure is already
+        # recorded, so the retry only cancels. Cancelled and startup_error mean
+        # Cursor already has nothing running.
+        if status != self.wire.STATUS_ERROR or self._stop_vm(
+            agent_id, run, {"settle": SETTLE_DROP}
+        ):
+            self._drop_run(agent_id, run)
         if status == self.wire.STATUS_CANCELLED:
             self.log.info("Agent %s %s", agent_id, status)
         else:
@@ -573,10 +591,15 @@ class CloudFactoryManager:
     def _fixes_existing_branch(self, run: Mapping[str, Any]) -> bool:
         """True when this order was sent to fix a branch that already has a PR.
 
-        Merge Resolver sets ``ref`` to that pull's head. An empty ref, or one
-        of the base heads the runtime clones from, still opens a new pull
-        request, and the first URL is the handoff.
+        An order that names the pull (``fixes_pr``, set by Merge Resolver and
+        Test Dispatcher) is a fix whatever its head branch is called, so a pull
+        whose head is ``dev`` or ``main`` does not open a second pull. Without
+        that field the branch decides: Merge Resolver sets ``ref`` to the pull's
+        head, and an empty ref, or one of the base heads the runtime clones
+        from, still opens a new pull request, and the first URL is the handoff.
         """
+        if str(run.get(work_wire.FIXES_PR_FIELD) or "").strip().lstrip("#"):
+            return True
         ref = str(run.get("ref") or "").strip()
         if not ref:
             return False
@@ -591,7 +614,9 @@ class CloudFactoryManager:
         ``pr_url`` for a branch it did not open, and a finish with no URL
         would otherwise be reported as an error.
         """
-        number = str(run.get("issue") or "").strip().lstrip("#")
+        number = str(
+            run.get(work_wire.FIXES_PR_FIELD) or run.get("issue") or ""
+        ).strip().lstrip("#")
         if not number.isdigit():
             return ""
         repo = str(run.get("repo") or "").strip()
@@ -608,10 +633,8 @@ class CloudFactoryManager:
         That is not an error and not a new pull request. Stop watching the
         run. ``CLOUDFINISHED`` stays failure and cancel only.
         """
-        try:
-            self.runtime.cancel(agent_id)
-        except AgentError as exc:
-            self.log.warning("Could not cancel finished fix %s: %s", agent_id, exc)
+        if not self._stop_vm(agent_id, run, {"settle": SETTLE_FIX_DONE}):
+            return False
         self.redis.hset(
             self.wire.cloudrun_key(agent_id),
             mapping={"status": self.wire.STATUS_FINISHED},
@@ -621,6 +644,53 @@ class CloudFactoryManager:
             agent_id,
             str(run.get("ref") or "") or "its branch",
         )
+        return True
+
+    # --- stopping the VM ---
+
+    def _stop_vm(
+        self, agent_id: str, run: Mapping[str, Any], settle: Mapping[str, str]
+    ) -> bool:
+        """Cancel the VM. False means it may still be running and billing.
+
+        On failure the hash is kept and marked ``cancel_pending`` with what to
+        do once the cancel lands (``settle``, ``settle_url``), so ``poll_runs``
+        retries the cancel on every pass before anything is dropped.
+        """
+        try:
+            self.runtime.cancel(agent_id)
+            return True
+        except AgentError as exc:
+            self.log.warning(
+                "Could not cancel agent %s; will retry on the next poll: %s", agent_id, exc
+            )
+        try:
+            self.redis.hset(
+                self.wire.cloudrun_key(agent_id),
+                mapping={"cancel_pending": "1", **dict(settle)},
+            )
+        except Exception:  # noqa: BLE001 - the hash stays either way
+            self.log.warning("Could not mark %s for a cancel retry", agent_id, exc_info=True)
+        return False
+
+    def _retry_cancel(self, agent_id: str, run: Mapping[str, Any]) -> bool:
+        """Cancel a VM a previous pass could not stop, then finish what was waiting."""
+        try:
+            self.runtime.cancel(agent_id)
+        except AgentError as exc:
+            self.log.warning("Could not cancel agent %s yet: %s", agent_id, exc)
+            return False
+        key = self.wire.cloudrun_key(agent_id)
+        settle = str(run.get("settle") or SETTLE_DROP)
+        if settle == SETTLE_FIX_URL:
+            self.redis.hset(key, mapping={"pr_url": str(run.get("settle_url") or "")})
+        elif settle == SETTLE_FIX_DONE:
+            self.redis.hset(key, mapping={"status": self.wire.STATUS_FINISHED})
+        if settle == SETTLE_DROP:
+            self._drop_run(agent_id, dict(run))
+        else:
+            self.redis.hdel(key, "cancel_pending", "settle", "settle_url")
+        self.log.info("Agent %s cancelled on retry", agent_id)
         return True
 
     def _bind_transcripts(self) -> None:
@@ -693,6 +763,15 @@ class CloudFactoryManager:
                 continue
             if run["status"] in self.wire.TERMINAL_STATUSES or run["pr_url"]:
                 continue
+            # Manager-only fields, absent on most hashes. ``parse_cloudrun``
+            # keeps only the canonical ones.
+            for extra in (
+                work_wire.FIXES_PR_FIELD,
+                "cancel_pending",
+                "settle",
+                "settle_url",
+            ):
+                run[extra] = str(fields.get(extra) or "").strip()
             out.append((self.wire.agent_id_from_key(key), run))
         return out
 

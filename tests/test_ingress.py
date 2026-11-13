@@ -87,7 +87,8 @@ def test_old_agent_is_reported_as_the_failure() -> None:
     text = 'ERROR: authentication failed: agent version "3.3.1" is too old. ERR_NGROK_121'
     assert "too old" in server.ngrok_failure(text)
     assert server.ngrok_failure("started tunnel") == ""
-    assert server.ngrok_failure("ERR_NGROK_105 bad token") == "ngrok failed (ERR_NGROK_105)"
+    assert server.ngrok_failure("ERR_NGROK_108 too many sessions") == "ngrok failed (ERR_NGROK_108)"
+    assert "ERR_NGROK_105" in server.ngrok_failure("ERR_NGROK_105 bad token")
 
 
 def test_agent_status_supplies_the_public_url() -> None:

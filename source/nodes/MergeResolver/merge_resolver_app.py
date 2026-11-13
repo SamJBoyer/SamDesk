@@ -44,7 +44,12 @@ from samdesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
 )
-from samdesk_contracts.wire.work import WorkUnrouted, dispatch_to_connected_sinks
+from samdesk_contracts.wire.work import (
+    FIXES_PR_FIELD,
+    WorkUndelivered,
+    WorkUnrouted,
+    dispatch_to_connected_sinks,
+)
 from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
 from samdesk_contracts.zoom import scaled_size, snap_style
 
@@ -314,6 +319,12 @@ class MergeResolver:
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
+        client, self._redis = self._redis, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
         _LIVE.pop(self._root_tag, None)
 
     def _seat_poll_pin(self, pin: str) -> None:
@@ -430,7 +441,15 @@ class MergeResolver:
             if self._stop.is_set():
                 return
             self._wake.clear()
-            self._fetch_once()
+            try:
+                self._fetch_once()
+            except Exception as exc:  # noqa: BLE001 - a later poll must still run
+                with self._state_lock:
+                    url = self._current_repo_url
+                message = f"Poll failed: {exc}"
+                log_fe_error("MergeResolver", message, exc, instance=self._root_tag)
+                self._ui_queue.put(("conn", False, url))
+                self._ui_queue.put(("status", message, COLOR_CONFLICT, str(exc), url))
 
     def _fetch_once(self) -> None:
         with self._state_lock:
@@ -828,6 +847,9 @@ class MergeResolver:
             "instructions": instructions,
             "auto_pr": True,
             "issue": str(issue_id),
+            # The order is a fix on this pull. A head named ``dev`` or ``main``
+            # must not read as a new-pull order downstream.
+            FIXES_PR_FIELD: str(issue_id),
         }
 
         if self._redis is None:
@@ -843,6 +865,23 @@ class MergeResolver:
             order_ids = dispatch_to_connected_sinks(
                 self._redis, self._root_tag, contract, pin="whatwhy"
             )
+        except WorkUndelivered as exc:
+            log_fe_error(
+                "MergeResolver",
+                f"Not delivered #{issue_id}: {exc}",
+                exc,
+                instance=self._root_tag,
+            )
+            self._set_status(
+                f"Not delivered #{issue_id}",
+                COLOR_CONFLICT,
+                str(exc),
+            )
+            if exc.delivered:
+                # Part of the dispatch landed: that fix is in hand.
+                self._stale.add(issue_id)
+                self._ensure_row(row)
+            return
         except WorkUnrouted:
             log_fe_error(
                 "MergeResolver", "no WHATWHY sink", instance=self._root_tag

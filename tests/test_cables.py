@@ -119,3 +119,18 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     assert pin_label_color("when") == GATE
     assert WORK != SIGNAL
 
+
+
+def test_forgetting_a_node_drops_its_json_and_pulse_handlers_too() -> None:
+    from engine.cables import CableGraph
+
+    graph = CableGraph()
+    graph.pulse_handlers.update({"samdesk::gone::when.in": print, "samdesk::stay::when.in": print})
+    graph.json_handlers.update({"samdesk::gone::json.in": print, "samdesk::stay::json.in": print})
+    graph.values.update({"samdesk::gone::json.out": {"delivery": "1"}, "samdesk::stay::x.out": 1})
+
+    graph.forget_node("samdesk::gone")
+
+    assert list(graph.pulse_handlers) == ["samdesk::stay::when.in"]
+    assert list(graph.json_handlers) == ["samdesk::stay::json.in"]
+    assert list(graph.values) == ["samdesk::stay::x.out"]

@@ -10,13 +10,16 @@ a bare ``json.load``.
 Persistence is ``{"members": {member_id: {...}}, "connections": [...]}``.
 Older files without ``connections`` still load (as an empty cable list).
 A save writes a temp file in the same directory and replaces the graph, so a
-crash or a failed dump leaves the previous file intact.
+crash or a failed dump leaves the previous file intact. A member whose node is
+not installed is not hosted, but its record and its cables stay in the model
+as opaque data and are written back unchanged.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,42 +115,103 @@ def last_graph_pointer_path() -> Path:
 
 
 def remember_last_graph(path: Path) -> None:
-    """Atomically record ``path`` as the graph to open on the next boot."""
+    """Atomically record ``path`` as the graph to open on the next boot.
+
+    A graph inside the graphs home is stored relative to it (``game.json``), so
+    the container (``/workspace/graphs``) and the Windows host (``C:\\...``),
+    which share this file, do not overwrite each other's absolute path. A graph
+    opened from elsewhere is stored as an absolute path.
+    """
     root = graphs_dir()
     root.mkdir(parents=True, exist_ok=True)
     pointer = last_graph_pointer_path()
-    payload = {"path": str(Path(path).resolve())}
+    resolved = Path(path).resolve()
+    try:
+        stored = resolved.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        stored = str(resolved)
+    payload = {"path": stored}
     tmp = root / f"{CURRENT_FILENAME}.tmp"
     tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     tmp.replace(pointer)
 
 
+def _pointer_candidates(raw: str) -> list[Path]:
+    """Where a ``CURRENT`` value may live on this machine, best guess first.
+
+    Relative values are under the graphs home. An absolute value is tried as
+    written, then by its basename in the graphs home: the other side of the
+    container / host split wrote it. The basename is split on both separators
+    because POSIX ``Path`` does not treat a Windows backslash as one.
+    """
+    home = graphs_dir().resolve()
+    found: list[Path] = []
+    candidate = Path(raw)
+    # Absolute on either side: ``/workspace/...`` is not absolute to Windows
+    # ``Path``, nor ``C:\...`` to POSIX.
+    foreign = raw.startswith(("/", "\\")) or (len(raw) > 2 and raw[1] == ":" and raw[2] in "/\\")
+    if candidate.is_absolute() or foreign:
+        found.append(candidate)
+        base = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        if base:
+            found.append(home / base)
+    else:
+        joined = (home / raw.replace("\\", "/")).resolve()
+        try:
+            joined.relative_to(home)
+        except ValueError:
+            return []
+        found.append(joined)
+    return found
+
+
 def read_last_graph_path() -> Optional[Path]:
-    """Return the last-open graph if ``Graphs/CURRENT`` still points at a usable file."""
+    """Return the last-open graph if ``graphs/CURRENT`` still points at a usable file.
+
+    A pointer that exists but cannot be used is logged, since boot then opens
+    ``default.json`` and the next ``remember_last_graph`` overwrites it.
+    """
     pointer = last_graph_pointer_path()
     if not pointer.is_file():
         return None
+
+    def unusable(reason: str) -> None:
+        log.warning(
+            "%s is not usable (%s); opening %s instead",
+            pointer,
+            reason,
+            default_graph_path().name,
+        )
+
     try:
         text = pointer.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError) as exc:
+        unusable(f"cannot read: {exc}")
         return None
     if not text:
+        unusable("empty")
         return None
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
+        unusable("not valid JSON")
         return None
     if not isinstance(data, dict):
+        unusable("not an object")
         return None
     raw = str(data.get("path") or "").strip()
     if not raw:
+        unusable("no path")
         return None
-    candidate = Path(raw)
-    if not candidate.is_file():
-        return None
-    if not is_graph_file(candidate):
-        return None
-    return candidate
+    for candidate in _pointer_candidates(raw):
+        if not candidate.is_file():
+            continue
+        if not is_graph_file(candidate):
+            unusable(f"{candidate} is not a valid graph")
+            return None
+        return candidate
+    unusable(f"{raw} does not exist here")
+    return None
 
 
 def boot_graph_path() -> Path:
@@ -196,6 +260,7 @@ def read_graph_document(path: Any) -> GraphDocument:
         member_type = member.get("type", TYPE_DISCRIMINATOR)
         if member_type != TYPE_DISCRIMINATOR:
             raise GraphError(f"{label}: unknown member type {member_type!r}")
+        _check_member_shape(label, key, member)
         node_name = member.get("node_name") or (member.get("data") or {}).get("node_name")
         if not node_name:
             raise GraphError(f"{label}: member {key or '?'} has no node_name")
@@ -208,6 +273,42 @@ def read_graph_document(path: Any) -> GraphDocument:
         members=records,
         connections=_read_connections(label, document),
     )
+
+
+def _is_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _check_member_shape(label: str, key: Any, member: Mapping[str, Any]) -> None:
+    """Refuse member fields that would crash population instead of loading.
+
+    A missing field is fine (it takes its default). One that is present with
+    the wrong shape would otherwise raise ``TypeError`` / ``ValueError`` /
+    ``IndexError`` out of ``SamDeskMember.from_member_dict``.
+    """
+    who = f"{label}: member {key or member.get('member_id') or '?'}"
+    position = member.get("position")
+    if "position" in member and (
+        not isinstance(position, (list, tuple))
+        or len(position) < 2
+        or not _is_number(position[0])
+        or not _is_number(position[1])
+    ):
+        raise GraphError(f"{who} position is not a pair of numbers")
+    data = member.get("data")
+    if data is not None and not isinstance(data, dict):
+        raise GraphError(f"{who} data is not an object")
+    if isinstance(data, dict):
+        for size in ("width", "height"):
+            if size in data and not _is_number(data[size]):
+                raise GraphError(f"{who} data.{size} is not a number")
+    parameters = member.get("parameters")
+    if parameters is not None and not isinstance(parameters, dict):
+        raise GraphError(f"{who} parameters is not an object")
 
 
 def _read_connections(label: str, document: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -286,6 +387,17 @@ def is_graph_file(path: Any) -> bool:
     return True
 
 
+@dataclass
+class PreparedGraph:
+    """A graph file built into members, ready to install. Holds no board state."""
+
+    members: dict[str, SamDeskMember]
+    connections: list[dict[str, Any]]
+    opaque_members: dict[str, dict[str, Any]] = field(default_factory=dict)
+    opaque_connections: list[dict[str, Any]] = field(default_factory=list)
+    order: list[str] = field(default_factory=list)
+
+
 class GraphModel:
     """Owns the graph's members and cables, and persists them to its ``.json`` file."""
 
@@ -293,6 +405,16 @@ class GraphModel:
         self.path = Path(path) if path else boot_graph_path()
         self.members: dict[str, SamDeskMember] = {}
         self.connections: list[dict[str, Any]] = []
+        # Members the board cannot host (node not installed, or it failed to
+        # import) and the cables that touch them. They are not on the board but
+        # stay in the file: saving must not delete a node because it was
+        # unavailable while the canvas was open.
+        self.opaque_members: dict[str, dict[str, Any]] = {}
+        self.opaque_connections: list[dict[str, Any]] = []
+        self._member_order: list[str] = []
+        # Set when this file failed to load. ``save`` then leaves it alone so
+        # an empty board cannot overwrite the graph the operator still has.
+        self.saves_blocked: str = ""
 
     # --- persistence ---
 
@@ -303,72 +425,142 @@ class GraphModel:
             return
         self._populate(read_graph_document(self.path))
 
-    def load_from(self, path: Any) -> None:
-        """Switch to another graph file.
+    def prepare(self, path: Any) -> "PreparedGraph":
+        """Read, validate, and build ``path`` without touching the open graph.
 
-        The new file is read and validated **before** the current board is torn
-        down, so pointing the bar at a random ``.json`` leaves the open graph
-        untouched.
+        Raises :class:`GraphError` when the file cannot be read or a member
+        cannot be built. Nothing here changes the model or the board.
         """
         candidate = Path(path)
-        document = read_graph_document(candidate)
+        return self._build(read_graph_document(candidate), candidate.name)
+
+    def load_from(self, path: Any, prepared: Optional["PreparedGraph"] = None) -> None:
+        """Switch to another graph file.
+
+        The new file is read, validated, and built **before** the current board
+        is torn down, so pointing the bar at a random ``.json`` leaves the open
+        graph untouched. ``prepared`` is that result from :meth:`prepare` when
+        the caller already ran it.
+        """
+        candidate = Path(path)
+        if prepared is None:
+            prepared = self.prepare(candidate)
         self.close_all()
         self.path = candidate
-        self._populate(document)
+        self.saves_blocked = ""
+        self._install(prepared)
 
     def _populate(self, document: GraphDocument) -> None:
-        self.members.clear()
+        self._install(self._build(document, self.path.name))
+
+    def _build(self, document: GraphDocument, label: str) -> "PreparedGraph":
+        """Turn a validated document into members and kept-aside records."""
+        members: dict[str, SamDeskMember] = {}
+        opaque: dict[str, dict[str, Any]] = {}
         for record in document.members.values():
             node_name = str(record.get("node_name"))
-            spec = get_fe_spec(node_name, parameters=record.get("parameters"))
+            member_id = str(record.get("member_id"))
+            try:
+                spec = get_fe_spec(node_name, parameters=record.get("parameters"))
+            except Exception:
+                log.exception("Node %r failed to load for graph %s", node_name, label)
+                spec = None
             if spec is None:
                 log.warning(
-                    "Graph %s references node %r, which is not installed — skipping",
-                    self.path.name,
+                    "Graph %s references node %r, which is not installed — not "
+                    "hosted; its record stays in the file",
+                    label,
                     node_name,
                 )
+                opaque[member_id] = dict(record)
                 continue
-            member = SamDeskMember.from_member_dict(record, spec)
-            self.members[member.member_id] = member
-        # Cables to a skipped member would be written back on the next save
-        # and warned about on every later load. Drop them with the member.
-        seated = [
-            dict(conn)
-            for conn in document.connections
-            if conn["src"]["member_id"] in self.members
-            and conn["dst"]["member_id"] in self.members
-        ]
-        dropped = len(document.connections) - len(seated)
+            try:
+                member = SamDeskMember.from_member_dict(record, spec)
+            except (TypeError, ValueError, KeyError, IndexError, AttributeError) as exc:
+                raise GraphError(
+                    f"{label}: member {member_id} cannot be loaded ({exc})"
+                ) from exc
+            members[member.member_id] = member
+        seated: list[dict[str, Any]] = []
+        kept: list[dict[str, Any]] = []
+        dropped = 0
+        for conn in document.connections:
+            ends = (conn["src"]["member_id"], conn["dst"]["member_id"])
+            if all(end in members for end in ends):
+                seated.append(dict(conn))
+            elif all(end in members or end in opaque for end in ends):
+                kept.append(dict(conn))
+            else:
+                dropped += 1
         if dropped:
             log.warning(
                 "Graph %s dropped %d cable(s) whose ends are not on the board",
-                self.path.name,
+                label,
                 dropped,
             )
-        self.connections = seated
+        return PreparedGraph(
+            members=members,
+            connections=seated,
+            opaque_members=opaque,
+            opaque_connections=kept,
+            order=list(document.members),
+        )
+
+    def _install(self, prepared: "PreparedGraph") -> None:
+        self.members.clear()
+        self.members.update(prepared.members)
+        self.connections = prepared.connections
+        self.opaque_members = prepared.opaque_members
+        self.opaque_connections = prepared.opaque_connections
+        self._member_order = prepared.order
 
     def save(self) -> None:
+        if self.saves_blocked:
+            log.warning("Not saving %s: %s", self.path, self.saves_blocked)
+            return
+        self._write()
+
+    def _write(self) -> None:
+        records: dict[str, dict[str, Any]] = {}
+        # File order first, so a save does not shuffle members around.
+        for member_id in self._member_order:
+            if member_id in self.members:
+                records[member_id] = self.members[member_id].to_member_dict()
+            elif member_id in self.opaque_members:
+                records[member_id] = dict(self.opaque_members[member_id])
+        for member_id, member in self.members.items():
+            if member_id not in records:
+                records[member_id] = member.to_member_dict()
         payload = {
-            "members": {
-                member_id: member.to_member_dict()
-                for member_id, member in self.members.items()
-            },
-            "connections": [dict(conn) for conn in self.connections],
+            "members": records,
+            "connections": [dict(conn) for conn in self.connections]
+            + [dict(conn) for conn in self.opaque_connections],
         }
         _atomic_write_json(self.path, payload)
 
-    def save_as(self, path: Any) -> None:
-        self.path = Path(path)
-        self.save()
+    def block_saves(self, reason: str) -> None:
+        """Stop writing ``self.path`` until another graph is opened or Save As."""
+        self.saves_blocked = reason
 
-    def delete_file(self) -> None:
-        """Remove this graph's file from disk; the board itself is untouched."""
+    def save_as(self, path: Any) -> None:
+        previous = self.path
+        self.path = Path(path)
         try:
-            self.path.unlink()
+            self._write()
+        except Exception:
+            self.path = previous
+            raise
+        self.saves_blocked = ""
+
+    def delete_file(self, path: Any = None) -> None:
+        """Remove a graph file from disk (default: this graph's); the board is untouched."""
+        target = Path(path) if path is not None else self.path
+        try:
+            target.unlink()
         except FileNotFoundError:
             pass
         except OSError as exc:
-            raise GraphError(f"{self.path.name}: cannot delete ({exc})") from exc
+            raise GraphError(f"{target.name}: cannot delete ({exc})") from exc
 
     # --- member ops ---
 
@@ -401,6 +593,12 @@ class GraphModel:
             if conn["src"]["member_id"] != member_id
             and conn["dst"]["member_id"] != member_id
         ]
+        self.opaque_connections = [
+            conn
+            for conn in self.opaque_connections
+            if conn["src"]["member_id"] != member_id
+            and conn["dst"]["member_id"] != member_id
+        ]
         self.save()
 
     def close_all(self) -> None:
@@ -409,6 +607,9 @@ class GraphModel:
             member.destroy_node()
         self.members.clear()
         self.connections = []
+        self.opaque_members = {}
+        self.opaque_connections = []
+        self._member_order = []
 
     def move_node(self, member_id: str, dx: float, dy: float) -> None:
         member = self.members.get(member_id)

@@ -43,6 +43,7 @@ def test_discover_skills_names_directories_that_hold_skill_md(tmp_path: Path) ->
     assert discover_skills(tmp_path / "missing") == {}
 
 
+@pytest.mark.canvas
 def test_send_ticket_puts_the_skill_file_on_why(dpg_context, tmp_path: Path, monkeypatch) -> None:
     import test_dispatcher_app as app
     from test_dispatcher_app import PullTicket, TestDispatcher
@@ -82,6 +83,7 @@ def test_send_ticket_puts_the_skill_file_on_why(dpg_context, tmp_path: Path, mon
         assert contract["instructions"] == SKILL
         assert contract["ref"] == "feature"
         assert contract["issue"] == "12"
+        assert contract["fixes_pr"] == "12"
         assert contract["skill"] == "setup-node"
         assert contract["title"] == "Add widget tests"
         assert app.list_tickets("gate") == [
@@ -129,6 +131,7 @@ def test_fetch_queues_every_open_pull(monkeypatch) -> None:
     assert [(row.id, row.branch, row.base) for row in rows] == [(7, "topic", "main")]
 
 
+@pytest.mark.canvas
 def test_select_skill_updates_the_combo(dpg_context, tmp_path: Path, monkeypatch) -> None:
     import dearpygui.dearpygui as dpg
     import test_dispatcher_app as app

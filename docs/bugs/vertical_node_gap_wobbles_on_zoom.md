@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed in tree, so the "Open." line below is stale. Commit `9c5ae74` floors vertical metrics (`floored_size` / `floor_style` in `source/contracts/samdesk_contracts/zoom.py`) and pads each hosted node to `round(H1 * zoom)` (`DisplayEngine._ensure_bottom_pad`, `_sync_height_pads`); the board card `docs/robots/board/20261111T195030Z-vertical-node-gap-zoom.md` describes it and `tests/test_vertical_gap_zoom.py` pins it. The table below was not re-measured, and the state of GitHub issue #385 was not checked.
+
 # Vertical gap between stacked nodes wobbles on wheel zoom
 
 Open. Found 2026-11-11. Tracked in https://github.com/SamJBoyer/SamDesk/issues/385.

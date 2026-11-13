@@ -194,8 +194,15 @@ class ExecutionEngine:
                     f"node_endpoint mismatch for {unique_id}: "
                     f"expected {stored.get('node_endpoint')!r}, got {node_endpoint!r}"
                 )
+            # After a Supervisor restart the registry is empty but the process
+            # may still be running. Ask it to stop, or it keeps running
+            # unmanaged and the next launch starts a duplicate.
+            try:
+                request_shutdown(self.redis, unique_id)
+            except Exception:
+                log.warning("request_shutdown failed for %s", unique_id, exc_info=True)
             self.redis.delete(key)
-            log.info("Cleared stale RUNNINGNODES for unique_id=%s", unique_id)
+            log.info("Cleared untracked RUNNINGNODES for unique_id=%s", unique_id)
             return
 
         if node_endpoint and entry.node_endpoint != node_endpoint:
@@ -225,6 +232,17 @@ class ExecutionEngine:
         # Also clear any exited Redis-only hashes left behind by the reaper.
         try:
             for key in self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100):
+                # A hash with no registry entry may still be a live process
+                # from before a Supervisor restart; stop it before forgetting it.
+                text = key.decode() if isinstance(key, bytes) else str(key)
+                uid = text[len(RUNNINGNODES_PREFIX) :]
+                if uid:
+                    try:
+                        request_shutdown(self.redis, uid)
+                    except Exception:
+                        log.warning(
+                            "request_shutdown failed for %s", uid, exc_info=True
+                        )
                 self.redis.delete(key)
         except Exception:
             pass

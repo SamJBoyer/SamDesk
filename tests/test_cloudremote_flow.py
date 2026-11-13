@@ -145,8 +145,6 @@ def test_a_restart_launches_an_order_that_was_waiting(
 ) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
 
-    place_order(redis_client, sink_id=SINK)
-    store_order(redis_client, title="unscoped ticket")
     first = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
@@ -156,7 +154,11 @@ def test_a_restart_launches_an_order_that_was_waiting(
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
+    # An order only reaches a sink somebody listens on (dispatch_work refuses
+    # to report anything else as delivered), so the first run is subscribed.
     first.ensure_listen()
+    place_order(redis_client, sink_id=SINK)
+    store_order(redis_client, title="unscoped ticket")
     assert first.poll_orders() == 0
     assert fake_cloud_factory.launches == []
 
@@ -482,26 +484,9 @@ def test_the_launch_keeps_the_machine_that_was_free(
 
 
 @pytest.mark.redis
-def test_a_restart_keeps_arrival_order(
-    redis_client, fake_cloud_factory, monkeypatch
-) -> None:
+def test_a_restart_keeps_arrival_order(redis_client, fake_cloud_factory) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
-    from samdesk_contracts.wire import work as work_wire
 
-    ids = [
-        place_order(redis_client, sink_id=SINK, title=title)
-        for title in ("first ticket", "second ticket", "third ticket")
-    ]
-    real_list = work_wire.list_work
-
-    def in_arrival_order(redis, *, sink_id: str = ""):
-        rows = real_list(redis, sink_id=sink_id)
-        by_id = {str(row.get("order_id") or ""): row for row in rows}
-        return [by_id[order_id] for order_id in ids if order_id in by_id]
-
-    monkeypatch.setattr(
-        "CloudRemoteManager.manager.work_wire.list_work", in_arrival_order
-    )
     waiting = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
@@ -512,16 +497,15 @@ def test_a_restart_keeps_arrival_order(
         retry_delay=0.0,
     )
     waiting.ensure_listen()
+    ids = [
+        place_order(redis_client, sink_id=SINK, title=title)
+        for title in ("first ticket", "second ticket", "third ticket")
+    ]
     assert waiting.poll_orders() == 0
     assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == ids
     assert fake_cloud_factory.launches == []
 
-    def reversed_order(redis, *, sink_id: str = ""):
-        return list(reversed(in_arrival_order(redis, sink_id=sink_id)))
-
-    monkeypatch.setattr(
-        "CloudRemoteManager.manager.work_wire.list_work", reversed_order
-    )
+    # The recovered order is the CLOUDQUEUE order, not whatever a scan returns.
     _target(redis_client, SINK, "devbox")
     restarted = CloudRemoteManager(
         redis=redis_client,

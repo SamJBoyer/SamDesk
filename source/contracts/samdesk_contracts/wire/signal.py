@@ -9,8 +9,11 @@ re-running after a restart.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any, Mapping
+
+log = logging.getLogger(__name__)
 
 
 def encode_fields(fields: Mapping[str, Any]) -> str:
@@ -73,7 +76,20 @@ class FieldInbox:
                 break
             if msg.get("type") != "message":
                 continue
-            out.append(decode_fields(msg["data"]))
+            try:
+                out.append(decode_fields(msg["data"]))
+            except ValueError as exc:  # JSONDecodeError, UnicodeDecodeError, not a map
+                # One bad publish must not cost the messages already read.
+                # Log the reason and size, never the payload (it can hold a ticket).
+                data = msg.get("data")
+                size = len(data) if isinstance(data, (str, bytes)) else -1
+                log.warning(
+                    "dropped malformed order signal on %r (%s, %d bytes): %s",
+                    self.channel,
+                    type(exc).__name__,
+                    size,
+                    exc,
+                )
             timeout = 0.0
         return out
 

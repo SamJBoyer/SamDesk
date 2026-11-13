@@ -1,3 +1,5 @@
+Status (2026-11-13): outdated. `Nodes/Factory/` and `Nodes/HumanGates/` no longer appear in `AGENTS.md` or `README.md`, and `Docs/container.md` and `Nodes/Factory/MachineFactory` are gone. The nodes were renamed since (`CursorCloudFactory`, `CursorRemoteFactory`, `TicketDispatcher`, `MergeResolver`, under `source/nodes/`), so the "live packages" below no longer exist under those names. Different stale references remain (human-owned files, not edited here): `README.md` lines 60-88 still name `CloudFactory`, `CloudRemote`, `WorkDispatcher` and link `source/nodes/CloudFactory/README.md` and similar paths that do not exist; `AGENTS.md` and `docs/policies/node-style.md` write `source/Nodes/` while the directory is `source/nodes/` (breaks on a case-sensitive filesystem); `.dockerignore` lines 8-9 use `Nodes/*/Floor/` and `Nodes/*/Scope/`; `source/docker/Dockerfile` line 7 mentions MachineFactory.
+
 # Stale node paths after the flatten
 
 PR 169 moved CloudFactory, CloudRemote, WorkDispatcher, and AutoIntegrate

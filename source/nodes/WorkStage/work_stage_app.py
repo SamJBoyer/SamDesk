@@ -15,7 +15,14 @@ import threading
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout, redis_connect, resolve_redis_url
+import redis
+from samdesk_contracts import (
+    clear_fe_error,
+    layout,
+    log_fe_error,
+    redis_connect,
+    resolve_redis_url,
+)
 from samdesk_contracts.cables import (
     add_model_pin,
     add_whatwhy_pin,
@@ -26,7 +33,7 @@ from samdesk_contracts.cables import (
     current_graph,
     member_id_from_node,
 )
-from samdesk_contracts.chrome import GATE, PAPER, costume_for
+from samdesk_contracts.chrome import GATE, PAPER, STATUS_FAIL, costume_for
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
@@ -38,6 +45,11 @@ FACE_ROWS = (
     ("model", "model", "model on the cable"),
     ("ticket", "ticket", "request and repo"),
 )
+TICKET_TIP = "request and repo"
+
+# The listener reconnects until shutdown. The wait doubles up to the cap.
+LISTEN_RETRY_SEC = 0.5
+LISTEN_RETRY_MAX_SEC = 8.0
 
 # Fallback before a font is loaded. build_ui measures the live face.
 DEFAULT_WIDTH = layout.label_control_width(11 * 9) + 2 * layout.NODE_PADDING[0]
@@ -45,6 +57,23 @@ DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE
 
 _LIVE: dict[str, "WorkStage"] = {}
 _CLEAR = (0, 0, 0, 0)
+
+
+def _is_connection_error(exc: BaseException) -> bool:
+    """A lost Redis link, as opposed to a bad order."""
+    return isinstance(
+        exc,
+        (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError, OSError),
+    )
+
+
+def _close_quietly(client: Any) -> None:
+    closer = getattr(client, "close", None)
+    if callable(closer):
+        try:
+            closer()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def face_width() -> int:
@@ -103,6 +132,10 @@ class WorkStage:
         self._flash = 0.0
         self._idle_theme = None
         self._hot_theme = None
+        self._fault_theme = None
+        # What the listener thread last failed at. Empty is healthy. The UI
+        # thread paints it on the ticket row.
+        self._fault = ""
         self.redis_url = resolve_redis_url()
 
     def _tag(self, suffix: str) -> str:
@@ -121,6 +154,7 @@ class WorkStage:
         _ = parent, width, height
         self._idle_theme = self._flat_theme(PAPER)
         self._hot_theme = self._flat_theme(GATE)
+        self._fault_theme = self._flat_theme(STATUS_FAIL)
 
         pins = (
             add_when_pin(
@@ -195,6 +229,18 @@ class WorkStage:
         self._paint()
         who = connected_model(self._root_tag)
         self._set_tip("model", who or "model on the cable")
+        self._paint_fault()
+
+    def _paint_fault(self) -> None:
+        """Red ticket row and the reason on its tooltip while the stage is failing."""
+        fault = self._fault
+        tag = self._tag("ticket")
+        if not dpg.does_item_exist(tag):
+            return
+        theme = self._fault_theme if fault else self._idle_theme
+        if theme is not None:
+            dpg.bind_item_theme(tag, theme)
+        self._set_tip("ticket", fault or TICKET_TIP)
 
     def stamp(self) -> None:
         """WHEN arrival. The package field stays now."""
@@ -227,22 +273,78 @@ class WorkStage:
         except Exception:  # noqa: BLE001
             self._redis = None
 
+    def _drop_connection(self) -> None:
+        """Close the pubsub and the client so the next pass starts clean."""
+        inbox, self._inbox = self._inbox, None
+        if inbox is not None:
+            try:
+                inbox.close()
+            except Exception:  # noqa: BLE001
+                pass
+        client, self._redis = self._redis, None
+        if client is not None:
+            _close_quietly(client)
+
     def _listen(self) -> None:
-        try:
-            self._connect()
-            if self._redis is None or not self._member_id:
-                return
-            inbox = FieldInbox(self._redis, work_wire.work_channel(self._member_id))
-            inbox.listen()
-            self._inbox = inbox
-            self._listening.set()
-            while not self._stop.is_set():
-                for fields in inbox.drain(timeout=0.2):
-                    key = str(fields.get("key") or "")
-                    if key:
-                        self._forward(key)
-        except Exception:  # noqa: BLE001
-            return
+        """Hold the WORK subscription until shutdown.
+
+        A lost connection or a failed subscribe is retried with a growing wait
+        (``LISTEN_RETRY_SEC`` up to ``LISTEN_RETRY_MAX_SEC``). Each failure is
+        shown on the face and in the canvas log; the first good subscribe
+        clears it. An order published while the stage is between connections
+        is refused by the sender (``WorkUndelivered``), not lost silently.
+        """
+        wait = LISTEN_RETRY_SEC
+        while not self._stop.is_set():
+            try:
+                self._connect()
+                if self._redis is None:
+                    raise ConnectionError(f"Redis unreachable at {self.redis_url}")
+                if not self._member_id:
+                    return
+                inbox = FieldInbox(self._redis, work_wire.work_channel(self._member_id))
+                inbox.listen()
+                self._inbox = inbox
+                self._listening.set()
+                self._set_fault("")
+                wait = LISTEN_RETRY_SEC
+                self._pump(inbox)
+            except Exception as exc:  # noqa: BLE001 - the loop must outlive Redis
+                self._listening.clear()
+                self._drop_connection()
+                if self._stop.is_set():
+                    return
+                self._set_fault(f"listener down — {exc}", exc)
+                if self._stop.wait(wait):
+                    return
+                wait = min(wait * 2, LISTEN_RETRY_MAX_SEC)
+
+    def _pump(self, inbox: FieldInbox) -> None:
+        """Forward each published reference. One bad message does not end the loop."""
+        while not self._stop.is_set():
+            try:
+                batch = inbox.drain(timeout=0.2)
+            except ValueError as exc:  # an undecodable payload, not a lost link
+                self._set_fault(f"unreadable WORK signal — {exc}", exc)
+                continue
+            for fields in batch:
+                key = str(fields.get("key") or "")
+                if not key:
+                    continue
+                try:
+                    self._forward(key)
+                except Exception as exc:  # noqa: BLE001
+                    self._set_fault(f"could not forward {key} — {exc}", exc)
+                    if _is_connection_error(exc):
+                        raise
+
+    def _set_fault(self, text: str, exc: BaseException | None = None) -> None:
+        """Show (or clear, with empty text) what is wrong. Safe from any thread."""
+        self._fault = text
+        if text:
+            log_fe_error("WorkStage", text, exc, instance=self._root_tag)
+        else:
+            clear_fe_error("WorkStage", instance=self._root_tag)
 
     def ensure_listen(self, timeout: float = 3.0) -> bool:
         return self._listening.wait(timeout)
@@ -258,6 +360,11 @@ class WorkStage:
             return
         sinks = connected_addressed_sinks(self._root_tag, "where")
         if not sinks:
+            # The order was consumed from the channel; say so instead of
+            # dropping it quietly. The hash stays for inspection.
+            self._set_fault(
+                f"no WHERE sink — order {fields.get('order_id') or key} not forwarded"
+            )
             return
         who = connected_model(self._root_tag)
         first, *rest = sinks
@@ -269,14 +376,31 @@ class WorkStage:
         )
         if fields.get("order_id"):
             payload["order_id"] = fields["order_id"]
-        work_wire.dispatch_work(self._redis, first["sink_id"], payload)
+        missed: list[work_wire.WorkUndelivered] = []
+        try:
+            work_wire.dispatch_work(self._redis, first["sink_id"], payload)
+        except work_wire.WorkUndelivered as exc:
+            missed.append(exc)
         for sink in rest:
             extra = dict(payload)
             extra.pop("order_id", None)
             extra["where"] = str(sink.get("graphtype") or "")
             extra["graphtype"] = str(sink.get("graphtype") or "")
-            work_wire.dispatch_work(self._redis, sink["sink_id"], extra)
+            try:
+                work_wire.dispatch_work(self._redis, sink["sink_id"], extra)
+            except work_wire.WorkUndelivered as exc:
+                missed.append(exc)
+        if missed:
+            # A dead factory must not stop the other cabled factories, and it
+            # must not look like a delivery.
+            raise work_wire.WorkUndelivered(
+                f"factory not listening — {', '.join(m.sink_id for m in missed)} "
+                f"missed order {fields.get('order_id') or key}",
+                order_id=missed[0].order_id,
+                sink_id=missed[0].sink_id,
+            )
         self._flash = 1.0
+        self._set_fault("")
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -287,11 +411,13 @@ class WorkStage:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        for theme in (self._idle_theme, self._hot_theme):
+        self._drop_connection()
+        for theme in (self._idle_theme, self._hot_theme, self._fault_theme):
             if theme is not None and dpg.does_item_exist(theme):
                 dpg.delete_item(theme)
         self._idle_theme = None
         self._hot_theme = None
+        self._fault_theme = None
         _LIVE.pop(self._root_tag, None)
 
 

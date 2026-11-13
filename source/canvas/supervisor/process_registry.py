@@ -168,7 +168,9 @@ class ProcessRegistry:
                     if proc.poll() is not None:
                         break
                     time.sleep(0.05)
-            _taskkill(pid, force=True)
+            # An exited child's pid may already belong to another process.
+            if proc.poll() is None:
+                _taskkill(pid, force=True)
             try:
                 proc.wait(timeout=2)
             except Exception:

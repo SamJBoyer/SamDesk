@@ -27,7 +27,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from samdesk_contracts.parameters import read_name_list
 
@@ -52,6 +52,10 @@ PLATFORM_SECRETS = (
 
 # Other spellings a declared name accepts, tried in order after the name itself.
 SECRET_ALIASES: Mapping[str, tuple[str, ...]] = {"GH_TOKEN": ("GITHUB_TOKEN",)}
+
+# Every variable the 1Password CLI reads starts with this. ``OP_SESSION_<id>``
+# and ``OP_CONNECT_TOKEN`` are credentials whose names do not say so.
+OP_PREFIX = "OP_"
 
 _NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 # Variables named like a credential are withheld unless declared, so an
@@ -137,7 +141,10 @@ def scoped_env(
     """``base`` for a child process that may see only the ``declared`` secrets.
 
     Withheld: names in ``catalog`` (what nodes declare), platform secrets and
-    anything named like a credential, and ``SAMDESK_SECRETS_DIR``. Each
+    anything named like a credential, every ``OP_*`` variable (the 1Password
+    CLI's session, Connect, and config settings: ``OP_SESSION_*``,
+    ``OP_CONNECT_HOST``, ``OP_BIOMETRIC_UNLOCK_ENABLED``...; one a node
+    declares is set again below), and ``SAMDESK_SECRETS_DIR``. Each
     declared secret is then set under its own name from ``get_secret(name,
     base)``, so one that arrived as a file or under an alias still reaches the
     child as a plain variable.
@@ -152,6 +159,7 @@ def scoped_env(
         if key.upper() != ENV_SECRETS_DIR
         and key.upper() not in withheld
         and not looks_like_credential(key)
+        and not key.upper().startswith(OP_PREFIX)
     }
     for name in wanted:
         value = get_secret(name, base)
@@ -214,6 +222,29 @@ def redact(text: str, values: Optional[Mapping[str, str]] = None) -> str:
         if len(value) >= _MIN_REDACTED_LEN and value in text:
             text = text.replace(value, f"[redacted:{name}]")
     return text
+
+
+def redact_json(value: Any, values: Optional[Mapping[str, str]] = None) -> Any:
+    """``value`` with every secret removed from each string in it, keys included.
+
+    Call this on a structure *before* ``json.dumps``. After serializing, a
+    secret holding a quote, a backslash, or a newline is spelled with escapes
+    (``\\n``, ``\\"``) and ``redact(text)`` no longer finds it. Lists, tuples,
+    and mappings are rebuilt; other leaves pass through unchanged.
+    """
+    found = _live_secret_values() if values is None else values
+    if not found:
+        return value
+    if isinstance(value, str):
+        return redact(value, found)
+    if isinstance(value, Mapping):
+        return {
+            (redact(key, found) if isinstance(key, str) else key): redact_json(item, found)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_json(item, found) for item in value]
+    return value
 
 
 class RedactingFormatter(logging.Formatter):

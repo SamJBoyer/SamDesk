@@ -97,6 +97,29 @@ def build_canvas(model: GraphModel, **kwargs) -> Engine:
     return make_engine(model, **kwargs).boot()
 
 
+def load_boot_graph(model: GraphModel, log: logging.Logger) -> bool:
+    """Load the boot graph and record it. False when the file was refused.
+
+    A refused file leaves the board empty, so the model stops saving that
+    path: the autosave on exit would otherwise replace the operator's graph
+    with an empty one. Opening another graph or Save As re-enables saving.
+    """
+    try:
+        model.load()
+        remember_last_graph(model.path)
+    except GraphError as exc:
+        # Start empty rather than not at all: the file explorer can pick another file.
+        log.error(
+            "Graph %s not loaded: %s; it will not be saved over until another "
+            "graph is opened or it is saved under a new name",
+            model.path,
+            exc,
+        )
+        model.block_saves(str(exc))
+        return False
+    return True
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -123,12 +146,7 @@ def main() -> None:
     # Supervisor first, so the graph's BE LAUNCHREQUESTs find it, and so a
     # graph that fails to load is recorded in canvas.md.
     engine.start_services()
-    try:
-        model.load()
-        remember_last_graph(model.path)
-    except GraphError as exc:
-        # Start empty rather than not at all: the file explorer can pick another file.
-        log.error("Graph %s not loaded: %s", model.path, exc)
+    load_boot_graph(model, log)
     engine.run()
 
 

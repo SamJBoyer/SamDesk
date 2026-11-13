@@ -1,3 +1,5 @@
+Status (2026-11-13): still open. `resolve_canvas_root()` (`source/contracts/samdesk_contracts/paths.py:24-52`) still tries `SAMDESK_CANVAS_ROOT`, then the working directory, then the imported `supervisor` package, and only then the contracts-sibling `canvas/`. Paths named below have moved (`metrics/CURRENT` is now `output/logs/CURRENT`; scripts are under `tools/scripts/`); the ordering problem is unchanged. Not checked: whether the `MEGADESK` conda env still has the stale editable install.
+
 # Host tools can resolve another checkout as the worktree
 
 Found 2026-09-26 running `scripts/secret_store.py` from the repo root with the

@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
+import time
 from typing import Iterator
 
 import dearpygui.dearpygui as dpg
@@ -51,6 +52,22 @@ def dpg_session(*, width: int = 320, height: int = 240) -> Iterator[None]:
 def render(frames: int = FRAMES) -> None:
     for _ in range(frames):
         dpg.render_dearpygui_frame()
+
+
+def render_until(done, *, timeout: float = 2.0, max_frames: int = 400) -> None:
+    """Render frames until `done()` holds, bounded by `timeout` and `max_frames`.
+
+    Xvfb has no vsync, so `render_dearpygui_frame` can return before DPG has
+    run the frame callbacks; a fixed frame count then under-counts ticks.
+    """
+    deadline = time.monotonic() + timeout
+    for _ in range(max_frames):
+        dpg.render_dearpygui_frame()
+        if done():
+            return
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.005)
 
 
 class Counter:
@@ -180,7 +197,7 @@ def test_a_failing_callback_is_logged_and_the_pump_keeps_ticking(caplog) -> None
         frame_pump.register(boom)
         frame_pump.register(counter)
         with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-            render(8)
+            render_until(lambda: counter.ticks >= 4 and boom.ticks >= 4)
     assert counter.ticks >= 4
     assert boom.ticks >= 4
     matches = [record for record in caplog.records if "lamp broke" in record.getMessage()]

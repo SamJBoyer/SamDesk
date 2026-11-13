@@ -32,7 +32,7 @@ Do **not** hardcode host/port.
 
 CursorCloudFactory, Ticket Dispatcher, `SupervisorClient`, and the Supervisor BE all read **`REDIS_URL`**. They connect. They do not start Redis. The Canvas container entrypoint (`docker/entrypoint.py`) starts `redis-server` and sets `REDIS_URL=redis://127.0.0.1:6379/0` before the Canvas process. There is no sibling Redis container and no attach-or-provision fallback.
 
-**Bind.** Inside the container, `redis-server` listens on `0.0.0.0:6379` with persistence off, so Docker can forward the published port. Compose publishes that port as `127.0.0.1:6379:6379` only. Clients inside the container use `127.0.0.1`. Host clients use the same URL. URL resolution goes through `Redis.from_url` — do not hardcode host/port.
+**Bind.** Inside the container, `redis-server` listens on `0.0.0.0:6379` with persistence off, so Docker can forward the published port. Compose publishes that port as `127.0.0.1:6379:6379` only. There is no password, so the network is the boundary: compose puts `canvas` and `redis-insight` on a `bus` network and the internet-facing `server` on a separate `ingress` network, which cannot resolve or reach `canvas:6379`. Anything that can reach that port can `XADD SUPERVISOR:LAUNCHREQUEST`. Clients inside the container use `127.0.0.1`. Host clients use the same URL. URL resolution goes through `Redis.from_url` — do not hardcode host/port.
 
 Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
@@ -54,6 +54,17 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | `AGENTLOG` (db 1) | stream | `AGENTLOG` | [Agent traces](#agent-traces-db-1) |
 | Trace meta (db 1) | hash (TTL) | `TRACEMETA:<agent_id>` | [Agent traces](#agent-traces-db-1) |
 
+## WORK delivery
+
+`dispatch_work` does `HSET WORK:<order_id>`, then `PUBLISH WORK:<sink_id>` with `{"key": "WORK:<order_id>"}`. Pub/sub keeps nothing for a subscriber that is not there, so the receiver count that `PUBLISH` returns is the only proof an order was heard.
+
+- **`WorkUndelivered`** (`samdesk_contracts.wire.work`, a subclass of `WorkUnrouted`) is raised when `PUBLISH` reaches 0 receivers. It carries `order_id`, `sink_id`, and `delivered` (order ids of the same dispatch that did reach a listener). `dispatch_to_connected_sinks` tries every cabled sink, then raises one aggregate, so a dead factory does not strand the others.
+- **The orphan hash is kept.** It is the only record of what was lost, and a hash never starts work by itself (factories launch on a signal or from `CLOUDQUEUE:<sink_id>`, never from a scan of `WORK:*`). Deleting it would also hide it from a person inspecting Redis. The sender tells its user "not delivered", so the order is not claimed.
+- **WorkStage and Switch** forward with `dispatch_work`. A dead downstream factory raises `WorkUndelivered` inside the forward; the node shows it on its face and in the canvas log (`log_fe_error`), and keeps listening. Their own subscription is re-established with backoff (0.5 s doubling to 8 s) until shutdown; an order published while a node is between connections is refused at its sender, not dropped.
+- **Optional field `fixes_pr`** (`FIXES_PR_FIELD`): the number of the pull request a fix order is for. Test Dispatcher and Merge Resolver set it. A factory that sees it treats the order as a fix on that pull's branch whatever the branch is called, so an open pull whose head is `dev` or `main` does not get a second pull request and `Closes #N`. When it is absent the factory still infers a fix from `ref` (anything except `dev`, `agents`, `master`, `main`). WorkStage and Switch carry unknown WORK fields through unchanged. CursorCloudFactory also copies it onto the `CLOUDRUN` hash as an extra field (`parse_cloudrun` ignores it).
+- **Extra `CLOUDRUN` fields (manager state, not wire).** `cancel_pending` (`"1"`), `settle` (`drop`, `fix_url`, `fix_done`) and `settle_url` mark a run whose `cancel` failed. The hash stays live and `poll_runs` retries only the cancel, then finishes what was waiting. A reader that sees `cancel_pending` should treat the run as still billing.
+- **`CLOUDQUEUE:<sink_id>`** is the only restart path of CursorRemoteFactory: on start it recovers the orders listed there (and only those addressed to its sink, with no run and no settled row). It does not scan `WORK:*`.
+
 ## Agent traces (db 1)
 
 CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trace.TraceFile`; the Engine's trace-sync thread (`samdesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
@@ -64,6 +75,8 @@ CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trac
 | `AGENTLOG` | stream | `agent_id`, `node` (`SAMDESK_NODE`), `graph`, `issue`, `ts`, `level`, `line` (the session line without the agent suffix) | `XADD MAXLEN ~ 100000` |
 | `TRACEMETA:<agent_id>` | hash | `graph`, `issue`, `node` — read by a backend that reattaches after a restart | `EXPIRE` 7 days, refreshed on each open |
 
+`TraceFile` replaces every secret value with `[redacted:NAME]` before anything is published or appended: `write` redacts each string in the record (keys included) and then serializes, so a secret holding a quote, backslash, or newline is still caught; `log` redacts the line before it collapses whitespace. The Engine files what it reads as is.
+
 `agent_id` (the `bc-` id, also on `CLOUDRUN` / `REMOTERUN`) groups one run; `run` records also carry `run_id` and `order_id`. The Engine reads both streams as group `engine-trace-sync`, consumer `engine`, and acknowledges an entry only after it is on disk (at least once). It files them under `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl` (records) and `<agent_id>.log` (`<ts> [<level>] <node>: <line>`). While Redis is unreachable a writer appends records to the `.jsonl` itself and retries Redis after 30 s.
 
 ## Encoding
@@ -72,6 +85,7 @@ CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trac
 - Clients use `decode_responses=True`.
 - Booleans on the wire are `"true"` / `"false"` (see `bool_field` in `samdesk_contracts.wire/_fields.py`).
 - Empty string `""` is used for unused optional fields (e.g. `pr_url` on error paths, Supervisor `parameters`).
+- A pub/sub order signal is a JSON object of strings (`encode_fields` / `decode_fields`). `FieldInbox.drain` skips a malformed message with a warning (channel, error type, size; never the payload) and returns the rest of the batch.
 
 ## Code references
 

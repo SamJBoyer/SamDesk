@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 
 import pytest
@@ -32,6 +33,7 @@ def _open_context():
     return dpg
 
 
+@pytest.mark.canvas
 def test_below_capacity_submission_seats_every_ticket() -> None:
     """Fewer tickets than MAX_DEPTH all land, and the well keeps the reserved depth."""
     from ticket_dispatcher_app import IssueTicket
@@ -48,6 +50,7 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
         dpg.destroy_context()
 
 
+@pytest.mark.canvas
 def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
     """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
 
@@ -81,17 +84,20 @@ def test_poll_remote_wakes_the_fetch() -> None:
 def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory") -> str:
     """A WORK hash for ``issue`` and the CLOUDFINISHED entry that ended it."""
     order_id = cloud_wire.new_order_id()
-    work_wire.dispatch_work(
-        redis_client,
-        sink,
-        {
-            "order_id": order_id,
-            "repo_url": REPO_URL,
-            "title": "t",
-            "instructions": "i",
-            "issue": str(issue),
-        },
-    )
+    # Nothing subscribes to the sink here, so dispatch_work reports the order as
+    # undelivered. The WORK hash it wrote is all this helper needs.
+    with contextlib.suppress(work_wire.WorkUndelivered):
+        work_wire.dispatch_work(
+            redis_client,
+            sink,
+            {
+                "order_id": order_id,
+                "repo_url": REPO_URL,
+                "title": "t",
+                "instructions": "i",
+                "issue": str(issue),
+            },
+        )
     redis_client.xadd(
         cloud_wire.CLOUDFINISHED_STREAM,
         cloud_wire.cloudfinished_fields(order_id=order_id, status=status),
@@ -171,11 +177,13 @@ def test_taken_tickets_are_not_offered_and_a_fetch_never_writes_to_github(
     assert all(method == "GET" for method, _path, _query, _body in gh.calls)
 
 
-def test_the_board_refuses_to_guess_when_redis_is_unreachable() -> None:
+def test_the_board_refuses_to_guess_when_redis_is_unreachable(monkeypatch) -> None:
     import samdesk_contracts.human_gate as human_gate
 
     gh = FakeGh()
     gh.add_issue(41, "free", "Do it.")
+    # Port 1 never listens, whatever Redis the test run has fenced.
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     node = TicketDispatcher()
     assert node._redis is None
     with gh.install(human_gate):
@@ -270,6 +278,7 @@ def test_when_cable_fires_the_when_sink(harness) -> None:
     harness.board.cables.clear_links()
 
 
+@pytest.mark.canvas
 def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
     """Cabling git records the URL. It does not wipe rows or fetch."""
     from ticket_dispatcher_app import IssueTicket
@@ -288,6 +297,7 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
         dpg.destroy_context()
 
 
+@pytest.mark.canvas
 def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
     """Moving the gh cable clears the board and drops a late result for the old URL.
 

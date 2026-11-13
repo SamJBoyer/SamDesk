@@ -48,51 +48,68 @@ sys.path[:0] = [
 FENCED_REDIS_URL = "redis://127.0.0.1:6390/0"
 # Captured before the autouse fence. Empty means "unset", not the operator default.
 _EXPLICIT_REDIS_URL = (os.environ.get("REDIS_URL") or "").strip()
-# Hosts that name the compose bus. ``redis`` is the service DNS inside the
-# canvas container; the others are how a host process reaches the published port.
-_LIVE_COMPOSE_REDIS_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "redis"})
+# The compose bus port. Any URL on it is refused whatever the host: the bus is
+# reachable as 127.0.0.1, localhost, ``redis``, ``canvas``, host.docker.internal,
+# 127.0.0.2, 127.1, 0.0.0.0, [::ffff:127.0.0.1] and more.
 _LIVE_COMPOSE_REDIS_PORT = 6379
+# Schemes ``redis.Redis.from_url`` accepts that name a TCP port. Everything else
+# (``unix://`` sockets, unknown schemes) cannot be proven off the bus: refused.
+_TCP_REDIS_SCHEMES = frozenset({"redis", "rediss"})
+# Env vars source code reads to find Redis (``resolve_redis_url`` and
+# ``resolve_factory_redis_url``). Both are fenced.
+REDIS_ENV_VARS = ("REDIS_URL", "SAMDESK_FACTORY_REDIS_URL")
+# A port nothing listens on, for tests that need Redis to be down.
+CLOSED_REDIS_URL = "redis://127.0.0.1:1/0"
 
 ARTIFACTS_ROOT = ROOT / "tests" / "_artifacts"
 
 
 def pytest_collection_modifyitems(config, items) -> None:
-    """Run each canvas test in a forked child on POSIX.
+    """Mark ``redis_client`` users ``redis``; fork each canvas test on POSIX.
 
     Recreating a Dear PyGui viewport context in one process corrupts the heap
     on Linux, and a later boot segfaults
     (Docs/Bugs/canvas_context_recreate_segfault.md).
     """
-    if not hasattr(os, "fork"):
-        return
+    can_fork = hasattr(os, "fork")
     for item in items:
-        if item.get_closest_marker("canvas") is not None:
+        # ``fixturenames`` is the closure, so indirect users (CursorCloudFactory,
+        # workorders, read_stream, trace_db) count too.
+        if "redis_client" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.redis)
+        if can_fork and item.get_closest_marker("canvas") is not None:
             item.add_marker(pytest.mark.forked)
 
 
 def _is_live_compose_redis(url: str) -> bool:
-    """True when ``url`` addresses the compose bus pytest must not FLUSHDB.
+    """True when ``url`` may be the compose bus, so pytest must not FLUSHDB it.
 
-    Any database index counts. Trace keys live on db 1 of that same server,
-    so a different path on the compose host is still the live instance.
+    Refused: any ``unix://`` socket URL, and any URL whose port is 6379 (explicit,
+    or implied by ``redis://`` / ``rediss://`` when the port is omitted), whatever
+    the host. A URL that cannot be parsed is refused too. Any database index
+    counts; trace keys live on db 1 of the same server.
     """
     text = (url or "").strip()
     if not text:
         return False
-    parsed = urlparse(text)
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return False
-    port = parsed.port or _LIVE_COMPOSE_REDIS_PORT
-    return host in _LIVE_COMPOSE_REDIS_HOSTS and port == _LIVE_COMPOSE_REDIS_PORT
+    try:
+        parsed = urlparse(text)
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in _TCP_REDIS_SCHEMES:
+            return True  # unix://, redis+unix://, unknown, or no scheme at all
+        port = parsed.port or _LIVE_COMPOSE_REDIS_PORT
+    except ValueError:
+        return True
+    return port == _LIVE_COMPOSE_REDIS_PORT
 
 
 def redis_url_for_tests(explicit: str | None = None) -> str:
     """Redis ``redis_client`` may flush.
 
-    An explicit ``REDIS_URL`` that is not the compose bus is used as-is so a
-    throwaway server still works. Unset, empty, and the live compose URL
-    (``127.0.0.1:6379`` or ``redis:6379``) stay on the fenced port.
+    An explicit ``REDIS_URL`` that is not the compose bus (see
+    ``_is_live_compose_redis``) is used as-is so a throwaway server still works
+    (``redis://127.0.0.1:6391/0``). Unset, empty, and anything on port 6379 or a
+    unix socket stay on the fenced port.
     """
     raw = _EXPLICIT_REDIS_URL if explicit is None else explicit
     text = (raw or "").strip()
@@ -103,8 +120,39 @@ def redis_url_for_tests(explicit: str | None = None) -> str:
 
 @pytest.fixture(autouse=True)
 def _fence_redis_url(monkeypatch: pytest.MonkeyPatch):
-    """Point REDIS_URL at an unreachable port unless a fixture opts back in."""
+    """Point REDIS_URL at an unreachable port unless a fixture opts back in.
+
+    ``SAMDESK_FACTORY_REDIS_URL`` wins over ``REDIS_URL`` in
+    ``resolve_factory_redis_url``, so an inherited value would bypass the fence.
+    It is removed; a test that needs it sets it itself.
+    """
     monkeypatch.setenv("REDIS_URL", FENCED_REDIS_URL)
+    monkeypatch.delenv("SAMDESK_FACTORY_REDIS_URL", raising=False)
+
+
+@pytest.fixture
+def redis_down(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Force every Redis URL source code reads to a closed port.
+
+    For tests that assert behavior while Redis is unreachable (file fallback).
+    The fenced port 6390 is not enough: someone may have a server there. The
+    trace writers' shared client is also replaced by one that fails at once:
+    a real connect to a closed port costs ~2s per test on Windows.
+    """
+    import redis as redis_lib
+    from samdesk_contracts import trace
+
+    class _Unreachable:
+        def __getattr__(self, name: str):
+            def _call(*_args, **_kwargs):
+                raise redis_lib.ConnectionError(f"Redis is down (test): {name}")
+
+            return _call
+
+    for name in REDIS_ENV_VARS:
+        monkeypatch.setenv(name, CLOSED_REDIS_URL)
+    monkeypatch.setattr(trace, "trace_redis", lambda *_a, **_k: _Unreachable())
+    return CLOSED_REDIS_URL
 
 
 @pytest.fixture(autouse=True)
@@ -234,7 +282,7 @@ def harness(
     from samdesk_contracts import frame_pump
     from samdesk_contracts.testing import CanvasHarness
 
-    graphs_root = tmp_path / "Graphs"
+    graphs_root = tmp_path / "graphs"
     graphs_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()

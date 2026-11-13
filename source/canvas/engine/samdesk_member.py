@@ -63,7 +63,7 @@ def destroy_hosted_node(tag: str) -> None:
         try:
             cleanup()
         except Exception:
-            pass
+            log.exception("FE cleanup failed for %s; continuing teardown", tag)
     try:
         from samdesk_contracts.layout import forget_prefix
 
@@ -282,7 +282,7 @@ class SamDeskMember:
                 try:
                     fe_cleanup()
                 except Exception:
-                    pass
+                    log.exception("FE cleanup failed for %s; continuing teardown", tag)
             if self._node_tag == tag:
                 self._node_tag = None
             if dpg.does_item_exist(tag):

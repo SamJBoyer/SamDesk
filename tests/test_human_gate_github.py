@@ -713,3 +713,155 @@ def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
     assert "github.event.pull_request.head" not in text
     assert "github.event.pull_request.base.ref" in text
     assert "persist-credentials: false" in text
+
+
+def test_issue_lifecycle_workflow_installs_what_the_script_imports() -> None:
+    """samdesk_contracts/__init__ imports redis, so the runner must install it.
+
+    Importing worked on a bare runner only because source/contracts/redis/ (a
+    docs folder) shadows the real package as a namespace package.
+    """
+    import re
+    from pathlib import Path
+
+    text = Path(".github/workflows/issue-lifecycle.yml").read_text()
+    setup = text.index("actions/setup-python@")
+    install = re.search(r"pip install[^\n]*redis", text)
+    script = text.index("tools/scripts/issue_lifecycle.py")
+    assert install is not None
+    assert text.index("python-version", setup) < install.start() < script
+    assert '"3.13"' in text[setup:install.start()]
+    assert text.index("actions/checkout@") < setup
+    assert "python3 tools" not in text  # the setup-python interpreter is `python`
+
+
+def test_requirements_the_workflow_installs_cover_the_contract_package_imports() -> None:
+    """Every third-party import of the package __init__ chain is installable by pip install redis."""
+    import ast
+    import sys
+    from pathlib import Path
+
+    root = Path("source/contracts/samdesk_contracts")
+    stdlib = set(sys.stdlib_module_names)
+    third_party: set[str] = set()
+    # Only what `import samdesk_contracts.human_gate` loads at import time.
+    for name in ("__init__", "supervisor_client", "human_gate", "secrets"):
+        tree = ast.parse((root / f"{name}.py").read_text(encoding="utf-8"))
+        for node in tree.body:
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module.split(".")[0]]
+            third_party |= {n for n in names if n not in stdlib and n != "samdesk_contracts"}
+    assert third_party <= {"redis"}, third_party
+
+
+def test_a_connection_that_dies_mid_read_is_a_failed_result_not_an_exception(monkeypatch) -> None:
+    import http.client
+
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    class Broken:
+        def __init__(self, exc: BaseException) -> None:
+            self._exc = exc
+
+        def read(self) -> bytes:
+            raise self._exc
+
+        def __enter__(self) -> "Broken":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    failures = [
+        ConnectionResetError("connection reset by peer"),
+        http.client.IncompleteRead(b"abc", 10),
+        http.client.RemoteDisconnected("closed"),
+        ConnectionAbortedError("aborted"),
+    ]
+    for failure in failures:
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, _f=failure, **k: Broken(_f))
+        result = github_request("GET", "/repos/acme/widgets")
+        ok, payload, err = result
+        assert (ok, payload) == (False, None)
+        assert err.startswith("GitHub request failed:")
+        assert not result.not_modified and not result.rate_limited
+
+
+def test_a_body_that_is_not_utf8_is_a_failed_result(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda *a, **k: _HttpResponse(b"\xff\xfe not utf-8")
+    )
+    ok, payload, err = github_request("GET", "/repos/acme/widgets")
+    assert (ok, payload) == (False, None)
+    assert err.startswith("Invalid GitHub response:")
+
+
+def test_a_malformed_url_is_a_failed_result(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def refuse(*args, **kwargs):
+        raise ValueError("unknown url type: 'repos/acme'")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    ok, payload, err = github_request("GET", "/repos/acme/widgets")
+    assert (ok, payload) == (False, None)
+    assert "unknown url type" in err
+
+
+def _list_api(total: int):
+    """A GitHub list endpoint with ``total`` rows, ``per_page``-aware."""
+    calls: list[tuple[int, int]] = []
+
+    def api(method, path, *, query=None, body=None):
+        per_page = int(query["per_page"])
+        page = int(query["page"])
+        calls.append((page, per_page))
+        start = (page - 1) * per_page
+        rows = [{"n": i} for i in range(start, min(start + per_page, total))]
+        return True, rows, ""
+
+    return api, calls
+
+
+def test_get_pages_agrees_with_its_docstring_for_a_limit_that_is_not_a_page_multiple() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    # limit 150 with 100-row pages: at most 150 rows is ok and complete,
+    # more than 150 is an error, whichever page the surplus lands on.
+    for total in (0, 1, 99, 100, 149, 150):
+        api, _ = _list_api(total)
+        ok, rows, err = _get_pages(api, "/x", {}, 150)
+        assert ok, (total, err)
+        assert len(rows) == total
+    for total in (151, 160, 199, 200, 250):
+        api, _ = _list_api(total)
+        ok, rows, err = _get_pages(api, "/x", {}, 150)
+        assert (ok, rows) == (False, []), total
+        assert "exceeded 150" in err
+
+
+def test_get_pages_with_a_page_sized_limit_still_probes_for_more() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    for total, expected_ok in ((100, True), (101, False)):
+        api, calls = _list_api(total)
+        ok, rows, _ = _get_pages(api, "/x", {}, 100)
+        assert ok is expected_ok
+        assert calls[-1][0] == 2  # the second page was asked for
+        if ok:
+            assert len(rows) == 100
+
+
+def test_get_pages_small_limit_uses_a_small_page() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    api, calls = _list_api(5)
+    assert _get_pages(api, "/x", {}, 3)[0] is False
+    api, calls = _list_api(3)
+    ok, rows, _ = _get_pages(api, "/x", {}, 3)
+    assert ok and len(rows) == 3
+    assert _get_pages(api, "/x", {}, 0) == (True, [], "")

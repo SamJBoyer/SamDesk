@@ -76,6 +76,7 @@ def dpg_context():
         dpg.destroy_context()
 
 
+@pytest.mark.canvas
 def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
     dpg = dpg_context
     scope = layout.LayoutScope()
@@ -117,6 +118,7 @@ def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
     assert dpg.does_item_exist("kit_dot")
 
 
+@pytest.mark.canvas
 def test_layout_scope_zoom_scales_recorded_items(dpg_context) -> None:
     dpg = dpg_context
     scope = layout.LayoutScope()
@@ -131,6 +133,7 @@ def test_layout_scope_zoom_scales_recorded_items(dpg_context) -> None:
     assert list(dot["center"]) == pytest.approx([float(layout.LAMP), float(layout.ROW_H)])
 
 
+@pytest.mark.canvas
 def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
     with pytest.raises(ValueError):
         layout.list_row(
@@ -140,6 +143,7 @@ def test_list_row_refuses_two_flex_cells(dpg_context) -> None:
         )
 
 
+@pytest.mark.canvas
 def test_body_theme_is_built_once(dpg_context) -> None:
     assert layout.node_body_theme() == layout.node_body_theme()
 
@@ -204,6 +208,7 @@ def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
     assert layout.fitted_row_height(1.0) == layout.ROW_H
 
 
+@pytest.mark.canvas
 def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> None:
     dpg = dpg_context
     scope = layout.LayoutScope()
@@ -242,6 +247,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
     assert dpg.get_item_configuration("z_full_flex")["width"] == scaled_size(layout.W_XL, zoom)
 
 
+@pytest.mark.canvas
 def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     """Merge Resolver builds each conflict row on a scope the well is not on."""
     dpg = dpg_context
@@ -267,6 +273,7 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     assert dpg.get_item_configuration("sep_btn")["height"] == layout.fitted_row_height(zoom)
 
 
+@pytest.mark.canvas
 def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
@@ -295,6 +302,7 @@ def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     assert empty["height"] == cfg["height"]
 
 
+@pytest.mark.canvas
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
@@ -319,6 +327,7 @@ def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     assert empty["height"] == cfg["height"]
 
 
+@pytest.mark.canvas
 def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     dpg = dpg_context
     with layout.LayoutScope():
@@ -343,6 +352,7 @@ def test_list_row_inside_a_well_uses_the_inner_width(dpg_context) -> None:
     assert dpg.get_item_configuration("full_flex")["width"] == layout.W_XL
 
 
+@pytest.mark.canvas
 def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
     dpg = dpg_context
     _ = dpg

@@ -1,3 +1,5 @@
+Status (2026-11-13): mitigated, not fixable here (upstream Dear PyGui). The mitigation is in place: `tests/conftest.py` adds `pytest.mark.forked` to every `canvas` test when `os.fork` exists, `pytest-forked` is in `source/requirements-dev.txt` for non-Windows, and `test_each_context_cycle_gets_its_own_live_pump` is skipped off Windows (`tests/test_frame_pump.py:149`). Windows is unmitigated and does not show the crash. Both test files still cite the old path `Docs/Bugs/canvas_context_recreate_segfault.md`.
+
 # Canvas tests segfault when a process boots a second DPG context
 
 Seen 2026-09-24 in a cloud VM (Ubuntu 24.04, Python 3.12, Xvfb, Mesa

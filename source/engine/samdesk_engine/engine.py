@@ -123,6 +123,7 @@ class Engine:
         self.trace_sync: Optional[TraceSync] = None
         self._last_tick = 0.0
         self._display_check_at = 0.0
+        self._frame_errors: set[tuple[str, type]] = set()
 
     def _add(self, panel: Panel) -> None:
         pid = str(panel.panel_id or "")
@@ -293,7 +294,15 @@ class Engine:
         self.pubsub.drain()
         frame_pump.tick()
         for panel in list(self._panels.values()):
-            panel.on_frame(dt)
+            try:
+                panel.on_frame(dt)
+            except Exception as exc:
+                # One panel's bug must not end the loop. Log the first time
+                # per panel and exception type; a repeat every frame is noise.
+                key = (panel.panel_id, type(exc))
+                if key not in self._frame_errors:
+                    self._frame_errors.add(key)
+                    log.exception("panel %s on_frame failed", panel.panel_id)
         self._follow_display()
         self._clamp_scroll()
         dpg.render_dearpygui_frame()

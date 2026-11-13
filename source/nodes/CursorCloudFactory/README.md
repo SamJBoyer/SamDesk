@@ -96,10 +96,35 @@ The first PR URL cancels the VM and deletes that hash. Handoff is recorded on
 An order whose `ref` is not `dev`, `agents`, `master`, or `main` is a fix on an
 existing branch: the URL is stored on that hash only once Cursor reports
 finished, and a missing URL is filled from the order's issue number.
+An order that carries `fixes_pr` (Merge Resolver and Test Dispatcher set it to
+the pull's number) is that kind of fix whatever its `ref` is called, so a pull
+whose head is `dev` or `main` does not open a second pull request or write
+`Closes #N`. Without the field the `ref` rule above still applies. The number is
+copied onto the `CLOUDRUN` hash.
 `CLOUDFINISHED` fires for `startup_error`, `error`, and operator `cancel` only —
 never `status=finished` — and is capped with `MAXLEN ~`. The same outcome is
 also stored on `CLOUDSETTLED`, which is what a later poll trusts after the
 stream has trimmed.
+
+## A cancel that fails is retried
+
+Every stop of a VM (the first-PR handoff, a failed run, a finished fix) goes
+through one path. If `cancel` raises, the run may still be running and billing,
+so its `CLOUDRUN` hash is kept and marked `cancel_pending` (with what to do
+once it lands). The outcome is already recorded, so each later poll only
+retries the cancel, without asking Cursor about the run again, and then drops
+the hash or records the fix. Nothing is published to `CLOUDFINISHED`, written
+to `CLOUDSETTLED`, or linked to the issue a second time.
+
+## SDK calls time out
+
+The manager has one thread, so one SDK call that never answers would stop every
+order and every poll behind it. Each call has 120 s (`SDK_CALL_TIMEOUT_SEC`);
+a launch gets one limit per step (bridge, create, send, clean-up) and a wider
+backstop over all of them. A timeout cancels the call and raises
+`AgentStartupError` while launching and `AgentRunError` while polling or
+cancelling, which the paths above already handle. The bridge is started once
+however many callers ask for it at the same moment.
 
 ## The two failure modes, kept apart
 

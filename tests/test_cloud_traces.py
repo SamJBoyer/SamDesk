@@ -34,7 +34,7 @@ def test_trace_path_is_filed_by_graph_then_issue(tmp_path: Path) -> None:
     assert bare.parent.name == "no-issue"
 
 
-def test_reopen_by_agent_id_appends_to_the_launch_file() -> None:
+def test_reopen_by_agent_id_appends_to_the_launch_file(redis_down) -> None:
     first = TraceFile.open("bc-reopen1", graph="default", issue="7")
     first.write("run", run_id="run-1")
     assert find_trace("bc-reopen1") == first.path
@@ -46,7 +46,7 @@ def test_reopen_by_agent_id_appends_to_the_launch_file() -> None:
     assert kinds == ["run", "reattach"]
 
 
-def test_trace_keeps_whole_blocks_and_tool_payloads() -> None:
+def test_trace_keeps_whole_blocks_and_tool_payloads(redis_down) -> None:
     """The shapes ``cursor_sdk`` 1.0.32 yields, split the way a stream splits them."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
@@ -112,7 +112,7 @@ def test_trace_keeps_whole_blocks_and_tool_payloads() -> None:
     assert all(r["agent_id"] == "bc-trace01" for r in records)
 
 
-def test_conversation_steps_are_traced_whole() -> None:
+def test_conversation_steps_are_traced_whole(redis_down) -> None:
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
         AssistantConversationStep,
@@ -149,7 +149,7 @@ def test_conversation_steps_are_traced_whole() -> None:
     assert records[2]["text"] == "all done"
 
 
-def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch) -> None:
+def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch, redis_down) -> None:
     from CloudFactoryManager import runtime as runtime_module
     from CloudFactoryManager.runtime import CursorCloudFactory
 

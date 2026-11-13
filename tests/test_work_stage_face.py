@@ -29,7 +29,10 @@ def _label(tag: str) -> str:
     return str(dpg.get_item_configuration(tag).get("label") or "")
 
 
-def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
+def test_rows_are_labels_with_tooltips(stage: nh.NodeStage, monkeypatch) -> None:
+    # No listener: with the test Redis fenced off it would report itself down
+    # on the ticket row, which is the next test.
+    monkeypatch.setattr("work_stage_app.WorkStage._start", lambda self: None)
     stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     for suffix, label, tip in FACE_ROWS:
@@ -38,6 +41,27 @@ def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
         assert dpg.get_item_callback(tag) is None
         assert _tip(tag) == tip
     assert {label for _suffix, label, _tip in FACE_ROWS} == {"when", "model", "ticket"}
+
+
+def test_a_failing_stage_shows_the_reason_on_the_ticket_row(
+    stage: nh.NodeStage, monkeypatch
+) -> None:
+    from work_stage_app import TICKET_TIP
+
+    monkeypatch.setattr("work_stage_app.WorkStage._start", lambda self: None)
+    stage.host("WorkStage")
+    prefix = stage.member.hosted_tag()
+    node = _LIVE[prefix]
+    node.evaluate(0.0)
+    assert _tip(f"{prefix}::ticket") == TICKET_TIP
+
+    node._fault = "no WHERE sink — order o-1 not forwarded"
+    node.evaluate(0.0)
+    assert _tip(f"{prefix}::ticket") == node._fault
+
+    node._fault = ""
+    node.evaluate(0.0)
+    assert _tip(f"{prefix}::ticket") == TICKET_TIP
 
 
 def test_rows_show_every_letter_and_stay_narrow(stage: nh.NodeStage) -> None:

@@ -177,45 +177,41 @@ class CloudRemoteManager(CloudFactoryManager):
             self.log.debug("Could not remember the held queue", exc_info=True)
 
     def _requeue_open_orders(self) -> None:
-        """Pick up WORK still addressed here after a restart.
+        """Pick up the orders this sink was holding when the process restarted.
 
-        A held order lives in memory until it launches. The hash is the
-        copy that survives this process, and ``CLOUDQUEUE`` is the order
-        of that line. Only this sink's orders qualify — an unscoped hash
-        is not a launch.
+        A held order lives in memory until it launches. ``CLOUDQUEUE`` is the
+        copy that survives this process: the ids this manager last wrote, oldest
+        first. Only those ids come back. A ``WORK`` hash that is not on that
+        list never reached this manager's line (nothing published it here, or
+        it was dropped), and hashes have no expiry, so scanning for them would
+        launch a paid agent for an old forgotten order the moment a machine is
+        selected. Leftover hashes do not start work.
         """
         if not self.sink_id:
             return
         pending: set[str] = set()
         for _key, fields in self._pending:
             pending.add(str(fields.get("order_id") or "").strip())
-        try:
-            rows = work_wire.list_work(self.redis, sink_id=self.sink_id)
-        except Exception:  # noqa: BLE001
-            self.log.debug("Could not reread open WORK", exc_info=True)
-            return
-        saved = self._queue_ids()
-        rank = {order_id: index for index, order_id in enumerate(saved)}
-        eligible: list[tuple[int, int, str, dict[str, Any]]] = []
-        scan_pos = 0
-        for fields in rows:
+        for order_id in self._queue_ids():
+            if not order_id or order_id in pending:
+                continue
+            try:
+                fields = work_wire.load_work(self.redis, work_wire.work_key(order_id))
+            except ValueError:
+                continue  # the hash is gone; nothing to launch
+            except Exception:  # noqa: BLE001
+                self.log.debug("Could not reread held WORK %s", order_id, exc_info=True)
+                continue
             if str(fields.get("sink_id") or "").strip() != self.sink_id:
                 continue
             try:
-                order_id = work_wire.cloud_order_from_work(fields)["order_id"]
+                work_wire.cloud_order_from_work(fields)
             except ValueError:
-                continue
-            if not order_id or order_id in pending:
                 continue
             if self.run_for_order(order_id) is not None:
                 continue
             if self.settled_order(order_id) is not None:
                 continue
-            position = rank.get(order_id, len(saved) + scan_pos)
-            eligible.append((position, scan_pos, order_id, dict(fields)))
-            scan_pos += 1
-        eligible.sort(key=lambda item: (item[0], item[1]))
-        for _position, _scan, order_id, fields in eligible:
             self._pending.append((work_wire.work_key(order_id), fields))
             pending.add(order_id)
 

@@ -331,24 +331,38 @@ def _git_spec() -> FeSpec:
     )
 
 
-def test_load_drops_cables_to_a_member_that_was_skipped(
+def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """An uninstalled node is not hosted, but opening and saving must not delete it."""
     import engine.graph_model as gm
 
     def only_git(name: str, parameters=None):
         return _git_spec() if name == "GhAccessNode" else None
 
     monkeypatch.setattr(gm, "get_fe_spec", only_git)
-    kept = {
+    seated = {
         "src": {"member_id": "keep", "name": "git", "role": "out"},
         "dst": {"member_id": "also", "name": "git", "role": "in"},
         "kind": "git",
     }
-    dropped = {
+    touches_gone = {
         "src": {"member_id": "keep", "name": "git", "role": "out"},
         "dst": {"member_id": "gone", "name": "git", "role": "in"},
         "kind": "git",
+    }
+    dangling = {
+        "src": {"member_id": "keep", "name": "git", "role": "out"},
+        "dst": {"member_id": "nobody", "name": "git", "role": "in"},
+        "kind": "git",
+    }
+    gone_record = {
+        "type": "samdesk",
+        "node_name": "missing",
+        "member_id": "gone",
+        "position": [20, 0],
+        "parameters": {"X": "1"},
+        "data": {"width": 300, "height": 200, "node_name": "missing", "extra": [1]},
     }
     path = tmp_path / "board.json"
     path.write_text(
@@ -361,20 +375,15 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
                         "member_id": "keep",
                         "position": [0, 0],
                     },
+                    "gone": gone_record,
                     "also": {
                         "type": "samdesk",
                         "node_name": "GhAccessNode",
                         "member_id": "also",
                         "position": [10, 0],
                     },
-                    "gone": {
-                        "type": "samdesk",
-                        "node_name": "missing",
-                        "member_id": "gone",
-                        "position": [20, 0],
-                    },
                 },
-                "connections": [kept, dropped],
+                "connections": [seated, touches_gone, dangling],
             }
         ),
         encoding="utf-8",
@@ -383,16 +392,55 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
     with caplog.at_level("WARNING"):
         model.load()
 
+    # Not hosted, and the board's cables are only the seated ones.
     assert set(model.members) == {"keep", "also"}
-    loaded = dict(kept)
+    loaded = dict(seated)
     loaded["kind"] = "gh"
     assert model.connections == [loaded]
     assert "not installed" in caplog.text
-    assert "dropped 1 cable" in caplog.text
-    # Opening the graph does not rewrite it. The next save is what forgets the cable.
-    assert "gone" in path.read_text(encoding="utf-8")
+    assert "dropped 1 cable" in caplog.text  # only the one with no member at all
 
     model.save()
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert set(saved["members"]) == {"keep", "also"}
-    assert saved["connections"] == [loaded]
+    assert list(saved["members"]) == ["keep", "gone", "also"]
+    assert saved["members"]["gone"] == gone_record
+    gone_cable = dict(touches_gone)
+    gone_cable["kind"] = "gh"
+    assert saved["connections"] == [loaded, gone_cable]
+
+
+def test_deleting_a_member_drops_the_kept_cables_that_touch_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import engine.graph_model as gm
+
+    monkeypatch.setattr(
+        gm, "get_fe_spec", lambda name, parameters=None: _git_spec() if name == "GhAccessNode" else None
+    )
+    path = tmp_path / "board.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "keep": {"type": "samdesk", "node_name": "GhAccessNode"},
+                    "gone": {"type": "samdesk", "node_name": "missing"},
+                },
+                "connections": [
+                    {
+                        "src": {"member_id": "keep", "name": "gh", "role": "out"},
+                        "dst": {"member_id": "gone", "name": "gh", "role": "in"},
+                        "kind": "gh",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gm.SamDeskMember, "destroy_node", lambda self: None)
+    model = GraphModel(path)
+    model.load()
+    model.delete_node("keep")
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert list(saved["members"]) == ["gone"]
+    assert saved["connections"] == []

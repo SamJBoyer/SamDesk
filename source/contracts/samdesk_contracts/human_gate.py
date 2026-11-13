@@ -32,6 +32,7 @@ default branch — so ``apply_pull_lifecycle`` does that from the workflow.
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import re
 import urllib.error
@@ -277,6 +278,13 @@ def github_request(
         return _github_result(False, None, str(reason or exc))
     except TimeoutError:
         return _github_result(False, None, "GitHub API timed out")
+    except UnicodeDecodeError as exc:
+        return _github_result(False, None, f"Invalid GitHub response: {exc}")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # A reset, a truncated body (IncompleteRead), a malformed URL: the
+        # docstring promises this function does not raise.
+        detail = str(exc) or type(exc).__name__
+        return _github_result(False, None, f"GitHub request failed: {detail}")
 
     if not raw.strip():
         return _github_result(True, None, "", **meta)
@@ -857,10 +865,10 @@ def _get_pages(
     query: Mapping[str, Any],
     limit: int,
 ) -> tuple[bool, list[Any], str]:
-    """Walk ``page=`` until ``limit`` items or a short page.
+    """Walk ``page=`` until a short page; ``ok`` only when there are at most ``limit`` items.
 
-    A full page that fills ``limit`` while another page still has rows is
-    ``ok=False``. A board must not look complete when GitHub has more.
+    More than ``limit`` rows is ``ok=False`` however the limit falls against
+    the page size: a board must not look complete when GitHub has more.
     """
     cap = max(0, int(limit))
     if cap == 0:
@@ -878,11 +886,11 @@ def _get_pages(
         if not isinstance(payload, list):
             return False, [], "Invalid GitHub JSON"
         collected.extend(payload)
+        if len(collected) > cap:
+            return False, [], f"GitHub list exceeded {cap} items"
         if len(payload) < per_page:
-            return True, collected[:cap], ""
+            return True, collected, ""
         page += 1
-    if len(collected) > cap:
-        return False, [], f"GitHub list exceeded {cap} items"
     # The cap landed on a full page. The next page uses the same page size;
     # GitHub page numbers are relative to ``per_page``.
     params = dict(query)

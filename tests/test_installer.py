@@ -62,3 +62,14 @@ def test_workflow_runs_the_script_without_docker():
     assert "-VerifyPackages" in text
     assert "-SkipDocker" in text
     assert "schedule:" in text
+
+
+def test_invoke_native_returns_only_the_exit_code():
+    # `& $Exe @Arguments; return $LASTEXITCODE` puts the program's stdout in
+    # the function output, so a caller's `$code -ne 0` sees an array and reads
+    # a clean exit as a failure. Output goes to the host; only an int returns.
+    text = SCRIPT.read_text(encoding="ascii")
+    body = text.split("function Invoke-Native", 1)[1].split("\n}\n", 1)[0]
+    assert "| Out-Host" in body
+    assert "return [int]$LASTEXITCODE" in body
+    assert "return $LASTEXITCODE" not in body
