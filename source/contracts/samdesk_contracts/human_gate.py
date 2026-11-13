@@ -1,13 +1,12 @@
 """What every human gate reads off GitHub, defined once.
 
 A **human gate** is a node where a person decides that a step may proceed:
-Ticket Dispatcher hands an agent-ready ticket to a factory, Merge Resolver sends an
-agent at a pull request that stopped merging, and PR Manager lists pulls that
-are ready to land. What pressing the button means is different enough that
-these are separate nodes with separate wiring — see ``nodes/TicketDispatcher``,
-``nodes/MergeResolver``, and ``nodes/PRManager``. Ticket Dispatcher still reads issue labels.
-Merge Resolver and PR Manager read GitHub's own ``mergeable`` field on each open
-pull request: ``false`` is Merge Resolver, ``true`` is PR Manager. GitHub calculates
+Ticket Dispatcher hands an agent-ready ticket to a factory, and Merge Resolver sends an
+agent at a pull request that stopped merging. What pressing the button means is
+different enough that these are separate nodes with separate wiring — see
+``nodes/TicketDispatcher`` and ``nodes/MergeResolver``. Ticket Dispatcher still
+reads issue labels. Merge Resolver reads GitHub's own ``mergeable`` field on
+each open pull request and keeps the ones GitHub marks ``false``. GitHub calculates
 that field whenever the head or the base moves, so this repo does not post a
 merge check of its own. The list endpoint leaves ``mergeable`` null;
 ``list_merge_prs`` reads it from ``GET /pulls/{number}``. A pull GitHub has not

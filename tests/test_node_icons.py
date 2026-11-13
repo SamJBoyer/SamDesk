@@ -17,7 +17,6 @@ _NODES = (
     "CursorRemoteFactory",
     "TicketDispatcher",
     "MergeResolver",
-    "PRManager",
     "IssueBuilder",
     "VisionBoard",
 )

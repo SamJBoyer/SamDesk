@@ -55,13 +55,13 @@ def test_log_fe_error_reaches_the_canvas_file(tmp_path) -> None:
 
 
 def test_a_different_message_is_logged(caplog) -> None:
-    clear_fe_error("PRManager")
+    clear_fe_error("MergeResolver")
     with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-        log_fe_error("PRManager", "Connection failed")
-        log_fe_error("PRManager", "Pull failed: missing ref")
+        log_fe_error("MergeResolver", "Connection failed")
+        log_fe_error("MergeResolver", "Read failed: missing ref")
     assert [record.getMessage() for record in caplog.records] == [
-        "PRManager: Connection failed",
-        "PRManager: Pull failed: missing ref",
+        "MergeResolver: Connection failed",
+        "MergeResolver: Read failed: missing ref",
     ]
 
 

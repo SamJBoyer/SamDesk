@@ -183,22 +183,6 @@
         "height": 152.0,
         "node_name": "cloud_factory"
       }
-    },
-    "3cea7867-c95f-4ed5-b497-bc6d9f4ce02a": {
-      "member_id": "3cea7867-c95f-4ed5-b497-bc6d9f4ce02a",
-      "type": "samdesk",
-      "nickname": "pr_manager",
-      "node_name": "pr_manager",
-      "position": [
-        612.422183000001,
-        181.81582580000025
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 276.0,
-        "node_name": "pr_manager"
-      }
     }
   },
   "connections": [
@@ -214,19 +198,6 @@
         "role": "in"
       },
       "kind": "model"
-    },
-    {
-      "src": {
-        "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
-        "name": "when",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "3cea7867-c95f-4ed5-b497-bc6d9f4ce02a",
-        "name": "when",
-        "role": "in"
-      },
-      "kind": "when"
     },
     {
       "src": {
@@ -279,19 +250,6 @@
         "role": "in"
       },
       "kind": "where"
-    },
-    {
-      "src": {
-        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "gh",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "3cea7867-c95f-4ed5-b497-bc6d9f4ce02a",
-        "name": "gh",
-        "role": "in"
-      },
-      "kind": "gh"
     },
     {
       "src": {

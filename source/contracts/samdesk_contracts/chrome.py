@@ -158,12 +158,6 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "PRManager": NodeCostume(
-        "  PRMANAGER",
-        "04   review",
-        (112, 36, 92, 255),
-        (168, 58, 132, 255),
-    ),
     "GhAccessNode": NodeCostume(
         "  GH ACCESS NODE",
         "05   remote",
@@ -240,7 +234,6 @@ _NODE_ALIASES = {
     "cloud_factory": "CursorCloudFactory",
     "cloud_remote": "CursorRemoteFactory",
     "merge_manager": "MergeResolver",
-    "pr_manager": "PRManager",
     "git": "GhAccessNode",
     "folder": "Folder",
     "git_issue_builder": "IssueBuilder",

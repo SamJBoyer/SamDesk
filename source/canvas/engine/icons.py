@@ -253,14 +253,6 @@ def _merge_resolver(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> No
     icon.tri((18, 31), (30, 31), (24, 38), accent)
 
 
-def _pr_manager(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
-    icon.ring(16, 14, 4.6, mark, 1.8)
-    icon.line(16, 19, 16, 34, mark, 2.2)
-    icon.disc(16, 36, 2.6, accent)
-    icon.line(16, 27, 30, 16, accent, 2.2)
-    icon.tri((26, 12), (26, 20), (34, 16), accent)
-
-
 # 5×7 bitmaps, top row first. Unknown nodes get a monogram instead of a blank tile.
 _FONT: dict[str, tuple[int, ...]] = {
     "A": (0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001),
@@ -335,7 +327,6 @@ _MARKS: dict[str, _Mark] = {
     "CursorRemoteFactory": _cloud_remote,
     "TicketDispatcher": _ticket_dispatcher,
     "MergeResolver": _merge_resolver,
-    "PRManager": _pr_manager,
     "IssueBuilder": _issue_builder,
     "VisionBoard": _vision_board,
 }
