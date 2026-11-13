@@ -103,6 +103,13 @@ def redis_url_db(redis_url: str) -> int:
         return 0
 
 
+# Defaults for ``redis_connect``. Blocking stream reads in this repo wait at
+# most a second or two, well under the read timeout.
+REDIS_CONNECT_TIMEOUT = 2.0
+REDIS_SOCKET_TIMEOUT = 5.0
+REDIS_HEALTH_CHECK_INTERVAL = 30
+
+
 def redis_url_with_db(redis_url: str, db: int) -> str:
     """Return ``redis_url`` with the path rewritten to ``/{db}``."""
     parsed = urlparse(redis_url)
@@ -132,8 +139,17 @@ def redis_connect(
     decode_responses: bool = True,
     **kwargs: object,
 ):
-    """``Redis.from_url`` on the database named by ``REDIS_URL``."""
+    """``Redis.from_url`` on the database named by ``REDIS_URL``.
+
+    Every client gets a connect timeout, a read timeout, and a health check, so
+    a Redis that accepts and then stops answering cannot hang a caller forever.
+    Pass ``socket_timeout=None`` for a reader that blocks longer than
+    ``REDIS_SOCKET_TIMEOUT`` on purpose.
+    """
     url = resolve_redis_url(redis_url)
+    kwargs.setdefault("socket_connect_timeout", REDIS_CONNECT_TIMEOUT)
+    kwargs.setdefault("socket_timeout", REDIS_SOCKET_TIMEOUT)
+    kwargs.setdefault("health_check_interval", REDIS_HEALTH_CHECK_INTERVAL)
     return redis.Redis.from_url(url, decode_responses=decode_responses, **kwargs)
 
 

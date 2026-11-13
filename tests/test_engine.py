@@ -466,3 +466,28 @@ def test_a_panel_whose_on_frame_raises_does_not_stop_the_frame_loop(caplog) -> N
         assert engine.frames == 4
     finally:
         engine.shutdown()
+
+
+@pytest.mark.canvas
+def test_dear_pygui_callbacks_run_inside_step_on_the_frame_thread() -> None:
+    """Manual callback management: nothing DPG queues runs on its own thread."""
+    import threading
+
+    center = Probe("center", CENTER)
+    engine = _engine([center])
+    engine.boot()
+    seen: list[tuple[int, int]] = []
+    try:
+        start = dpg.get_frame_count()
+        dpg.set_frame_callback(
+            start + 1, lambda *_: seen.append((threading.get_ident(), len(center.frames)))
+        )
+        for _ in range(4):
+            engine.step()
+        assert seen, "the frame callback never ran"
+        thread, frames_before = seen[0]
+        assert thread == threading.get_ident()
+        # It ran inside a step, before that step's on_frame.
+        assert frames_before < len(center.frames)
+    finally:
+        engine.shutdown()

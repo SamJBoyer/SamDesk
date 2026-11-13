@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -125,6 +126,11 @@ class CableGraph:
     editor: str = NODE_EDITOR
     graph_path: Optional[Callable[[], Any]] = None
     _emitting: set = field(default_factory=set)
+    # Worker threads (Redis listeners in WorkStage and Switch) must not walk the
+    # live link dicts or call Dear PyGui. ``tick`` publishes an immutable copy
+    # of every addressing pin's sinks here; off-thread readers get that copy.
+    _frame_thread: Optional[int] = None
+    _sinks_snapshot: dict = field(default_factory=dict)
 
     def graph_name(self) -> str:
         """Stem of the open graph file, stamped on WORK orders."""
@@ -185,8 +191,20 @@ class CableGraph:
         """Addressed sinks cabled from ``src_pin``. Kept for older callers."""
         return self.addressed_sinks(src_pin)
 
+    def _on_frame_thread(self) -> bool:
+        frame = self._frame_thread
+        return frame is None or frame == threading.get_ident()
+
     def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """WHATWHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype."""
+        """WHATWHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype.
+
+        Off the frame thread this is the copy taken at the end of the last tick.
+        """
+        if not self._on_frame_thread():
+            return [dict(sink) for sink in self._sinks_snapshot.get(src_pin, ())]
+        return self._live_addressed_sinks(src_pin)
+
+    def _live_addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
         from samdesk_contracts.cables import member_id_from_pin
 
         out: list[dict[str, str]] = []
@@ -468,7 +486,7 @@ class CableGraph:
     def export_connections(self) -> list[dict]:
         """Snapshot live cables as graph ``connections`` records."""
         records: list[dict] = []
-        for link in self.links.values():
+        for link in list(self.links.values()):
             src = split_pin_tag(str(link.src))
             dst = split_pin_tag(str(link.dst))
             if src is None or dst is None:
@@ -536,6 +554,7 @@ class CableGraph:
                     log.exception("apply_zoom failed")
 
     def tick(self, dt: float) -> None:
+        self._frame_thread = threading.get_ident()
         self.clock += dt
         self._decay_pulses(dt)
         for key, hooks in list(self.hooks.items()):
@@ -546,6 +565,20 @@ class CableGraph:
             except Exception:
                 log.exception("node %s failed", key)
         self.paint_links()
+        self._publish_sinks_snapshot()
+
+    def _publish_sinks_snapshot(self) -> None:
+        snapshot: dict[str, tuple[dict[str, str], ...]] = {}
+        for src_pin, items in list(self.outgoing.items()):
+            if not any(
+                (link := self.links.get(item)) is not None
+                and link.kind in ADDRESSING_KINDS
+                for item in items
+            ):
+                continue
+            snapshot[src_pin] = tuple(self._live_addressed_sinks(src_pin))
+        # One reference swap; a reader sees the old map or the new one.
+        self._sinks_snapshot = snapshot
 
     def _decay_pulses(self, dt: float) -> None:
         fade = dt / 0.16
@@ -566,7 +599,7 @@ class CableGraph:
     def paint_links(self) -> None:
         from samdesk_contracts.chrome import clamp
 
-        for link in self.links.values():
+        for link in list(self.links.values()):
             value = self.values.get(link.src)
             if link.kind == "signal":
                 mag = clamp(abs(float(value or 0.0)))
@@ -617,5 +650,6 @@ class CableGraph:
         self.pulse_handlers.clear()
         self.json_handlers.clear()
         self._emitting.clear()
+        self._sinks_snapshot = {}
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

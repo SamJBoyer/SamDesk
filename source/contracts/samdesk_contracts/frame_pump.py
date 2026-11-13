@@ -7,12 +7,16 @@ It ticks one of two ways:
   once, at a known point before the frame renders.
 * Self-armed. With no engine (a bare DPG context: node previews, pump tests)
   ``register`` arms a Dear PyGui frame callback that re-arms itself each frame.
+
+Each tick first delivers finished ``offload`` work, so a worker's result lands
+on the frame thread before any node drains its own queue.
 """
 
 from __future__ import annotations
 
 from typing import Callable
 
+from samdesk_contracts import offload
 from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
 
 _callbacks: list[Callable[[], None]] = []
@@ -89,6 +93,7 @@ def tick() -> None:
 
 
 def _run() -> None:
+    offload.drain()
     for cb in list(_callbacks):
         name = _callback_name(cb)
         try:
@@ -109,6 +114,7 @@ def reset() -> None:
     that no longer exist and never gets a pump tick.
     """
     global _armed, _claimed
+    offload.reset()
     _callbacks.clear()
     _armed = False
     _claimed = False

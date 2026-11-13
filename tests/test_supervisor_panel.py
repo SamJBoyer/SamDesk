@@ -399,7 +399,11 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
     assert "stale-running-file" in str(dpg.get_value(PROCESS_LOG) or "")
 
     monkeypatch.setattr(panel.client, "list_running", lambda: [])
-    panel_harness.pump(1)
+    # The timed poll reads Redis on a worker; its result lands a frame or two later.
+    panel_harness.wait_until(
+        lambda: marker in str(dpg.get_value(PROCESS_LOG) or ""),
+        message="session log never replaced the exited process's log",
+    )
 
     text = str(dpg.get_value(PROCESS_LOG) or "")
     assert marker in text

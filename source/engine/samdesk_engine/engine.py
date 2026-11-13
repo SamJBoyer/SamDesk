@@ -3,14 +3,19 @@
 One engine per process — Dear PyGui allows one context. The engine owns:
 
 * the DPG context, viewport, menu bar, and five-slot dock (``dock.py``);
-* the frame: ``step()`` drains local pub/sub, ticks ``frame_pump``, runs each
-  panel's ``on_frame``, follows the X display, then renders exactly one frame.
+* the frame: ``step()`` drains local pub/sub, runs the Dear PyGui callbacks
+  queued by the last render, ticks ``frame_pump`` (which also delivers finished
+  ``offload`` work), runs each panel's ``on_frame``, follows the X display, then
+  renders exactly one frame. Every widget callback and every panel hook runs on
+  this one thread (``manual_callback_management``), so nothing races the frame.
+  Nothing on this thread may block: slow work goes through
+  ``samdesk_contracts.offload``.
   The real frame interval feeds an FPS monitor: the top panel shows it, and
-  ``metrics/perf/fps.log`` records the rate once a second plus a dropped-frame
+  ``output/perf/fps.log`` records the rate once a second plus a dropped-frame
   alert. Those lines are not written to the session log;
 * Supervisor startup when ``start_supervisor`` is set (``services.py``),
   and with it the trace-sync thread that files agent traces from Redis under
-  ``metrics/Traces`` (``trace_sync.py``);
+  ``output/Traces`` (``trace_sync.py``);
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -25,7 +30,7 @@ import time
 from typing import Callable, Iterable, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import frame_pump, hit_test
+from samdesk_contracts import frame_pump, hit_test, offload
 from samdesk_contracts.chrome import GATE, MUTED
 from samdesk_contracts.panel import (
     BOTTOM,
@@ -123,6 +128,7 @@ class Engine:
         self.trace_sync: Optional[TraceSync] = None
         self._last_tick = 0.0
         self._display_check_at = 0.0
+        self._display_reading = False
         self._frame_errors: set[tuple[str, type]] = set()
 
     def _add(self, panel: Panel) -> None:
@@ -245,7 +251,14 @@ class Engine:
         dpg.create_context()
         self._context = True
         try:
-            dpg.configure_app(anti_aliased_lines=True, anti_aliased_fill=True)
+            # Callbacks queue up during render and run at the top of the next
+            # step(), on the frame thread. Without this DPG runs them on its own
+            # thread, concurrently with on_frame and the cable painter.
+            dpg.configure_app(
+                anti_aliased_lines=True,
+                anti_aliased_fill=True,
+                manual_callback_management=True,
+            )
             if self._setup_theme is not None:
                 self._setup_theme()
             ensure_rail_themes()
@@ -292,6 +305,7 @@ class Engine:
         self._fps.sample(elapsed)
         self._paint_fps()
         self.pubsub.drain()
+        self.run_callbacks()
         frame_pump.tick()
         for panel in list(self._panels.values()):
             try:
@@ -308,6 +322,20 @@ class Engine:
         dpg.render_dearpygui_frame()
         self.frames += 1
         return True
+
+    def run_callbacks(self) -> int:
+        """Run the widget and handler callbacks queued since the last call.
+
+        ``step()`` calls this once per frame. Returns how many ran.
+        """
+        jobs = dpg.get_callback_queue()
+        if not jobs:
+            return 0
+        try:
+            dpg.run_callbacks(jobs)
+        except Exception:
+            log.exception("a Dear PyGui callback failed")
+        return len(jobs)
 
     def run(self) -> None:
         """Boot, step until the viewport closes, then shut down.
@@ -578,14 +606,32 @@ class Engine:
     # --- per frame ---
 
     def _follow_display(self) -> None:
-        """When filling Xvfb, follow RandR (Selkies resize)."""
-        if not self.fill_display:
+        """When filling Xvfb, follow RandR (Selkies resize).
+
+        ``xdpyinfo`` is a subprocess, so it runs on an offload worker and the
+        resize is applied here on a later frame.
+        """
+        if not self.fill_display or self._display_reading:
             return
         now = time.perf_counter()
         if now - self._display_check_at < _DISPLAY_POLL_S:
             return
         self._display_check_at = now
-        size = display.read_display_size()
+        self._display_reading = True
+
+        def done(size: Optional[tuple[int, int]]) -> None:
+            self._display_reading = False
+            if self._booted:
+                self._apply_display_size(size)
+
+        def failed(_exc: BaseException) -> None:
+            self._display_reading = False
+
+        offload.submit(
+            display.read_display_size, on_done=done, on_error=failed, name="xdpyinfo"
+        )
+
+    def _apply_display_size(self, size: Optional[tuple[int, int]]) -> None:
         if not size or size == self.display_size:
             return
         self.display_size = size

@@ -1,6 +1,10 @@
 """Supervisor operator panel — the engine's right slot (not a Catalog node).
 
 Selecting a node on the board (``CANVAS:SELECTED``) opens its log in the Logs tab.
+
+The once-a-second status poll and "start be" run on ``offload`` workers, so a
+slow or hung Redis never stalls the frame. An explicit refresh (``force``) is
+still synchronous, bounded by the ``redis_connect`` timeouts.
 """
 
 from __future__ import annotations
@@ -10,7 +14,12 @@ from pathlib import Path
 from typing import Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import SupervisorClient, discover_backends, ensure_supervisor_running
+from samdesk_contracts import (
+    SupervisorClient,
+    discover_backends,
+    ensure_supervisor_running,
+    offload,
+)
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OFF, STATUS_OK
 from samdesk_contracts.log_session import session_log_path
 from samdesk_contracts.panel import RIGHT, Panel
@@ -27,6 +36,9 @@ _STATUS_POLL_S = 1.0
 # Newest lines only. A kept line is shown in full (wrapped to the pane); the
 # cut is by line count so a trailing error is not dropped for older lines.
 _PROCESS_LOG_TAIL = 200
+# Bytes read from the end of a log for that tail. Session logs are not rotated,
+# so reading the whole file once a second grew with uptime.
+_TAIL_BYTES = 64 * 1024
 # Nodes-tab action strip. Distinct from the Logs-tab process tail above;
 # both keep the newest 200 lines.
 _EVENT_STRIP_LINES = 200
@@ -51,6 +63,8 @@ class SupervisorPanel(Panel):
         self._redis_ok = False
         self._backend_ok = False
         self._last_poll = 0.0
+        self._polling = False
+        self._starting_backend = False
         self._status = ""
         self._log_lines: list[str] = []
         self._backends: list[str] = []
@@ -173,10 +187,19 @@ class SupervisorPanel(Panel):
             p = Path(path)
             if not p.is_file():
                 return f"(log file missing: {path})"
-            text = p.read_text(encoding="utf-8", errors="replace")
+            with p.open("rb") as handle:
+                handle.seek(0, 2)
+                size = handle.tell()
+                start = max(0, size - _TAIL_BYTES)
+                handle.seek(start)
+                raw = handle.read()
+            text = raw.decode("utf-8", errors="replace")
         except Exception as exc:
             return f"(failed to read log: {exc})"
         lines = text.splitlines()
+        if start > 0 and lines:
+            # The first line was cut mid-way by the seek.
+            lines = lines[1:]
         if len(lines) > max_lines:
             lines = lines[-max_lines:]
         return "\n".join(lines) if lines else "(empty log)"
@@ -263,43 +286,108 @@ class SupervisorPanel(Panel):
             self._restore_running_selection()
         self._refresh_process_log()
 
-    def _poll_status(self, force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and (now - self._last_poll) < _STATUS_POLL_S:
-            return
-        self._last_poll = now
+    def _fetch_status(self, rescan: bool) -> dict:
+        """Read Redis (and, on rescan, the node tree). Safe off the frame thread."""
         try:
-            self._redis_ok = self.client.redis_ok()
-            self._backend_ok = self.client.backend_ok() if self._redis_ok else False
+            redis_ok = self.client.redis_ok()
+            backend_ok = self.client.backend_ok() if redis_ok else False
             # Rescan only on an explicit action. The status tick used to call
             # discover_backends(), which walks the bind-mounted node tree, and
             # that stall blocked wheel zoom.
-            if force:
-                self._backends = sorted(discover_backends())
-            self._running = self.client.list_running() if self._redis_ok else []
-            self._status = f"running={len(self._running)}"
+            backends = sorted(discover_backends()) if rescan else None
+            running = self.client.list_running() if redis_ok else []
+            return {
+                "redis_ok": redis_ok,
+                "backend_ok": backend_ok,
+                "backends": backends,
+                "running": running,
+                "status": f"running={len(running)}",
+            }
         except Exception as exc:  # noqa: BLE001 — UI must stay up if Redis is down
-            self._redis_ok = False
-            self._backend_ok = False
-            self._running = []
-            self._status = f"status error: {exc}"
+            return {
+                "redis_ok": False,
+                "backend_ok": False,
+                "backends": None,
+                "running": [],
+                "status": f"status error: {exc}",
+            }
+
+    def _apply_status(self, result: dict) -> None:
+        self._redis_ok = bool(result["redis_ok"])
+        self._backend_ok = bool(result["backend_ok"])
+        if result["backends"] is not None:
+            self._backends = result["backends"]
+        self._running = list(result["running"])
+        self._status = str(result["status"])
         self._refresh_status_widgets()
         self._refresh_lists()
+
+    def _apply_polled(self, result: dict) -> None:
+        self._polling = False
+        if self._root_tag in _LIVE:
+            self._apply_status(result)
+
+    def _poll_failed(self, _exc: BaseException) -> None:
+        self._polling = False
+
+    def _poll_status(self, force: bool = False) -> None:
+        """Refresh status. ``force`` reads now (explicit actions, tests); the
+        timed tick reads on a worker and applies the result on a later frame."""
+        now = time.monotonic()
+        if force:
+            self._last_poll = now
+            self._apply_status(self._fetch_status(rescan=True))
+            return
+        if self._polling or (now - self._last_poll) < _STATUS_POLL_S:
+            return
+        self._last_poll = now
+        self._polling = True
+        offload.submit(
+            lambda: self._fetch_status(rescan=False),
+            on_done=self._apply_polled,
+            on_error=self._poll_failed,
+            name="supervisor-status",
+        )
+
+    def _start_backend_async(self) -> None:
+        """The start-be button. Spawning and waiting can take seconds."""
+        if self._starting_backend:
+            return
+        self._starting_backend = True
+        self._append_log("Starting supervisor backend…")
+
+        def work() -> bool:
+            if self.client.backend_ok():
+                return True
+            return bool(ensure_supervisor_running())
+
+        def done(ok: bool) -> None:
+            self._starting_backend = False
+            self._report_backend(ok)
+
+        def failed(exc: BaseException) -> None:
+            self._starting_backend = False
+            self._append_log(f"Backend failed to start — {exc}")
+
+        offload.submit(work, on_done=done, on_error=failed, name="start-supervisor")
+
+    def _report_backend(self, ok: bool) -> None:
+        self._poll_status(force=True)
+        if ok:
+            self._append_log("Backend running")
+            return
+        try:
+            hint = str(session_log_path("supervisor"))
+        except Exception:
+            hint = "output/logs/CURRENT → supervisor.md"
+        self._append_log(f"Backend failed to start — see {hint}")
 
     def _ensure_backend(self) -> bool:
         if self.client.backend_ok():
             return True
         self._append_log("Starting supervisor backend…")
         ok = ensure_supervisor_running()
-        self._poll_status(force=True)
-        if ok:
-            self._append_log("Backend running")
-        else:
-            try:
-                hint = str(session_log_path("supervisor"))
-            except Exception:
-                hint = "output/logs/CURRENT → supervisor.md"
-            self._append_log(f"Backend failed to start — see {hint}")
+        self._report_backend(ok)
         return ok
 
     def build_ui(
@@ -339,7 +427,7 @@ class SupervisorPanel(Panel):
                     dpg.add_button(
                         label="start be",
                         width=70,
-                        callback=lambda: self._ensure_backend(),
+                        callback=lambda: self._start_backend_async(),
                     )
 
                 dpg.add_separator()
