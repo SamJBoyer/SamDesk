@@ -1,23 +1,23 @@
-SamDesk canvas — Dear PyGui whiteboard host for SamDesk FE tools, running as
-panels on the SamDesk Engine (`engine/`). `main.py` is the
-composition root: file explorer (top), catalog (left), canvas (center),
-Supervisor (right), status strip (bottom).
+SamDesk canvas: the operator app. `samdesk_canvas` is the package;
+`python -m samdesk_canvas` (from `source/`, with the core package directories
+on the path, as `source/run_canvas.py` and the container entrypoint arrange)
+opens it. `samdesk_canvas.main` is the composition root: file explorer (top),
+catalog (left), board (center), Supervisor panel (right), status strip
+(bottom), all docked on the SamDesk Engine (`source/engine/samdesk_engine`).
 
-**Supervisor is built-in:** on launch the engine starts the Supervisor BE via
-`samdesk_contracts.ensure_supervisor_running()` (`python -m supervisor` from
-this package). The operator UI is the right panel
-(`supervisor.panel.SupervisorPanel`), docked like the Catalog and
-collapsible the same way — Nodes and Logs tabs, not a Catalog / `SamDesk.nodes`
-entry. Managed BE logs land under worktree `output/logs/{session}/{endpoint}.md`
+**Supervisor is built in.** On launch the engine starts the Supervisor process
+through `samdesk_contracts.ensure_supervisor_running()` (`python -m
+samdesk_supervisor`, a separate package in `source/supervisor/`). Its operator
+UI is the right panel, `samdesk_canvas.panels.supervisor.SupervisorPanel`.
+Managed BE logs land under the worktree's `output/logs/{session}/{endpoint}.md`
 (read `output/logs/CURRENT`).
 
 The operator image installs repo `requirements.txt` into `/opt/samdesk` and
-bind-mounts the worktree. Operator run is `python tools/scripts/up.py` from the
-worktree root — see [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Containers).
+bind-mounts the worktree. The operator runs `python tools/scripts/up.py` from
+the worktree root. See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md)
+(Containers) and, for the node protocol (`SamDesk.nodes` / `FeSpec` / `BeSpec`),
+the same file.
 
-See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) for the node protocol
-(`SamDesk.nodes` / `FeSpec` / `BeSpec` / graph hosting).
-Package layout, DPG chrome, and visual language: [`docs/canvas.md`](docs/canvas.md), [`docs/STYLE.md`](docs/STYLE.md).
-Shared importable APIs live in the `samdesk-contracts` package (`contracts/`).
-Supervisor Redis packages: [`contracts/redis/supervisor.md`](../contracts/redis/supervisor.md).
-Graphs live under `Graphs/` (default `default.json`); the graph bar loads any `.json`.
+Package layout and canvas chrome: [`docs/canvas.md`](docs/canvas.md). Visual
+language: [`docs/policies/node-style.md`](../../docs/policies/node-style.md).
+Graphs live under the worktree's `graphs/` (default `default.json`).

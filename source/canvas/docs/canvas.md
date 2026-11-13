@@ -5,28 +5,39 @@ Package-local notes. Discovery, `FeSpec` / `BeSpec`, hosted-shell contract, grap
 ## Layout
 
 ```text
-canvas/
-  main.py                  # composition root: default_panels(), make_engine(), build_canvas(), main()
-  panels/
-    canvas.py              # center: CanvasPanel wraps the board (DisplayEngine)
-    catalog.py             # left: FE palette (drag onto the board)
-    file_explorer.py       # top: brand + graph pick / save / save-as / capture / delete
-    status.py              # bottom: status line (ENGINE:STATUS) + keymap
-  engine/
-    display_engine.py      # the board: Catalog drop, node_editor, cables, zoom, Delete, BE launch, graph files
-    samdesk_member.py     # native dpg.node host around FeSpec.build
-    graph_model.py         # Graphs/*.json load/save; members + connections; GraphError
-    samdesk_registry.py   # in-process FE catalog
-    theme.py / fonts.py / zoom.py / cables.py
-    icons.py
-  supervisor/              # Canvas-owned BE (`python -m supervisor`) + right panel (SupervisorPanel)
+source/
+  contracts/samdesk_contracts/   # no display: specs, wire formats, discovery, paths, Supervisor client
+  ui/samdesk_ui/                 # Dear PyGui kit for nodes and panels: layout, cables, frame_pump, panel, node_select
+  engine/samdesk_engine/         # Engine: context, dock, frame loop, services
+  supervisor/samdesk_supervisor/ # Supervisor process (`python -m samdesk_supervisor`), headless
+  canvas/samdesk_canvas/
+    main.py                      # composition root: default_panels(), make_engine(), build_canvas(), main()
+    __main__.py                  # python -m samdesk_canvas
+    panels/
+      canvas.py                  # center: CanvasPanel wraps the board (DisplayEngine)
+      catalog.py                 # left: FE palette (drag onto the board)
+      file_explorer.py           # top: brand + graph pick / save / save-as / capture / delete
+      status.py                  # bottom: status line (ENGINE:STATUS) + keymap
+      supervisor.py              # right: SupervisorPanel (Nodes / Logs tabs)
+    board/
+      display_engine.py          # the board: Catalog drop, node_editor, cables, zoom, Delete, BE launch, graph files
+      samdesk_member.py          # native dpg.node host around FeSpec.build
+      graph_model.py             # graphs/*.json load/save; members + connections; GraphError
+      samdesk_registry.py        # in-process FE catalog
+      theme.py / fonts.py / zoom.py / cables.py / icons.py / modules.py
+    testing/                     # CanvasHarness, NodeDriver, fakes: the integration harness
 ```
 
-The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) — see `Docs/ROBOTS.md` (SamDesk Engine).
+Import rules (`tests/test_package_boundaries.py`): contracts imports no other
+samdesk package and no Dear PyGui; ui imports contracts; the engine imports
+contracts and ui; the Supervisor imports contracts only; nodes import
+contracts and ui, never the canvas, engine, or Supervisor.
 
-`build_canvas(model, …)` (boot an engine with the default panels) is the construction seam shared by `main()` and the integration harness. `main()` sets `SAMDESK_CANVAS_ROOT` and calls `engine.start_services()`: when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`, case-insensitive; default off) it FLUSHDB's Redis (`flush_live_redis`) so the new supervisor recreates consumer groups and hashes on a fresh database; then it starts Supervisor and attaches `canvas.md`. `main()` then loads the graph (empty board on `GraphError`) and calls `engine.run()`; on exit the canvas panel saves the graph and the engine resets `frame_pump`. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. `python -m supervisor` alone does not flush. Viewport size prefers the live X display (`xdpyinfo`), then `SAMDESK_SCREEN` / `SAMDESK_VIEWPORT_WIDTH` × `HEIGHT` (defaults 1280×800). `SAMDESK_FILL_DISPLAY=1` or `SAMDESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and sizes it to the framebuffer so Selkies has no letterbox (`maximize_viewport` is a no-op without a window manager). Visual language: [`docs/STYLE.md`](STYLE.md). Selkies stack: [`Docs/container.md`](../../Docs/container.md).
+The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) — see `docs/robots/ROBOTS.md` (SamDesk Engine).
 
-Boot opens the last graph recorded in `Graphs/CURRENT` when that file still points at a valid graph; otherwise `Graphs/default.json`. Switching or Save As updates the pointer.
+`build_canvas(model, …)` (boot an engine with the default panels) is the construction seam shared by `main()` and the integration harness. `main()` sets `SAMDESK_SOURCE_ROOT` and calls `engine.start_services()`: when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`, case-insensitive; default off) it FLUSHDB's Redis (`flush_live_redis`) so the new supervisor recreates consumer groups and hashes on a fresh database; then it starts Supervisor and attaches `canvas.md`. `main()` then loads the graph (empty board on `GraphError`) and calls `engine.run()`; on exit the canvas panel saves the graph and the engine resets `frame_pump`. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. `python -m samdesk_supervisor` alone does not flush. Viewport size prefers the live X display (`xdpyinfo`), then `SAMDESK_SCREEN` / `SAMDESK_VIEWPORT_WIDTH` × `HEIGHT` (defaults 1280×800). `SAMDESK_FILL_DISPLAY=1` or `SAMDESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and sizes it to the framebuffer so Selkies has no letterbox (`maximize_viewport` is a no-op without a window manager). Visual language: [`docs/policies/node-style.md`](../../../docs/policies/node-style.md).
+
+Boot opens the last graph recorded in `graphs/CURRENT` when that file still points at a valid graph; otherwise `graphs/default.json`. Switching or Save As updates the pointer.
 
 ## Chrome (DPG tags)
 

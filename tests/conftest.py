@@ -24,8 +24,10 @@ sys.path[:0] = [
     str(SOURCE / part)
     for part in (
         "contracts",
-        "canvas",
+        "ui",
         "engine",
+        "canvas",
+        "supervisor",
         "nodes/TicketDispatcher",
         "nodes/MergeResolver",
         "nodes/TestDispatcher",
@@ -279,8 +281,8 @@ def harness(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A booted canvas on an isolated graph, torn down completely afterwards."""
-    from samdesk_contracts import frame_pump
-    from samdesk_contracts.testing import CanvasHarness
+    from samdesk_ui import frame_pump
+    from samdesk_canvas.testing import CanvasHarness
 
     graphs_root = tmp_path / "graphs"
     graphs_root.mkdir(parents=True, exist_ok=True)
@@ -303,7 +305,7 @@ def harness(
 def fake_gh(monkeypatch: pytest.MonkeyPatch):
     """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
     import samdesk_contracts.human_gate as human_gate
-    from samdesk_contracts.testing import FakeGh
+    from samdesk_canvas.testing import FakeGh
 
     gh = FakeGh()
     monkeypatch.setattr(human_gate, "github_request", gh)
@@ -313,7 +315,7 @@ def fake_gh(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def fake_cloud_factory():
     """``bc-`` ids and a canned PR URL instead of a Cursor-hosted VM."""
-    from samdesk_contracts.testing import FakeCloudFactory
+    from samdesk_canvas.testing import FakeCloudFactory
 
     return FakeCloudFactory()
 
@@ -368,7 +370,7 @@ def workorders(redis_client):
 
 def wire_pins(harness, source, source_pin: str, sink, sink_pin: str):
     """Cable ``source_pin.out`` into ``sink_pin.in``."""
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     src = pin_tag(source.tag_prefix, source_pin, "out")
     dst = pin_tag(sink.tag_prefix, sink_pin, "in")
@@ -431,7 +433,7 @@ def signal_poll(driver) -> None:
 
 def attach_git(harness, sink, url: str):
     """Drop a GH Access Node, set its URL, and cable GH out into ``sink``."""
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     git = harness.drop("GhAccessNode")
     git.type_into("git_url", url)

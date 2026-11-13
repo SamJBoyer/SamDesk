@@ -18,11 +18,11 @@ import redis
 from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
-    layout,
     log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
+from samdesk_ui import layout
 from samdesk_contracts.chrome import (
     FRAME,
     MUTED,
@@ -40,7 +40,8 @@ from samdesk_contracts.human_gate import (
     normalize_repo_url,
     parse_github_repo,
 )
-from samdesk_contracts.cables import (
+from samdesk_ui.cables import (
+    dispatch_to_connected_sinks,
     add_gh_pin,
     add_whatwhy_pin,
     add_when_pin,
@@ -53,9 +54,8 @@ from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
-    dispatch_to_connected_sinks,
 )
-from samdesk_contracts.zoom import scaled_size, snap_style
+from samdesk_ui.zoom import scaled_size, snap_style
 
 DEFAULT_LABEL = LABEL_AGENT_READY
 

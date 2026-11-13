@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 import node_harness as nh
-from samdesk_contracts import layout
+from samdesk_ui import layout
 from work_stage_app import FACE_ROWS, _LIVE
 
 pytestmark = pytest.mark.canvas

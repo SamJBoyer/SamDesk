@@ -8,8 +8,8 @@ from pathlib import Path
 from samdesk_contracts import FeSpec, discover_frontends
 from samdesk_contracts.chrome import NODE_BG, PAPER, costume_for
 
-from engine import icons
-from engine.icons import ICON_PX, render_node_icon
+from samdesk_canvas.board import icons
+from samdesk_canvas.board.icons import ICON_PX, render_node_icon
 
 
 @lru_cache(maxsize=1)

@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout
-from samdesk_contracts.cables import add_json_pin, current_graph, pin_tag
+from samdesk_ui import layout
+from samdesk_ui.cables import add_json_pin, current_graph, pin_tag
 from samdesk_contracts.chrome import GATE, MUTED, STATUS_OK
 from samdesk_contracts.json_cable import json_at
 from samdesk_contracts.parameters import coerce_parameters

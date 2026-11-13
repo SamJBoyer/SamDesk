@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from samdesk_contracts import layout
+from samdesk_ui import layout
 
 STYLE = (
     Path(__file__).resolve().parent.parent / "docs" / "policies" / "node-style.md"
@@ -107,7 +107,7 @@ def test_layout_scope_records_what_the_builders_create(dpg_context) -> None:
         "kit_row_btn": (layout.W_XS, layout.ROW_H),
         "kit_lamp": (layout.LAMP, layout.ROW_H),
     }
-    from samdesk_contracts import scroll_box
+    from samdesk_ui import scroll_box
 
     assert "kit_combo" in scroll_box._COMBOS
     assert "kit_well" in scroll_box._WELLS
@@ -155,7 +155,7 @@ def test_well_inner_width_subtracts_frame_padding() -> None:
 
 def test_wheel_zoom_keeps_a_well_from_scrolling() -> None:
     """Independent rounding used to make the row wider and taller than the well."""
-    from samdesk_contracts.zoom import floor_style, scaled_size, snap_style, zoom_after_wheel
+    from samdesk_ui.zoom import floor_style, scaled_size, snap_style, zoom_after_wheel
 
     fixed = (layout.W_XS, layout.LAMP)
     base_flex = layout.fit_width(*fixed, total=layout.well_inner_width())
@@ -231,7 +231,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
         )
     zoom = 1.21
     scope.apply_zoom(zoom)
-    from samdesk_contracts.zoom import scaled_size
+    from samdesk_ui.zoom import scaled_size
 
     assert dpg.get_item_configuration("z_flex")["width"] == layout.fitted_flex_width(
         (layout.W_XS, layout.LAMP), layout.W_XL, zoom
@@ -251,7 +251,7 @@ def test_apply_zoom_refits_a_well_and_leaves_an_explicit_total(dpg_context) -> N
 def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     """Merge Resolver builds each conflict row on a scope the well is not on."""
     dpg = dpg_context
-    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_ui.zoom import scaled_size, zoom_after_wheel
 
     layout.list_well("kit_window", "sep_well", rows=3, scope=layout.LayoutScope())
     scope = layout.LayoutScope()
@@ -277,7 +277,7 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
 def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_ui.zoom import scaled_size, zoom_after_wheel
     from ticket_dispatcher_app import IssueTicket, TicketDispatcher
 
     node = TicketDispatcher.__new__(TicketDispatcher)
@@ -307,7 +307,7 @@ def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
     from merge_resolver_app import MergeResolver
-    from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
+    from samdesk_ui.zoom import scaled_size, zoom_after_wheel
 
     node = MergeResolver.__new__(MergeResolver)
     node._root_tag = "board"
@@ -385,7 +385,7 @@ def test_a_released_scope_forgets_its_zoom_maps(dpg_context) -> None:
             "gone::row",
             [("input", layout.FLEX, "gone::flex")],
         )
-    from samdesk_contracts import scroll_box
+    from samdesk_ui import scroll_box
 
     assert "gone::well" in scroll_box._WELLS
     assert "kept::well" in scroll_box._WELLS

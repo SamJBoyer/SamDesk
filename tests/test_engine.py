@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts import frame_pump, pubsub
-from samdesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
-from samdesk_contracts.testing import invoke_callback
+from samdesk_contracts import pubsub
+from samdesk_ui import frame_pump
+from samdesk_ui.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
+from samdesk_canvas.testing import invoke_callback
 from samdesk_engine import VIEW_MENU, Engine
 from samdesk_engine.display import editor_host_height
 from samdesk_engine.dock import (

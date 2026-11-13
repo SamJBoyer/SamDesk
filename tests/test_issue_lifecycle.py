@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import TEST_SINK_ID
-from samdesk_contracts.testing import FakeGh
+from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire

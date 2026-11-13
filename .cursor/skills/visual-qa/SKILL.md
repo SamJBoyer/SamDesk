@@ -19,7 +19,7 @@ docker compose exec canvas python scripts/node_preview.py <catalog-name>
 2. Read every PNG with the image tool.
 3. Walk the pre-ship checklist in `docs/policies/node-style.md` ("Building a node UI") against each image: nothing stretches past its content, no gap bigger than one row height, no truncated text, widths from the token set, padded header, clean 2x.
 4. Run `pytest -m canvas tests/test_node_layout.py -k <catalog-name>`.
-5. Fix with `samdesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
+5. Fix with `samdesk_ui.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
 
 A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `nodes/GhAccessNode/gh_access_app.py`) so `one` / `many` / `long` get looked at too.
 

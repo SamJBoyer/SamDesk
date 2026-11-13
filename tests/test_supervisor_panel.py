@@ -7,7 +7,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from samdesk_contracts.log_session import begin_log_session, session_log_path
-from samdesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -24,7 +24,7 @@ SELECT_FRAMES = 3
 
 @pytest.fixture
 def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
-    from samdesk_contracts import frame_pump
+    from samdesk_ui import frame_pump
 
     frame_pump.reset()
     canvas = CanvasHarness(
@@ -61,10 +61,10 @@ def _label(tag: str) -> str:
 
 
 def test_supervisor_is_docked_in_the_canvas_row(panel_harness) -> None:
-    from engine.display_engine import EDITOR_HOST_TAG
+    from samdesk_canvas.board.display_engine import EDITOR_HOST_TAG
     from samdesk_engine.dock import ENGINE_ROW, ENGINE_WINDOW
-    from panels.catalog import CATALOG_TAG
-    from supervisor.panel import SUPERVISOR_PANEL_TAG
+    from samdesk_canvas.panels.catalog import CATALOG_TAG
+    from samdesk_canvas.panels.supervisor import SUPERVISOR_PANEL_TAG
 
     assert panel_harness.engine.slot("right").panel_id == "supervisor"
     assert dpg.does_item_exist(SUPERVISOR_PANEL_TAG)
@@ -95,14 +95,14 @@ def test_supervisor_has_nodes_and_logs_tabs(panel_harness) -> None:
 
 def test_catalog_and_supervisor_collapse(panel_harness) -> None:
     from samdesk_engine.dock import COLLAPSED_PANEL_WIDTH
-    from panels.catalog import (
+    from samdesk_canvas.panels.catalog import (
         CATALOG_BODY_TAG,
         CATALOG_TAG as SIDEBAR_TAG,
         CATALOG_TITLE as CATALOG_TOGGLE_LABEL,
         CATALOG_TOGGLE_TAG,
         CATALOG_WIDTH,
     )
-    from supervisor.panel import (
+    from samdesk_canvas.panels.supervisor import (
         SUPERVISOR_BODY_TAG,
         SUPERVISOR_PANEL_TAG,
         SUPERVISOR_TITLE as SUPERVISOR_TOGGLE_LABEL,
@@ -173,8 +173,8 @@ def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) ->
 
     That default must not replace the log for the node selected on the board.
     """
-    import supervisor.panel as panel_mod
-    from supervisor.panel import live_panel
+    import samdesk_canvas.panels.supervisor as panel_mod
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "dispatcher-not-factory"
@@ -220,7 +220,7 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
     A canvas node's log can be open while that row is highlighted. Stop must
     not kill it.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     session_log_path("TicketDispatcher").write_text("dispatcher-log\n", encoding="utf-8")
@@ -263,7 +263,7 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
 
 
 def test_clicked_running_row_is_the_stop_target(panel_harness, monkeypatch) -> None:
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     factory_log = session_log_path("CursorCloudFactory")
@@ -307,7 +307,7 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
     highlighted, so Stop has to keep that click. Once the process is gone,
     the list's default highlight is still not a target.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     factory_log = session_log_path("CursorCloudFactory")
@@ -365,8 +365,8 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
 
 def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch) -> None:
     """A selected board node keeps its session log after its process is reaped."""
-    import supervisor.panel as panel_mod
-    from supervisor.panel import live_panel
+    import samdesk_canvas.panels.supervisor as panel_mod
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "dispatcher-after-exit"
@@ -412,7 +412,7 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
 
 
 def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "session-not-missing-path"
@@ -440,7 +440,7 @@ def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
 
 def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
     """A missing RUNNINGNODES file must not fall back to printing any path."""
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     panel_harness.drop("TicketDispatcher")
@@ -469,7 +469,7 @@ def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
 
 def test_log_text_that_looks_like_a_read_error_stays(panel_harness) -> None:
     """A real log that starts like ``_tail_file``'s error is still the log."""
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "(log file missing: keep this line)"
@@ -544,7 +544,7 @@ def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
     The child must sit on the newest error. A later poll that does not change
     the file must not jump the scroll back to the top.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     newest = "newest-error-must-stay-in-view"

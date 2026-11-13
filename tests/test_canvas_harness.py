@@ -15,7 +15,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import ROOT, signal_poll
-from samdesk_contracts.testing import HarnessTimeout, WidgetMissing
+from samdesk_canvas.testing import HarnessTimeout, WidgetMissing
 
 pytestmark = pytest.mark.canvas
 
@@ -24,11 +24,11 @@ NODES_DIR: Path = ROOT / "source" / "nodes"
 
 def test_boot_builds_the_engine_chrome(harness) -> None:
     assert harness.model.members == {}
-    from engine.display_engine import NODE_EDITOR
+    from samdesk_canvas.board.display_engine import NODE_EDITOR
     from samdesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
-    from panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
-    from panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
-    from panels.status import KEYMAP_TAG, STATUS_TAG
+    from samdesk_canvas.panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
+    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
+    from samdesk_canvas.panels.status import KEYMAP_TAG, STATUS_TAG
 
     assert [p.panel_id for p in harness.engine.panels()] == [
         "files",
@@ -78,8 +78,8 @@ def _installed_node_names() -> set[str]:
 
 
 def test_catalog_offers_the_installed_frontends(harness) -> None:
-    from engine.samdesk_registry import all_fe_specs, palette_key
-    from panels.catalog import CATALOG_TAG
+    from samdesk_canvas.board.samdesk_registry import all_fe_specs, palette_key
+    from samdesk_canvas.panels.catalog import CATALOG_TAG
 
     names = {spec.name for spec in all_fe_specs()}
     installed = _installed_node_names()

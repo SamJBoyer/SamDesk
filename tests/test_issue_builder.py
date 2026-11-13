@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from samdesk_contracts.cables import pin_tag
+from samdesk_ui.cables import pin_tag
 
 import issue_builder_app as app
 

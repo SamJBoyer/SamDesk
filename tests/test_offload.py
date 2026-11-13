@@ -5,7 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
-from samdesk_contracts import frame_pump, offload
+from samdesk_contracts import offload
+from samdesk_ui import frame_pump
 
 
 def _wait_pending(n: int = 1, timeout: float = 5.0) -> None:
@@ -78,7 +79,7 @@ def test_frame_pump_tick_delivers_offload_results() -> None:
 
 
 def test_worker_threads_read_the_cable_snapshot_not_the_live_dicts() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     graph = CableGraph()
     live_calls: list[str] = []
@@ -105,7 +106,7 @@ def test_worker_threads_read_the_cable_snapshot_not_the_live_dicts() -> None:
 
 
 def test_log_tail_reads_only_the_end_of_a_large_file(tmp_path) -> None:
-    from supervisor.panel import _TAIL_BYTES, SupervisorPanel
+    from samdesk_canvas.panels.supervisor import _TAIL_BYTES, SupervisorPanel
 
     log = tmp_path / "big.md"
     line = "x" * 99 + "\n"

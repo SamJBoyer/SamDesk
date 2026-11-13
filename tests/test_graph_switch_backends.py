@@ -10,9 +10,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from engine.display_engine import NODE_EDITOR, DisplayEngine
-from engine.graph_model import GraphError
-from engine.samdesk_member import hosted_node_tag
+from samdesk_canvas.board.display_engine import NODE_EDITOR, DisplayEngine
+from samdesk_canvas.board.graph_model import GraphError
+from samdesk_canvas.board.samdesk_member import hosted_node_tag
 from samdesk_contracts.pubsub import CANVAS_GRAPH, LocalPubSub, bind_pubsub
 
 
@@ -60,27 +60,27 @@ def _member(
 def _patch_node_selection(monkeypatch: pytest.MonkeyPatch, selected: list[str]) -> None:
     """Pretend the node editor has ``selected`` hosted-node tags selected."""
     monkeypatch.setattr(
-        "engine.display_engine.dpg.does_item_exist",
+        "samdesk_canvas.board.display_engine.dpg.does_item_exist",
         lambda tag: tag == NODE_EDITOR,
     )
     monkeypatch.setattr(
-        "engine.display_engine.dpg.get_selected_links",
+        "samdesk_canvas.board.display_engine.dpg.get_selected_links",
         lambda *_a, **_k: [],
     )
     monkeypatch.setattr(
-        "engine.display_engine.dpg.get_selected_nodes",
+        "samdesk_canvas.board.display_engine.dpg.get_selected_nodes",
         lambda *_a, **_k: list(selected),
     )
     monkeypatch.setattr(
-        "engine.display_engine.dpg.get_item_alias",
+        "samdesk_canvas.board.display_engine.dpg.get_item_alias",
         lambda tag: tag,
     )
     monkeypatch.setattr(
-        "engine.display_engine.dpg.clear_selected_nodes",
+        "samdesk_canvas.board.display_engine.dpg.clear_selected_nodes",
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(
-        "engine.display_engine.destroy_hosted_node",
+        "samdesk_canvas.board.display_engine.destroy_hosted_node",
         lambda _tag: None,
     )
 
@@ -208,7 +208,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
-    monkeypatch.setattr("engine.display_engine.available_graphs", lambda: [])
+    monkeypatch.setattr("samdesk_canvas.board.display_engine.available_graphs", lambda: [])
     member = _member()
     model = SimpleNamespace(
         path=Path("only.json"),
@@ -371,8 +371,8 @@ def _switch(
 ) -> DisplayEngine:
     """Run ``load_graph`` from a board of ``outgoing`` members to one of ``incoming``."""
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
-    monkeypatch.setattr("engine.display_engine.remember_last_graph", lambda _p: None)
-    monkeypatch.setattr("engine.display_engine.apply_theme_zoom", lambda _z: None)
+    monkeypatch.setattr("samdesk_canvas.board.display_engine.remember_last_graph", lambda _p: None)
+    monkeypatch.setattr("samdesk_canvas.board.display_engine.apply_theme_zoom", lambda _z: None)
     model = SimpleNamespace(
         path=Path("old.json"),
         members={m.member_id: m for m in outgoing},
@@ -509,7 +509,7 @@ def _real_graph(path: Path, *members: str) -> None:
 
 
 def _graph_board(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opened: Path) -> DisplayEngine:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
     from samdesk_contracts import FeSpec
 
     monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(tmp_path))
@@ -524,7 +524,7 @@ def _graph_board(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opened: Path) 
     monkeypatch.setattr(gm, "get_fe_spec", lambda name, parameters=None: spec)
     monkeypatch.setattr(gm.SamDeskMember, "destroy_node", lambda self: None)
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: _FakeSupervisor([]))
-    monkeypatch.setattr("engine.display_engine.apply_theme_zoom", lambda _z: None)
+    monkeypatch.setattr("samdesk_canvas.board.display_engine.apply_theme_zoom", lambda _z: None)
     model = gm.GraphModel(opened)
     model.load()
     engine = DisplayEngine(model)

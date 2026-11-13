@@ -12,17 +12,18 @@ from unittest.mock import MagicMock
 
 import dearpygui.dearpygui as dpg
 import pytest
-from engine import graph_model as gm
-from engine.graph_model import (
+from samdesk_canvas.board import graph_model as gm
+from samdesk_canvas.board.graph_model import (
     GraphError,
     GraphModel,
     read_graph_document,
     read_last_graph_path,
     remember_last_graph,
 )
-from engine.samdesk_member import destroy_hosted_node
-from samdesk_contracts import FeSpec, frame_pump, pubsub
-from samdesk_contracts.panel import CENTER, LEFT, Panel
+from samdesk_canvas.board.samdesk_member import destroy_hosted_node
+from samdesk_contracts import FeSpec, pubsub
+from samdesk_ui import frame_pump
+from samdesk_ui.panel import CENTER, LEFT, Panel
 from samdesk_engine import Engine
 
 
@@ -243,7 +244,7 @@ def test_save_as_that_fails_leaves_the_graph_pointing_where_it_was(
 def test_a_boot_graph_that_fails_to_load_is_not_saved_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from main import load_boot_graph
+    from samdesk_canvas.main import load_boot_graph
 
     monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(tmp_path / "home"))
     bad = tmp_path / "hand-edited.json"
@@ -285,7 +286,7 @@ def test_save_as_on_a_blocked_graph_writes_and_unblocks(tmp_path: Path) -> None:
 
 
 def test_the_canvas_panel_saves_on_shutdown_only_after_the_board_is_ready() -> None:
-    from panels.canvas import CanvasPanel
+    from samdesk_canvas.panels.canvas import CanvasPanel
 
     panel = CanvasPanel(MagicMock(), save_on_shutdown=True)
     panel.board = MagicMock()
@@ -317,9 +318,9 @@ class _FailsToBuild(Panel):
 def test_a_failed_boot_does_not_wipe_the_cables_from_the_graph_file(
     tmp_path: Path, graphs_home: Path
 ) -> None:
-    from main import setup_theme
-    from engine.samdesk_registry import discover_samdesk_frontends
-    from panels.canvas import GRAPH_MENU, VIEW_MENU, CanvasPanel
+    from samdesk_canvas.main import setup_theme
+    from samdesk_canvas.board.samdesk_registry import discover_samdesk_frontends
+    from samdesk_canvas.panels.canvas import GRAPH_MENU, VIEW_MENU, CanvasPanel
 
     discover_samdesk_frontends()
     cable = {

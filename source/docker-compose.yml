@@ -76,7 +76,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -sf -o /dev/null http://127.0.0.1:8080/ && pgrep -f 'main.py' >/dev/null",
+          "curl -sf -o /dev/null http://127.0.0.1:8080/ && pgrep -f 'samdesk_canvas' >/dev/null",
         ]
       interval: 10s
       timeout: 5s

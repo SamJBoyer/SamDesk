@@ -18,12 +18,12 @@ import dearpygui.dearpygui as dpg
 import redis
 from samdesk_contracts import (
     clear_fe_error,
-    layout,
     log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
-from samdesk_contracts.cables import (
+from samdesk_ui import layout
+from samdesk_ui.cables import (
     add_model_pin,
     add_whatwhy_pin,
     add_where_pin,

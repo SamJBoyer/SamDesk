@@ -15,7 +15,7 @@ def test_depth_keeps_the_newest_models() -> None:
 
 def test_popup_height_matches_the_graph_list() -> None:
     """The scroll box uses the same ImGui height the graph bar used to inline."""
-    from samdesk_contracts.scroll_box import popup_height
+    from samdesk_ui.scroll_box import popup_height
 
     assert popup_height(4) == 95
     assert popup_height(1) == 32
@@ -84,7 +84,7 @@ def test_search_filters_the_dropdown_and_a_click_selects_the_output(model_ui) ->
 
 
 def test_the_depth_incrementor_shrinks_the_queue(model_ui) -> None:
-    from samdesk_contracts import layout
+    from samdesk_ui import layout
 
     dpg, node = model_ui
     for name in ("a", "b", "c"):

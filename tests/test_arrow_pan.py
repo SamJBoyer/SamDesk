@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.hit_test import item_state, screen_rect
+from samdesk_ui.hit_test import item_state, screen_rect
 
-from engine.display_engine import ARROW_PAN_PX_PER_SEC, DisplayEngine
-from engine.zoom import world_to_display
-from panels.status import KEYMAP
+from samdesk_canvas.board.display_engine import ARROW_PAN_PX_PER_SEC, DisplayEngine
+from samdesk_canvas.board.zoom import world_to_display
+from samdesk_canvas.panels.status import KEYMAP
 
 
 def _board(members=None):

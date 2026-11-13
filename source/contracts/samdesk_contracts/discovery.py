@@ -25,7 +25,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 
 from samdesk_contracts.chrome import canonical_node_name
 from samdesk_contracts.exec_spec import BeSpec, FeSpec
-from samdesk_contracts.paths import resolve_canvas_root, resolve_source_root
+from samdesk_contracts.paths import core_package_dirs, resolve_source_root
 
 log = logging.getLogger("samdesk_contracts.discovery")
 
@@ -143,7 +143,7 @@ def _prepend_sys_path(path: Path) -> None:
 
 
 def import_path_entries(root: Path | None = None) -> list[Path]:
-    """Node roots, then Contracts, the engine, and the canvas, with duplicates removed."""
+    """Node roots, then the core package directories, with duplicates removed."""
     ordered: list[Path] = []
     seen: set[str] = set()
 
@@ -163,13 +163,8 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
     directories = {directory for _name, _module, directory in iter_node_manifests(root)}
     for directory in sorted(directories, key=lambda item: os.path.normcase(str(item))):
         add(directory)
-    source = resolve_source_root()
-    add(source / "contracts")
-    engine = source / "engine"
-    # samdesk_engine is the package inside engine/. A flat checkout
-    # kept that package directly under source/.
-    add(engine if engine.is_dir() else source)
-    add(resolve_canvas_root())
+    for directory in core_package_dirs():
+        add(directory)
     return ordered
 
 

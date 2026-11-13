@@ -7,11 +7,11 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.cables import pin_tag
-from samdesk_contracts.hit_test import item_state, screen_rect
-from samdesk_contracts.testing import invoke_callback
+from samdesk_ui.cables import pin_tag
+from samdesk_ui.hit_test import item_state, screen_rect
+from samdesk_canvas.testing import invoke_callback
 
-from engine.modules import (
+from samdesk_canvas.board.modules import (
     available_modules,
     module_key,
     next_module_name,
@@ -75,8 +75,8 @@ def _text_values(tag) -> list[str]:
 
 @pytest.mark.canvas
 def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
-    from engine.display_engine import NODE_EDITOR
-    from panels.catalog import CATALOG_BODY_TAG, CATALOG_MAKE_MODULE_TAG, CATALOG_MODULES_TAG
+    from samdesk_canvas.board.display_engine import NODE_EDITOR
+    from samdesk_canvas.panels.catalog import CATALOG_BODY_TAG, CATALOG_MAKE_MODULE_TAG, CATALOG_MODULES_TAG
 
     texts = _text_values(CATALOG_BODY_TAG)
     assert texts.index("nodes") < texts.index("modules")

@@ -11,13 +11,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from engine.display_engine import EDITOR_HOST_TAG, NODE_EDITOR
+from samdesk_canvas.board.display_engine import EDITOR_HOST_TAG, NODE_EDITOR
 from samdesk_engine import Engine
-from panels.canvas import CanvasPanel
-from panels.catalog import CATALOG_TAG, CatalogPanel
-from panels.file_explorer import GRAPH_BAR_TAG, SELECT_TAG, FileExplorerPanel
-from panels.status import STATUS_BAR_TAG, StatusPanel
-from supervisor.panel import SUPERVISOR_PANEL_TAG, SupervisorPanel
+from samdesk_canvas.panels.canvas import CanvasPanel
+from samdesk_canvas.panels.catalog import CATALOG_TAG, CatalogPanel
+from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, SELECT_TAG, FileExplorerPanel
+from samdesk_canvas.panels.status import STATUS_BAR_TAG, StatusPanel
+from samdesk_canvas.panels.supervisor import SUPERVISOR_PANEL_TAG, SupervisorPanel
 
 
 def _rig(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), items=None):
@@ -251,7 +251,7 @@ def test_wheel_does_not_zoom_over_an_open_node_combo(monkeypatch):
     A node combo hangs the same popup over empty canvas, so the scroll box
     has to claim it or the wheel zooms the graph.
     """
-    from samdesk_contracts import scroll_box
+    from samdesk_ui import scroll_box
 
     rects = {}
     _place_editor(rects)
@@ -271,7 +271,7 @@ def test_wheel_does_not_zoom_over_an_open_node_combo(monkeypatch):
 
 
 def test_a_closed_combo_does_not_steal_the_canvas_wheel(monkeypatch):
-    from samdesk_contracts import scroll_box
+    from samdesk_ui import scroll_box
 
     rects = {}
     _place_editor(rects)
@@ -288,7 +288,7 @@ def test_a_closed_combo_does_not_steal_the_canvas_wheel(monkeypatch):
 
 def test_a_scroll_well_keeps_the_wheel_off_the_canvas(monkeypatch):
     """A list well that is not inside a hosted node still owns the wheel."""
-    from samdesk_contracts import scroll_box
+    from samdesk_ui import scroll_box
 
     rects = {}
     _place_editor(rects)

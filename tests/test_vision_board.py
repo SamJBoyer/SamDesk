@@ -13,7 +13,7 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import CanvasHarness, invoke_callback
 
 from vision_board_frontend import app as vision_board_app
 from vision_board_frontend.board import (
@@ -164,7 +164,7 @@ def _instance(driver):
 def test_mb3_places_a_sticky_and_capture_writes_it_into_the_graph(
     harness, tmp_path: Path
 ) -> None:
-    from panels.file_explorer import CAPTURE_TAG
+    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
 
     driver = harness.drop(NODE)
     board = _instance(driver)

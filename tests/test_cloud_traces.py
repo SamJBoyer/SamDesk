@@ -209,8 +209,9 @@ def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch, redis_d
 
 
 def test_work_dispatch_stamps_the_open_graph() -> None:
-    from samdesk_contracts import cables
+    from samdesk_ui import cables
     from samdesk_contracts.wire import work
+    from samdesk_ui import cables as ui_cables
 
     class _Bus:
         def work_sinks(self, pin):
@@ -232,7 +233,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
     redis = _Redis()
     cables.bind_graph(_Bus())
     try:
-        (order_id,) = work.dispatch_to_connected_sinks(
+        (order_id,) = ui_cables.dispatch_to_connected_sinks(
             redis,
             "node-1",
             {"repo_url": "https://github.com/acme/widgets", "title": "t", "instructions": "i"},
@@ -245,7 +246,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
 
 
 def test_canvas_bus_names_the_open_graph() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     assert CableGraph().graph_name() == ""
     bus = CableGraph(graph_path=lambda: Path("/x/Graphs/mega_cloud.json"))

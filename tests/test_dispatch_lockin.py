@@ -29,6 +29,7 @@ from samdesk_contracts import AgentRunError, AgentStartupError, RunHandle, RunSt
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
+from samdesk_ui import cables as ui_cables
 from samdesk_contracts.wire.signal import FieldInbox
 
 REPO_URL = "https://github.com/acme/widgets"
@@ -114,14 +115,14 @@ def test_one_dead_sink_does_not_strand_the_others(redis_client, monkeypatch) -> 
         {"sink_id": "alive", "graphtype": "cloud"},
     ]
     monkeypatch.setattr(
-        "samdesk_contracts.cables.connected_addressed_sinks",
+        "samdesk_ui.cables.connected_addressed_sinks",
         lambda _tag, _pin: sinks,
     )
     inbox = FieldInbox(redis_client, work_wire.work_channel("alive"))
     inbox.listen()
     try:
         with pytest.raises(work_wire.WorkUndelivered) as caught:
-            work_wire.dispatch_to_connected_sinks(redis_client, "gate", _contract())
+            ui_cables.dispatch_to_connected_sinks(redis_client, "gate", _contract())
         assert caught.value.sink_id == "dead"
         assert len(caught.value.delivered) == 1  # the live sink still got its order
         delivered = inbox.drain(timeout=1.0)

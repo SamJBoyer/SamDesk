@@ -30,9 +30,10 @@ import time
 from typing import Callable, Iterable, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import frame_pump, hit_test, offload
+from samdesk_contracts import offload
+from samdesk_ui import frame_pump, hit_test
 from samdesk_contracts.chrome import GATE, MUTED
-from samdesk_contracts.panel import (
+from samdesk_ui.panel import (
     BOTTOM,
     CENTER,
     LEFT,

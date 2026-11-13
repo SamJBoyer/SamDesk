@@ -9,8 +9,8 @@ This file is canonical. Node packages and `.cursor/skills/setup-node/AGENTS.md` 
 | Source | Owns |
 |---|---|
 | `source/contracts/samdesk_contracts/chrome.py` | Colors, status colors, node costumes |
-| `source/contracts/samdesk_contracts/layout.py` | Widths, spacing, padding, row height, the layout kit |
-| `source/canvas/engine/theme.py` | Canvas theme |
+| `source/ui/samdesk_ui/layout.py` | Widths, spacing, padding, row height, the layout kit |
+| `source/canvas/samdesk_canvas/board/theme.py` | Canvas theme |
 
 Values in this document explain the tokens; the code is the source of truth.
 
@@ -82,7 +82,7 @@ Host setup (1Password, `SAMDESK_SECRETS_DIR`, Supervisor `scoped_env`, log redac
 ### Rules
 
 - **Follow `layout.png`.** Improve spacing and style where it helps. Every API method needs a matching UI element; if `layout.png` doesn't line up with the API, stop and ask the user.
-- **Use `samdesk_contracts.layout`.** Copy the golden node, `source/Nodes/GhAccessNode/gh_access_app.py`, not an older node.
+- **Use `samdesk_ui.layout`.** Copy the golden node, `source/Nodes/GhAccessNode/gh_access_app.py`, not an older node.
 - Build inside `with LayoutScope():`. Return `scope.zoomable_items()` from `zoomable_items()` and attach `scope.apply_zoom`.
 - Bind `layout.node_body_theme()` on the body. Do not build a private padding or spacing theme.
 - **Widths come only from tokens** (`W_XS` … `W_XL`), which cluster around **160 / 170 / 216 / 220 / 320**. The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens. Never use `width=-1` or compute a width from the panel or node width.

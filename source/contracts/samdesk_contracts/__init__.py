@@ -25,7 +25,7 @@ from samdesk_contracts.exec_spec import (
     BeSpec,
     FeSpec,
 )
-from samdesk_contracts import frame_pump, pubsub, wire
+from samdesk_contracts import pubsub, wire
 from samdesk_contracts.node_logging import (
     clear_fe_error,
     configure_node_logging,
@@ -65,10 +65,10 @@ from samdesk_contracts.log_session import (
     session_log_path,
 )
 from samdesk_contracts.paths import (
-    ENV_CANVAS_ROOT,
+    ENV_SOURCE_ROOT,
     ENV_LOGS_DIR,
     ENV_LOGS_ROOT,
-    resolve_canvas_root,
+    core_package_dirs,
     resolve_logs_root,
     resolve_source_root,
     resolve_worktree_root,
@@ -147,7 +147,6 @@ __all__ = [
     "ensure_clone",
     "ensure_supervisor_running",
     "flush_live_redis",
-    "frame_pump",
     "github_https_url",
     "get_backend",
     "get_secret",
@@ -172,7 +171,7 @@ __all__ = [
     "refresh_clone",
     "repo_name_from_url",
     "request_shutdown",
-    "resolve_canvas_root",
+    "core_package_dirs",
     "resolve_logs_root",
     "resolve_source_root",
     "resolve_worktree_root",
@@ -186,7 +185,7 @@ __all__ = [
     "shutdown_key",
     "validate_git_ref",
     "wire",
-    "ENV_CANVAS_ROOT",
+    "ENV_SOURCE_ROOT",
     "ENV_LOGS_DIR",
     "ENV_LOGS_ROOT",
     "ENV_PARAMETERS",

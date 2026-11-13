@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import clear_fe_error, layout, log_fe_error
-from samdesk_contracts.cables import add_gh_pin, connected_gh_url, current_graph
+from samdesk_contracts import clear_fe_error, log_fe_error
+from samdesk_ui import layout
+from samdesk_ui.cables import add_gh_pin, connected_gh_url, current_graph
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
 from samdesk_contracts.human_gate import (
     github_request,

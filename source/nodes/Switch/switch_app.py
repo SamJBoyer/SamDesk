@@ -15,19 +15,20 @@ import dearpygui.dearpygui as dpg
 import redis
 from samdesk_contracts import (
     clear_fe_error,
-    layout,
     log_fe_error,
     redis_connect,
     resolve_redis_url,
 )
-from samdesk_contracts.cables import (
+from samdesk_ui import node_select
+from samdesk_ui import layout
+from samdesk_ui.cables import (
     add_where_pin,
     connected_addressed_sinks,
     current_graph,
     member_id_from_node,
 )
 from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, STATUS_FAIL, costume_for
-from samdesk_contracts.hit_test import item_state, screen_rect
+from samdesk_ui.hit_test import item_state, screen_rect
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
@@ -422,10 +423,6 @@ class Switch:
 
         The item-state border lags a drag, so it is not a stand-in here.
         """
-        try:
-            from engine import node_select
-        except Exception:
-            return None
         editor = "graph_editor"
         if not dpg.does_item_exist(editor) or not dpg.does_item_exist(self._root_tag):
             return None

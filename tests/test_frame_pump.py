@@ -24,7 +24,7 @@ from typing import Iterator
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts import frame_pump
+from samdesk_ui import frame_pump
 
 FRAMES = 30
 

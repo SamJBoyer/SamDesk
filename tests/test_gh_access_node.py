@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import signal_poll
-from samdesk_contracts.cables import pin_tag
+from samdesk_ui.cables import pin_tag
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 
 pytestmark = pytest.mark.canvas
@@ -19,7 +19,7 @@ def _link_git(harness, source, sink) -> None:
 
 
 def test_catalog_offers_git(harness) -> None:
-    from engine.samdesk_registry import all_fe_specs
+    from samdesk_canvas.board.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
     assert "GhAccessNode" in specs
@@ -82,8 +82,8 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> N
 def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     """A node built after the wheel zoom still uses layout scale, not 1x."""
     import dearpygui.dearpygui as dpg
-    from samdesk_contracts.layout import LAMP, LAMP_RADIUS, fit_width
-    from samdesk_contracts.zoom import scaled_size
+    from samdesk_ui.layout import LAMP, LAMP_RADIUS, fit_width
+    from samdesk_ui.zoom import scaled_size
 
     harness.board.zoom_by(1, origin=(800.0, 600.0))
     zoom = harness.board.zoom

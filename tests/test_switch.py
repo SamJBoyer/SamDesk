@@ -44,7 +44,7 @@ def test_arm_shift_is_the_editor_lag() -> None:
 
 
 def test_label_width_keeps_the_whole_word() -> None:
-    from samdesk_contracts import layout
+    from samdesk_ui import layout
 
     one = layout.label_control_width(4)
     word = layout.label_control_width(35)
@@ -188,7 +188,7 @@ def _arrow_tip(tag: str) -> tuple[float, float]:
 def test_tap_shows_the_whole_word_on_a_narrow_face() -> None:
     import dearpygui.dearpygui as dpg
     import node_harness as nh
-    from samdesk_contracts import layout
+    from samdesk_ui import layout
     from switch_app import TAP
 
     with nh.NodeStage() as stage:

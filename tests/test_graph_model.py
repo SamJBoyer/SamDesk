@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from engine.graph_model import (
+from samdesk_canvas.board.graph_model import (
     GraphError,
     GraphModel,
     boot_graph_path,
@@ -72,7 +72,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
 
 
 def test_remember_last_graph_round_trips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     monkeypatch.setattr(gm, "GRAPHS_DIR", tmp_path)
     monkeypatch.setattr(gm, "DEFAULT_GRAPH_PATH", tmp_path / "default.json")
@@ -88,7 +88,7 @@ def test_graph_choice_label_follows_the_fenced_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Combo labels use the graphs home, not the ``GRAPHS_DIR`` constant."""
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     home = tmp_path / "fence"
     home.mkdir()
@@ -109,7 +109,7 @@ def test_samdesk_graphs_root_overrides_module_constant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``SAMDESK_GRAPHS_ROOT`` wins at call time over the ``GRAPHS_DIR`` constant."""
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     isolated = tmp_path / "isolated"
     isolated.mkdir()
@@ -129,7 +129,7 @@ def test_samdesk_graphs_root_overrides_module_constant(
 def test_boot_graph_path_falls_back_when_pointer_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     default = tmp_path / "default.json"
     monkeypatch.setattr(gm, "GRAPHS_DIR", tmp_path)
@@ -144,7 +144,7 @@ def test_boot_graph_path_falls_back_when_pointer_is_stale(
 def test_boot_graph_path_ignores_a_non_graph_pointer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     default = tmp_path / "default.json"
     junk = tmp_path / "package.json"
@@ -335,7 +335,7 @@ def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """An uninstalled node is not hosted, but opening and saving must not delete it."""
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     def only_git(name: str, parameters=None):
         return _git_spec() if name == "GhAccessNode" else None
@@ -412,7 +412,7 @@ def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
 def test_deleting_a_member_drops_the_kept_cables_that_touch_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     monkeypatch.setattr(
         gm, "get_fe_spec", lambda name, parameters=None: _git_spec() if name == "GhAccessNode" else None

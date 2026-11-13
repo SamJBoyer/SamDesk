@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 import node_harness as nh
-from samdesk_contracts import layout
+from samdesk_ui import layout
 
 pytestmark = pytest.mark.canvas
 
@@ -69,7 +69,7 @@ class Frame:
 
 
 def _cases() -> list:
-    from engine.samdesk_registry import all_fe_specs, discover_samdesk_frontends
+    from samdesk_canvas.board.samdesk_registry import all_fe_specs, discover_samdesk_frontends
 
     discover_samdesk_frontends()
     params = []
@@ -132,7 +132,7 @@ def _clip_rect(item: int) -> nh.Rect | None:
 
 def _measure(stage: nh.NodeStage, zoom: float) -> Frame:
     import dearpygui.dearpygui as dpg
-    from engine.fonts import node_font_tag
+    from samdesk_canvas.board.fonts import node_font_tag
 
     stage.set_zoom(zoom)
     node = stage.node_rect()

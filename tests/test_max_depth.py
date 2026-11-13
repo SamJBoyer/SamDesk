@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.layout import fitted_well_height, well_height
+from samdesk_ui.layout import fitted_well_height, well_height
 
 pytestmark = pytest.mark.canvas
 
@@ -81,7 +81,7 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
 def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     """A new ticket scales itself without snapping both wells back to two rows."""
     from cloud_factory_frontend.app import OrderRow, _LIVE
-    from engine.theme import apply_theme_zoom
+    from samdesk_canvas.board.theme import apply_theme_zoom
 
     gate = harness.drop("CursorCloudFactory")
     inst = _LIVE[gate.tag_prefix]

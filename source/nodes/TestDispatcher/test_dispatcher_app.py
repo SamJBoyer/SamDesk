@@ -20,13 +20,14 @@ import redis
 from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
-    layout,
     log_fe_error,
     redis_connect,
     resolve_redis_url,
     resolve_worktree_root,
 )
-from samdesk_contracts.cables import (
+from samdesk_ui import layout
+from samdesk_ui.cables import (
+    dispatch_to_connected_sinks,
     add_gh_pin,
     add_whatwhy_pin,
     add_when_pin,
@@ -47,9 +48,8 @@ from samdesk_contracts.wire.work import (
     FIXES_PR_FIELD,
     WorkUndelivered,
     WorkUnrouted,
-    dispatch_to_connected_sinks,
 )
-from samdesk_contracts.zoom import scaled_size, snap_style
+from samdesk_ui.zoom import scaled_size, snap_style
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_SKILL = "SKILL"

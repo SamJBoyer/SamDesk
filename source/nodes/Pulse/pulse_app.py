@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout
-from samdesk_contracts.cables import (
+from samdesk_ui import layout
+from samdesk_ui.cables import (
     add_when_pin,
     current_graph,
     emit_when,

@@ -17,8 +17,8 @@ import json
 from pathlib import Path
 
 import pytest
-from engine import samdesk_registry
-from engine.graph_model import GraphModel, read_graph_document
+from samdesk_canvas.board import samdesk_registry
+from samdesk_canvas.board.graph_model import GraphModel, read_graph_document
 from samdesk_contracts import discover_frontends, load_fe_spec
 from samdesk_contracts.chrome import canonical_node_name, costume_for
 

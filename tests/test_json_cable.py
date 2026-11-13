@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from samdesk_contracts.cables import (
+from samdesk_ui.cables import (
     bind_graph,
     connected_json,
     deliver_json,
@@ -37,7 +37,7 @@ def _packet(delivery: str, action: str, number: int, title: str) -> dict:
 
 
 def _link(src: str, dst: str, item: str):
-    from engine.cables import Link
+    from samdesk_canvas.board.cables import Link
 
     return Link(
         item=item,
@@ -91,7 +91,7 @@ def test_opening_onto_a_log_does_not_replay_it(tmp_path: Path) -> None:
 
 
 def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
     src = pin_tag("source", "json", "out")
@@ -124,7 +124,7 @@ def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
 
 
 def test_a_delivery_from_the_same_source_does_not_reenter() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
     src = pin_tag("source", "json", "out")

@@ -10,9 +10,9 @@ from cloud_factory_frontend.app import (
     OrderRow,
     _LIVE,
 )
-from engine.theme import apply_theme_zoom
-from samdesk_contracts import layout
-from samdesk_contracts.zoom import scaled_size
+from samdesk_canvas.board.theme import apply_theme_zoom
+from samdesk_ui import layout
+from samdesk_ui.zoom import scaled_size
 
 pytestmark = pytest.mark.canvas
 

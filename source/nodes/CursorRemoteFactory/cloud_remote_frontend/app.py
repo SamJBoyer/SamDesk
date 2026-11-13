@@ -13,8 +13,8 @@ from cloud_factory_frontend.app import (
     CursorCloudFactoryFE,
     _clamp_depth,
 )
-from samdesk_contracts import layout
-from samdesk_contracts.cables import member_id_from_node
+from samdesk_ui import layout
+from samdesk_ui.cables import member_id_from_node
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
 from redis.exceptions import RedisError

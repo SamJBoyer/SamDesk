@@ -14,8 +14,8 @@ import math
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout
-from samdesk_contracts.cables import current_graph
+from samdesk_ui import layout
+from samdesk_ui.cables import current_graph
 
 from vision_board_frontend.board import (
     CONTAINER_HEADER,

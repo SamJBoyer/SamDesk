@@ -309,7 +309,7 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
         MERGE_CHECK_SUCCESS,
         list_merge_prs,
     )
-    from samdesk_contracts.testing import FakeGh
+    from samdesk_canvas.testing import FakeGh
 
     gh = FakeGh()
     gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)

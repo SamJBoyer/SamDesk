@@ -1,7 +1,7 @@
 """Folder — a FOLDER source. Broadcasts one folder grant's name on a FOLDER out pin.
 
 The pin carries the name, never the path. Each sink resolves the name on the
-computer it runs on (``samdesk_contracts.cables.connected_folder``).
+computer it runs on (``samdesk_ui.cables.connected_folder``).
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout
-from samdesk_contracts.cables import add_folder_pin, current_graph, pin_tag
+from samdesk_ui import layout
+from samdesk_ui.cables import add_folder_pin, current_graph, pin_tag
 from samdesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_WARN
 from samdesk_contracts.folders import FolderGrant, folder_grants, is_folder_name
 from samdesk_contracts.parameters import coerce_parameters

@@ -1,6 +1,6 @@
 # GH Access Node layout spec
 
-Tokens from `samdesk_contracts.layout`. One body row plus the GH pin row.
+Tokens from `samdesk_ui.layout`. One body row plus the GH pin row.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|

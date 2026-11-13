@@ -12,7 +12,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import signal_poll
-from samdesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -20,7 +20,7 @@ GIT_URL = "https://github.com/acme/widgets"
 
 
 def _status(harness) -> str:
-    from panels.status import STATUS_TAG
+    from samdesk_canvas.panels.status import STATUS_TAG
 
     harness.pump(1)
     return str(dpg.get_value(STATUS_TAG) or "")
@@ -85,8 +85,8 @@ def test_ticket_dispatcher_boots_label_and_repo_from_the_git_cable(
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
     """``SAMDESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo graphs/."""
-    from engine.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
-    from panels.file_explorer import SELECT_TAG
+    from samdesk_canvas.board.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
+    from samdesk_canvas.panels.file_explorer import SELECT_TAG
 
     home = graphs_dir()
     assert home != GRAPHS_DIR
@@ -106,7 +106,7 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
 
 
 def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
-    from panels.file_explorer import CAPTURE_TAG
+    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
 
     driver = harness.drop("TicketDispatcher")
     driver.select("label_combo", "needs-a-human")
@@ -123,8 +123,8 @@ def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> 
 
 
 def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
-    from samdesk_contracts.cables import pin_tag
-    from panels.file_explorer import CAPTURE_TAG
+    from samdesk_ui.cables import pin_tag
+    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
 
     dispatcher = harness.drop("TicketDispatcher")
     stage = harness.drop("WorkStage")
@@ -148,7 +148,7 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
 
 
 def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) -> None:
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     other = tmp_path / "wired.json"
     other.write_text(
@@ -212,7 +212,7 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     """Graphs saved before the pins merged still connect."""
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     other = tmp_path / "legacy-why.json"
     other.write_text(
@@ -267,7 +267,7 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     """A wildcard source and a poll clock pin seat on when. The link kind is when."""
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     other = tmp_path / "legacy-clock.json"
     other.write_text(
@@ -337,7 +337,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     """Graph switch must dpg-delete link widgets and their standalone themes."""
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     dispatcher = harness.drop("TicketDispatcher")
     factory = harness.drop("WorkStage")
@@ -362,7 +362,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 
 
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
-    from samdesk_contracts.cables import pin_tag
+    from samdesk_ui.cables import pin_tag
 
     dispatcher = harness.drop("TicketDispatcher")
     factory = harness.drop("WorkStage")

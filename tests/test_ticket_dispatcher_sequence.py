@@ -7,9 +7,9 @@ import time
 
 import pytest
 from conftest import attach_git, signal_poll
-from samdesk_contracts.cables import emit_when, pin_tag
+from samdesk_ui.cables import emit_when, pin_tag
 from samdesk_contracts.human_gate import LABEL_AGENT_READY
-from samdesk_contracts.testing import FakeGh
+from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
 from ticket_dispatcher_app import (

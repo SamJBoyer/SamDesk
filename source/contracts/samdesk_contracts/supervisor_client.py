@@ -171,7 +171,7 @@ def flush_live_redis(redis_url: Optional[str] = None) -> None:
     """FLUSHDB the database named by ``REDIS_URL``.
 
     Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default off).
-    ``python -m supervisor`` alone does not. Refuses the trace DB.
+    ``python -m samdesk_supervisor`` alone does not. Refuses the trace DB.
     """
     url = resolve_redis_url(redis_url)
     if redis_url_db(url) == TRACE_DB:
@@ -313,13 +313,6 @@ class SupervisorClient:
         return len(running)
 
 
-def _canvas_root() -> Path:
-    """Locate the canvas that owns this process — never another worktree's install."""
-    from samdesk_contracts.paths import resolve_canvas_root
-
-    return resolve_canvas_root()
-
-
 def ensure_supervisor_running(
     *,
     timeout: float = 12.0,
@@ -327,7 +320,7 @@ def ensure_supervisor_running(
 ) -> bool:
     """Spawn the Canvas-owned Supervisor BE if it is not already alive.
 
-    Canvas launches ``python -m supervisor`` on startup. Redis holds the
+    Canvas launches ``python -m samdesk_supervisor`` on startup. Redis holds the
     singleton flag so a second BE cannot start while one is alive.
 
     A new log session is created only when this function actually spawns a
@@ -341,10 +334,11 @@ def ensure_supervisor_running(
         update_current_session,
     )
     from samdesk_contracts.paths import (
-        ENV_CANVAS_ROOT,
         ENV_LOGS_DIR,
         ENV_LOGS_ROOT,
+        ENV_SOURCE_ROOT,
         resolve_logs_root,
+        resolve_source_root,
     )
 
     client = SupervisorClient(redis_url=redis_url)
@@ -362,13 +356,13 @@ def ensure_supervisor_running(
     from samdesk_contracts.discovery import apply_import_path
 
     apply_import_path()
-    root = _canvas_root()
+    root = resolve_source_root()
     session_dir = begin_log_session()
     log_path = session_log_path("supervisor")
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_fh = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
     env = os.environ.copy()
-    env[ENV_CANVAS_ROOT] = str(root)
+    env[ENV_SOURCE_ROOT] = str(root)
     env[ENV_LOGS_DIR] = str(session_dir)
     # Child traces, perf, and ingress use the output home. SAMDESK_LOGS_DIR is the session.
     env[ENV_LOGS_ROOT] = str(resolve_logs_root())
@@ -377,10 +371,10 @@ def ensure_supervisor_running(
         from datetime import datetime, timezone
 
         started = datetime.now(timezone.utc).isoformat()
-        log_fh.write(f"--- supervisor spawn at {started} canvas={root} session={session_dir} ---\n")
+        log_fh.write(f"--- supervisor spawn at {started} source={root} session={session_dir} ---\n")
         log_fh.flush()
         proc = subprocess.Popen(
-            [sys.executable, "-u", "-m", "supervisor"],
+            [sys.executable, "-u", "-m", "samdesk_supervisor"],
             cwd=str(root),
             stdout=log_fh,
             stderr=subprocess.STDOUT,

@@ -18,7 +18,7 @@ from samdesk_contracts.human_gate import (
     list_open_prs,
     list_repo_labels,
 )
-from samdesk_contracts.testing import FakeGh
+from samdesk_canvas.testing import FakeGh
 
 
 class _HttpResponse:

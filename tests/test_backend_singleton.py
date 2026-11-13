@@ -12,9 +12,9 @@ from samdesk_contracts.supervisor_client import (
     LAUNCHREQUEST_STREAM,
     running_nodes_key,
 )
-from supervisor.engine import ExecutionEngine, NodeKillError
-from supervisor.process_registry import ManagedProcess
-from supervisor.stream_server import iter_control_messages
+from samdesk_supervisor.engine import ExecutionEngine, NodeKillError
+from samdesk_supervisor.process_registry import ManagedProcess
+from samdesk_supervisor.stream_server import iter_control_messages
 
 
 class _Proc:
@@ -61,7 +61,7 @@ class _Redis:
 
 
 def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
-    monkeypatch.setattr("supervisor.engine.discover_backends", lambda: {})
+    monkeypatch.setattr("samdesk_supervisor.engine.discover_backends", lambda: {})
     launched: list[str] = []
 
     def fake_launch(spec: BeSpec, *, unique_id: str, parameters: str = "") -> ManagedProcess:
@@ -76,7 +76,7 @@ def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
             log_path="",
         )
 
-    monkeypatch.setattr("supervisor.engine.launch_spec", fake_launch)
+    monkeypatch.setattr("samdesk_supervisor.engine.launch_spec", fake_launch)
     engine = ExecutionEngine(client)
     engine._backends["CursorCloudFactory"] = BeSpec(
         name="CursorCloudFactory", argv=["python", "-c", "pass"]
@@ -180,7 +180,7 @@ def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
 
 
 def test_pending_control_messages_are_read_before_new_ones() -> None:
-    from supervisor.stream_server import SupervisorServer
+    from samdesk_supervisor.stream_server import SupervisorServer
 
     class _Bus:
         def __init__(self) -> None:
@@ -203,7 +203,7 @@ def test_pending_control_messages_are_read_before_new_ones() -> None:
 
 
 def test_a_handler_failure_stays_pending() -> None:
-    from supervisor.stream_server import SupervisorServer, _MAX_HANDLER_ATTEMPTS
+    from samdesk_supervisor.stream_server import SupervisorServer, _MAX_HANDLER_ATTEMPTS
 
     class _Boom:
         def kill(self, *_args) -> None:
@@ -306,7 +306,7 @@ def test_kill_all_asks_untracked_processes_to_shut_down(monkeypatch) -> None:
 
 def test_an_exited_child_is_not_force_killed_by_pid(monkeypatch) -> None:
     """Windows reuses pids: ``taskkill /F`` on an exited child could hit a stranger."""
-    from supervisor import process_registry
+    from samdesk_supervisor import process_registry
 
     calls: list[tuple[int, bool]] = []
     monkeypatch.setattr(

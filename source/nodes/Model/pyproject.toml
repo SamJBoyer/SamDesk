@@ -10,6 +10,7 @@ requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
     "samdesk-contracts",
+    "samdesk-ui",
     "cursor-sdk>=0.1.0",
 ]
 

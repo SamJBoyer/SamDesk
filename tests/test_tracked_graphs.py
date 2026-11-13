@@ -19,11 +19,11 @@ import shutil
 from pathlib import Path
 
 import pytest
-from engine import samdesk_registry
-from engine.cables import _SEAT_ON
-from engine.graph_model import GraphModel, read_graph_document
+from samdesk_canvas.board import samdesk_registry
+from samdesk_canvas.board.cables import _SEAT_ON
+from samdesk_canvas.board.graph_model import GraphModel, read_graph_document
 from samdesk_contracts import discover_frontends
-from samdesk_contracts.cables import PIN_KINDS, kinds_compatible, orient_ends, pin_meta
+from samdesk_ui.cables import PIN_KINDS, kinds_compatible, orient_ends, pin_meta
 from samdesk_contracts.chrome import canonical_node_name
 
 ROOT = Path(__file__).resolve().parent.parent

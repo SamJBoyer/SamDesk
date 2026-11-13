@@ -2,7 +2,7 @@
 
 Supervisor is **Canvas infrastructure**, not a `SamDesk.nodes` Catalog entry. It lives under `canvas/supervisor/`:
 
-- **BE:** `python -m supervisor` (started on canvas launch by `Engine.start_services()` via `samdesk_contracts.ensure_supervisor_running()`)
+- **BE:** `python -m samdesk_supervisor` (started on canvas launch by `Engine.start_services()` via `samdesk_contracts.ensure_supervisor_running()`)
 - **FE:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `supervisor.panel.SupervisorPanel`
 
 Supervisor uses Redis for:
@@ -61,7 +61,7 @@ stay one file per node.
 Log path convention: `<worktree>/metrics/<session>/<node_endpoint>.md`
 resolved from `SAMDESK_LOGS_DIR` (the live session folder), else
 `metrics/CURRENT`, with `metrics/` itself from `SAMDESK_LOGS_ROOT` or the parent of
-`SAMDESK_CANVAS_ROOT`. Session identity is a Supervisor generation — canvas
+`SAMDESK_SOURCE_ROOT`. Session identity is a Supervisor generation — canvas
 open does not rotate or move files.
 Supervisor BE self-log: `<worktree>/metrics/<session>/supervisor.md`.
 Canvas process: `<worktree>/metrics/<session>/canvas.md`.
@@ -71,14 +71,14 @@ Frame-rate lines go to `<worktree>/metrics/perf/fps.log`, not into those files.
 
 ## Bootstrap
 
-Canvas startup (`canvas/main.py`) FLUSHDB's the database named by
+Canvas startup (`canvas/samdesk_canvas/main.py`) FLUSHDB's the database named by
 `REDIS_URL` only when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`;
 default off — unset and `0` / `false` / `no` / `off` do not flush),
 then calls `samdesk_contracts.ensure_supervisor_running()`, which runs
-`python -m supervisor` from `canvas/` and waits for
+`python -m samdesk_supervisor` from `canvas/` and waits for
 `SUPERVISOR:ALIVE` (default timeout 12s). Flush first so the new
 supervisor recreates consumer groups, `SUPERVISOR:ALIVE`, and
-`SUPERVISOR:SINGLETON` on empty DBs. `python -m supervisor` alone does not
+`SUPERVISOR:SINGLETON` on empty DBs. `python -m samdesk_supervisor` alone does not
 flush. The BE is **not** launched via `SUPERVISOR:LAUNCHREQUEST` and is
 **not** a Catalog / FeSpec drop.
 
@@ -97,7 +97,7 @@ start Redis, and there is no second server to fall back to.
 | Type | Stream |
 | Key | `SUPERVISOR:LAUNCHREQUEST` |
 | Consumer group | `supervisor` |
-| Primary consumer | Supervisor BE (`python -m supervisor`) |
+| Primary consumer | Supervisor BE (`python -m samdesk_supervisor`) |
 | Producers | Supervisor panel, SamDesk canvas (FE drop with BE), manual `XADD` |
 
 ### Fields

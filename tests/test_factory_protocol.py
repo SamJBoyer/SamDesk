@@ -8,7 +8,7 @@ from __future__ import annotations
 import inspect
 
 from samdesk_contracts import AgentFactory, RunHandle, RunStatus
-from samdesk_contracts.testing import FakeCloudFactory
+from samdesk_canvas.testing import FakeCloudFactory
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import factory as factory_wire
 

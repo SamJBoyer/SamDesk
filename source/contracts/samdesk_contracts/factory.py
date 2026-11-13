@@ -20,7 +20,7 @@ An order is a mapping rather than a fixed dataclass. Every order shares
 ``wire.work.cloud_order_from_work`` before it reaches the runtime.
 
 Writing the node against this surface is also what makes it testable without a
-paid Cursor VM; see ``samdesk_contracts.testing.fakes``.
+paid Cursor VM; see ``samdesk_canvas.testing.fakes``.
 """
 
 from __future__ import annotations

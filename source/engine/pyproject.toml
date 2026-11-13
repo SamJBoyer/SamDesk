@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samdesk-engine"
+version = "0.1.0"
+description = "SamDesk Engine: Dear PyGui context, five-slot dock, frame loop, Supervisor start-up"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=2.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["samdesk_engine*"]

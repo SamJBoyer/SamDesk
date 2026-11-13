@@ -1,36 +1,43 @@
-"""Runtime output follows the running worktree, not the contracts install."""
+"""Runtime paths follow this checkout's source tree, never cwd or an install."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import samdesk_contracts.paths as paths_mod
 from samdesk_contracts.paths import (
-    ENV_CANVAS_ROOT,
+    CORE_PACKAGE_DIRS,
     ENV_LOGS_DIR,
     ENV_LOGS_ROOT,
+    ENV_SOURCE_ROOT,
+    core_package_dirs,
     resolve_canvas_logs_root,
-    resolve_canvas_root,
     resolve_logs_root,
+    resolve_source_root,
     resolve_worktree_root,
 )
 
 
-def test_canvas_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "canvas"
-    (canvas / "supervisor").mkdir(parents=True)
-    (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
-    monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
-    assert resolve_canvas_root() == canvas.resolve()
+def test_source_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    monkeypatch.setenv(ENV_SOURCE_ROOT, str(source))
+    assert resolve_source_root() == source.resolve()
     assert resolve_worktree_root() == tmp_path.resolve()
 
 
-def test_canvas_root_uses_cwd_when_it_is_a_canvas(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "canvas"
-    (canvas / "supervisor").mkdir(parents=True)
-    (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
-    monkeypatch.delenv(ENV_CANVAS_ROOT, raising=False)
-    monkeypatch.chdir(canvas)
-    assert resolve_canvas_root() == canvas.resolve()
+def test_source_root_ignores_the_working_directory(monkeypatch, tmp_path: Path) -> None:
+    """A cwd that looks like another checkout does not move the Supervisor."""
+    other = tmp_path / "other" / "source" / "canvas" / "samdesk_canvas"
+    other.mkdir(parents=True)
+    monkeypatch.delenv(ENV_SOURCE_ROOT, raising=False)
+    monkeypatch.chdir(other)
+    assert resolve_source_root() == Path(paths_mod.__file__).resolve().parents[2]
+
+
+def test_every_core_package_dir_holds_its_package() -> None:
+    for directory, part in zip(core_package_dirs(), CORE_PACKAGE_DIRS):
+        assert (directory / f"samdesk_{part}" / "__init__.py").is_file(), directory
 
 
 def test_logs_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
@@ -40,10 +47,9 @@ def test_logs_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_logs_root_defaults_to_worktree_logs(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "canvas"
-    (canvas / "supervisor").mkdir(parents=True)
-    (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
-    monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
+    source = tmp_path / "source"
+    source.mkdir()
+    monkeypatch.setenv(ENV_SOURCE_ROOT, str(source))
     monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     assert resolve_logs_root() == (tmp_path / "output").resolve()

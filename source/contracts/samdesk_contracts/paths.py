@@ -1,8 +1,15 @@
-"""Resolve the canvas root and worktree ``output/`` of the *running* process.
+"""Where the running checkout keeps its code and its ``output/``.
 
-Supervisor cwd follows the canvas that launched this process. Traces, performance
-reports, and ingress live at the worktree ``output/`` (``resolve_logs_root``).
-Canvas session transcripts live in ``output/logs`` (``resolve_canvas_logs_root``).
+``source/`` holds one directory per core package (``contracts/``, ``ui/``,
+``engine/``, ``canvas/``, ``supervisor/``) plus ``nodes/``. Its location is
+read from this file, never from the working directory or from whichever
+``supervisor`` package happens to be importable, so a stale install cannot
+send the Supervisor or the logs to another checkout. ``SAMDESK_SOURCE_ROOT``
+overrides it (tests park a fake tree in a temp folder).
+
+Traces, performance reports, and ingress live at the worktree ``output/``
+(``resolve_logs_root``). Canvas session transcripts live in ``output/logs``
+(``resolve_canvas_logs_root``).
 """
 
 from __future__ import annotations
@@ -10,62 +17,38 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-ENV_CANVAS_ROOT = "SAMDESK_CANVAS_ROOT"
+ENV_SOURCE_ROOT = "SAMDESK_SOURCE_ROOT"
 ENV_LOGS_ROOT = "SAMDESK_LOGS_ROOT"
 ENV_LOGS_DIR = "SAMDESK_LOGS_DIR"
 OUTPUT_DIRNAME = "output"
 CANVAS_LOGS_DIRNAME = "logs"
 
-
-def _looks_like_canvas(path: Path) -> bool:
-    return (path / "supervisor").is_dir() and (path / "main.py").is_file()
-
-
-def resolve_canvas_root() -> Path:
-    """Directory that owns ``python -m supervisor``.
-
-    Order: ``SAMDESK_CANVAS_ROOT``, then cwd if it is a canvas, then the
-    imported ``supervisor`` package, then the contracts-sibling fallback.
-    Session transcripts live under the worktree ``output/logs`` (see
-    ``resolve_canvas_logs_root``), not inside this directory.
-    """
-    env = (os.environ.get(ENV_CANVAS_ROOT) or "").strip()
-    if env:
-        return Path(env).expanduser().resolve()
-
-    cwd = Path.cwd()
-    if _looks_like_canvas(cwd):
-        return cwd.resolve()
-    if cwd.name == "canvas" and (cwd / "supervisor").is_dir():
-        return cwd.resolve()
-
-    try:
-        import supervisor
-
-        imported = Path(supervisor.__file__).resolve().parent.parent
-        if _looks_like_canvas(imported):
-            return imported
-    except Exception:
-        pass
-
-    sibling = Path(__file__).resolve().parents[2] / "canvas"
-    return sibling.resolve()
+# Directories under source/ that each hold exactly one samdesk_* package.
+CORE_PACKAGE_DIRS = ("contracts", "ui", "engine", "canvas", "supervisor")
 
 
 def resolve_source_root() -> Path:
-    """Directory that holds ``nodes/``, ``canvas/``, and ``contracts/``.
+    """``source/``: the directory that holds ``nodes/`` and the core packages.
 
-    That directory is ``source/`` in this checkout. A canvas parked directly
-    in a temporary worktree (tests) uses that worktree instead.
+    ``SAMDESK_SOURCE_ROOT`` when set, otherwise two levels above this package.
     """
-    return resolve_canvas_root().parent
+    env = (os.environ.get(ENV_SOURCE_ROOT) or "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path(__file__).resolve().parents[2]
+
+
+def core_package_dirs(source: Path | None = None) -> list[Path]:
+    """The ``source/<part>`` directories that go on the import path, in order."""
+    root = source or resolve_source_root()
+    return [root / part for part in CORE_PACKAGE_DIRS]
 
 
 def resolve_worktree_root() -> Path:
     """Checkout that owns ``output/``, ``graphs/``, and ``docs/``.
 
-    Code lives in ``source/`` under that checkout. When the canvas is not
-    inside a directory named ``source``, the canvas parent is the worktree.
+    Code lives in ``source/`` under that checkout. When the source tree is not
+    in a directory named ``source``, that tree is the worktree.
     """
     source = resolve_source_root()
     if source.name == "source":

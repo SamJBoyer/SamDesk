@@ -14,7 +14,7 @@ from samdesk_contracts.log_session import (
     session_log_path,
 )
 from samdesk_contracts.json_cable import delivery_log
-from samdesk_contracts.paths import ENV_CANVAS_ROOT, ENV_LOGS_DIR, ENV_LOGS_ROOT
+from samdesk_contracts.paths import ENV_LOGS_DIR, ENV_LOGS_ROOT, ENV_SOURCE_ROOT
 from samdesk_contracts.trace import traces_root
 
 
@@ -83,7 +83,7 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     begin_log_session()
-    from supervisor.process_registry import instance_log_path
+    from samdesk_supervisor.process_registry import instance_log_path
 
     path = instance_log_path("CursorCloudFactory", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
     assert path == session_log_path("CursorCloudFactory")
@@ -91,10 +91,9 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
 
 
 def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) -> None:
-    canvas = tmp_path / "source" / "canvas"
-    (canvas / "supervisor").mkdir(parents=True)
-    (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
-    monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
+    source = tmp_path / "source"
+    source.mkdir(parents=True)
+    monkeypatch.setenv(ENV_SOURCE_ROOT, str(source))
     monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     session = begin_log_session(supervisor_pid=7)
@@ -110,10 +109,9 @@ def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) 
 
 
 def test_spawned_supervisor_inherits_the_output_home(tmp_path: Path, monkeypatch) -> None:
-    canvas = tmp_path / "source" / "canvas"
-    (canvas / "supervisor").mkdir(parents=True)
-    (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
-    monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
+    source = tmp_path / "source"
+    source.mkdir(parents=True)
+    monkeypatch.setenv(ENV_SOURCE_ROOT, str(source))
     monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
 

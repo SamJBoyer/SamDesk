@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from engine.fonts import node_font_tag
-from engine.node_select import content_rect_to_border
-from samdesk_contracts.zoom import ZOOM_MAX, ZOOM_MIN
+from samdesk_canvas.board.fonts import node_font_tag
+from samdesk_ui.node_select import content_rect_to_border
+from samdesk_ui.zoom import ZOOM_MAX, ZOOM_MIN
 
 pytestmark = pytest.mark.canvas
 

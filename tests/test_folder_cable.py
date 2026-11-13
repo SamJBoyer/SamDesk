@@ -8,8 +8,8 @@ from typing import Any
 import dearpygui.dearpygui as dpg
 import pytest
 
-from samdesk_contracts import cables
-from samdesk_contracts.cables import PIN_KINDS, connected_folder, kinds_compatible, pin_tag
+from samdesk_ui import cables
+from samdesk_ui.cables import PIN_KINDS, connected_folder, kinds_compatible, pin_tag
 from samdesk_contracts.chrome import SIGNAL
 from samdesk_contracts.folders import ENV_FOLDERS, FolderNotGranted
 
@@ -64,7 +64,7 @@ def test_folder_cables_join_only_folder_pins() -> None:
 
 
 def test_the_canvas_paints_every_cable_kind() -> None:
-    from engine.cables import _KIND_COLOR
+    from samdesk_canvas.board.cables import _KIND_COLOR
 
     assert set(PIN_KINDS) <= set(_KIND_COLOR)
 

@@ -12,12 +12,13 @@ import threading
 from typing import Mapping, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import layout, log_fe_error
-from samdesk_contracts.cables import add_model_pin, current_graph, pin_tag
+from samdesk_contracts import log_fe_error
+from samdesk_ui import layout
+from samdesk_ui.cables import add_model_pin, current_graph, pin_tag
 from samdesk_contracts.chrome import COLOR, MUTED
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire.factory import format_model
-from samdesk_contracts.zoom import scaled_size, snap_style
+from samdesk_ui.zoom import scaled_size, snap_style
 
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 PARAM_SHORT_LIST = "SHORT_LIST"

@@ -1,4 +1,4 @@
-from samdesk_contracts.cables import (
+from samdesk_ui.cables import (
     kinds_compatible,
     member_id_from_node,
     member_id_from_pin,
@@ -56,7 +56,7 @@ def test_model_pins_only_patch_model() -> None:
 
 
 def test_gh_pins_only_patch_gh() -> None:
-    from samdesk_contracts.cables import PIN_KINDS
+    from samdesk_ui.cables import PIN_KINDS
 
     src = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
     dst = pin_meta(node="TicketDispatcher", name="gh", role="in", kind="gh")
@@ -80,7 +80,7 @@ def test_split_pin_tag_reads_member_name_and_role() -> None:
 
 
 def test_when_pins_only_patch_when() -> None:
-    from samdesk_contracts.cables import PIN_KINDS
+    from samdesk_ui.cables import PIN_KINDS
 
     src = pin_meta(node="Pulse", name="when", role="out", kind="when")
     dst = pin_meta(node="TicketDispatcher", name="when", role="in", kind="when")
@@ -105,7 +105,7 @@ def test_when_pins_only_patch_when() -> None:
 
 def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WORK
-    from samdesk_contracts.cables import pin_label_color
+    from samdesk_ui.cables import pin_label_color
 
     assert WORK == (176, 96, 255, 255)
     assert pin_label_color("work") == WORK
@@ -122,7 +122,7 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
 
 
 def test_forgetting_a_node_drops_its_json_and_pulse_handlers_too() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     graph = CableGraph()
     graph.pulse_handlers.update({"samdesk::gone::when.in": print, "samdesk::stay::when.in": print})

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samdesk-ui"
+version = "0.1.0"
+description = "SamDesk UI kit: layout tokens, typed pins, frame pump, panel protocol (Dear PyGui)"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=2.0",
+    "samdesk-contracts",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["samdesk_ui*"]

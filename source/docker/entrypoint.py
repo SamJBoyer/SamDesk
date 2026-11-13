@@ -16,14 +16,12 @@ def code_root(workspace: Path | None = None) -> Path:
     """``source/`` when the mount is the checkout; the mount itself otherwise."""
     root = workspace or WORKSPACE
     nested = root / "source"
-    if (nested / "canvas" / "main.py").is_file():
+    if (nested / "canvas" / "samdesk_canvas").is_dir():
         return nested
     return root
 
 
-CANVAS = Path(
-    os.environ.get("SAMDESK_CANVAS_ROOT", str(code_root() / "canvas"))
-)
+SOURCE = Path(os.environ.get("SAMDESK_SOURCE_ROOT", str(code_root())))
 PYTHON = os.environ.get("SAMDESK_PYTHON", "/opt/samdesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
 
@@ -300,10 +298,9 @@ def start_selkies() -> subprocess.Popen:
 
 
 def canvas_pythonpath(workspace: Path | None = None) -> str:
-    """Import path for Contracts, Canvas, and every node manifest in the worktree."""
-    root = code_root(workspace)
-    canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "canvas")))
-    os.environ["SAMDESK_CANVAS_ROOT"] = str(canvas)
+    """Import path for the core packages and every node manifest in the worktree."""
+    root = Path(os.environ.get("SAMDESK_SOURCE_ROOT", str(code_root(workspace))))
+    os.environ["SAMDESK_SOURCE_ROOT"] = str(root)
     contracts = root / "contracts"
     if str(contracts) not in sys.path:
         sys.path.insert(0, str(contracts))
@@ -330,13 +327,13 @@ def start_canvas() -> subprocess.Popen:
     except (IndexError, ValueError):
         pass
     python = env.get("SAMDESK_PYTHON", PYTHON)
-    canvas = Path(env.get("SAMDESK_CANVAS_ROOT", str(CANVAS)))
-    main = canvas / "main.py"
-    if not main.is_file():
-        raise RuntimeError(f"canvas main.py not found at {main}")
+    source = Path(env.get("SAMDESK_SOURCE_ROOT", str(SOURCE)))
+    package = source / "canvas" / "samdesk_canvas"
+    if not (package / "__main__.py").is_file():
+        raise RuntimeError(f"samdesk_canvas not found at {package}")
     if not Path(python).is_file():
         raise RuntimeError(f"SAMDESK python not found at {python}")
-    return subprocess.Popen([python, str(main)], env=env, cwd=str(canvas))
+    return subprocess.Popen([python, "-m", "samdesk_canvas"], env=env, cwd=str(source))
 
 
 def main() -> int:

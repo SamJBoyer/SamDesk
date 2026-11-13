@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.cables import pin_tag
-from samdesk_contracts.hit_test import item_state, screen_rect
+from samdesk_ui.cables import pin_tag
+from samdesk_ui.hit_test import item_state, screen_rect
 
 pytestmark = pytest.mark.canvas
 
@@ -33,7 +33,7 @@ def _link_ends(editor: str) -> set[str]:
 
 
 def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
-    from engine.display_engine import NODE_EDITOR
+    from samdesk_canvas.board.display_engine import NODE_EDITOR
 
     git = harness.drop("GhAccessNode", position=(40, 40))
     near = harness.drop("TicketDispatcher", position=(460, 40))

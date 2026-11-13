@@ -116,11 +116,12 @@ def test_every_writer_shares_one_definition() -> None:
     import merge_resolver_app
     import test_dispatcher_app
     import ticket_dispatcher_app
+    from samdesk_ui import cables as ui_cables
 
     # Every gate that publishes WORK. Modules come from the node folders that
     # conftest puts on sys.path.
     for gate in (ticket_dispatcher_app, merge_resolver_app, test_dispatcher_app):
-        assert gate.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks, gate.__name__
+        assert gate.dispatch_to_connected_sinks is ui_cables.dispatch_to_connected_sinks, gate.__name__
 
 
 def test_work_reference_round_trips_through_json() -> None:
