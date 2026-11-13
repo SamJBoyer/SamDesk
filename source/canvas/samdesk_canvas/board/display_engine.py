@@ -52,6 +52,9 @@ from samdesk_canvas.board.zoom import (
     zoom_after_wheel,
 )
 
+# A running back-end: ``(endpoint, member_id)``. Each graph member has its own.
+BackendKey = tuple[str, str]
+
 log = logging.getLogger("samdesk.canvas")
 
 EDITOR_HOST_TAG = "graph_editor_host"
@@ -257,15 +260,17 @@ class DisplayEngine:
         ]
         if removed:
             removed_ids = {member.member_id for member in removed}
-            outgoing = self._backend_endpoints_for(removed)
             staying = self._backend_endpoints_for(
                 member
                 for member_id, member in self.model.members.items()
                 if member_id not in removed_ids
             )
-            # A BE is one process per endpoint. Leave it when another member
-            # on this board still lists that endpoint.
-            self._kill_running_backends(outgoing - staying)
+            # Each member has its own BE. A BE started before MEMBER_ID was
+            # recorded goes only when no remaining member lists its endpoint.
+            self._kill_running_backends(
+                self._backend_keys_for(removed),
+                orphan_endpoints=self._backend_endpoints_for(removed) - staying,
+            )
             for member in removed:
                 node_tag = hosted_node_tag(member.member_id)
                 self.cables.forget_node(node_tag)
@@ -358,7 +363,7 @@ class DisplayEngine:
             self.note(str(exc))
             return
         members, cables = self.model.add_module(document, origin)
-        launched: set[str] = set()
+        launched: set[BackendKey] = set()
         for member in members:
             self._maybe_launch_backend(member, launched=launched)
             member.open_on_graph(parent=NODE_EDITOR)
@@ -380,6 +385,28 @@ class DisplayEngine:
             endpoints.update(str(ep) for ep in (spec.backends or ()) if ep)
         return endpoints
 
+    def _backend_keys_for(self, members: Iterable[SamDeskMember]) -> set[BackendKey]:
+        """``(endpoint, member_id)`` for every BE these members run."""
+        keys: set[BackendKey] = set()
+        for member in members:
+            spec = member.spec
+            if spec is None:
+                continue
+            keys.update((str(ep), member.member_id) for ep in (spec.backends or ()) if ep)
+        return keys
+
+    @staticmethod
+    def _running_key(entry: dict[str, str]) -> BackendKey:
+        """``(endpoint, MEMBER_ID)`` of a ``list_running`` row; ``""`` member when unrecorded."""
+        from samdesk_contracts.parameters import coerce_parameters
+
+        endpoint = (entry.get("node_endpoint") or "").strip()
+        try:
+            member = str(coerce_parameters(entry.get("parameters")).get("MEMBER_ID") or "")
+        except Exception:
+            member = ""
+        return endpoint, member.strip()
+
     @staticmethod
     def _backend_parameters(member: SamDeskMember) -> dict[str, str]:
         """What a BE launched for ``member`` starts with, ``MEMBER_ID`` included."""
@@ -390,25 +417,23 @@ class DisplayEngine:
 
     def _backend_launches(
         self, members: Iterable[SamDeskMember]
-    ) -> dict[str, dict[str, str]]:
-        """Endpoint -> launch parameters, as ``host_all_members`` would send them.
-
-        One BE runs per endpoint, so the first member that lists it decides.
-        """
-        plan: dict[str, dict[str, str]] = {}
+    ) -> dict[BackendKey, dict[str, str]]:
+        """``(endpoint, member_id)`` -> launch parameters, as ``host_all_members``
+        would send them. Each member runs its own BE."""
+        plan: dict[BackendKey, dict[str, str]] = {}
         for member in members:
             spec = member.spec
             if spec is None:
                 continue
             for endpoint in spec.backends or ():
-                if endpoint and str(endpoint) not in plan:
-                    plan[str(endpoint)] = self._backend_parameters(member)
+                if endpoint:
+                    plan[(str(endpoint), member.member_id)] = self._backend_parameters(member)
         return plan
 
     def _reusable_backends(
-        self, outgoing: set[str], wanted: dict[str, dict[str, str]]
-    ) -> set[str]:
-        """Outgoing endpoints whose running BE the incoming graph can keep.
+        self, outgoing: set[BackendKey], wanted: dict[BackendKey, dict[str, str]]
+    ) -> set[BackendKey]:
+        """Outgoing BEs the incoming graph can keep.
 
         Kept only when the incoming graph lists the endpoint and the running
         process was launched with the parameters it would be launched with now.
@@ -429,29 +454,38 @@ class DisplayEngine:
         except Exception:
             log.exception("Could not read running BEs on graph switch")
             return set()
-        keep: set[str] = set()
-        for endpoint in candidates:
-            want = coerce_parameters(wanted[endpoint])
+        keep: set[BackendKey] = set()
+        for key in candidates:
+            want = coerce_parameters(wanted[key])
             for entry in running:
-                if (entry.get("node_endpoint") or "").strip() != endpoint:
+                if self._running_key(entry) != key:
                     continue
                 if coerce_parameters(entry.get("parameters")) == want:
-                    keep.add(endpoint)
-                    log.info("Keeping running BE %s across the graph switch", endpoint)
+                    keep.add(key)
+                    log.info(
+                        "Keeping running BE %s member_id=%s across the graph switch", *key
+                    )
                     break
         return keep
 
-    def _kill_running_backends(self, endpoints: set[str]) -> set[str]:
-        """Queue KILLREQUEST for running BEs whose endpoint is in ``endpoints``.
+    def _kill_running_backends(
+        self,
+        keys: set[BackendKey],
+        *,
+        orphan_endpoints: set[str] | frozenset[str] = frozenset(),
+    ) -> set[BackendKey]:
+        """Queue KILLREQUEST for running BEs whose ``(endpoint, member)`` is in ``keys``.
 
-        Fire-and-forget: the old process may still appear in ``list_running``
-        when the new graph launches. Returns the endpoints we asked to kill so
-        the caller can force-relaunch those only. Redis / Supervisor down is
-        logged and ignored — graph load must not fail the UI.
+        A row with no recorded ``MEMBER_ID`` (launched by hand, or before the
+        canvas recorded it) is killed when its endpoint is in
+        ``orphan_endpoints``. Fire-and-forget: the old process may still appear
+        in ``list_running`` when the next launch goes out. Returns the keys
+        asked to die so the caller can force-relaunch those only. Redis or the
+        Supervisor being down is logged and ignored.
         """
-        if not endpoints:
+        if not keys and not orphan_endpoints:
             return set()
-        killed: set[str] = set()
+        killed: set[BackendKey] = set()
         try:
             from samdesk_contracts import SupervisorClient
 
@@ -468,12 +502,15 @@ class DisplayEngine:
                 )
                 return set()
             for entry in client.list_running():
-                endpoint = (entry.get("node_endpoint") or "").strip()
+                key = self._running_key(entry)
+                endpoint, member = key
                 unique_id = (entry.get("unique_id") or "").strip()
-                if not endpoint or endpoint not in endpoints or not unique_id:
+                if not endpoint or not unique_id:
+                    continue
+                if key not in keys and not (not member and endpoint in orphan_endpoints):
                     continue
                 entry_id = client.kill_node(endpoint, unique_id)
-                killed.add(endpoint)
+                killed.add(key)
                 log.info(
                     "KILLREQUEST %s unique_id=%s -> %s",
                     endpoint,
@@ -488,8 +525,8 @@ class DisplayEngine:
         self,
         member: Optional[SamDeskMember],
         *,
-        force_relaunch: frozenset[str] | set[str] | None = None,
-        launched: set[str] | None = None,
+        force_relaunch: frozenset[BackendKey] | set[BackendKey] | None = None,
+        launched: set[BackendKey] | None = None,
     ) -> None:
         """XADD LAUNCHREQUEST for each BE the hosted FeSpec lists.
 
@@ -498,9 +535,11 @@ class DisplayEngine:
         start with. ``MEMBER_ID`` is always the graph member id so a WORK
         sink BE can subscribe to ``WORK:<member_id>``.
 
-        Endpoints in ``force_relaunch`` are launched even if ``list_running``
-        still shows them (async kill after a graph switch). Catalog drop leaves
-        ``force_relaunch`` empty so an already-alive BE is not duplicated.
+        Each member runs its own BE, keyed ``(endpoint, member_id)``: a second
+        member of one type gets a second process, and a re-added node (new
+        member id) gets a fresh one even while the old one is still exiting.
+        Keys in ``force_relaunch`` are launched even if ``list_running`` still
+        shows them (async kill after a graph switch).
         """
         if member is None:
             return
@@ -530,23 +569,21 @@ class DisplayEngine:
                     node_name,
                 )
                 return
-            already = {
-                (e.get("node_endpoint") or "")
-                for e in client.list_running()
-            }
+            already = {self._running_key(entry) for entry in client.list_running()}
             for endpoint in endpoints:
-                if endpoint in launched_now:
+                key = (str(endpoint), member.member_id)
+                if key in launched_now:
                     log.info(
-                        "BE %s already requested this pass; skip LAUNCHREQUEST",
-                        endpoint,
+                        "BE %s member_id=%s already requested this pass; skip LAUNCHREQUEST",
+                        *key,
                     )
                     continue
-                if endpoint in already and endpoint not in force:
-                    log.info("BE %s already alive; skip LAUNCHREQUEST", endpoint)
+                if key in already and key not in force:
+                    log.info("BE %s member_id=%s already alive; skip LAUNCHREQUEST", *key)
                     continue
                 entry_id = client.launch_node(endpoint, parameters=parameters)
-                launched_now.add(endpoint)
-                log.info("LAUNCHREQUEST %s -> %s", endpoint, entry_id)
+                launched_now.add(key)
+                log.info("LAUNCHREQUEST %s member_id=%s -> %s", endpoint, member.member_id, entry_id)
         except Exception:
             log.exception("BE launch failed for SamDesk node %s", node_name)
 
@@ -557,11 +594,11 @@ class DisplayEngine:
         self.apply_member_view(member)
 
     def host_all_members(
-        self, *, force_relaunch: frozenset[str] | set[str] | None = None
+        self, *, force_relaunch: frozenset[BackendKey] | set[BackendKey] | None = None
     ) -> None:
         """Host each of the graph's FEs and start the BEs their FeSpecs list."""
         force = frozenset(force_relaunch or ())
-        launched: set[str] = set()
+        launched: set[BackendKey] = set()
         for member in self.model.members.values():
             self.host_member(member)
             self._maybe_launch_backend(
@@ -744,8 +781,8 @@ class DisplayEngine:
         the open graph is still intact when it does.
 
         Back-ends stay up across a switch. A running BE is kept when the
-        incoming graph lists the same endpoint and would launch it with the
-        same parameters (``MEMBER_ID`` included: it listens on
+        incoming graph has the same member on the same endpoint and would
+        launch it with the same parameters (it listens on
         ``WORK:<MEMBER_ID>``). Only the rest are killed and relaunched.
 
         Order matters: while old pins still exist, delete live cable widgets and
@@ -758,11 +795,14 @@ class DisplayEngine:
         # leaves both intact.
         prepared = self.model.prepare(candidate)
 
-        outgoing = self._backend_endpoints_for(self.model.members.values())
+        outgoing = self._backend_keys_for(self.model.members.values())
         wanted = self._backend_launches(prepared.members.values())
         keep = self._reusable_backends(outgoing, wanted)
         self.cables.reset()
-        force_relaunch = self._kill_running_backends(outgoing - keep)
+        force_relaunch = self._kill_running_backends(
+            outgoing - keep,
+            orphan_endpoints=self._backend_endpoints_for(self.model.members.values()),
+        )
         self.model.load_from(candidate, prepared=prepared)
         remember_last_graph(self.model.path)
         self.host_all_members(force_relaunch=force_relaunch)
@@ -809,9 +849,10 @@ class DisplayEngine:
         if refused is not None:
             raise GraphError(f"{doomed.name} not deleted: {refused}")
         self.model.delete_file()
+        outgoing_keys = self._backend_keys_for(self.model.members.values())
         outgoing = self._backend_endpoints_for(self.model.members.values())
         self.cables.reset()
-        self._kill_running_backends(outgoing)
+        self._kill_running_backends(outgoing_keys, orphan_endpoints=outgoing)
         self.model.close_all()
         self._notify_graph_changed()
 

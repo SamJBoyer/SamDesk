@@ -41,6 +41,15 @@ class _FakeSupervisor:
         return "launch-1"
 
 
+def _running(endpoint: str, unique_id: str, **parameters: str) -> dict[str, str]:
+    """A ``list_running`` row: the parameters are what the BE was launched with."""
+    return {
+        "node_endpoint": endpoint,
+        "unique_id": unique_id,
+        "parameters": json.dumps(parameters, sort_keys=True),
+    }
+
+
 def _member(
     endpoint: str = "CursorCloudFactory",
     member_id: str = "m-1",
@@ -102,13 +111,14 @@ def _board(members: dict, *, path: Path = Path("game.json")):
     return engine, model
 
 
-def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
+def test_kill_running_backends_scopes_to_the_named_members(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
         [
-            {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
-            {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
+            _running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1"),
+            _running("CursorCloudFactory", "cf-2", MEMBER_ID="m-2"),
+            _running("CursorRemoteFactory", "cr-1", MEMBER_ID="m-3"),
         ]
     )
     monkeypatch.setattr(
@@ -116,18 +126,31 @@ def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
     )
     engine = DisplayEngine(MagicMock())
 
-    killed = engine._kill_running_backends({"CursorCloudFactory"})
+    killed = engine._kill_running_backends({("CursorCloudFactory", "m-1")})
 
-    assert killed == {"CursorCloudFactory"}
+    assert killed == {("CursorCloudFactory", "m-1")}
     assert client.kills == [("CursorCloudFactory", "cf-1")]
+
+
+def test_a_backend_with_no_member_id_goes_only_with_its_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A BE started by hand (no MEMBER_ID) dies only when its endpoint is orphaned."""
+    client = _FakeSupervisor([{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-0"}])
+    monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
+    engine = DisplayEngine(MagicMock())
+
+    assert engine._kill_running_backends({("CursorCloudFactory", "m-1")}) == set()
+    assert client.kills == []
+
+    engine._kill_running_backends(set(), orphan_endpoints={"CursorCloudFactory"})
+    assert client.kills == [("CursorCloudFactory", "cf-0")]
 
 
 def test_maybe_launch_skips_alive_unless_force_relaunch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _FakeSupervisor(
-        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
-    )
+    client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
@@ -137,7 +160,7 @@ def test_maybe_launch_skips_alive_unless_force_relaunch(
     engine._maybe_launch_backend(member)
     assert client.launches == []
 
-    engine._maybe_launch_backend(member, force_relaunch={"CursorCloudFactory"})
+    engine._maybe_launch_backend(member, force_relaunch={("CursorCloudFactory", "m-1")})
     assert len(client.launches) == 1
     assert client.launches[0][0] == "CursorCloudFactory"
     parameters = client.launches[0][1]
@@ -166,34 +189,43 @@ def test_kill_running_backends_logs_and_continues_when_redis_down(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: _Down()
     )
     engine = DisplayEngine(MagicMock())
-    assert engine._kill_running_backends({"CursorCloudFactory"}) == set()
+    assert engine._kill_running_backends({("CursorCloudFactory", "m-1")}) == set()
 
 
-def test_force_relaunch_requests_each_endpoint_once(
+def test_two_members_of_one_type_each_get_a_backend_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _FakeSupervisor(
-        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
-    )
+    client = _FakeSupervisor([])
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     engine = DisplayEngine(MagicMock())
-    launched: set[str] = set()
+    launched: set = set()
 
-    engine._maybe_launch_backend(
-        _member("CursorCloudFactory", "a"),
-        force_relaunch={"CursorCloudFactory"},
-        launched=launched,
-    )
-    engine._maybe_launch_backend(
-        _member("CursorCloudFactory", "b"),
-        force_relaunch={"CursorCloudFactory"},
-        launched=launched,
-    )
+    for member_id in ("a", "b", "a"):
+        engine._maybe_launch_backend(
+            _member("CursorCloudFactory", member_id), launched=launched
+        )
 
-    assert [item[0] for item in client.launches] == ["CursorCloudFactory"]
-    assert client.launches[0][1]["MEMBER_ID"] == "a"
+    assert [(ep, params["MEMBER_ID"]) for ep, params in client.launches] == [
+        ("CursorCloudFactory", "a"),
+        ("CursorCloudFactory", "b"),
+    ]
+
+
+def test_a_re_added_node_gets_a_backend_while_the_old_one_is_still_exiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Delete then drop again: the old BE is still listed, the new member is not."""
+    client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-old")])
+    monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
+    engine = DisplayEngine(MagicMock())
+
+    engine._maybe_launch_backend(_member("CursorCloudFactory", "m-new"))
+
+    assert [(ep, params["MEMBER_ID"]) for ep, params in client.launches] == [
+        ("CursorCloudFactory", "m-new")
+    ]
 
 
 def test_delete_graph_kills_backends_when_the_board_goes_empty(
@@ -244,8 +276,8 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
     """Deleting the last member of an endpoint queues KILLREQUEST and CANVAS:GRAPH."""
     client = _FakeSupervisor(
         [
-            {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
-            {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
+            _running("CursorCloudFactory", "cf-1", MEMBER_ID="m-factory"),
+            _running("CursorRemoteFactory", "cr-1", MEMBER_ID="m-remote"),
         ]
     )
     monkeypatch.setattr(
@@ -293,11 +325,14 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
     assert "samdesk.canvas: Deleted node CursorCloudFactory member_id=m-factory" in text
 
 
-def test_delete_selected_keeps_a_backend_another_member_still_lists(
+def test_deleting_one_of_two_kills_only_that_members_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
-        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
+        [
+            _running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1"),
+            _running("CursorCloudFactory", "cf-2", MEMBER_ID="m-2"),
+        ]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
@@ -319,7 +354,7 @@ def test_delete_selected_keeps_a_backend_another_member_still_lists(
     finally:
         bind_pubsub(None)
 
-    assert client.kills == []
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
     assert "m-1" not in model.members
     assert "m-2" in model.members
     assert heard[0]["members"] == "1"
@@ -352,15 +387,6 @@ def test_delete_selected_with_no_nodes_does_not_publish(
 
 
 # --- graph switch keeps the back-ends the next graph also needs ---
-
-
-def _running(endpoint: str, unique_id: str, **parameters: str) -> dict[str, str]:
-    """A ``list_running`` row: the parameters are what the BE was launched with."""
-    return {
-        "node_endpoint": endpoint,
-        "unique_id": unique_id,
-        "parameters": json.dumps(parameters, sort_keys=True),
-    }
 
 
 def _switch(
@@ -487,7 +513,8 @@ def test_switch_with_the_supervisor_down_keeps_nothing(
     engine = DisplayEngine(MagicMock())
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
 
-    assert engine._reusable_backends({"CursorCloudFactory"}, {"CursorCloudFactory": {"MEMBER_ID": "m-1"}}) == set()
+    key = ("CursorCloudFactory", "m-1")
+    assert engine._reusable_backends({key}, {key: {"MEMBER_ID": "m-1"}}) == set()
 
 
 # --- delete_graph swaps first, then deletes ---

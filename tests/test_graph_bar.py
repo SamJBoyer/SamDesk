@@ -427,7 +427,7 @@ def test_loading_another_graph_replaces_the_board(
 def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
     harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Outgoing member BEs get KILLREQUEST; relaunch ignores stale list_running."""
+    """Outgoing BEs get KILLREQUEST (a BE with no MEMBER_ID goes with its endpoint)."""
 
     class _FakeSupervisor:
         def __init__(self) -> None:
@@ -462,10 +462,14 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
 
-    harness.drop("CursorCloudFactory")
-    # Catalog drop must still skip an already-alive BE.
-    assert client.launches == []
+    dropped = harness.drop("CursorCloudFactory")
+    # Each member runs its own BE: the drop launches one for the new member
+    # even though another CursorCloudFactory process is alive.
+    assert [(ep, params["MEMBER_ID"]) for ep, params in client.launches] == [
+        ("CursorCloudFactory", dropped.member_id)
+    ]
     assert client.kills == []
+    client.launches.clear()
 
     next_graph = tmp_path / "cf-next.json"
     next_graph.write_text(

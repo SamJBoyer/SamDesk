@@ -47,6 +47,6 @@ from samdesk_contracts import (
 |--------|------|
 | **Ticket Dispatcher** | Publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<sink_id>` |
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
-| **Supervisor** (Canvas-owned, `canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
+| **Supervisor** (`supervisor/samdesk_supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
 | **SamDesk canvas (`canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
 | **CursorCloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

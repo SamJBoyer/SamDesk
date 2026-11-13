@@ -22,6 +22,7 @@ from samdesk_contracts.supervisor_client import (
     running_nodes_key,
 )
 
+from samdesk_contracts.parameters import coerce_parameters
 from samdesk_supervisor.process_registry import ProcessRegistry, launch_spec
 
 log = logging.getLogger("samdesk.supervisor")
@@ -93,8 +94,11 @@ class ExecutionEngine:
     def launch(self, node_endpoint: str, parameters: str = "") -> str:
         """Launch a BE process; returns the assigned unique_id.
 
-        Each BE type is a singleton. If that endpoint is already running,
-        the existing ``unique_id`` is returned and no second process starts.
+        One process per ``(endpoint, MEMBER_ID)``: the canvas starts a BE for
+        each graph member, and ``MEMBER_ID`` in ``parameters`` names it. If
+        that pair is already running, the existing ``unique_id`` is returned
+        and no second process starts. A launch with no ``MEMBER_ID`` (the
+        Supervisor panel's send) is its own singleton per endpoint.
         """
         node_endpoint = node_endpoint.strip()
         if not node_endpoint:
@@ -102,7 +106,7 @@ class ExecutionEngine:
 
         spec = self._resolve_spec(node_endpoint)
         with self._lock:
-            existing = self._running_singleton(node_endpoint)
+            existing = self._running_singleton(node_endpoint, _member_of(parameters))
             if existing:
                 log.info(
                     "BE %s already running unique_id=%s; not starting another",
@@ -145,8 +149,8 @@ class ExecutionEngine:
             )
             return unique_id
 
-    def _running_singleton(self, node_endpoint: str) -> Optional[str]:
-        """unique_id of a live process of this BE type, if one exists.
+    def _running_singleton(self, node_endpoint: str, member: str = "") -> Optional[str]:
+        """unique_id of a live process for this endpoint and member, if one exists.
 
         The in-memory registry wins. After a Supervisor restart the registry
         is empty, so a ``RUNNINGNODES`` hash that still heartbeats also counts.
@@ -154,6 +158,8 @@ class ExecutionEngine:
         dead: set[str] = set()
         for entry in self.registry.items():
             if entry.node_endpoint != node_endpoint:
+                continue
+            if _member_of(entry.parameters) != member:
                 continue
             if entry.alive:
                 return entry.unique_id
@@ -168,6 +174,8 @@ class ExecutionEngine:
             except Exception:
                 continue
             if (data.get("node_endpoint") or "").strip() != node_endpoint:
+                continue
+            if _member_of(data.get("parameters")) != member:
                 continue
             uid = (data.get("unique_id") or "").strip()
             if not uid or uid in dead:
@@ -335,3 +343,11 @@ class ExecutionEngine:
             except Exception:
                 log.exception("Failed to drop stale RUNNINGNODES %s", key)
         return dropped
+
+
+def _member_of(parameters: object) -> str:
+    """``MEMBER_ID`` from a launch's parameters (JSON text or a map), else ``""``."""
+    try:
+        return str(coerce_parameters(parameters).get("MEMBER_ID") or "").strip()
+    except Exception:
+        return ""

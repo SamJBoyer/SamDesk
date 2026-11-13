@@ -53,12 +53,16 @@ subprocess.Popen(
 )
 ```
 
-Each launch gets a global `unique_id` (UUID4). A BE type is a singleton:
-if that `node_endpoint` is already running, a later `LAUNCHREQUEST` keeps
-the existing process and does not start a second one. Session transcripts
-stay one file per node.
+Each launch gets a global `unique_id` (UUID4). A BE is a singleton per
+`(node_endpoint, MEMBER_ID)`: the canvas launches one BE per graph member and
+puts that member's id in `parameters`. A `LAUNCHREQUEST` for a pair that is
+already running keeps the existing process. Two members of one type run two
+processes, each listening on its own `WORK:<MEMBER_ID>`. A launch with no
+`MEMBER_ID` (the Supervisor panel's send) is a singleton per endpoint.
+Deleting a member kills its own BE. Session transcripts stay one file per
+node endpoint; the banners carry `unique_id`.
 
-Log path convention: `<worktree>/metrics/<session>/<node_endpoint>.md`
+Log path convention: `<worktree>/output/logs/<session>/<node_endpoint>.md`
 resolved from `SAMDESK_LOGS_DIR` (the live session folder), else
 `metrics/CURRENT`, with `metrics/` itself from `SAMDESK_LOGS_ROOT` or the parent of
 `SAMDESK_SOURCE_ROOT`. Session identity is a Supervisor generation — canvas

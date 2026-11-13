@@ -87,11 +87,40 @@ def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
     return engine, launched
 
 
-def test_second_launch_of_the_same_backend_keeps_the_first(monkeypatch) -> None:
+def test_second_launch_for_the_same_member_keeps_the_first(monkeypatch) -> None:
+    engine, launched = _engine(monkeypatch, _Redis())
+    first = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}')
+    second = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}')
+    assert second == first
+    assert launched == ["CursorCloudFactory"]
+
+
+def test_another_member_of_the_same_type_gets_its_own_process(monkeypatch) -> None:
+    """Two factory nodes on one board: each listens on its own WORK:<member>."""
     engine, launched = _engine(monkeypatch, _Redis())
     first = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}')
     second = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"b"}')
-    assert second == first
+    assert second != first
+    assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
+
+
+def test_a_restarted_supervisor_matches_the_member_on_the_running_hash(monkeypatch) -> None:
+    client = _Redis()
+    engine, launched = _engine(monkeypatch, client)
+    uid = "already-running"
+    client.hset(
+        running_nodes_key(uid),
+        mapping={
+            "node_endpoint": "CursorCloudFactory",
+            "unique_id": uid,
+            "parameters": '{"MEMBER_ID":"a"}',
+            "PID": "4242",
+            "status": "running",
+        },
+    )
+    client.hset(heartbeat_key(uid), mapping={"unique_id": uid, "pid": "4242"})
+    assert engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}') == uid
+    assert engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"b"}') != uid
     assert launched == ["CursorCloudFactory"]
 
 
