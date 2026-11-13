@@ -1,4 +1,4 @@
-"""Trace sync: files agent traces and logs from Redis under ``metrics/Traces``.
+"""Trace sync: files agent traces and logs from Redis under ``output/Traces``.
 
 CursorCloudFactory and CursorRemoteFactory publish ``AGENTTRACE`` / ``AGENTLOG`` on the
 trace DB (``samdesk_contracts.trace``). This thread reads both streams with

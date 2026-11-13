@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed on dev (commit 66219e2) with the BE-per-member model. The Supervisor treats `(node_endpoint, MEMBER_ID)` as the singleton key; the canvas launches, keeps across a graph switch, and kills by that key (`BackendKey` in `display_engine.py`). Two members of one type run two processes; deleting one kills only its BE; a re-added node gets a fresh BE inside the kill window. A BE with no `MEMBER_ID` goes only when its endpoint leaves the board. BE-per-type was rejected because CursorRemoteFactory's manager keeps per-sink state (selection, queue, one agent per machine). Tests: `tests/test_graph_switch_backends.py`, `tests/test_backend_singleton.py`, `tests/test_graph_bar.py`.
+
 # One backend per endpoint is launched with only the first member's id
 
 Found 2026-11-13 in a read-only sweep. Deferred: the fix is the BE-to-member

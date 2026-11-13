@@ -1,4 +1,4 @@
-Status (2026-11-13): still open. `resolve_canvas_root()` (`source/contracts/samdesk_contracts/paths.py:24-52`) still tries `SAMDESK_CANVAS_ROOT`, then the working directory, then the imported `supervisor` package, and only then the contracts-sibling `canvas/`. Paths named below have moved (`metrics/CURRENT` is now `output/logs/CURRENT`; scripts are under `tools/scripts/`); the ordering problem is unchanged. Not checked: whether the `MEGADESK` conda env still has the stale editable install.
+Status (2026-11-13): fixed on dev (commit 9824cf3). `resolve_source_root()` (`source/contracts/samdesk_contracts/paths.py`) reads `SAMDESK_SOURCE_ROOT` or this file's own location, never the working directory or an importable `supervisor` package; `resolve_canvas_root` and `SAMDESK_CANVAS_ROOT` are gone. The Supervisor is now the `samdesk_supervisor` package, so a stale top-level `supervisor` install no longer matters. Test: `tests/test_canvas_root.py`.
 
 # Host tools can resolve another checkout as the worktree
 

@@ -4,7 +4,7 @@ Samples the real gap between frames. Once that gap totals a second, records
 the rate. A frame that runs past the refresh budget is a dropped frame and
 raises one alert for that second.
 
-The report is ``metrics/perf/fps.log`` (or ``$SAMDESK_LOGS_ROOT/perf/fps.log``).
+The report is ``output/perf/fps.log`` (or ``$SAMDESK_LOGS_ROOT/perf/fps.log``).
 It is not written to the session log. One file is shared by every session. A
 line a second is about 3 MB a day, so once the file passes a megabyte the
 oldest half is dropped.
@@ -45,7 +45,7 @@ def target_hz(pace_seconds: float) -> float:
 
 
 def fps_report_path() -> Path:
-    """``metrics/perf/fps.log`` under the metrics root."""
+    """``output/perf/fps.log`` under the output root."""
     return resolve_logs_root() / PERF_DIRNAME / FPS_REPORT_NAME
 
 

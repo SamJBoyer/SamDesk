@@ -19,7 +19,7 @@ of the ``REDIS_URL`` server) so several readers can follow a run and a
 The Engine's trace-sync thread (``samdesk_engine.trace_sync``) reads both
 streams with the ``TRACE_SYNC_GROUP`` consumer group and files them::
 
-    metrics/
+    output/
       Traces/
         <graph>/              # stem of the graph file that dispatched the order
           issue-<n>/          # or no-issue/
@@ -122,7 +122,7 @@ def trace_issue_dir(issue: str) -> str:
 
 
 def trace_path(*, agent_id: str, graph: str = "", issue: str = "") -> Path:
-    """``metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl``."""
+    """``output/Traces/<graph>/issue-<n>/<agent_id>.jsonl``."""
     return (
         traces_root()
         / trace_graph_dir(graph)

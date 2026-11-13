@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed on dev (commit c088ecb). TicketDispatcher's claim logic is now `samdesk_contracts.wire.claims` (`issue_claims`, `SessionOrders`). MergeResolver rebuilds `_stale` from claims on every poll (`handoff_holds=False`, so a finished fix frees the row), keeps presses newer than the poll, and shows a failed fix as armed with `last fix: <reason>` in the tooltip. Tests in `tests/test_issue_lifecycle.py` cover restart, failure, handoff, and the press/poll race.
+
 # MergeResolver's "fixing" mark lives only in memory: stuck after a failed agent, lost on restart
 
 Found 2026-11-13 in a read-only sweep. Deferred: this is the same question as

@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed on dev (commit 75dc2fa). `Engine` sets `manual_callback_management=True` and `Engine.run_callbacks()` drains `dpg.get_callback_queue()` at the top of each `step()`, before `on_frame`. `CableGraph.tick` publishes `_sinks_snapshot`, and `addressed_sinks` called off the frame thread (WorkStage / Switch listeners) reads that copy, with no dpg call and no `_forget_link`. `paint_links` iterates a copy. Tests: `tests/test_engine.py::test_dear_pygui_callbacks_run_inside_step_on_the_frame_thread`, `tests/test_offload.py`. Paths below predate the package move (`source/canvas/engine/` is now `source/canvas/samdesk_canvas/board/`).
+
 # Dear PyGui callbacks run on a second thread and race the frame loop
 
 Found 2026-11-13 in a read-only sweep. Deferred to the structural refactor:

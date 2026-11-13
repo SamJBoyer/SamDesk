@@ -1,3 +1,5 @@
+Status (2026-11-13): mostly fixed on dev (commit 75dc2fa). New `samdesk_contracts.offload` runs work on a pool and delivers results on the frame thread (drained by `frame_pump.tick`). The Supervisor panel's timed status poll and "start be" run there; an explicit refresh stays synchronous. The log tail reads only the last 64 KiB. `xdpyinfo` runs on a worker. `redis_connect` now defaults `socket_connect_timeout=2`, `socket_timeout=5`, and `health_check_interval=30` (pass `socket_timeout=None` to opt out), which covers the node heartbeat client. Still open: `Engine.start_services()` still waits for `ensure_supervisor_running` before the first frame, and no hanging-Redis test was added. The panel now lives at `source/canvas/samdesk_canvas/panels/supervisor.py`.
+
 # Blocking I/O on the UI thread: Redis polls, log reads, supervisor start, xdpyinfo
 
 Found 2026-11-13 in a read-only sweep. Deferred: the fix is "no I/O on the

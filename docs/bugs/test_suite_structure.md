@@ -1,3 +1,5 @@
+Status (2026-11-13): item 1 addressed on dev: `.github/workflows/tests.yml` runs `pytest -m "not canvas"` and `pytest -m canvas` under Xvfb, each with a Redis service on 6390, on pull requests and pushes to `dev`. Not yet run on GitHub; the canvas job's apt list may need adjusting. Items 2 and 3 (image tooling, duplicate tests) and moving tests into per-package folders are not done.
+
 # Test suite structure: CI runs three files, the canvas image cannot run pytest, and several tests repeat each other
 
 Found 2026-11-13 in a read-only sweep. Deferred: reorganize the suite as part
