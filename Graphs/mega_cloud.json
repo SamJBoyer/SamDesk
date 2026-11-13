@@ -3,8 +3,8 @@
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
       "type": "samdesk",
-      "nickname": "git",
-      "node_name": "git",
+      "nickname": "GhAccessNode",
+      "node_name": "GhAccessNode",
       "position": [
         177.0511658000017,
         -431.35475099999945
@@ -15,14 +15,14 @@
       "data": {
         "width": 280.0,
         "height": 120.0,
-        "node_name": "git"
+        "node_name": "GhAccessNode"
       }
     },
     "41053e5e-dec1-423b-a345-7a3659607ada": {
       "member_id": "41053e5e-dec1-423b-a345-7a3659607ada",
       "type": "samdesk",
-      "nickname": "pulse",
-      "node_name": "pulse",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
       "position": [
         145.10716580000175,
         -291.5997509999995
@@ -34,14 +34,14 @@
       "data": {
         "width": 268.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     },
     "74050296-0b46-45b3-8717-dea0107ff55f": {
       "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
       "type": "samdesk",
-      "nickname": "merge_manager",
-      "node_name": "merge_manager",
+      "nickname": "MergeResolver",
+      "node_name": "MergeResolver",
       "position": [
         606.5444462809916,
         -179.3258925619835
@@ -52,14 +52,14 @@
       "data": {
         "width": 520.0,
         "height": 141.0,
-        "node_name": "merge_manager"
+        "node_name": "MergeResolver"
       }
     },
     "e0f25675-a99a-4bbb-837d-8f16b9b5523d": {
       "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
       "type": "samdesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
+      "nickname": "TicketDispatcher",
+      "node_name": "TicketDispatcher",
       "position": [
         604.07,
         -406.5800000000001
@@ -71,14 +71,14 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "work_dispatcher"
+        "node_name": "TicketDispatcher"
       }
     },
     "5d3a3994-2442-4dd4-9757-ab53e02d175e": {
       "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
       "type": "samdesk",
-      "nickname": "work_stage",
-      "node_name": "work_stage",
+      "nickname": "WorkStage",
+      "node_name": "WorkStage",
       "position": [
         1032.4644462809915,
         -307.58589256198354
@@ -87,14 +87,14 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "work_stage"
+        "node_name": "WorkStage"
       }
     },
     "6feaa4bd-508a-4824-a74c-e9a916652bff": {
       "member_id": "6feaa4bd-508a-4824-a74c-e9a916652bff",
       "type": "samdesk",
-      "nickname": "pulse",
-      "node_name": "pulse",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
       "position": [
         1013.627756142191,
         -597.528306151498
@@ -106,14 +106,14 @@
       "data": {
         "width": 240.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     },
     "4276827b-d8d5-4c2b-aeae-278f76ba52a5": {
       "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
       "type": "samdesk",
-      "nickname": "switch",
-      "node_name": "switch",
+      "nickname": "Switch",
+      "node_name": "Switch",
       "position": [
         1188.7289000000003,
         -303.0380000000001
@@ -124,14 +124,14 @@
       "data": {
         "width": 180.0,
         "height": 120.0,
-        "node_name": "switch"
+        "node_name": "Switch"
       }
     },
     "0792a5db-b3b6-418e-b362-fc8e9fb4b56c": {
       "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
       "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
       "position": [
         1402.4875000000004,
         -130.27420000000006
@@ -143,14 +143,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_remote"
+        "node_name": "CursorRemoteFactory"
       }
     },
     "300f4cab-6a40-492c-bca6-27de1bd7f101": {
       "member_id": "300f4cab-6a40-492c-bca6-27de1bd7f101",
       "type": "samdesk",
-      "nickname": "model",
-      "node_name": "model",
+      "nickname": "Model",
+      "node_name": "Model",
       "position": [
         306.0,
         -616.0
@@ -163,14 +163,14 @@
       "data": {
         "width": 668.0,
         "height": 120.0,
-        "node_name": "model"
+        "node_name": "Model"
       }
     },
     "703d6585-e852-4675-aeaa-10c101eed45c": {
       "member_id": "703d6585-e852-4675-aeaa-10c101eed45c",
       "type": "samdesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
       "position": [
         1404.4043100000001,
         -371.31485000000015
@@ -181,7 +181,23 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_factory"
+        "node_name": "CursorCloudFactory"
+      }
+    },
+    "9da69ba7-4647-418b-be72-d6e64292c2ae": {
+      "member_id": "9da69ba7-4647-418b-be72-d6e64292c2ae",
+      "type": "samdesk",
+      "nickname": "TestDispatcher",
+      "node_name": "TestDispatcher",
+      "position": [
+        774.0,
+        408.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "TestDispatcher"
       }
     }
   },
