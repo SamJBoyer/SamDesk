@@ -28,6 +28,7 @@ sys.path[:0] = [
         "engine",
         "nodes/TicketDispatcher",
         "nodes/MergeResolver",
+        "nodes/TestDispatcher",
         "nodes/CursorCloudFactory",
         "nodes/CursorRemoteFactory",
         "nodes/Pulse",

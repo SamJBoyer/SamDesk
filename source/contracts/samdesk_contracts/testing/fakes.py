@@ -59,7 +59,8 @@ class FakeGh:
     anything else so a changed path surfaces as a test failure rather than a
     hang. Issue lists
     filter by ``labels`` / ``state`` the way GitHub does; pull lists filter
-    by ``base`` / ``state`` and omit ``mergeable`` the way GitHub's list
+    by ``state``, and by ``base`` when the query includes one. An omitted
+    base is every base. The list omits ``mergeable`` the way GitHub's list
     endpoint does; ``GET /pulls/{n}`` returns it.
     """
 
@@ -377,7 +378,8 @@ class FakeGh:
     def _list_pulls(self, query: dict[str, Any]) -> tuple[bool, Any, str]:
         if self.issue_error:
             return False, None, self.issue_error
-        base = str(query.get("base") or "dev")
+        raw_base = query.get("base")
+        base = "" if raw_base in (None, "") else str(raw_base)
         state = str(query.get("state") or "open")
         payload = [
             {
@@ -389,7 +391,7 @@ class FakeGh:
                 "body": pr.body,
             }
             for pr in self.pull_requests
-            if pr.base == base and pr.state == state
+            if (not base or pr.base == base) and pr.state == state
         ]
         return True, payload, ""
 

@@ -158,6 +158,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
+    "TestDispatcher": NodeCostume(
+        "  TEST DISPATCHER",
+        "15   skill",
+        _ORANGE_TITLE,
+        _ORANGE_HOVER,
+    ),
     "GhAccessNode": NodeCostume(
         "  GH ACCESS NODE",
         "05   remote",

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "test-dispatcher"
+version = "0.1.0"
+description = "SamDesk human gate: send a local skill at an open pull request"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+TestDispatcher = "test_dispatcher_node"
+
+[tool.setuptools]
+py-modules = ["test_dispatcher_app", "test_dispatcher_node"]

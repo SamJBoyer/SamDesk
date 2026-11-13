@@ -44,6 +44,9 @@ def test_known_nodes_have_caps_titles_and_captions() -> None:
     pulse = costume_for("Pulse")
     assert pulse.title.strip() == "PULSE"
     assert "timer" in pulse.caption
+    test = costume_for("TestDispatcher")
+    assert test.title.strip() == "TEST DISPATCHER"
+    assert "skill" in test.caption
 
 
 def test_node_classes_share_one_hue() -> None:
@@ -51,6 +54,7 @@ def test_node_classes_share_one_hue() -> None:
     pairs = (
         ("CursorCloudFactory", "CursorRemoteFactory"),
         ("TicketDispatcher", "MergeResolver"),
+        ("TicketDispatcher", "TestDispatcher"),
         ("GhAccessNode", "IssueBuilder"),
     )
     for left_name, right_name in pairs:
