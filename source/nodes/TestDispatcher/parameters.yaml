@@ -1,0 +1,2 @@
+- SKILL # directory under .cursor/skills; its SKILL.md is the request
+- MAX_DEPTH # rows the list reserves; extra PRs scroll (default 2, limit 20)

@@ -15,6 +15,7 @@ from samdesk_contracts.human_gate import (
     github_request,
     list_labeled_issues,
     list_merge_prs,
+    list_open_prs,
     list_repo_labels,
 )
 from samdesk_contracts.testing import FakeGh
@@ -362,6 +363,54 @@ def test_list_merge_prs_reads_github_mergeable() -> None:
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
+
+
+def test_list_open_prs_keeps_every_open_pull() -> None:
+    """Open pulls stay on the board whether or not GitHub has scored them."""
+
+    def api(method, path, *, query=None, body=None):
+        _ = method, body
+        assert path == "/repos/acme/widgets/pulls"
+        assert (query or {}).get("state") == "open"
+        assert "base" not in (query or {})
+        return (
+            True,
+            [
+                {
+                    "number": 12,
+                    "title": "clean",
+                    "html_url": "https://github.com/acme/widgets/pull/12",
+                    "head": {"ref": "feature"},
+                    "base": {"ref": "dev"},
+                    "mergeable": True,
+                },
+                {
+                    "number": 13,
+                    "title": "stuck",
+                    "html_url": "https://github.com/acme/widgets/pull/13",
+                    "head": {"ref": "nope"},
+                    "base": {"ref": "main"},
+                    "mergeable": False,
+                },
+                {
+                    "number": 14,
+                    "title": "",
+                    "head": {"ref": "wip"},
+                    "base": {"ref": "dev"},
+                    "mergeable": None,
+                },
+            ],
+            "",
+        )
+
+    ok, prs, err = list_open_prs("acme", "widgets", api=api)
+    assert ok and not err
+    assert [(pr.number, pr.title, pr.branch, pr.base) for pr in prs] == [
+        (12, "clean", "feature", "dev"),
+        (13, "stuck", "nope", "main"),
+        (14, "PR #14", "wip", "dev"),
+    ]
+    assert prs[2].url == "https://github.com/acme/widgets/pull/14"
 
 
 def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:

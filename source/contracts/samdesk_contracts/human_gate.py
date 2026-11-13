@@ -2,10 +2,12 @@
 
 A **human gate** is a node where a person decides that a step may proceed:
 Ticket Dispatcher hands an agent-ready ticket to a factory, and Merge Resolver sends an
-agent at a pull request that stopped merging. What pressing the button means is
-different enough that these are separate nodes with separate wiring — see
-``nodes/TicketDispatcher`` and ``nodes/MergeResolver``. Ticket Dispatcher still
-reads issue labels. Merge Resolver reads GitHub's own ``mergeable`` field on
+agent at a pull request that stopped merging. Test Dispatcher lists every open
+pull through ``list_open_prs`` and does not read ``mergeable``. What pressing the
+button means is different enough that these are separate nodes with separate
+wiring — see ``nodes/TicketDispatcher``, ``nodes/MergeResolver``, and
+``nodes/TestDispatcher``. Ticket Dispatcher still reads issue labels.
+Merge Resolver reads GitHub's own ``mergeable`` field on
 each open pull request and keeps the ones GitHub marks ``false``. GitHub calculates
 that field whenever the head or the base moves, so this repo does not post a
 merge check of its own. The list endpoint leaves ``mergeable`` null;
@@ -107,6 +109,7 @@ __all__ = [
     "link_pr_to_issue",
     "list_labeled_issues",
     "list_merge_prs",
+    "list_open_prs",
     "list_repo_labels",
     "normalize_repo_url",
     "parse_github_repo",
@@ -139,7 +142,7 @@ class GateIssue:
 
 @dataclass
 class GatePullRequest:
-    """One open PR whose GitHub ``mergeable`` field has been scored."""
+    """One open pull request: number, title, url, head branch, and base."""
 
     number: int
     title: str
@@ -709,6 +712,56 @@ def apply_pull_lifecycle(
         if ok:
             closed += 1
     return closed
+
+
+def list_open_prs(
+    owner: str,
+    repo: str,
+    *,
+    api: Optional[GitHubRequest] = None,
+    limit: int = ISSUE_LIST_LIMIT,
+) -> tuple[bool, list[GatePullRequest], str]:
+    """Every open pull request. Mergeability is not consulted.
+
+    The list endpoint already carries the head branch, the base, and the
+    title, so this does not read each pull again. A pull with no number is
+    skipped. A failed read is an error, not an empty queue.
+    """
+    client = _client(api)
+    ok, payload, err = _get_pages(
+        client,
+        _api_path("repos", owner, repo, "pulls"),
+        {
+            "state": "open",
+            "sort": "created",
+            "direction": "desc",
+        },
+        limit,
+    )
+    if not ok:
+        return False, [], err or "Failed to list pull requests"
+
+    prs: list[GatePullRequest] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        number = item.get("number")
+        if number is None:
+            continue
+        head = item.get("head") if isinstance(item.get("head"), dict) else {}
+        base_info = item.get("base") if isinstance(item.get("base"), dict) else {}
+        n = int(number)
+        prs.append(
+            GatePullRequest(
+                number=n,
+                title=str(item.get("title") or f"PR #{n}"),
+                url=str(item.get("html_url") or item.get("url") or "")
+                or f"https://github.com/{owner}/{repo}/pull/{n}",
+                branch=str(head.get("ref") or item.get("headRefName") or ""),
+                base=str(base_info.get("ref") or item.get("baseRefName") or ""),
+            )
+        )
+    return True, prs, ""
 
 
 def list_merge_prs(
