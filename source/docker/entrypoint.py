@@ -1,4 +1,4 @@
-"""Start a virtual X display, stream it with Selkies WebRTC, then SamDesk-Canvas."""
+"""Start a virtual X display, stream it with Selkies WebRTC, then canvas."""
 
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ def code_root(workspace: Path | None = None) -> Path:
     """``source/`` when the mount is the checkout; the mount itself otherwise."""
     root = workspace or WORKSPACE
     nested = root / "source"
-    if (nested / "SamDesk-Canvas" / "main.py").is_file():
+    if (nested / "canvas" / "main.py").is_file():
         return nested
     return root
 
 
 CANVAS = Path(
-    os.environ.get("SAMDESK_CANVAS_ROOT", str(code_root() / "SamDesk-Canvas"))
+    os.environ.get("SAMDESK_CANVAS_ROOT", str(code_root() / "canvas"))
 )
 PYTHON = os.environ.get("SAMDESK_PYTHON", "/opt/samdesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
@@ -300,9 +300,9 @@ def start_selkies() -> subprocess.Popen:
 def canvas_pythonpath(workspace: Path | None = None) -> str:
     """Import path for Contracts, Canvas, and every node manifest in the worktree."""
     root = code_root(workspace)
-    canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "SamDesk-Canvas")))
+    canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "canvas")))
     os.environ["SAMDESK_CANVAS_ROOT"] = str(canvas)
-    contracts = root / "SamDesk-Contracts"
+    contracts = root / "contracts"
     if str(contracts) not in sys.path:
         sys.path.insert(0, str(contracts))
     from samdesk_contracts.discovery import apply_import_path

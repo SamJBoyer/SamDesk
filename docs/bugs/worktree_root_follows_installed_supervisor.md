@@ -13,7 +13,7 @@ anchored on its own package location (`secret_store._own_worktree`).
 
 Still affected: anything else on the host that calls `resolve_logs_root()` or
 `resolve_worktree_root()` without `SAMDESK_CANVAS_ROOT` set. For example, it
-would read that checkout's `metrics/CURRENT`. `SamDesk-Canvas/main.py` sets the
+would read that checkout's `metrics/CURRENT`. `canvas/main.py` sets the
 variable itself, so the canvas is fine. Fix: prefer the checkout the imported
 contracts come from over the installed `supervisor`. Otherwise, uninstall the
 stale editable install from that env.

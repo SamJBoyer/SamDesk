@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "source" / "SamDesk-Contracts"))
+sys.path.insert(0, str(REPO_ROOT / "source" / "contracts"))
 
 from samdesk_contracts.onepassword import (  # noqa: E402
     ENV_VAULT,

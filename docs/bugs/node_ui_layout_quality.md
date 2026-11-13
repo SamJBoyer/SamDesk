@@ -20,8 +20,8 @@ nothing in the repo makes that achievable or checks for it.
    - the node `AGENTS.md` files never link to it;
    - it names `nodes/base.py` and `src/aether_canvas.py` as the source of
      truth, and neither file exists (the real tokens are in
-     `SamDesk-Contracts/samdesk_contracts/chrome.py` and
-     `SamDesk-Canvas/engine/theme.py`).
+     `contracts/samdesk_contracts/chrome.py` and
+     `canvas/engine/theme.py`).
 3. **Every node builds its layout from scratch with pixel arithmetic.**
    `samdesk_contracts/chrome.py` shares colors but has nothing for layout.
    Nodes hand-compute widths from the panel width, for example
@@ -46,7 +46,7 @@ Do the work in the order below; each part is independently useful.
 change public node API functions (anything in an `API.md`). Everything here is
 shared private helpers, tests, scripts and docs.
 
-### 1. Shared layout kit: `SamDesk-Contracts/samdesk_contracts/layout.py`
+### 1. Shared layout kit: `contracts/samdesk_contracts/layout.py`
 
 One module that owns every size and spacing decision so nodes stop doing
 arithmetic.
@@ -89,7 +89,7 @@ Renders one node on its own so an agent can look at it.
 - Usage:
   `python scripts/node_preview.py <catalog-name> [--state empty|one|many|long] [--zoom 1.0 2.0]`
 - Boot a bare Dear PyGui context with the canvas theme
-  (`SamDesk-Canvas/engine/theme.py`) and a node editor, and host the node
+  (`canvas/engine/theme.py`) and a node editor, and host the node
   through the same `FeSpec.build` path as `engine/samdesk_member.py`, so the
   node sees exactly the parent and content tags it gets on the real canvas.
 - Fixture states come from an optional `preview_fixtures(state) -> dict`
@@ -145,7 +145,7 @@ code moves.
 ### 5. Docs
 
 - `Docs/STYLE.md`: point "source of truth" at `samdesk_contracts/chrome.py`,
-  `samdesk_contracts/layout.py` and `SamDesk-Canvas/engine/theme.py`
+  `samdesk_contracts/layout.py` and `canvas/engine/theme.py`
   instead of the non-existent AETHER paths. Add a short "Building a node UI"
   section: use the layout kit, never use `width=-1` or compute widths from
   the panel width, name the golden node, and run the node preview.
@@ -165,7 +165,7 @@ code moves.
 
 ### Out of scope / notes
 
-- `SamDesk-Contracts/samdesk_contracts/host.py` (a NiceGUI-backed widget
+- `contracts/samdesk_contracts/host.py` (a NiceGUI-backed widget
   registry) is not imported anywhere, and its theme functions do nothing. The
   live canvas uses real Dear PyGui. Don't build on `host.py`; deleting it can
   be a separate cleanup.

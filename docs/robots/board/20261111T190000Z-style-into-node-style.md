@@ -13,4 +13,4 @@
 
 ## Notes
 
-`source/SamDesk-Canvas/docs/STYLE.md` remains a shorter SamDesk catalog costume cheat sheet; node agents should use the policy as the canonical style reference.
+`source/canvas/docs/STYLE.md` remains a shorter SamDesk catalog costume cheat sheet; node agents should use the policy as the canonical style reference.

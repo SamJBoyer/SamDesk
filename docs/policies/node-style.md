@@ -8,9 +8,9 @@ This file is canonical. Node packages and `.cursor/skills/setup-node/AGENTS.md` 
 
 | Source | Owns |
 |---|---|
-| `source/SamDesk-Contracts/samdesk_contracts/chrome.py` | Colors, status colors, node costumes |
-| `source/SamDesk-Contracts/samdesk_contracts/layout.py` | Widths, spacing, padding, row height, the layout kit |
-| `source/SamDesk-Canvas/engine/theme.py` | Canvas theme |
+| `source/contracts/samdesk_contracts/chrome.py` | Colors, status colors, node costumes |
+| `source/contracts/samdesk_contracts/layout.py` | Widths, spacing, padding, row height, the layout kit |
+| `source/canvas/engine/theme.py` | Canvas theme |
 
 Values in this document explain the tokens; the code is the source of truth.
 
@@ -88,7 +88,7 @@ Host setup (1Password, `SAMDESK_SECRETS_DIR`, Supervisor `scoped_env`, log redac
 - **Widths come only from tokens** (`W_XS` … `W_XL`), which cluster around **160 / 170 / 216 / 220 / 320**. The one exception is the single `FLEX` cell of a `list_row`, sized by `fit_width` from other tokens. Never use `width=-1` or compute a width from the panel or node width.
 - **Lists** are `list_well(rows=N)` of `list_row`s; height comes from the row count, not leftover space.
 - **Every interactive item** gets a DPG tag (so tests and tools can reference it) and a `tooltip=`.
-- **Connections** follow the connection types in `source/SamDesk-Canvas/docs/canvas.md`.
+- **Connections** follow the connection types in `source/canvas/docs/canvas.md`.
 
 ### Space and copy
 

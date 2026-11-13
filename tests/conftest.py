@@ -23,9 +23,9 @@ SOURCE = ROOT / "source"
 sys.path[:0] = [
     str(SOURCE / part)
     for part in (
-        "SamDesk-Contracts",
-        "SamDesk-Canvas",
-        "SamDesk-Engine",
+        "contracts",
+        "canvas",
+        "engine",
         "nodes/TicketDispatcher",
         "nodes/MergeResolver",
         "nodes/PRManager",

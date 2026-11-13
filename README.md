@@ -34,9 +34,9 @@ SOUTH OF THIS IS JUST TRASH!
 SamDesk is my personal work orchestration platform. It built it as an infinitely customizable dashboard where I make custom GUIs (called nodes) to design a visual workflow for anything. 
 
 SamDesk is written in 3 parts:
-SamDesk-Canvas is a python gui that contains the infinite canvas that nodes are placed onto. An instance of a canvas is called a “graph”. SamDesk-Canvas is a unified front-end to orchestrate anything. Supervisor lives under `SamDesk-Canvas/supervisor/` — it starts each node’s backend so those processes do not lag the canvas, and it keeps them alive across graph switches.
-SamDesk Engine (`source/samdesk_engine/`) is the base of the program: Dear PyGui context, viewport, dock slots, and the frame loop. Canvas panels sit on the engine.
-SamDesk-Contracts is the shared library (`FeSpec` / `BeSpec`, discovery, Supervisor client, Redis wire).
+canvas is a python gui that contains the infinite canvas that nodes are placed onto. An instance of a canvas is called a “graph”. canvas is a unified front-end to orchestrate anything. Supervisor lives under `canvas/supervisor/` — it starts each node’s backend so those processes do not lag the canvas, and it keeps them alive across graph switches.
+SamDesk Engine (`source/engine/samdesk_engine/`) is the base of the program: Dear PyGui context, viewport, dock slots, and the frame loop. Canvas panels sit on the engine.
+contracts is the shared library (`FeSpec` / `BeSpec`, discovery, Supervisor client, Redis wire).
 
 Design principles: 
 
@@ -72,11 +72,11 @@ Planned nodes:
 
 
 Individual modules:
-- SamDesk Engine (`source/SamDesk-Engine/samdesk_engine/`): the base of the program. One `Engine` per process owns the Dear PyGui context, viewport, menu bar, and a five-slot dock, plus the frame loop and Supervisor start-up. It never imports a panel; `source/SamDesk-Canvas/main.py` hands it the panels.
-- SamDesk canvas (`source/SamDesk-Canvas/`): endless Dear PyGui canvas hosted as engine panels. Discovers FE nodes from `source/nodes/**/pyproject.toml` (`SamDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. The operator image installs `source/requirements.txt` into `/opt/samdesk` and bind-mounts this worktree; it does not `pip install` nodes. Host run: `python source/run_canvas.py`.
-  - Supervisor (`source/SamDesk-Canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
+- SamDesk Engine (`source/engine/samdesk_engine/`): the base of the program. One `Engine` per process owns the Dear PyGui context, viewport, menu bar, and a five-slot dock, plus the frame loop and Supervisor start-up. It never imports a panel; `source/canvas/main.py` hands it the panels.
+- SamDesk canvas (`source/canvas/`): endless Dear PyGui canvas hosted as engine panels. Discovers FE nodes from `source/nodes/**/pyproject.toml` (`SamDesk.nodes` manifest) via `get_fe_spec()`. Owns Supervisor (BE started on launch via `ensure_supervisor_running()`; collapsible operator panel). Dropping a node that also has a BE `XADD`s `SUPERVISOR:LAUNCHREQUEST` over Redis. The operator image installs `source/requirements.txt` into `/opt/samdesk` and bind-mounts this worktree; it does not `pip install` nodes. Host run: `python source/run_canvas.py`.
+  - Supervisor (`source/canvas/supervisor/`): Canvas infrastructure — process lifecycle manager (`SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST` / `RUNNINGNODES`). Not a Catalog node.
 
-- Nodes (`source/nodes/`): one folder per node. `apply_import_path()` puts those directories, `source/SamDesk-Contracts/`, and the canvas/engine roots on `sys.path` and `PYTHONPATH`. Node packages are imported from the worktree. They are not pip-installed.
+- Nodes (`source/nodes/`): one folder per node. `apply_import_path()` puts those directories, `source/contracts/`, and the canvas/engine roots on `sys.path` and `PYTHONPATH`. Node packages are imported from the worktree. They are not pip-installed.
   - Git (`source/nodes/Git`): FE-only GIT source — a repo URL, a connection lamp, and a GIT out pin that feeds that URL to every cabled GIT sink.
   - Folder (`source/nodes/Folder`): FE-only FOLDER source — broadcasts a folder grant’s name on a FOLDER pin.
   - Pulse (`source/nodes/Pulse`): FE-only WILDCARD timer and tap.
@@ -89,7 +89,7 @@ Individual modules:
   - MergeManager (`source/nodes/MergeManager`): FE-only tool that lists PRs whose merge-check `mergeable` status failed and publishes a WHATWHY contract whose `ref` is that pull request's branch. Catalog id `merge_manager`, title MERGEMANAGER. See [`source/nodes/MergeManager/README.md`](source/nodes/MergeManager/README.md).
   - WorkStage (`source/nodes/WorkStage`): FE-only stage. MODEL, WHATWHY, and WILDCARD come in; it adds the model and publishes the package on the cabled factory WHERE pin.
 
-Shared contract: `samdesk-contracts` package in `source/SamDesk-Contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `source/SamDesk-Contracts/` on `PYTHONPATH` (`apply_import_path()` does this).
+Shared contract: `samdesk-contracts` package in `source/contracts/` (`FeSpec` / `BeSpec`, entry-point discovery, Supervisor client). Redis IPC docs live alongside it. Import it by putting `source/contracts/` on `PYTHONPATH` (`apply_import_path()` does this).
 
 ## Tests
 

@@ -91,7 +91,7 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
 
 
 def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) -> None:
-    canvas = tmp_path / "source" / "SamDesk-Canvas"
+    canvas = tmp_path / "source" / "canvas"
     (canvas / "supervisor").mkdir(parents=True)
     (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
@@ -110,7 +110,7 @@ def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) 
 
 
 def test_spawned_supervisor_inherits_the_output_home(tmp_path: Path, monkeypatch) -> None:
-    canvas = tmp_path / "source" / "SamDesk-Canvas"
+    canvas = tmp_path / "source" / "canvas"
     (canvas / "supervisor").mkdir(parents=True)
     (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))

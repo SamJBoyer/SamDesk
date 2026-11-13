@@ -29,9 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
-    "SamDesk-Contracts",
-    "SamDesk-Canvas",
-    "SamDesk-Engine",
+    "contracts",
+    "canvas",
+    "engine",
     "nodes/TicketDispatcher",
     "nodes/MergeResolver",
     "nodes/CursorCloudFactory",
@@ -45,7 +45,7 @@ NODE_SOURCE_DIRS = (
     "nodes/Switch",
     "nodes/Webhook",
 )
-sys.path.insert(0, str(SOURCE / "SamDesk-Engine"))
+sys.path.insert(0, str(SOURCE / "engine"))
 for _part in reversed(NODE_SOURCE_DIRS):
     _path = str(SOURCE / _part)
     if _path not in sys.path:

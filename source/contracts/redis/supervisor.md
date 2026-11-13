@@ -1,6 +1,6 @@
 # Supervisor Redis packages
 
-Supervisor is **Canvas infrastructure**, not a `SamDesk.nodes` Catalog entry. It lives under `SamDesk-Canvas/supervisor/`:
+Supervisor is **Canvas infrastructure**, not a `SamDesk.nodes` Catalog entry. It lives under `canvas/supervisor/`:
 
 - **BE:** `python -m supervisor` (started on canvas launch by `Engine.start_services()` via `samdesk_contracts.ensure_supervisor_running()`)
 - **FE:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `supervisor.panel.SupervisorPanel`
@@ -71,11 +71,11 @@ Frame-rate lines go to `<worktree>/metrics/perf/fps.log`, not into those files.
 
 ## Bootstrap
 
-Canvas startup (`SamDesk-Canvas/main.py`) FLUSHDB's the database named by
+Canvas startup (`canvas/main.py`) FLUSHDB's the database named by
 `REDIS_URL` only when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`;
 default off — unset and `0` / `false` / `no` / `off` do not flush),
 then calls `samdesk_contracts.ensure_supervisor_running()`, which runs
-`python -m supervisor` from `SamDesk-Canvas/` and waits for
+`python -m supervisor` from `canvas/` and waits for
 `SUPERVISOR:ALIVE` (default timeout 12s). Flush first so the new
 supervisor recreates consumer groups, `SUPERVISOR:ALIVE`, and
 `SUPERVISOR:SINGLETON` on empty DBs. `python -m supervisor` alone does not
@@ -85,7 +85,7 @@ flush. The BE is **not** launched via `SUPERVISOR:LAUNCHREQUEST` and is
 The Canvas container starts `redis-server` before the Canvas process
 (`docker/entrypoint.py`, `start_redis`) and sets `REDIS_URL` to
 `redis://127.0.0.1:6379/0`. The Supervisor BE only connects
-(`SamDesk-Canvas/supervisor/redis_bus.py`, `connect_handles`). It does not
+(`canvas/supervisor/redis_bus.py`, `connect_handles`). It does not
 start Redis, and there is no second server to fall back to.
 
 ---
@@ -259,6 +259,6 @@ this key.
 | Connection | **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`) |
 | Server | Canvas entrypoint starts `redis-server` in the same container and sets `REDIS_URL` |
 
-See `docker/entrypoint.py` and `SamDesk-Canvas/supervisor/redis_bus.py`.
+See `docker/entrypoint.py` and `canvas/supervisor/redis_bus.py`.
 `SupervisorClient` and `ensure_supervisor_running()` also honor `REDIS_URL`.
 

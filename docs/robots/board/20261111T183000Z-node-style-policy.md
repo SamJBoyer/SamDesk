@@ -6,7 +6,7 @@ Every node package duplicated the same long `AGENTS.md` (copied from `.cursor/sk
 
 ## Change
 
-- Added `docs/policies/node-style.md`: merges the setup-node `AGENTS.md` content (purpose, API, GUI, canvas rules) with actionable node UI style (`samdesk_contracts.layout`, pre-ship checklist, token/status rules). Points at `source/SamDesk-Canvas/docs/STYLE.md` for the full visual language.
+- Added `docs/policies/node-style.md`: merges the setup-node `AGENTS.md` content (purpose, API, GUI, canvas rules) with actionable node UI style (`samdesk_contracts.layout`, pre-ship checklist, token/status rules). Points at `source/canvas/docs/STYLE.md` for the full visual language.
 - Listed the policy in `docs/policies/docstruct.md`.
 - Replaced all `source/Nodes/*/AGENTS.md` files with a one-line pointer to the policy.
 - Updated `.cursor/skills/setup-node/AGENTS.md` and `SKILL.md` to reference the policy instead of verbatim-copying the old boilerplate.

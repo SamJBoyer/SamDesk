@@ -63,7 +63,7 @@ python -m playwright install chromium
 
 The Xvfb root is true black. The canvas background is dark navy, not black. Black bars around the UI are letterboxing: the GLFW window is smaller than the display (there is no window manager, so `maximize_viewport()` does nothing).
 
-Fix that in `SamDesk-Engine/samdesk_engine/display.py` / `SamDesk-Engine/samdesk_engine/engine.py` (the engine owns the viewport):
+Fix that in `engine/samdesk_engine/display.py` / `engine/samdesk_engine/engine.py` (the engine owns the viewport):
 - Size the viewport to `xdpyinfo` / `SAMDESK_SCREEN`
 - Undecorated, position `(0, 0)`
 - Follow RandR when Selkies resizes the display

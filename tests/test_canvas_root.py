@@ -16,7 +16,7 @@ from samdesk_contracts.paths import (
 
 
 def test_canvas_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "SamDesk-Canvas"
+    canvas = tmp_path / "canvas"
     (canvas / "supervisor").mkdir(parents=True)
     (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))
@@ -25,7 +25,7 @@ def test_canvas_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_canvas_root_uses_cwd_when_it_is_a_canvas(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "SamDesk-Canvas"
+    canvas = tmp_path / "canvas"
     (canvas / "supervisor").mkdir(parents=True)
     (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
     monkeypatch.delenv(ENV_CANVAS_ROOT, raising=False)
@@ -40,7 +40,7 @@ def test_logs_root_prefers_env(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_logs_root_defaults_to_worktree_logs(monkeypatch, tmp_path: Path) -> None:
-    canvas = tmp_path / "SamDesk-Canvas"
+    canvas = tmp_path / "canvas"
     (canvas / "supervisor").mkdir(parents=True)
     (canvas / "main.py").write_text("# canvas\n", encoding="utf-8")
     monkeypatch.setenv(ENV_CANVAS_ROOT, str(canvas))

@@ -30,7 +30,7 @@ from engine.samdesk_registry import get_fe_spec
 
 log = logging.getLogger("samdesk.canvas")
 
-# engine/ → SamDesk-Canvas/ → source/ → checkout that holds graphs/
+# engine/ → canvas/ → source/ → checkout that holds graphs/
 _CANVAS_ROOT = Path(__file__).resolve().parent.parent
 _SOURCE_ROOT = _CANVAS_ROOT.parent
 PROJECT_ROOT = _SOURCE_ROOT.parent if _SOURCE_ROOT.name == "source" else _SOURCE_ROOT

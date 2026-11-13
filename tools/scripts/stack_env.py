@@ -38,7 +38,7 @@ COMPOSE_SECRETS = CANVAS_SECRETS + SERVER_SECRETS
 DOMAIN_FILENAME = "ngrok.json"
 ENV_DOMAIN = "NGROK_DOMAIN"
 
-_contracts = str(SOURCE_ROOT / "SamDesk-Contracts")
+_contracts = str(SOURCE_ROOT / "contracts")
 if _contracts not in sys.path:
     sys.path.insert(0, _contracts)
 

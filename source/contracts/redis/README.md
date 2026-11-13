@@ -28,7 +28,7 @@ Two families share the bus database:
 
 Do **not** hardcode host/port.
 
-**`DEV_FLUSH_MODE`** — debug convenience, default off. SamDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to `redis://127.0.0.1:6390/0`. `redis_client` flushes that URL, or an explicit `REDIS_URL` that is not the compose bus (`127.0.0.1:6379` / `redis:6379`). It does not fall back to `DEFAULT_REDIS_URL`.
+**`DEV_FLUSH_MODE`** — debug convenience, default off. canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to `redis://127.0.0.1:6390/0`. `redis_client` flushes that URL, or an explicit `REDIS_URL` that is not the compose bus (`127.0.0.1:6379` / `redis:6379`). It does not fall back to `DEFAULT_REDIS_URL`.
 
 CursorCloudFactory, Ticket Dispatcher, `SupervisorClient`, and the Supervisor BE all read **`REDIS_URL`**. They connect. They do not start Redis. The Canvas container entrypoint (`docker/entrypoint.py`) starts `redis-server` and sets `REDIS_URL=redis://127.0.0.1:6379/0` before the Canvas process. There is no sibling Redis container and no attach-or-provision fallback.
 
@@ -78,13 +78,13 @@ CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trac
 Every package above is defined exactly once, and every writer imports it from
 there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 
-- `SamDesk-Contracts/samdesk_contracts/wire/factory.py` — status vocabulary
-- `SamDesk-Contracts/samdesk_contracts/wire/work.py` — `WORK` hash + sink PUBLISH
-- `SamDesk-Contracts/samdesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
+- `contracts/samdesk_contracts/wire/factory.py` — status vocabulary
+- `contracts/samdesk_contracts/wire/work.py` — `WORK` hash + sink PUBLISH
+- `contracts/samdesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
 
 Supervisor keys/streams (Canvas-owned BE):
 
-- `SamDesk-Contracts/samdesk_contracts/supervisor_client.py` — stream names, `RUNNINGNODES`, `SupervisorClient`
-- `SamDesk-Contracts/samdesk_contracts/node_runtime.py` — `NODEHB`, `NODE:SHUTDOWN`
-- `SamDesk-Contracts/samdesk_contracts/trace.py` — `AGENTTRACE`, `AGENTLOG`, `TRACEMETA` (db 1)
-- `SamDesk-Canvas/supervisor/` — the BE that consumes the supervisor streams
+- `contracts/samdesk_contracts/supervisor_client.py` — stream names, `RUNNINGNODES`, `SupervisorClient`
+- `contracts/samdesk_contracts/node_runtime.py` — `NODEHB`, `NODE:SHUTDOWN`
+- `contracts/samdesk_contracts/trace.py` — `AGENTTRACE`, `AGENTLOG`, `TRACEMETA` (db 1)
+- `canvas/supervisor/` — the BE that consumes the supervisor streams

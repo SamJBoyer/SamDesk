@@ -1,11 +1,11 @@
-# SamDesk-Canvas
+# canvas
 
 Package-local notes. Discovery, `FeSpec` / `BeSpec`, hosted-shell contract, graph member fields, Supervisor streams, and logging are in [`docs/robots/ROBOTS.md`](../../../docs/robots/ROBOTS.md). Install/run: [`readme.md`](../readme.md).
 
 ## Layout
 
 ```text
-SamDesk-Canvas/
+canvas/
   main.py                  # composition root: default_panels(), make_engine(), build_canvas(), main()
   panels/
     canvas.py              # center: CanvasPanel wraps the board (DisplayEngine)
@@ -22,7 +22,7 @@ SamDesk-Canvas/
   supervisor/              # Canvas-owned BE (`python -m supervisor`) + right panel (SupervisorPanel)
 ```
 
-The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`SamDesk-Engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) — see `Docs/ROBOTS.md` (SamDesk Engine).
+The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) — see `Docs/ROBOTS.md` (SamDesk Engine).
 
 `build_canvas(model, …)` (boot an engine with the default panels) is the construction seam shared by `main()` and the integration harness. `main()` sets `SAMDESK_CANVAS_ROOT` and calls `engine.start_services()`: when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`, case-insensitive; default off) it FLUSHDB's Redis (`flush_live_redis`) so the new supervisor recreates consumer groups and hashes on a fresh database; then it starts Supervisor and attaches `canvas.md`. `main()` then loads the graph (empty board on `GraphError`) and calls `engine.run()`; on exit the canvas panel saves the graph and the engine resets `frame_pump`. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. `python -m supervisor` alone does not flush. Viewport size prefers the live X display (`xdpyinfo`), then `SAMDESK_SCREEN` / `SAMDESK_VIEWPORT_WIDTH` × `HEIGHT` (defaults 1280×800). `SAMDESK_FILL_DISPLAY=1` or `SAMDESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and sizes it to the framebuffer so Selkies has no letterbox (`maximize_viewport` is a no-op without a window manager). Visual language: [`docs/STYLE.md`](STYLE.md). Selkies stack: [`Docs/container.md`](../../Docs/container.md).
 

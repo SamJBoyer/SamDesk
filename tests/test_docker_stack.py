@@ -14,8 +14,8 @@ TOOLS = ROOT / "tools"
 COMPOSE = (SOURCE / "docker-compose.yml").read_text(encoding="utf-8")
 DOCKERFILE = (SOURCE / "docker" / "Dockerfile").read_text(encoding="utf-8")
 ENTRYPOINT = (SOURCE / "docker" / "entrypoint.py").read_text(encoding="utf-8")
-CANVAS_MAIN = (SOURCE / "SamDesk-Canvas" / "main.py").read_text(encoding="utf-8")
-ENGINE = (SOURCE / "SamDesk-Engine" / "samdesk_engine" / "engine.py").read_text(encoding="utf-8")
+CANVAS_MAIN = (SOURCE / "canvas" / "main.py").read_text(encoding="utf-8")
+ENGINE = (SOURCE / "engine" / "samdesk_engine" / "engine.py").read_text(encoding="utf-8")
 UP = (TOOLS / "scripts" / "up.py").read_text(encoding="utf-8")
 DOWN = (TOOLS / "scripts" / "down.py").read_text(encoding="utf-8")
 LAUNCH = (TOOLS / "scripts" / "launch.py").read_text(encoding="utf-8")
@@ -142,13 +142,13 @@ def test_undecorated_viewport_fills_xvfb() -> None:
 
 
 def test_supervisor_only_connects_to_redis() -> None:
-    bus = (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_bus.py").read_text(
+    bus = (SOURCE / "canvas" / "supervisor" / "redis_bus.py").read_text(
         encoding="utf-8"
     )
-    main = (SOURCE / "SamDesk-Canvas" / "supervisor" / "__main__.py").read_text(
+    main = (SOURCE / "canvas" / "supervisor" / "__main__.py").read_text(
         encoding="utf-8"
     )
-    assert not (SOURCE / "SamDesk-Canvas" / "supervisor" / "redis_provision.py").exists()
+    assert not (SOURCE / "canvas" / "supervisor" / "redis_provision.py").exists()
     assert not (TOOLS / "scripts" / "start_redis.py").exists()
     assert not (TOOLS / "scripts" / "stop_redis.py").exists()
     assert "docker" not in bus.lower()

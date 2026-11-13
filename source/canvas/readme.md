@@ -1,5 +1,5 @@
 SamDesk canvas — Dear PyGui whiteboard host for SamDesk FE tools, running as
-panels on the SamDesk Engine (`SamDesk-Engine/`). `main.py` is the
+panels on the SamDesk Engine (`engine/`). `main.py` is the
 composition root: file explorer (top), catalog (left), canvas (center),
 Supervisor (right), status strip (bottom).
 
@@ -18,6 +18,6 @@ worktree root — see [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Co
 See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) for the node protocol
 (`SamDesk.nodes` / `FeSpec` / `BeSpec` / graph hosting).
 Package layout, DPG chrome, and visual language: [`docs/canvas.md`](docs/canvas.md), [`docs/STYLE.md`](docs/STYLE.md).
-Shared importable APIs live in the `samdesk-contracts` package (`SamDesk-Contracts/`).
-Supervisor Redis packages: [`SamDesk-Contracts/redis/supervisor.md`](../SamDesk-Contracts/redis/supervisor.md).
+Shared importable APIs live in the `samdesk-contracts` package (`contracts/`).
+Supervisor Redis packages: [`contracts/redis/supervisor.md`](../contracts/redis/supervisor.md).
 Graphs live under `Graphs/` (default `default.json`); the graph bar loads any `.json`.

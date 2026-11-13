@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "source" / "SamDesk-Contracts"))
+sys.path.insert(0, str(ROOT / "source" / "contracts"))
 
 from samdesk_contracts.human_gate import (  # noqa: E402
     apply_pull_lifecycle,

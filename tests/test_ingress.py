@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_DIR = ROOT / "source" / "server"
 sys.path.insert(0, str(ROOT / "tools" / "scripts"))
-sys.path.insert(0, str(ROOT / "source" / "SamDesk-Contracts"))
+sys.path.insert(0, str(ROOT / "source" / "contracts"))
 
 _spec = importlib.util.spec_from_file_location("samdesk_server", SERVER_DIR / "server.py")
 assert _spec is not None and _spec.loader is not None

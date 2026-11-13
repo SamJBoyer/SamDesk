@@ -1,6 +1,6 @@
 """Supervisor-owned log sessions: write in place, never relocate live files.
 
-A session is one Supervisor generation (not a SamDesk-Canvas open). Layout::
+A session is one Supervisor generation (not a canvas open). Layout::
 
     output/
       logs/

@@ -84,7 +84,7 @@ We build SamDesk on the underlying SamDesk Engine which handles common functions
 - Delivering field maps between panels and front-ends in the same process
 - Appending each agent's trace and log from Redis into `metrics/Traces`
 
-It starts the Supervisor, so a node's back-end is its own process and stays up when you switch graphs. SamDesk-Canvas hands it the panels.
+It starts the Supervisor, so a node's back-end is its own process and stays up when you switch graphs. canvas hands it the panels.
 
 ## Supervisor 
 
@@ -92,7 +92,7 @@ Subproccesses are naitively handled by SamDesk. This allows nodes with a Python 
 
 ## Layout 
 
-SamDesk hosts 5 panels, left, right, center, top, and bottom. Each panel is self-contained and is managed by the SamDesk-Engine. This is important because it gives us language to distinguish the level that different features are implemented on. Below is a screenshot of SamDesk 
+SamDesk hosts 5 panels, left, right, center, top, and bottom. Each panel is self-contained and is managed by the engine. This is important because it gives us language to distinguish the level that different features are implemented on. Below is a screenshot of SamDesk 
 
 ![SamDesk Example](../.cache/samdesk_example.png)
 

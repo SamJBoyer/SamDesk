@@ -62,8 +62,8 @@ def _canvas_api() -> tuple[Any, Any, Any, Any, Any]:
         from main import build_canvas
     except ImportError as exc:  # pragma: no cover - environment problem
         raise RuntimeError(
-            "SamDesk-Canvas is not importable. Put the SamDesk-Canvas directory "
-            "(engine/, panels/, main.py) and SamDesk-Engine (samdesk_engine) "
+            "canvas is not importable. Put the canvas directory "
+            "(engine/, panels/, main.py) and engine (samdesk_engine) "
             f"on sys.path before booting CanvasHarness. Original error: {exc}"
         ) from exc
     return GraphModel, NODE_EDITOR, discover_samdesk_frontends, palette_key, build_canvas

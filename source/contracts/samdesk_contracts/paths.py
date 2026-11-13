@@ -1,4 +1,4 @@
-"""Resolve the SamDesk-Canvas root and worktree ``output/`` of the *running* process.
+"""Resolve the canvas root and worktree ``output/`` of the *running* process.
 
 Supervisor cwd follows the canvas that launched this process. Traces, performance
 reports, and ingress live at the worktree ``output/`` (``resolve_logs_root``).
@@ -36,7 +36,7 @@ def resolve_canvas_root() -> Path:
     cwd = Path.cwd()
     if _looks_like_canvas(cwd):
         return cwd.resolve()
-    if cwd.name == "SamDesk-Canvas" and (cwd / "supervisor").is_dir():
+    if cwd.name == "canvas" and (cwd / "supervisor").is_dir():
         return cwd.resolve()
 
     try:
@@ -48,12 +48,12 @@ def resolve_canvas_root() -> Path:
     except Exception:
         pass
 
-    sibling = Path(__file__).resolve().parents[2] / "SamDesk-Canvas"
+    sibling = Path(__file__).resolve().parents[2] / "canvas"
     return sibling.resolve()
 
 
 def resolve_source_root() -> Path:
-    """Directory that holds ``nodes/``, ``SamDesk-Canvas/``, and ``SamDesk-Contracts/``.
+    """Directory that holds ``nodes/``, ``canvas/``, and ``contracts/``.
 
     That directory is ``source/`` in this checkout. A canvas parked directly
     in a temporary worktree (tests) uses that worktree instead.

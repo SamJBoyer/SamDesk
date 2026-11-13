@@ -48,7 +48,7 @@ services:
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
       SAMDESK_SECRETS_DIR: /run/secrets
       SAMDESK_WORKSPACE: /workspace
-      SAMDESK_CANVAS_ROOT: /workspace/source/SamDesk-Canvas
+      SAMDESK_CANVAS_ROOT: /workspace/source/canvas
       SELKIES_PORT: "8080"
       SELKIES_MODE: "webrtc"
       SELKIES_ENABLE_DUAL_MODE: "true"

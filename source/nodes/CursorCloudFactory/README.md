@@ -199,7 +199,7 @@ Checked against installed `cursor-sdk` 1.0.32:
 
 Every launched agent also gets a trace. Traces are always on and do not
 replace the session lines above. Records and the session lines go to Redis
-db 1 (`AGENTTRACE`, `AGENTLOG`; see `SamDesk-Contracts/redis/README.md`), and
+db 1 (`AGENTTRACE`, `AGENTLOG`; see `contracts/redis/README.md`), and
 the Engine's trace-sync thread files them:
 
 ```text

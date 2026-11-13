@@ -5,7 +5,7 @@ Found 2026-10-10 in session `2026-10-10T18-20-30Z`. The canvas opened
 `cloud_remote`, and saved the board as `game.json`. `supervisor.md` has no
 KILLREQUEST, and `cloud_factory` is still listening on its old `WORK:` stream.
 
-`DisplayEngine.delete_selected` (`SamDesk-Canvas/engine/display_engine.py`)
+`DisplayEngine.delete_selected` (`canvas/engine/display_engine.py`)
 drops the member, its cables, and the hosted node. It never calls
 `_kill_running_backends`, which only `load_graph` and `delete_graph` use. The
 close-button path PR 260 replaced did not kill backends either, so this is

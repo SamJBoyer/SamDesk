@@ -14,7 +14,7 @@ One engine per process — Dear PyGui allows one context. The engine owns:
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
-the panels (``SamDesk-Canvas/main.py`` for the operator app).
+the panels (``canvas/main.py`` for the operator app).
 """
 
 from __future__ import annotations

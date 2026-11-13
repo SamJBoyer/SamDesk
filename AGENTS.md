@@ -33,9 +33,9 @@ Before testing, read the test harness notes in `docs/robots/ROBOTS.md`.
 When implementing or modifying a node, read `docs/policies/node-style.md` before editing.
 
 Overview of code implementation: 
-- SamDesk-Canvas: `source/SamDesk-Canvas/` runs the canvas that integrates the nodes.
+- canvas: `source/canvas/` runs the canvas that integrates the nodes.
 - Nodes: `source/Nodes/` contains each node and its implementation. Read each node's README.md before editing, and follow `docs/policies/node-style.md`. Some nodes are both front-end and back-end. Place front-end and back-end code in the right modules for that package. Productivity nodes stay separate packages with their own entry points. Read `source/Nodes/CursorCloudFactory/README.md` and `source/Nodes/CursorRemoteFactory/README.md` before touching the factory.
-- SamDesk-Contracts: `source/SamDesk-Contracts/` contains shared contracts between modules. If a contract is modified or added, reflect it in SamDesk-Contracts.
+- contracts: `source/contracts/` contains shared contracts between modules. If a contract is modified or added, reflect it in contracts.
 - tests: `tests/` contains the tests.
 - scripts: `tools/scripts/` contains helper scripts.
 </files>

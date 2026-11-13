@@ -2,7 +2,7 @@
 
 Central registry of SamDesk cross-module contracts:
 
-1. **Python package `samdesk-contracts`** — shared library (`FeSpec` / `BeSpec`, node discovery, Supervisor Redis client, Dear PyGui frame pump). Imported from `SamDesk-Contracts/` on `PYTHONPATH`.
+1. **Python package `samdesk-contracts`** — shared library (`FeSpec` / `BeSpec`, node discovery, Supervisor Redis client, Dear PyGui frame pump). Imported from `contracts/` on `PYTHONPATH`.
 2. **Wire modules** (`samdesk_contracts/wire/`) — one canonical definition per stream, with build and parse helpers, imported by both halves of a node. New streams belong here. A node must never ship its own copy.
 3. **Redis docs** (`redis/`) — expected Redis package layouts and IPC conventions.
 4. **Test harness** (`samdesk_contracts/testing/`) — drives a real canvas in-process so integration tests can cross GUI and stream seams. See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Tests).
@@ -10,7 +10,7 @@ Central registry of SamDesk cross-module contracts:
 ## Import
 
 The repo `.venv` (or the image venv `/opt/samdesk`) installs `requirements.txt`.
-`SamDesk-Contracts/` is on `PYTHONPATH` via `apply_import_path()`.
+`contracts/` is on `PYTHONPATH` via `apply_import_path()`.
 
 Import as:
 
@@ -47,6 +47,6 @@ from samdesk_contracts import (
 |--------|------|
 | **Ticket Dispatcher** | Publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<sink_id>` |
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
-| **Supervisor** (Canvas-owned, `SamDesk-Canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
-| **SamDesk canvas (`SamDesk-Canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
+| **Supervisor** (Canvas-owned, `canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
+| **SamDesk canvas (`canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
 | **CursorCloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

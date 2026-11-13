@@ -164,9 +164,9 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
     for directory in sorted(directories, key=lambda item: os.path.normcase(str(item))):
         add(directory)
     source = resolve_source_root()
-    add(source / "SamDesk-Contracts")
-    engine = source / "SamDesk-Engine"
-    # samdesk_engine is the package inside SamDesk-Engine/. A flat checkout
+    add(source / "contracts")
+    engine = source / "engine"
+    # samdesk_engine is the package inside engine/. A flat checkout
     # kept that package directly under source/.
     add(engine if engine.is_dir() else source)
     add(resolve_canvas_root())
