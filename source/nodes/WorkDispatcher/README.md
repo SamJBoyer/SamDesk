@@ -1,4 +1,4 @@
-# WorkDispatcher
+# Ticket Dispatcher
 
 A person approves which labeled GitHub issue CloudFactory should do.
 
@@ -28,7 +28,7 @@ A ticket whose pull request is closed without merging stays hidden: the run
 holds it until its hash is gone. Merging closes the issue through
 `.github/workflows/issue-lifecycle.yml`.
 
-`MAX_DEPTH` is the same setting Merge Manager uses (default 2, limit 20).
+`MAX_DEPTH` is the same setting Merge Resolver uses (default 2, limit 20).
 The ticket well reserves that many rows, so the node keeps its height as
 issues arrive and leave, then scrolls. A poll that returns more issues than
 the cap still seats every issue; nothing is dropped, blocked, or rejected.

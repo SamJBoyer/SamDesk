@@ -1,13 +1,13 @@
 """What every human gate reads off GitHub, defined once.
 
 A **human gate** is a node where a person decides that a step may proceed:
-WorkDispatcher hands an agent-ready ticket to a factory, MergeManager sends an
+Ticket Dispatcher hands an agent-ready ticket to a factory, Merge Resolver sends an
 agent at a pull request that stopped merging, and PR Manager lists pulls that
 are ready to land. What pressing the button means is different enough that
 these are separate nodes with separate wiring — see ``nodes/WorkDispatcher``,
-``nodes/MergeManager``, and ``nodes/PRManager``. WorkDispatcher still reads issue labels.
-MergeManager and PR Manager read GitHub's own ``mergeable`` field on each open
-pull request: ``false`` is MergeManager, ``true`` is PR Manager. GitHub calculates
+``nodes/MergeManager``, and ``nodes/PRManager``. Ticket Dispatcher still reads issue labels.
+Merge Resolver and PR Manager read GitHub's own ``mergeable`` field on each open
+pull request: ``false`` is Merge Resolver, ``true`` is PR Manager. GitHub calculates
 that field whenever the head or the base moves, so this repo does not post a
 merge check of its own. The list endpoint leaves ``mergeable`` null;
 ``list_merge_prs`` reads it from ``GET /pulls/{number}``. A pull GitHub has not
@@ -17,7 +17,7 @@ not an empty queue.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
-WorkDispatcher poll needs. ``api`` is injected so a caller (or the integration
+Ticket Dispatcher poll needs. ``api`` is injected so a caller (or the integration
 suite) can swap ``github_request`` for a stand-in; looking it up at call time
 means patching ``samdesk_contracts.human_gate.github_request`` is enough.
 
@@ -302,7 +302,7 @@ def normalize_repo_url(git_url: str, owner: str, repo: str) -> str:
 def extract_issue_pictures(body: str) -> list[str]:
     """Image URLs embedded in a GitHub issue body, in document order.
 
-    WorkDispatcher puts these on the order so a factory can attach them as
+    Ticket Dispatcher puts these on the order so a factory can attach them as
     agent context. Markdown ``![alt](url)`` and HTML ``<img src>`` are the
     two forms GitHub actually writes when someone drops a screenshot on an
     issue; a bare URL in the text is not a picture.
@@ -604,8 +604,8 @@ def github_issue_kind(
 ) -> str:
     """``issue``, ``pull``, or ``""`` when the number cannot be read.
 
-    Issue and pull numbers share one sequence. MergeManager stores a pull
-    number in the same ``issue`` field WorkDispatcher uses for a ticket, so
+    Issue and pull numbers share one sequence. Merge Resolver stores a pull
+    number in the same ``issue`` field Ticket Dispatcher uses for a ticket, so
     callers have to tell them apart before writing a label or ``Closes #N``.
     """
     ok, payload, _err = _client(api)(

@@ -2,7 +2,7 @@
 
 ``FakeGh`` stands in for GitHub and ``FakeCloudFactory`` for the VM. Two things
 are pinned here: the factory never writes a label or a comment on an issue,
-and WorkDispatcher's view of which tickets are taken follows from the
+and Ticket Dispatcher's view of which tickets are taken follows from the
 registry the factory keeps (``WORK``, ``CLOUDRUN``, ``CLOUDFINISHED``).
 """
 
@@ -131,7 +131,7 @@ def test_a_reject_writes_nothing_to_the_issue(
 def test_a_pull_request_number_is_not_linked(
     cloud_factory, fake_cloud_factory, redis_client
 ) -> None:
-    """MergeManager stores a pull number in the same field as a ticket."""
+    """Merge Resolver stores a pull number in the same field as a ticket."""
     gh = FakeGh()
     gh.add_pull_request(12, title="stuck")
     cloud_factory.github = gh
@@ -161,7 +161,7 @@ def test_a_ticket_with_no_token_is_a_warning_not_a_silent_skip(
     assert any("#41 not linked" in record.getMessage() for record in caplog.records)
 
 
-# --- what WorkDispatcher reads back ------------------------------------------
+# --- what Ticket Dispatcher reads back ------------------------------------------
 
 
 def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(

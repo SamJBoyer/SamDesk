@@ -1,4 +1,4 @@
-"""Merge Manager — the board of pull requests that stopped merging.
+"""Merge Resolver — the board of pull requests that stopped merging.
 
 Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
 conflicting row orders a factory to fix that PR *on its own branch*, which is

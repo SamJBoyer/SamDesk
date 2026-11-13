@@ -79,7 +79,7 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
         signal_poll(driver)
         harness.wait_until(
             lambda: driver.get("status_text").startswith("Connected"),
-            message="WorkDispatcher to take the cabled Git URL",
+            message="Ticket Dispatcher to take the cabled Git URL",
         )
 
 

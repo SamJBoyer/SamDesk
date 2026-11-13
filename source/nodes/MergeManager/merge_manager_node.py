@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for MergeManager (FE-only)."""
+"""SamDesk.nodes entry point for Merge Resolver (FE-only)."""
 
 from __future__ import annotations
 

@@ -26,7 +26,7 @@ through: ``startup_error`` may be retried, ``error`` may not, because a blind
 retry of a launch that actually succeeded would open a second pull request.
 
 GitHub issues are not told where a run stands. The ticket number rides on the
-run so WorkDispatcher can tell from Redis which tickets are taken; the only
+run so Ticket Dispatcher can tell from Redis which tickets are taken; the only
 write this process makes to GitHub is ``Closes #N`` on the pull request it
 hands off, so the merge workflow knows which issue to close.
 """
@@ -573,7 +573,7 @@ class CloudFactoryManager:
     def _fixes_existing_branch(self, run: Mapping[str, Any]) -> bool:
         """True when this order was sent to fix a branch that already has a PR.
 
-        MergeManager sets ``ref`` to that pull's head. An empty ref, or one
+        Merge Resolver sets ``ref`` to that pull's head. An empty ref, or one
         of the base heads the runtime clones from, still opens a new pull
         request, and the first URL is the handoff.
         """
@@ -587,7 +587,7 @@ class CloudFactoryManager:
     def _existing_pull_url(self, run: Mapping[str, Any]) -> str:
         """The pull this fix was ordered against, when the run did not open one.
 
-        MergeManager stores the pull number in ``issue``. Cursor often omits
+        Merge Resolver stores the pull number in ``issue``. Cursor often omits
         ``pr_url`` for a branch it did not open, and a finish with no URL
         would otherwise be reported as an error.
         """
@@ -807,7 +807,7 @@ class CloudFactoryManager:
         """``(owner, repo, number)`` when this map names a GitHub issue.
 
         ``None`` is expected for an order with no ticket and for a pull number
-        (MergeManager). It is a warning when a ticket exists but GitHub
+        (Merge Resolver). It is a warning when a ticket exists but GitHub
         cannot be asked about it, because the merge would then not close it.
         """
         raw = str(source.get("issue") or "").strip().lstrip("#")

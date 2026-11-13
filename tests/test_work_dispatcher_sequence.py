@@ -1,4 +1,4 @@
-"""WorkDispatcher layout and the POLL cable that refreshes the git remote."""
+"""Ticket Dispatcher layout and the POLL cable that refreshes the git remote."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
 def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
     """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
 
-    Merge Manager does not drop, block, or reject the overflow. The visible
+    Merge Resolver does not drop, block, or reject the overflow. The visible
     queue cannot grow past the cap, and the extra rows scroll.
     """
     from work_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
@@ -247,7 +247,7 @@ def test_when_cable_fetches_the_remote(
 
 @pytest.mark.canvas
 def test_when_cable_fires_the_when_sink(harness) -> None:
-    """A when cable fires WorkDispatcher's when sink, which calls poll_remote."""
+    """A when cable fires Ticket Dispatcher's when sink, which calls poll_remote."""
     from work_dispatcher_app import _LIVE
 
     gate = harness.drop("work_dispatcher")

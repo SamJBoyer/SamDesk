@@ -1,4 +1,4 @@
-"""MergeManager, CloudFactory, and WorkDispatcher size their lists from MAX_DEPTH."""
+"""Merge Resolver, CloudFactory, and Ticket Dispatcher size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
@@ -151,8 +151,8 @@ def test_work_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
 def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None:
     """Past MAX_DEPTH the well stops growing and the extra tickets stay.
 
-    Merge Manager seats every row and scrolls. It does not drop, block, or
-    reject the overflow. WorkDispatcher uses that same policy. Raising the
+    Merge Resolver seats every row and scrolls. It does not drop, block, or
+    reject the overflow. Ticket Dispatcher uses that same policy. Raising the
     cap reserves the new depth even when fewer tickets exist.
     """
     from work_dispatcher_app import IssueTicket, _LIVE, read_parameters

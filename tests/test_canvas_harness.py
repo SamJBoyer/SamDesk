@@ -190,6 +190,6 @@ def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
 
     harness.wait_until(
         lambda: dispatcher.get("status_text") == "No Git connection",
-        message="WorkDispatcher to drain with a second FE on the board",
+        message="Ticket Dispatcher to drain with a second FE on the board",
     )
     assert manager.exists("issue_scroll")

@@ -34,7 +34,7 @@ def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, flo
 
 
 def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
-    """PR Manager, Work Dispatcher, Switch, and Pulse, 40 world px apart."""
+    """PR Manager, Ticket Dispatcher, Switch, and Pulse, 40 world px apart."""
     pr = harness.drop("pr_manager", position=(80.0, 80.0))
     wd = harness.drop("work_dispatcher", position=(80.0, 520.0))
     switch = harness.drop("switch", position=(80.0, 900.0))

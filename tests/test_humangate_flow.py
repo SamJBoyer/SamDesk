@@ -1,6 +1,6 @@
-"""Human gates: WorkDispatcher still tracks issue labels; MergeManager tracks PRs.
+"""Human gates: Ticket Dispatcher still tracks issue labels; Merge Resolver tracks PRs.
 
-MergeManager is the reason CloudFactory learned an optional ``ref``. A merge
+Merge Resolver is the reason CloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
 produces a fix nobody can merge. These tests cross the whole path a gate uses to
 learn that branch: GitHub's ``mergeable`` field, the PR list in
