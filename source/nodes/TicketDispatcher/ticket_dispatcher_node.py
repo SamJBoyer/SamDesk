@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Git Issue Builder (FE-only GH sink)."""
+"""SamDesk.nodes entry point for Ticket Dispatcher (FE-only)."""
 
 from __future__ import annotations
 
@@ -6,28 +6,33 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from git_issue_builder_app import (
+from ticket_dispatcher_app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     build_ui,
-    file_issue,
+    change_target_label,
+    list_tickets,
+    poll_remote,
     read_parameters,
+    send_ticket,
 )
 
+# Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
 
 
 def get_fe_spec(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> FeSpec | None:
+    """FE spec, seeded with the repo and target label a graph saved for this member."""
     values = normalize_parameters(parameters, PARAMETERS)
 
     def build(parent: str, **kwargs: object) -> None:
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="IssueBuilder",
-        description="Issue builder. A chat that defines a request and files it.",
+        name="TicketDispatcher",
+        description="Dispatch labeled GitHub issues. A WHEN cable refreshes the remote.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -42,4 +47,11 @@ def get_be_spec() -> BeSpec | None:
     return None
 
 
-__all__ = ["file_issue", "get_be_spec", "get_fe_spec"]
+__all__ = [
+    "change_target_label",
+    "get_be_spec",
+    "get_fe_spec",
+    "list_tickets",
+    "poll_remote",
+    "send_ticket",
+]

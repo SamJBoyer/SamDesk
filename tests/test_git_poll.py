@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from io import BytesIO
 
-from git_app import (
+from gh_access_app import (
     COLOR_OK,
     COLOR_WARN,
     PARAM_GIT_URL,
@@ -63,7 +63,7 @@ def test_stale_poll_does_not_repaint_a_new_url() -> None:
 
 def test_git_poll_sends_if_none_match_and_accepts_a_304(monkeypatch) -> None:
     monkeypatch.setenv("GH_TOKEN", "s3cret")
-    monkeypatch.setattr("git_app.POLL_INTERVAL_SEC", 0.05)
+    monkeypatch.setattr("gh_access_app.POLL_INTERVAL_SEC", 0.05)
     seen: list[str] = []
     done = threading.Event()
 
@@ -101,7 +101,7 @@ def test_git_poll_sends_if_none_match_and_accepts_a_304(monkeypatch) -> None:
 
 
 def test_git_poll_does_not_retry_a_rate_limit_every_tick(monkeypatch) -> None:
-    monkeypatch.setattr("git_app.POLL_INTERVAL_SEC", 0.05)
+    monkeypatch.setattr("gh_access_app.POLL_INTERVAL_SEC", 0.05)
     calls: list[str] = []
     started = threading.Event()
 
@@ -116,7 +116,7 @@ def test_git_poll_does_not_retry_a_rate_limit_every_tick(monkeypatch) -> None:
             reset_at=int(time.time()) + 3600,
         )
 
-    monkeypatch.setattr("git_app.check_repo", fake)
+    monkeypatch.setattr("gh_access_app.check_repo", fake)
     node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:
@@ -145,7 +145,7 @@ def test_git_poll_wakes_when_the_url_changes(monkeypatch) -> None:
             )
         return GitHubResult((True, ""), etag='W/"z"', remaining=4000)
 
-    monkeypatch.setattr("git_app.check_repo", fake)
+    monkeypatch.setattr("gh_access_app.check_repo", fake)
     node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:

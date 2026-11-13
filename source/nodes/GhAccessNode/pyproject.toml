@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "git-node"
+name = "gh-access-node"
 version = "0.1.0"
 description = "SamDesk GH Access Node: a repo URL broadcast on a gh pin"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-GhAccessNode = "git_node"
+GhAccessNode = "gh_access_node"
 
 [tool.setuptools]
-py-modules = ["git_app", "git_node"]
+py-modules = ["gh_access_app", "gh_access_node"]

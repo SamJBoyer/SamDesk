@@ -150,17 +150,17 @@ FAST_POLL_SEC = 0.1
 
 
 @pytest.fixture(scope="session")
-def work_dispatcher_module() -> ModuleType:
-    import work_dispatcher_app
+def ticket_dispatcher_module() -> ModuleType:
+    import ticket_dispatcher_app
 
-    return work_dispatcher_app
+    return ticket_dispatcher_app
 
 
 @pytest.fixture(scope="session")
-def merge_manager_module() -> ModuleType:
-    import merge_manager_app
+def merge_resolver_module() -> ModuleType:
+    import merge_resolver_app
 
-    return merge_manager_app
+    return merge_resolver_app
 
 
 @pytest.fixture(scope="session")
@@ -213,12 +213,12 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import git_app
+    import gh_access_app
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
         cloud_factory_app,
-        git_app,
+        gh_access_app,
     ):
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
 
@@ -374,9 +374,9 @@ def signal_poll(driver) -> None:
     """Fire a node's poll the way a WHEN cable would."""
     name = getattr(driver, "node_name", "")
     if name == "MergeResolver":
-        from merge_manager_app import poll_remote
+        from merge_resolver_app import poll_remote
     else:
-        from work_dispatcher_app import poll_remote
+        from ticket_dispatcher_app import poll_remote
 
     poll_remote(driver.tag_prefix)
 

@@ -25,15 +25,15 @@ def test_be_nodes_declare_their_launch_endpoints() -> None:
 
 
 def test_fe_only_nodes_do_not_launch_a_backend() -> None:
-    from git_node import get_be_spec as git_be
-    from git_node import get_fe_spec as git_fe
-    from merge_manager_node import get_be_spec as mm_be
-    from merge_manager_node import get_fe_spec as mm_fe
+    from gh_access_node import get_be_spec as git_be
+    from gh_access_node import get_fe_spec as git_fe
+    from merge_resolver_node import get_be_spec as mm_be
+    from merge_resolver_node import get_fe_spec as mm_fe
     from pulse_node import get_be_spec as pulse_be
     from pulse_node import get_fe_spec as pulse_fe
-    from work_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
-    from work_dispatcher_node import get_be_spec as wd_be
-    from work_dispatcher_node import get_fe_spec as wd_fe
+    from ticket_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
+    from ticket_dispatcher_node import get_be_spec as wd_be
+    from ticket_dispatcher_node import get_fe_spec as wd_fe
 
     assert wd_fe().backends == ()
     assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH")
@@ -61,18 +61,18 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
 def test_remaining_nodes_do_not_declare_tools() -> None:
     import cloud_factory_node
     import cloud_remote_node
-    import git_node
-    import merge_manager_node
+    import gh_access_node
+    import merge_resolver_node
     import pulse_node
-    import work_dispatcher_node
+    import ticket_dispatcher_node
 
     for mod in (
         cloud_factory_node,
         cloud_remote_node,
-        git_node,
-        merge_manager_node,
+        gh_access_node,
+        merge_resolver_node,
         pulse_node,
-        work_dispatcher_node,
+        ticket_dispatcher_node,
     ):
         fn = getattr(mod, "get_tool_spec", None)
         assert fn is None or fn() is None

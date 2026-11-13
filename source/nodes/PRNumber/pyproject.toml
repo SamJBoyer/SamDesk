@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pull-number-node"
+name = "pr-number-node"
 version = "0.1.0"
 description = "SamDesk Pull Number: show the number of the last pull request"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-PRNumber = "pull_number_node"
+PRNumber = "pr_number_node"
 
 [tool.setuptools]
-py-modules = ["pull_number_app", "pull_number_node"]
+py-modules = ["pr_number_app", "pr_number_node"]

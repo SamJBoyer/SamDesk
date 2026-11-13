@@ -9,9 +9,9 @@ from samdesk_contracts.layout import fitted_well_height, well_height
 pytestmark = pytest.mark.canvas
 
 
-def test_merge_manager_depth_caps_the_rows_shown(harness) -> None:
+def test_merge_resolver_depth_caps_the_rows_shown(harness) -> None:
     """The board reserves MAX_DEPTH rows and scrolls past that."""
-    from merge_manager_app import _LIVE, GateRow
+    from merge_resolver_app import _LIVE, GateRow
 
     gate = harness.drop("MergeResolver")
     inst = _LIVE[gate.tag_prefix]
@@ -123,9 +123,9 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     ) <= 1
 
 
-def test_work_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
+def test_ticket_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
     """A submission under MAX_DEPTH seats every ticket and the well stays at the cap."""
-    from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
+    from ticket_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
     gate = harness.drop("TicketDispatcher")
     assert gate.exists("max_depth")
@@ -148,14 +148,14 @@ def test_work_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
     assert read_parameters(gate.tag_prefix)["MAX_DEPTH"] == "5"
 
 
-def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None:
+def test_ticket_dispatcher_at_capacity_scrolls_like_merge_resolver(harness) -> None:
     """Past MAX_DEPTH the well stops growing and the extra tickets stay.
 
     Merge Resolver seats every row and scrolls. It does not drop, block, or
     reject the overflow. Ticket Dispatcher uses that same policy. Raising the
     cap reserves the new depth even when fewer tickets exist.
     """
-    from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
+    from ticket_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
     gate = harness.drop("TicketDispatcher")
     inst = _LIVE[gate.tag_prefix]

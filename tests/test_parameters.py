@@ -30,16 +30,16 @@ def test_load_parameter_names_is_empty_when_the_file_is_missing(tmp_path: Path) 
 
 
 def test_human_gates_declare_their_parameters() -> None:
-    import git_node
-    import merge_manager_node
-    import work_dispatcher_node
+    import gh_access_node
+    import merge_resolver_node
+    import ticket_dispatcher_node
 
-    assert load_parameter_names(work_dispatcher_node.__file__) == (
+    assert load_parameter_names(ticket_dispatcher_node.__file__) == (
         "ISSUE_LABEL",
         "MAX_DEPTH",
     )
-    assert load_parameter_names(merge_manager_node.__file__) == ("MAX_DEPTH",)
-    assert load_parameter_names(git_node.__file__) == ("GIT_URL",)
+    assert load_parameter_names(merge_resolver_node.__file__) == ("MAX_DEPTH",)
+    assert load_parameter_names(gh_access_node.__file__) == ("GIT_URL",)
 
 
 def test_normalize_parameters_keeps_declared_names_only() -> None:

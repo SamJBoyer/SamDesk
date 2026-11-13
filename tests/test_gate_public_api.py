@@ -13,8 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = {
-    "TicketDispatcher": "work_dispatcher_app",
-    "MergeResolver": "merge_manager_app",
+    "TicketDispatcher": "ticket_dispatcher_app",
+    "MergeResolver": "merge_resolver_app",
 }
 REPO = "https://github.com/acme/widgets"
 
@@ -44,31 +44,31 @@ def test_api_md_names_are_module_functions() -> None:
 
 
 def test_node_entry_reexports_the_api() -> None:
-    import merge_manager_app
-    import merge_manager_node
-    import work_dispatcher_app
-    import work_dispatcher_node
+    import merge_resolver_app
+    import merge_resolver_node
+    import ticket_dispatcher_app
+    import ticket_dispatcher_node
 
-    assert work_dispatcher_node.list_tickets is work_dispatcher_app.list_tickets
-    assert work_dispatcher_node.send_ticket is work_dispatcher_app.send_ticket
-    assert work_dispatcher_node.change_target_label is work_dispatcher_app.change_target_label
-    assert work_dispatcher_node.poll_remote is work_dispatcher_app.poll_remote
-    assert merge_manager_node.list_tickets is merge_manager_app.list_tickets
-    assert merge_manager_node.send_ticket is merge_manager_app.send_ticket
+    assert ticket_dispatcher_node.list_tickets is ticket_dispatcher_app.list_tickets
+    assert ticket_dispatcher_node.send_ticket is ticket_dispatcher_app.send_ticket
+    assert ticket_dispatcher_node.change_target_label is ticket_dispatcher_app.change_target_label
+    assert ticket_dispatcher_node.poll_remote is ticket_dispatcher_app.poll_remote
+    assert merge_resolver_node.list_tickets is merge_resolver_app.list_tickets
+    assert merge_resolver_node.send_ticket is merge_resolver_app.send_ticket
 
 
 def test_missing_host_does_not_call() -> None:
-    import merge_manager_app
-    import work_dispatcher_app
+    import merge_resolver_app
+    import ticket_dispatcher_app
 
-    assert work_dispatcher_app.list_tickets("missing") == []
-    assert work_dispatcher_app.send_ticket("missing", 1) is False
-    assert work_dispatcher_app.change_target_label("missing", "docs") is False
-    work_dispatcher_app.poll_remote("missing")
+    assert ticket_dispatcher_app.list_tickets("missing") == []
+    assert ticket_dispatcher_app.send_ticket("missing", 1) is False
+    assert ticket_dispatcher_app.change_target_label("missing", "docs") is False
+    ticket_dispatcher_app.poll_remote("missing")
 
-    assert merge_manager_app.list_tickets("missing") == []
-    assert merge_manager_app.send_ticket("missing", 1) is False
-    merge_manager_app.poll_remote("missing")
+    assert merge_resolver_app.list_tickets("missing") == []
+    assert merge_resolver_app.send_ticket("missing", 1) is False
+    merge_resolver_app.poll_remote("missing")
 
 
 def _host(module, node, tag: str = "gate") -> str:
@@ -77,10 +77,10 @@ def _host(module, node, tag: str = "gate") -> str:
     return tag
 
 
-def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
-    import work_dispatcher_app as app
+def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
+    import ticket_dispatcher_app as app
     from samdesk_contracts.wire.work import WorkUnrouted
-    from work_dispatcher_app import IssueTicket, TicketDispatcher
+    from ticket_dispatcher_app import IssueTicket, TicketDispatcher
 
     monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
     node = TicketDispatcher()
@@ -102,7 +102,7 @@ def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> N
 
         sent: dict[str, dict] = {}
 
-        def fake_dispatch(_client, _root, contract):
+        def fake_dispatch(_client, _root, contract, **_kwargs):
             sent["contract"] = contract
             return {"order-1"}
 
@@ -130,10 +130,10 @@ def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> N
         app._LIVE.pop("gate", None)
 
 
-def test_work_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
+def test_ticket_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
     import dearpygui.dearpygui as dpg
-    import work_dispatcher_app as app
-    from work_dispatcher_app import TicketDispatcher
+    import ticket_dispatcher_app as app
+    from ticket_dispatcher_app import TicketDispatcher
 
     monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
     node = TicketDispatcher()
@@ -152,9 +152,9 @@ def test_work_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> No
         app._LIVE.pop("gate", None)
 
 
-def test_merge_manager_lists_and_sends(dpg_context, monkeypatch) -> None:
-    import merge_manager_app as app
-    from merge_manager_app import GateRow, MergeResolver
+def test_merge_resolver_lists_and_sends(dpg_context, monkeypatch) -> None:
+    import merge_resolver_app as app
+    from merge_resolver_app import GateRow, MergeResolver
 
     monkeypatch.setattr(MergeResolver, "_connect_redis", lambda self: None)
     node = MergeResolver()
@@ -191,7 +191,7 @@ def test_merge_manager_lists_and_sends(dpg_context, monkeypatch) -> None:
 
         sent: dict[str, dict] = {}
 
-        def fake_dispatch(_client, _root, contract):
+        def fake_dispatch(_client, _root, contract, **_kwargs):
             sent["contract"] = contract
             return {"order-1"}
 

@@ -105,7 +105,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
 # --- H2: PR → branch → order ref -------------------------------------------
 
 
-def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None:
+def test_merge_resolver_stays_idle_until_the_poll_input(fake_gh, harness) -> None:
     """Cabling git does not fetch. A poll input does."""
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
@@ -121,7 +121,7 @@ def test_merge_manager_stays_idle_until_the_poll_input(fake_gh, harness) -> None
     harness.wait_for_widget(gate, "issue_btn_12")
 
 
-def test_h2_merge_manager_orders_a_fix_on_the_pull_requests_branch(
+def test_h2_merge_resolver_orders_a_fix_on_the_pull_requests_branch(
     fake_gh, harness, workorders
 ) -> None:
     """The whole point: the agent has to start on the branch that is stuck."""
@@ -158,7 +158,7 @@ def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     fake_gh, harness, workorders
 ) -> None:
     """A dispatched PR stays visible but disarmed, so a later poll cannot send a second agent."""
-    from merge_manager_app import _LIVE
+    from merge_resolver_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
     fake_gh.add_merge_fail(
@@ -194,7 +194,7 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
     fake_gh, harness, workorders
 ) -> None:
     """A null ``mergeable`` is GitHub recalculating, not a resolved conflict."""
-    from merge_manager_app import _LIVE
+    from merge_resolver_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
 
@@ -243,7 +243,7 @@ def test_h2f_switching_repos_does_not_keep_the_previous_fix(
     fake_gh, harness, workorders
 ) -> None:
     """A fix is for one repo. The same PR number on the next repo stays armed."""
-    from merge_manager_app import GateRow, _LIVE
+    from merge_resolver_app import GateRow, _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
     gate = harness.drop("MergeResolver")
@@ -294,7 +294,7 @@ def test_h3_a_pull_request_without_a_branch_is_not_dispatchable(
 # --- H4: success and failure are opposite queues ---------------------------
 
 
-def test_h4_a_mergeable_pr_is_not_on_merge_manager(fake_gh, harness) -> None:
+def test_h4_a_mergeable_pr_is_not_on_merge_resolver(fake_gh, harness) -> None:
     fake_gh.add_merge_success(12, "clean", PR_URL, branch=BRANCH)
     fake_gh.add_merge_fail(13, "stuck", "https://github.com/acme/widgets/pull/13")
 
@@ -329,7 +329,7 @@ def test_h4b_list_merge_prs_splits_success_and_failure() -> None:
     assert [pr.number for pr in failed] == [13]
 
 
-def test_h4c_native_mergeable_failure_reaches_merge_manager(
+def test_h4c_native_mergeable_failure_reaches_merge_resolver(
     fake_gh, harness
 ) -> None:
     fake_gh.add_pull_request(
@@ -350,7 +350,7 @@ def test_h4c_native_mergeable_failure_reaches_merge_manager(
 # --- H5: the dispatcher leaves the ref empty --------------------------------
 
 
-def test_h5_work_dispatcher_leaves_the_ref_empty(
+def test_h5_ticket_dispatcher_leaves_the_ref_empty(
     fake_gh, harness, workorders
 ) -> None:
     """An empty ``ref`` lets CursorCloudFactory choose the base. The dispatcher does not stamp one."""

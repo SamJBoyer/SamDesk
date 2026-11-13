@@ -11,7 +11,7 @@ from samdesk_contracts.human_gate import LABEL_AGENT_READY
 from samdesk_contracts.testing import FakeGh
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
-from work_dispatcher_app import (
+from ticket_dispatcher_app import (
     TicketDispatcher,
     poll_remote,
 )
@@ -34,7 +34,7 @@ def _open_context():
 
 def test_below_capacity_submission_seats_every_ticket() -> None:
     """Fewer tickets than MAX_DEPTH all land, and the well keeps the reserved depth."""
-    from work_dispatcher_app import IssueTicket
+    from ticket_dispatcher_app import IssueTicket
 
     dpg = _open_context()
     try:
@@ -48,13 +48,13 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
         dpg.destroy_context()
 
 
-def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
+def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
     """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
 
     Merge Resolver does not drop, block, or reject the overflow. The visible
     queue cannot grow past the cap, and the extra rows scroll.
     """
-    from work_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
+    from ticket_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
 
     assert DEFAULT_DEPTH == 2
     assert MAX_DEPTH_LIMIT == 20
@@ -202,7 +202,7 @@ def test_when_cable_fetches_the_remote(
     fake_gh, harness, redis_client
 ) -> None:
     """A parked fetch stays idle until a WHEN cable fires."""
-    from work_dispatcher_app import _LIVE
+    from ticket_dispatcher_app import _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
 
@@ -248,7 +248,7 @@ def test_when_cable_fetches_the_remote(
 @pytest.mark.canvas
 def test_when_cable_fires_the_when_sink(harness) -> None:
     """A when cable fires Ticket Dispatcher's when sink, which calls poll_remote."""
-    from work_dispatcher_app import _LIVE
+    from ticket_dispatcher_app import _LIVE
 
     gate = harness.drop("TicketDispatcher")
     source = harness.drop("Pulse")
@@ -272,14 +272,14 @@ def test_when_cable_fires_the_when_sink(harness) -> None:
 
 def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
     """Cabling git records the URL. It does not wipe rows or fetch."""
-    from work_dispatcher_app import IssueTicket
+    from ticket_dispatcher_app import IssueTicket
 
     dpg = _open_context()
     try:
         node = TicketDispatcher()
         node._tickets[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_gh_url", lambda _tag: REPO_URL
+            "ticket_dispatcher_app.connected_gh_url", lambda _tag: REPO_URL
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == REPO_URL
@@ -294,7 +294,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
     A message with no URL still applies. Previews feed the board that way.
     """
     from samdesk_contracts.chrome import STATUS_OK
-    from work_dispatcher_app import IssueTicket
+    from ticket_dispatcher_app import IssueTicket
 
     dpg = _open_context()
     try:
@@ -307,7 +307,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._set_label_items = labels.append
         node._set_status = lambda text, color: statuses.append(text)
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_gh_url", lambda _tag: other
+            "ticket_dispatcher_app.connected_gh_url", lambda _tag: other
         )
 
         node._sync_url_from_connection()
@@ -344,7 +344,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         assert statuses[-1] == "Idle"
 
         monkeypatch.setattr(
-            "work_dispatcher_app.connected_gh_url", lambda _tag: ""
+            "ticket_dispatcher_app.connected_gh_url", lambda _tag: ""
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == ""
@@ -359,7 +359,7 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
     fake_gh, harness, redis_client
 ) -> None:
     """The old repo's tickets leave when the cable moves, not on the next poll."""
-    from work_dispatcher_app import IssueTicket, _LIVE
+    from ticket_dispatcher_app import IssueTicket, _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
     gate = harness.drop("TicketDispatcher")

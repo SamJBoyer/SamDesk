@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Pull Number (FE-only JSON sink)."""
+"""SamDesk.nodes entry point for GH Access Node (FE-only GH source)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from pull_number_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
+from gh_access_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
 
 PARAMETERS = load_parameter_names(__file__)
 
@@ -20,8 +20,8 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="PRNumber",
-        description="Pull Number. Shows the number of the last pull request.",
+        name="GhAccessNode",
+        description="GH Access Node. Broadcasts a repo URL on a gh pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -34,6 +34,3 @@ def get_fe_spec(
 
 def get_be_spec() -> BeSpec | None:
     return None
-
-
-__all__ = ["get_be_spec", "get_fe_spec"]

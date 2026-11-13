@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Ticket Dispatcher (FE-only)."""
+"""SamDesk.nodes entry point for Pull Number (FE-only JSON sink)."""
 
 from __future__ import annotations
 
@@ -6,33 +6,22 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from work_dispatcher_app import (
-    DEFAULT_HEIGHT,
-    DEFAULT_WIDTH,
-    build_ui,
-    change_target_label,
-    list_tickets,
-    poll_remote,
-    read_parameters,
-    send_ticket,
-)
+from pr_number_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, read_parameters
 
-# Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
 
 
 def get_fe_spec(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> FeSpec | None:
-    """FE spec, seeded with the repo and target label a graph saved for this member."""
     values = normalize_parameters(parameters, PARAMETERS)
 
     def build(parent: str, **kwargs: object) -> None:
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="TicketDispatcher",
-        description="Dispatch labeled GitHub issues. A WHEN cable refreshes the remote.",
+        name="PRNumber",
+        description="Pull Number. Shows the number of the last pull request.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -47,11 +36,4 @@ def get_be_spec() -> BeSpec | None:
     return None
 
 
-__all__ = [
-    "change_target_label",
-    "get_be_spec",
-    "get_fe_spec",
-    "list_tickets",
-    "poll_remote",
-    "send_ticket",
-]
+__all__ = ["get_be_spec", "get_fe_spec"]

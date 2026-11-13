@@ -25,7 +25,7 @@ nothing in the repo makes that achievable or checks for it.
 3. **Every node builds its layout from scratch with pixel arithmetic.**
    `samdesk_contracts/chrome.py` shares colors but has nothing for layout.
    Nodes hand-compute widths from the panel width, for example
-   `Nodes/WorkDispatcher/work_dispatcher_app.py`:
+   `Nodes/WorkDispatcher/ticket_dispatcher_app.py`:
    - `label_pad = max(8, self._panel_w - LABEL_W - 20)`
    - `max(64, self._panel_w - ISSUE_W - MODEL_W - 48)`
 

@@ -110,11 +110,11 @@ def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
 
 
 def test_every_writer_shares_one_definition() -> None:
-    import merge_manager_app
-    import work_dispatcher_app
+    import merge_resolver_app
+    import ticket_dispatcher_app
 
-    assert work_dispatcher_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
-    assert merge_manager_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
+    assert ticket_dispatcher_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
+    assert merge_resolver_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
 
 
 def test_work_reference_round_trips_through_json() -> None:

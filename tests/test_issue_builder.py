@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from samdesk_contracts.cables import pin_tag
 
-import git_issue_builder_app as app
+import issue_builder_app as app
 
 GIT_URL = "https://github.com/acme/widgets"
 

@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "merge-manager"
+name = "merge-resolver"
 version = "0.1.0"
 description = "SamDesk human gate: send an agent at a pull request that no longer merges"
 requires-python = ">=3.10"
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-MergeResolver = "merge_manager_node"
+MergeResolver = "merge_resolver_node"
 
 [tool.setuptools]
-py-modules = ["merge_manager_app", "merge_manager_node"]
+py-modules = ["merge_resolver_app", "merge_resolver_node"]

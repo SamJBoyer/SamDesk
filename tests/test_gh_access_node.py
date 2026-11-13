@@ -27,7 +27,7 @@ def test_catalog_offers_git(harness) -> None:
     assert specs["GhAccessNode"].backends == ()
 
 
-def test_git_node_hosts_url_light_and_source_pin(harness) -> None:
+def test_gh_access_node_hosts_url_light_and_source_pin(harness) -> None:
     git = harness.drop("GhAccessNode")
     assert git.exists("git_url")
     assert git.exists("conn_light")
@@ -96,7 +96,7 @@ def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
 
 
 def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness) -> None:
-    from git_app import get_remote_status, set_gh_url
+    from gh_access_app import get_remote_status, set_gh_url
 
     git = harness.drop("GhAccessNode")
     assert get_remote_status(git.tag_prefix) == "idle"
@@ -114,7 +114,7 @@ def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness) -> None:
 
 def test_git_enter_paints_pending_before_the_check(harness) -> None:
     """Red means unreachable. Enter has not checked yet, so the lamp is pending."""
-    from git_app import get_remote_status
+    from gh_access_app import get_remote_status
 
     git = harness.drop("GhAccessNode")
 
@@ -131,7 +131,7 @@ def test_git_enter_paints_pending_before_the_check(harness) -> None:
 
 
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
-    from git_app import get_remote_status
+    from gh_access_app import get_remote_status
 
     git = harness.drop("GhAccessNode")
     git.type_into("git_url", GIT_URL)

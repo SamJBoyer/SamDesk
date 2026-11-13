@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 
-from git_app import COLOR_ERR, COLOR_OK, GhAccessNode, _LIVE, preview_fixtures
+from gh_access_app import COLOR_ERR, COLOR_OK, GhAccessNode, _LIVE, preview_fixtures
 
 
 def test_preview_fixture_keeps_its_color_when_a_poll_lands_late() -> None:

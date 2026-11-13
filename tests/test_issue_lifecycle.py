@@ -14,7 +14,7 @@ from samdesk_contracts.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
-from work_dispatcher_app import CLAIMED, FAILED, _issue_claims
+from ticket_dispatcher_app import CLAIMED, FAILED, _issue_claims
 
 pytestmark = pytest.mark.redis
 

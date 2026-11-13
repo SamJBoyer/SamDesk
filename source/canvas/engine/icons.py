@@ -184,7 +184,7 @@ def _cloud(icon: _Icon, cx: float, cy: float, color: _Color, scale: float = 1.0)
     icon.fill_rect(int(cx - 8 * scale), int(cy + 1 * scale), int(cx + 9 * scale), int(cy + 6 * scale), color)
 
 
-def _git(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+def _gh_access(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(17, 34, 17, 13, mark, 2.2)
     icon.line(17, 24, 32, 13, mark, 2.2)
     icon.disc(17, 34, 3.3, accent)
@@ -192,7 +192,7 @@ def _git(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.disc(32, 13, 3.3, accent)
 
 
-def _git_issue_builder(icon: _Icon, mark: _Color, _accent: _Color, _name: str) -> None:
+def _issue_builder(icon: _Icon, mark: _Color, _accent: _Color, _name: str) -> None:
     """An open issue: a bullet and three lines, same stamp color as the branch."""
     icon.disc(15, 24, 4.6, mark)
     icon.fill_rect(23, 15, 38, 18, mark)
@@ -229,7 +229,7 @@ def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     _cloud(icon, 24, 12, accent, 0.55)
 
 
-def _work_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+def _ticket_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
         icon.disc(14, y, 2.3, NODE_BG)
@@ -246,7 +246,7 @@ def _vision_board(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     icon.fill_rect(22, 23, 31, 25, NODE_BG)
 
 
-def _merge_manager(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+def _merge_resolver(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(13, 13, 24, 25, mark, 2.4)
     icon.line(35, 13, 24, 25, mark, 2.4)
     icon.line(24, 25, 24, 33, accent, 2.4)
@@ -328,15 +328,15 @@ def _monogram(icon: _Icon, _mark: _Color, accent: _Color, name: str) -> None:
 
 
 _MARKS: dict[str, _Mark] = {
-    "GhAccessNode": _git,
+    "GhAccessNode": _gh_access,
     "Folder": _folder,
     "Pulse": _pulse,
     "CursorCloudFactory": _cloud_factory,
     "CursorRemoteFactory": _cloud_remote,
-    "TicketDispatcher": _work_dispatcher,
-    "MergeResolver": _merge_manager,
+    "TicketDispatcher": _ticket_dispatcher,
+    "MergeResolver": _merge_resolver,
     "PRManager": _pr_manager,
-    "IssueBuilder": _git_issue_builder,
+    "IssueBuilder": _issue_builder,
     "VisionBoard": _vision_board,
 }
 

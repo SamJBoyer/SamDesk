@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pull_number_app import pull_number
+from pr_number_app import pull_number
 
 
 def test_the_number_field_is_the_face() -> None:

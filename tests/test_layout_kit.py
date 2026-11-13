@@ -267,11 +267,11 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
     assert dpg.get_item_configuration("sep_btn")["height"] == layout.fitted_row_height(zoom)
 
 
-def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
+def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
-    from work_dispatcher_app import IssueTicket, TicketDispatcher
+    from ticket_dispatcher_app import IssueTicket, TicketDispatcher
 
     node = TicketDispatcher.__new__(TicketDispatcher)
     node._root_tag = "board"
@@ -298,7 +298,7 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from merge_manager_app import MergeResolver
+    from merge_resolver_app import MergeResolver
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
     node = MergeResolver.__new__(MergeResolver)
