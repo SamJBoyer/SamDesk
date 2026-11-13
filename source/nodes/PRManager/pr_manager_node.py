@@ -35,7 +35,7 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="pr_manager",
+        name="PRManager",
         description="Show mergeable PRs, pull them locally, open in VS Code or Cursor.",
         icon=None,
         default_width=DEFAULT_WIDTH,

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-vision_board = "vision_board_node"
+VisionBoard = "vision_board_node"
 
 [tool.setuptools]
 py-modules = ["vision_board_node"]

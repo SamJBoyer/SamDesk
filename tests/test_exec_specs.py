@@ -8,19 +8,19 @@ def test_be_nodes_declare_their_launch_endpoints() -> None:
     from cloud_factory_node import get_be_spec as cloud_be
     from cloud_factory_node import get_fe_spec as cloud_fe
 
-    assert cloud_fe().backends == ("cloud_factory",)
+    assert cloud_fe().backends == ("CursorCloudFactory",)
     assert cloud_fe().parameters == ("MAX_DEPTH",)
     assert cloud_fe().read_parameters is not None
-    assert cloud_be().name == "cloud_factory"
+    assert cloud_be().name == "CursorCloudFactory"
     assert cloud_fe().kind == KIND_MACHINE
 
     from cloud_remote_node import get_be_spec as remote_be
     from cloud_remote_node import get_fe_spec as remote_fe
 
-    assert remote_fe().backends == ("cloud_remote",)
+    assert remote_fe().backends == ("CursorRemoteFactory",)
     assert remote_fe().parameters == ("MACHINE", "MAX_DEPTH")
     assert remote_fe().read_parameters is not None
-    assert remote_be().name == "cloud_remote"
+    assert remote_be().name == "CursorRemoteFactory"
     assert remote_fe().kind == KIND_MACHINE
 
 

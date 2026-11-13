@@ -32,27 +32,27 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
             member_id: {
                 "member_id": member_id,
                 "type": "samdesk",
-                "nickname": "work_dispatcher",
-                "node_name": "work_dispatcher",
+                "nickname": "TicketDispatcher",
+                "node_name": "TicketDispatcher",
                 "position": [40.0, 40.0],
                 "parameters": {"ISSUE_LABEL": "needs-a-human"},
                 "data": {
                     "width": 480.0,
                     "height": 160.0,
-                    "node_name": "work_dispatcher",
+                    "node_name": "TicketDispatcher",
                 },
             },
             "git-1": {
                 "member_id": "git-1",
                 "type": "samdesk",
                 "nickname": "git",
-                "node_name": "git",
+                "node_name": "GhAccessNode",
                 "position": [40.0, 220.0],
                 "parameters": {"GIT_URL": GIT_URL},
                 "data": {
                     "width": 280.0,
                     "height": 72.0,
-                    "node_name": "git",
+                    "node_name": "GhAccessNode",
                 },
             },
         },
@@ -72,10 +72,10 @@ def test_work_dispatcher_boots_label_and_repo_from_the_git_cable(
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")
     with CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, supervisor_panel=False) as harness:
-        driver = harness.driver_for("work_dispatcher")
+        driver = harness.driver_for("TicketDispatcher")
         assert not driver.exists("git_url")
         assert driver.get("label_combo") == "needs-a-human"
-        assert harness.driver_for("git").get("git_url") == GIT_URL
+        assert harness.driver_for("GhAccessNode").get("git_url") == GIT_URL
         signal_poll(driver)
         harness.wait_until(
             lambda: driver.get("status_text").startswith("Connected"),
@@ -108,7 +108,7 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
 def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
     from panels.file_explorer import CAPTURE_TAG
 
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
     driver.select("label_combo", "needs-a-human")
 
     callback = dpg.get_item_callback(CAPTURE_TAG)
@@ -126,8 +126,8 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     from samdesk_contracts.cables import pin_tag
     from panels.file_explorer import CAPTURE_TAG
 
-    dispatcher = harness.drop("work_dispatcher")
-    stage = harness.drop("work_stage")
+    dispatcher = harness.drop("TicketDispatcher")
+    stage = harness.drop("WorkStage")
     src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
     dst = pin_tag(stage.tag_prefix, "whatwhy", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -158,25 +158,25 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "TicketDispatcher",
                         "position": [40.0, 40.0],
                         "parameters": {"ISSUE_LABEL": "needs-a-human"},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "work_dispatcher",
+                            "node_name": "TicketDispatcher",
                         },
                     },
                     "cf-1": {
                         "member_id": "cf-1",
                         "type": "samdesk",
-                        "node_name": "work_stage",
+                        "node_name": "WorkStage",
                         "position": [360.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "work_stage",
+                            "node_name": "WorkStage",
                         },
                     },
                 },
@@ -202,7 +202,7 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
 
     harness.load_graph(other)
 
-    factory = harness.driver_for("work_stage")
+    factory = harness.driver_for("WorkStage")
     dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
     assert harness.board.cables.connected(dst)
     assert len(harness.board.cables.links) == 1
@@ -222,25 +222,25 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "TicketDispatcher",
                         "position": [40.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "work_dispatcher",
+                            "node_name": "TicketDispatcher",
                         },
                     },
                     "cf-1": {
                         "member_id": "cf-1",
                         "type": "samdesk",
-                        "node_name": "work_stage",
+                        "node_name": "WorkStage",
                         "position": [360.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "work_stage",
+                            "node_name": "WorkStage",
                         },
                     },
                 },
@@ -258,7 +258,7 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
 
     harness.load_graph(other)
 
-    stage = harness.driver_for("work_stage")
+    stage = harness.driver_for("WorkStage")
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "whatwhy", "in"))
     assert len(harness.board.cables.links) == 1
 
@@ -277,26 +277,26 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
                     "pulse-1": {
                         "member_id": "pulse-1",
                         "type": "samdesk",
-                        "node_name": "pulse",
+                        "node_name": "Pulse",
                         "position": [40.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "pulse"},
+                        "data": {"node_name": "Pulse"},
                     },
                     "board-1": {
                         "member_id": "board-1",
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "TicketDispatcher",
                         "position": [280.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "work_dispatcher"},
+                        "data": {"node_name": "TicketDispatcher"},
                     },
                     "stage-1": {
                         "member_id": "stage-1",
                         "type": "samdesk",
-                        "node_name": "work_stage",
+                        "node_name": "WorkStage",
                         "position": [520.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "work_stage"},
+                        "data": {"node_name": "WorkStage"},
                     },
                 },
                 "connections": [
@@ -318,9 +318,9 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
 
     harness.load_graph(other)
 
-    pulse = harness.driver_for("pulse")
-    board = harness.driver_for("work_dispatcher")
-    stage = harness.driver_for("work_stage")
+    pulse = harness.driver_for("Pulse")
+    board = harness.driver_for("TicketDispatcher")
+    stage = harness.driver_for("WorkStage")
     assert harness.board.cables.connected(pin_tag(board.tag_prefix, "when", "in"))
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "when", "in"))
     assert not harness.board.cables.connected(pin_tag(board.tag_prefix, "poll", "in"))
@@ -339,8 +339,8 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     """Graph switch must dpg-delete link widgets and their standalone themes."""
     from samdesk_contracts.cables import pin_tag
 
-    dispatcher = harness.drop("work_dispatcher")
-    factory = harness.drop("work_stage")
+    dispatcher = harness.drop("TicketDispatcher")
+    factory = harness.drop("WorkStage")
     src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
     dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -364,8 +364,8 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
     from samdesk_contracts.cables import pin_tag
 
-    dispatcher = harness.drop("work_dispatcher")
-    factory = harness.drop("work_stage")
+    dispatcher = harness.drop("TicketDispatcher")
+    factory = harness.drop("WorkStage")
     member_id = dispatcher.member_id
     src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
     dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
@@ -386,7 +386,7 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
 def test_loading_another_graph_replaces_the_board(
     harness, tmp_path: Path, fake_gh
 ) -> None:
-    dropped = harness.drop("work_dispatcher")
+    dropped = harness.drop("TicketDispatcher")
     other = tmp_path / "other.json"
     other.write_text(
         json.dumps(
@@ -395,13 +395,13 @@ def test_loading_another_graph_replaces_the_board(
                     "pm-1": {
                         "member_id": "pm-1",
                         "type": "samdesk",
-                        "node_name": "merge_manager",
+                        "node_name": "MergeResolver",
                         "position": [40.0, 40.0],
                         "parameters": {"GIT_URL": GIT_URL},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "merge_manager",
+                            "node_name": "MergeResolver",
                         },
                     }
                 }
@@ -414,7 +414,7 @@ def test_loading_another_graph_replaces_the_board(
 
     assert dropped.member_id not in harness.model.members
     assert not dropped.is_hosted()
-    manager = harness.driver_for("merge_manager")
+    manager = harness.driver_for("MergeResolver")
     assert manager.exists("issue_scroll")
     assert not manager.exists("git_url")
 
@@ -427,7 +427,7 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
     class _FakeSupervisor:
         def __init__(self) -> None:
             self.running = [
-                {"node_endpoint": "cloud_factory", "unique_id": "cf-old"},
+                {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-old"},
                 {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
             ]
             self.kills: list[tuple[str, str]] = []
@@ -456,7 +456,7 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
 
-    harness.drop("cloud_factory")
+    harness.drop("CursorCloudFactory")
     # Catalog drop must still skip an already-alive BE.
     assert client.launches == []
     assert client.kills == []
@@ -469,13 +469,13 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
                     "cf-2": {
                         "member_id": "cf-2",
                         "type": "samdesk",
-                        "node_name": "cloud_factory",
+                        "node_name": "CursorCloudFactory",
                         "position": [40.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "cloud_factory",
+                            "node_name": "CursorCloudFactory",
                         },
                     }
                 }
@@ -486,8 +486,8 @@ def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
 
     harness.load_graph(next_graph)
 
-    assert ("cloud_factory", "cf-old") in client.kills
+    assert ("CursorCloudFactory", "cf-old") in client.kills
     assert all(endpoint != "voice_deck" for endpoint, _ in client.kills)
-    assert any(endpoint == "cloud_factory" for endpoint, _ in client.launches)
-    launched = [params for endpoint, params in client.launches if endpoint == "cloud_factory"]
+    assert any(endpoint == "CursorCloudFactory" for endpoint, _ in client.launches)
+    launched = [params for endpoint, params in client.launches if endpoint == "CursorCloudFactory"]
     assert launched and launched[-1]["MEMBER_ID"] == "cf-2"

@@ -123,7 +123,7 @@ services:
       - NGROK_AUTHTOKEN
     volumes:
       - ./server/server.py:/app/server.py:ro
-      # Signed pull_request packets land here for the GitWebhook node.
+      # Signed pull_request packets land here for the Webhook node.
       - ../output/ingress:/data
     healthcheck:
       test:

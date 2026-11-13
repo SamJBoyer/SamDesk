@@ -18,14 +18,14 @@ def test_catalog_offers_pulse(harness) -> None:
     from engine.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
-    assert "pulse" in specs
-    assert specs["pulse"].native_graph is True
-    assert specs["pulse"].backends == ()
-    assert specs["pulse"].parameters == ("TIMER_SEC", "TIMER_ON")
+    assert "Pulse" in specs
+    assert specs["Pulse"].native_graph is True
+    assert specs["Pulse"].backends == ()
+    assert specs["Pulse"].parameters == ("TIMER_SEC", "TIMER_ON")
 
 
 def test_pulse_hosts_timer_pad_and_when_pins(harness) -> None:
-    node = harness.drop("pulse")
+    node = harness.drop("Pulse")
     assert node.exists("timer_on")
     assert node.exists("timer")
     assert node.exists("pulse")
@@ -36,9 +36,9 @@ def test_pulse_hosts_timer_pad_and_when_pins(harness) -> None:
 
 
 def test_when_pins_accept_a_match_and_refuse_git(harness) -> None:
-    node = harness.drop("pulse")
-    other = harness.drop("pulse")
-    git = harness.drop("git")
+    node = harness.drop("Pulse")
+    other = harness.drop("Pulse")
+    git = harness.drop("GhAccessNode")
     src = pin_tag(node.tag_prefix, "when", "out")
     other_in = pin_tag(other.tag_prefix, "when", "in")
     git_out = pin_tag(git.tag_prefix, "gh", "out")
@@ -56,8 +56,8 @@ def test_when_pins_accept_a_match_and_refuse_git(harness) -> None:
 
 
 def test_pad_emits_on_when_and_calls_the_cabled_sink(harness) -> None:
-    source = harness.drop("pulse")
-    sink = harness.drop("pulse")
+    source = harness.drop("Pulse")
+    sink = harness.drop("Pulse")
     _link_when(harness, source, sink)
 
     source.click("pulse")
@@ -68,14 +68,14 @@ def test_pad_emits_on_when_and_calls_the_cabled_sink(harness) -> None:
 def test_public_pulse_emits_on_the_source(harness) -> None:
     from pulse_app import pulse as fire
 
-    node = harness.drop("pulse")
+    node = harness.drop("Pulse")
     fire(node.tag_prefix)
     out = pin_tag(node.tag_prefix, "when", "out")
     assert harness.board.cables.values.get(out) == 1.0
 
 
 def test_timer_fires_pulse_after_the_interval(harness) -> None:
-    node = harness.drop("pulse")
+    node = harness.drop("Pulse")
     node.set("timer", 0.1)
     node.set("timer_on", True)
     out = pin_tag(node.tag_prefix, "when", "out")

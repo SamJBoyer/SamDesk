@@ -1,4 +1,4 @@
-"""Merge Resolver, CloudFactory, and Ticket Dispatcher size their lists from MAX_DEPTH."""
+"""Merge Resolver, CursorCloudFactory, and Ticket Dispatcher size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def test_merge_manager_depth_caps_the_rows_shown(harness) -> None:
     """The board reserves MAX_DEPTH rows and scrolls past that."""
     from merge_manager_app import _LIVE, GateRow
 
-    gate = harness.drop("merge_manager")
+    gate = harness.drop("MergeResolver")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
     inst._sync_rows(
@@ -40,8 +40,8 @@ def test_factory_queue_grows_up_to_max_depth(harness) -> None:
     """Each well reserves MAX_DEPTH rows and scrolls past that."""
     from cloud_factory_frontend.app import OrderRow, _LIVE, read_parameters
 
-    gate = harness.drop("cloud_factory")
-    remote = harness.drop("cloud_remote")
+    gate = harness.drop("CursorCloudFactory")
+    remote = harness.drop("CursorRemoteFactory")
     assert gate.exists("max_depth")
     assert remote.exists("max_depth")
 
@@ -83,7 +83,7 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     from cloud_factory_frontend.app import OrderRow, _LIVE
     from engine.theme import apply_theme_zoom
 
-    gate = harness.drop("cloud_factory")
+    gate = harness.drop("CursorCloudFactory")
     inst = _LIVE[gate.tag_prefix]
     inst._poll = lambda force=False: None
     inst._max_depth = 9
@@ -127,7 +127,7 @@ def test_work_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
     """A submission under MAX_DEPTH seats every ticket and the well stays at the cap."""
     from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     assert gate.exists("max_depth")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
@@ -157,7 +157,7 @@ def test_work_dispatcher_at_capacity_scrolls_like_merge_manager(harness) -> None
     """
     from work_dispatcher_app import IssueTicket, _LIVE, read_parameters
 
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
     inst._sync_tickets(

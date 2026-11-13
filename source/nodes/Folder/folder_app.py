@@ -89,7 +89,7 @@ class FolderNode:
                 ],
             )
 
-        add_folder_pin(tag_prefix, role="out", node="folder")
+        add_folder_pin(tag_prefix, role="out", node="Folder")
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
 

@@ -21,7 +21,7 @@ docker compose exec canvas python scripts/node_preview.py <catalog-name>
 4. Run `pytest -m canvas tests/test_node_layout.py -k <catalog-name>`.
 5. Fix with `samdesk_contracts.layout` (never `width=-1` or panel-width math), then re-render. Cap at 3 rounds of fixes; report what is still off.
 
-A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `nodes/Git/git_app.py`) so `one` / `many` / `long` get looked at too.
+A node with no `preview_fixtures` renders only `empty`. Add one next to the node's app (see `nodes/GhAccessNode/git_app.py`) so `one` / `many` / `long` get looked at too.
 
 ## Canvas mode
 

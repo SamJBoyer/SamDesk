@@ -1,4 +1,4 @@
-"""CloudFactory presents the AgentFactory verbs and shared status words.
+"""CursorCloudFactory presents the AgentFactory verbs and shared status words.
 
 No GUI, no Redis, no API key: ``pytest tests/test_factory_protocol.py``.
 """

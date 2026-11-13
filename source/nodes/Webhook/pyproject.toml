@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-webhook-node"
+version = "0.1.0"
+description = "SamDesk Git Webhook: publish a pull request packet on the JSON pin"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+Webhook = "git_webhook_node"
+
+[tool.setuptools]
+py-modules = ["git_webhook_app", "git_webhook_node"]

@@ -103,7 +103,7 @@ def test_pan_moves_the_node_and_leaves_its_world_position(monkeypatch) -> None:
 
 @pytest.mark.canvas
 def test_pan_slides_a_hosted_node_and_keeps_its_world_position(harness, monkeypatch) -> None:
-    node = harness.drop("git", position=(120, 80))
+    node = harness.drop("GhAccessNode", position=(120, 80))
     member = harness.model.members[node.member_id]
     world = (float(member.position[0]), float(member.position[1]))
     before = [float(v) for v in dpg.get_item_pos(node.tag_prefix)]

@@ -1,8 +1,8 @@
-"""The node-to-node workflow: Ticket Dispatcher → CloudFactory.
+"""The node-to-node workflow: Ticket Dispatcher → CursorCloudFactory.
 
 Each test crosses a seam that unit tests on either side cannot reach — a Redis
 stream, a GitHub issue list, or a GUI callback. The chain is cut at the Cursor
-VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
+VM: CursorCloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
 stream contracts, and ``FakeGh`` stay real.
 
 Scenario numbers are the historical seam labels (T1, T7c, and so on).
@@ -27,7 +27,7 @@ REPO_URL = "https://github.com/acme/widgets"
 
 def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
     """Drop Ticket Dispatcher and cable a Git node at a repo, as an operator would."""
-    dispatcher = harness.drop("work_dispatcher")
+    dispatcher = harness.drop("TicketDispatcher")
     attach_git(harness, dispatcher, url)
     if factory:
         attach_factory(harness, dispatcher)
@@ -48,11 +48,11 @@ def test_t1_dispatch_writes_the_work_contract(
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
 
     dispatcher = connect_dispatcher(harness, factory=True)
-    stage = harness.driver_for("work_stage")
+    stage = harness.driver_for("WorkStage")
     attach_model(harness, stage, "grok-4.7")
     dispatch(harness, dispatcher, 41)
 
-    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("CursorCloudFactory"))
 
     assert WORK_CONTRACT_FIELDS <= set(fields), (
         "WORK hash must carry the contract names; "
@@ -66,7 +66,7 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["model"] == "grok-4.7"
     assert fields["what"] == REPO_URL
     assert fields["when"] == "now"
-    assert fields["where"] == "cloud_factory"
+    assert fields["where"] == "CursorCloudFactory"
     assert fields["why"] == "Cover the widget module with tests."
     assert fields["issue"] == "41"
     # Nothing is written to the issue. The WORK hash is the claim.
@@ -90,7 +90,7 @@ def test_t1d_issue_pictures_travel_on_the_work_hash(
     dispatcher = connect_dispatcher(harness, factory=True)
     dispatch(harness, dispatcher, 41)
 
-    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("CursorCloudFactory"))
     parsed = cloud_order_from_work(fields)
     assert parsed["pictures"] == [shot]
 
@@ -113,10 +113,10 @@ def test_t2_model_node_reaches_the_payload(fake_gh, harness, workorders) -> None
     chosen = "claude-opus-5-5 effort=xhigh"
 
     dispatcher = connect_dispatcher(harness, factory=True)
-    attach_model(harness, harness.driver_for("work_stage"), chosen)
+    attach_model(harness, harness.driver_for("WorkStage"), chosen)
     dispatch(harness, dispatcher, 42)
 
-    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("cloud_factory"))
+    _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("CursorCloudFactory"))
     assert fields["who"] == chosen
     assert fields["model"] == chosen
     assert fields["issue"] == "42"

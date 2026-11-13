@@ -1,7 +1,7 @@
 """The vocabulary every Factory shares.
 
 A Factory reads orders, builds somewhere for an agent to work, and reports where
-the run got to. CloudFactory does that with a repo URL and a Cursor-hosted VM.
+the run got to. CursorCloudFactory does that with a repo URL and a Cursor-hosted VM.
 The status set lives here, once, so a graph can read a status and branch on it
 without asking which infrastructure produced it.
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 DEFAULT_MODEL = "auto"
-# First name CloudFactory tries when an order leaves ``ref`` empty. The factory
+# First name CursorCloudFactory tries when an order leaves ``ref`` empty. The factory
 # then tries ``agents``, ``master``, and ``main``, and fails if none of them
 # exist on the remote. Callers that never ask the remote still use this name.
 DEFAULT_STARTING_REF = "dev"
@@ -97,7 +97,7 @@ def model_selection(text: str) -> str | dict[str, Any]:
     return {"id": bits[0], "params": params}
 
 
-# Cursor's own status vocabulary, mapped onto ours. CloudFactory drives agents
+# Cursor's own status vocabulary, mapped onto ours. CursorCloudFactory drives agents
 # through ``cursor_sdk`` and has to land on the same word for the same outcome.
 _PROVIDER_STATUSES = {
     "finished": STATUS_FINISHED,

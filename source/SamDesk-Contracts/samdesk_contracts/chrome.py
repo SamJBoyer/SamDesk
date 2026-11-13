@@ -134,91 +134,91 @@ _RED_TITLE = (156, 44, 54, 255)
 _RED_HOVER = (208, 68, 80, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
-    "work_dispatcher": NodeCostume(
+    "TicketDispatcher": NodeCostume(
         "  TICKET DISPATCHER",
         "01   gate",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "cloud_factory": NodeCostume(
+    "CursorCloudFactory": NodeCostume(
         "  CURSOR CLOUD FACTORY",
         "02   factory",
         _PURPLE_TITLE,
         _PURPLE_HOVER,
     ),
-    "cloud_remote": NodeCostume(
+    "CursorRemoteFactory": NodeCostume(
         "  CURSOR REMOTE FACTORY",
         "09   machine",
         _PURPLE_TITLE,
         _PURPLE_HOVER,
     ),
-    "merge_manager": NodeCostume(
+    "MergeResolver": NodeCostume(
         "  MERGE RESOLVER",
         "03   merge",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "pr_manager": NodeCostume(
+    "PRManager": NodeCostume(
         "  PRMANAGER",
         "04   review",
         (112, 36, 92, 255),
         (168, 58, 132, 255),
     ),
-    "git": NodeCostume(
+    "GhAccessNode": NodeCostume(
         "  GH ACCESS NODE",
         "05   remote",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "folder": NodeCostume(
+    "Folder": NodeCostume(
         "  FOLDER",
         "11   local",
         (58, 60, 34, 255),
         (96, 100, 58, 255),
     ),
-    "git_issue_builder": NodeCostume(
+    "IssueBuilder": NodeCostume(
         "  ISSUEBUILDER",
         "10   issue",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "pulse": NodeCostume(
+    "Pulse": NodeCostume(
         "  PULSE",
         "06   timer",
         _RED_TITLE,
         _RED_HOVER,
     ),
-    "model": NodeCostume(
+    "Model": NodeCostume(
         "  MODEL",
         "07   who",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "work_stage": NodeCostume(
+    "WorkStage": NodeCostume(
         "  WORKSTAGE",
         "08   stage",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "switch": NodeCostume(
+    "Switch": NodeCostume(
         "  SWITCH",
         "12   switch",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "git_webhook": NodeCostume(
+    "Webhook": NodeCostume(
         "  WEBHOOK",
         "13   json",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "pull_number": NodeCostume(
+    "PRNumber": NodeCostume(
         "  PRNUMBER",
         "14   number",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "vision_board": NodeCostume(
+    "VisionBoard": NodeCostume(
         "  VISIONBOARD",
         "07   board",
         (92, 68, 24, 255),
@@ -233,6 +233,32 @@ _DEFAULT_COSTUME = NodeCostume(
     (70, 86, 110, 255),
 )
 
+# Catalog ids from before the display-name rename. Graphs and callers that
+# still say the old name resolve to the camel-case name on the title bar.
+_NODE_ALIASES = {
+    "work_dispatcher": "TicketDispatcher",
+    "cloud_factory": "CursorCloudFactory",
+    "cloud_remote": "CursorRemoteFactory",
+    "merge_manager": "MergeResolver",
+    "pr_manager": "PRManager",
+    "git": "GhAccessNode",
+    "folder": "Folder",
+    "git_issue_builder": "IssueBuilder",
+    "pulse": "Pulse",
+    "model": "Model",
+    "work_stage": "WorkStage",
+    "switch": "Switch",
+    "git_webhook": "Webhook",
+    "pull_number": "PRNumber",
+    "vision_board": "VisionBoard",
+}
+
+
+def canonical_node_name(name: str) -> str:
+    """Camel-case catalog name. An old id maps forward; a current name stays."""
+    text = str(name or "").strip()
+    return _NODE_ALIASES.get(text, text)
+
 
 def selected_title_color(hover):
     """Title bar once the node is selected: the costume hue, pulled toward paper."""
@@ -240,6 +266,7 @@ def selected_title_color(hover):
 
 
 def costume_for(name: str) -> NodeCostume:
+    name = canonical_node_name(name)
     known = _COSTUMES.get(name)
     if known is not None:
         return known

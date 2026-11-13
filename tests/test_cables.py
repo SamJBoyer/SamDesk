@@ -36,11 +36,11 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
 
 
 def test_whatwhy_pins_only_patch_whatwhy() -> None:
-    src = pin_meta(node="work_dispatcher", name="whatwhy", role="out", kind="whatwhy")
-    dst = pin_meta(node="work_stage", name="whatwhy", role="in", kind="whatwhy")
+    src = pin_meta(node="TicketDispatcher", name="whatwhy", role="out", kind="whatwhy")
+    dst = pin_meta(node="WorkStage", name="whatwhy", role="in", kind="whatwhy")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    where = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
-    why = pin_meta(node="work_stage", name="why", role="in", kind="why")
+    where = pin_meta(node="CursorCloudFactory", name="where", role="in", kind="where")
+    why = pin_meta(node="WorkStage", name="why", role="in", kind="why")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
     assert kinds_compatible(src, where) is False
@@ -48,9 +48,9 @@ def test_whatwhy_pins_only_patch_whatwhy() -> None:
 
 
 def test_model_pins_only_patch_model() -> None:
-    src = pin_meta(node="model", name="model", role="out", kind="model")
-    dst = pin_meta(node="work_stage", name="model", role="in", kind="model")
-    git = pin_meta(node="git", name="gh", role="in", kind="gh")
+    src = pin_meta(node="Model", name="model", role="out", kind="model")
+    dst = pin_meta(node="WorkStage", name="model", role="in", kind="model")
+    git = pin_meta(node="GhAccessNode", name="gh", role="in", kind="gh")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, git) is False
 
@@ -58,9 +58,9 @@ def test_model_pins_only_patch_model() -> None:
 def test_gh_pins_only_patch_gh() -> None:
     from samdesk_contracts.cables import PIN_KINDS
 
-    src = pin_meta(node="git", name="gh", role="out", kind="gh")
-    dst = pin_meta(node="work_dispatcher", name="gh", role="in", kind="gh")
-    work = pin_meta(node="cloud_factory", name="where", role="in", kind="where")
+    src = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
+    dst = pin_meta(node="TicketDispatcher", name="gh", role="in", kind="gh")
+    work = pin_meta(node="CursorCloudFactory", name="where", role="in", kind="where")
     assert "gh" in PIN_KINDS
     assert "git" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
@@ -82,14 +82,14 @@ def test_split_pin_tag_reads_member_name_and_role() -> None:
 def test_when_pins_only_patch_when() -> None:
     from samdesk_contracts.cables import PIN_KINDS
 
-    src = pin_meta(node="pulse", name="when", role="out", kind="when")
-    dst = pin_meta(node="work_dispatcher", name="when", role="in", kind="when")
-    stage = pin_meta(node="work_stage", name="when", role="in", kind="when")
-    git = pin_meta(node="git", name="gh", role="in", kind="gh")
+    src = pin_meta(node="Pulse", name="when", role="out", kind="when")
+    dst = pin_meta(node="TicketDispatcher", name="when", role="in", kind="when")
+    stage = pin_meta(node="WorkStage", name="when", role="in", kind="when")
+    git = pin_meta(node="GhAccessNode", name="gh", role="in", kind="gh")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    work = pin_meta(node="work_dispatcher", name="whatwhy", role="out", kind="whatwhy")
-    wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
-    poll = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
+    work = pin_meta(node="TicketDispatcher", name="whatwhy", role="out", kind="whatwhy")
+    wildcard = pin_meta(node="Pulse", name="wildcard", role="out", kind="wildcard")
+    poll = pin_meta(node="TicketDispatcher", name="poll", role="in", kind="poll")
     assert "when" in PIN_KINDS
     assert "wildcard" not in PIN_KINDS
     assert "poll" not in PIN_KINDS

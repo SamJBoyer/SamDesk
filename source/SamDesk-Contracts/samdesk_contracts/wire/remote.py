@@ -1,8 +1,8 @@
-"""CloudRemote run registry: a cloud agent on a named local machine.
+"""CursorRemoteFactory run registry: a cloud agent on a named local machine.
 
 Orders still arrive as WORK. Failure and operator cancel still write
-``CLOUDFINISHED`` — the same stream CloudFactory uses — because that is the
-cancel contract. Live hashes are ``REMOTERUN:<agent_id>`` so a CloudFactory
+``CLOUDFINISHED`` — the same stream CursorCloudFactory uses — because that is the
+cancel contract. Live hashes are ``REMOTERUN:<agent_id>`` so a CursorCloudFactory
 board does not follow a machine agent, and this board does not follow a
 Cursor VM.
 
@@ -14,7 +14,7 @@ The factory loop calls the cloud-shaped names (``cloudrun_key``,
   - names: JSON list of connected personal-machine display names
 
 (HASH) CLOUDTARGET:<sink_id>
-  - machine: the dropdown selection for that CloudRemote member
+  - machine: the dropdown selection for that CursorRemoteFactory member
 
 (LIST) CLOUDQUEUE:<sink_id>
   - order ids waiting to launch, oldest first. The manager rewrites this

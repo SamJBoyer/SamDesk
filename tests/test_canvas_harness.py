@@ -83,11 +83,11 @@ def test_catalog_offers_the_installed_frontends(harness) -> None:
     from engine.samdesk_registry import all_fe_specs
 
     names = {spec.name for spec in all_fe_specs()}
-    assert {"work_dispatcher", "merge_manager", "cloud_factory", "cloud_remote", "git", "pulse"} <= names
+    assert {"TicketDispatcher", "MergeResolver", "CursorCloudFactory", "CursorRemoteFactory", "GhAccessNode", "Pulse"} <= names
 
 
 def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
 
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
@@ -101,7 +101,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
     assert member["type"] == "samdesk"
-    assert member["node_name"] == "work_dispatcher"
+    assert member["node_name"] == "TicketDispatcher"
     assert "parameters" in member
     assert saved["connections"] == []
     assert "scale" not in member
@@ -111,7 +111,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
 
 
 def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
 
     driver.set("label_combo", "docs")
     driver.fire("label_combo", app_data="docs")
@@ -122,13 +122,13 @@ def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
     with pytest.raises(WidgetMissing):
         driver.get("no_such_widget")
 
 
 def test_delete_key_removes_the_member_from_the_model(harness) -> None:
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
     assert harness.model.members
     assert not dpg.does_item_exist(f"{driver.tag_prefix}::close")
     assert dpg.does_item_exist(f"{driver.tag_prefix}::caption")
@@ -140,7 +140,7 @@ def test_delete_key_removes_the_member_from_the_model(harness) -> None:
 
 
 def test_screenshot_writes_a_real_render(harness) -> None:
-    harness.drop("work_dispatcher")
+    harness.drop("TicketDispatcher")
     path = harness.screenshot("smoke")
 
     assert path.is_file()
@@ -149,7 +149,7 @@ def test_screenshot_writes_a_real_render(harness) -> None:
 
 
 def test_wait_until_raises_and_leaves_an_artifact(harness) -> None:
-    harness.drop("work_dispatcher")
+    harness.drop("TicketDispatcher")
     with pytest.raises(HarnessTimeout) as excinfo:
         harness.wait_until(lambda: False, timeout=0.2, message="the impossible")
 
@@ -168,7 +168,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
     assert harness.model.members == {}
     assert dpg.get_frame_count() > 1
 
-    driver = harness.drop("work_dispatcher")
+    driver = harness.drop("TicketDispatcher")
     signal_poll(driver)
 
     # Only reachable if the FE's per-frame drain is actually running: the text
@@ -180,9 +180,9 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
 
 
 def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
-    dispatcher = harness.drop("work_dispatcher")
+    dispatcher = harness.drop("TicketDispatcher")
     signal_poll(dispatcher)
-    manager = harness.drop("merge_manager")
+    manager = harness.drop("MergeResolver")
 
     probe = harness.install_pump_probe()
     harness.pump(10)

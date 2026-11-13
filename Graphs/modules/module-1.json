@@ -5,7 +5,7 @@
       "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
       "type": "samdesk",
       "nickname": "pulse",
-      "node_name": "pulse",
+      "node_name": "Pulse",
       "position": [
         0.0,
         0.0
@@ -17,14 +17,14 @@
       "data": {
         "width": 240.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     },
     "b5ee8b48-da76-47ce-bd93-a56f5a5d124b": {
       "member_id": "b5ee8b48-da76-47ce-bd93-a56f5a5d124b",
       "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
       "position": [
         1050.1589999999999,
         167.70599999999996
@@ -35,14 +35,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_remote"
+        "node_name": "CursorRemoteFactory"
       }
     },
     "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f": {
       "member_id": "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f",
       "type": "samdesk",
       "nickname": "git",
-      "node_name": "git",
+      "node_name": "GhAccessNode",
       "position": [
         39.99103336371846,
         133.71789026190075
@@ -53,14 +53,14 @@
       "data": {
         "width": 280.0,
         "height": 120.0,
-        "node_name": "git"
+        "node_name": "GhAccessNode"
       }
     },
     "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d": {
       "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
       "type": "samdesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
+      "nickname": "TicketDispatcher",
+      "node_name": "TicketDispatcher",
       "position": [
         537.6930535537186,
         151.93231570247934
@@ -72,14 +72,14 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "work_dispatcher"
+        "node_name": "TicketDispatcher"
       }
     },
     "2acfdc02-0df1-4def-a20a-fe1ce985669c": {
       "member_id": "2acfdc02-0df1-4def-a20a-fe1ce985669c",
       "type": "samdesk",
-      "nickname": "work_stage",
-      "node_name": "work_stage",
+      "nickname": "WorkStage",
+      "node_name": "WorkStage",
       "position": [
         793.9260267768593,
         159.81915785123965
@@ -88,7 +88,7 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "work_stage"
+        "node_name": "WorkStage"
       }
     }
   },

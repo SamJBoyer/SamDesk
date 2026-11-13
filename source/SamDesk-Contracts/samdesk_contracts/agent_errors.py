@@ -7,7 +7,7 @@ Different fixes, different retry advice, different thing to tell the user — so
 node that collapses them into one ``except Exception`` throws away the only
 information that decides what to do next.
 
-Shared here rather than per node so CloudFactory and the test fakes that stand
+Shared here rather than per node so CursorCloudFactory and the test fakes that stand
 in for it speak one vocabulary.
 """
 

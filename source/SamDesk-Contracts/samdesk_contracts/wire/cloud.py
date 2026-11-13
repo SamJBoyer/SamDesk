@@ -1,4 +1,4 @@
-"""CloudFactory run registry: live hashes and failure finishes.
+"""CursorCloudFactory run registry: live hashes and failure finishes.
 
 Orders arrive as WORK (see ``wire.work``): a hash plus a PUBLISH on the
 factory member's sink id. This module is the factory's own loop after that —

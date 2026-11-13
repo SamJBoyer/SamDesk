@@ -128,7 +128,7 @@ I tested it with your real vault secrets, and it worked:
 ## How it works
 - **Process and image:** `server.py` receives webhooks on the container's own loopback and runs ngrok as a child process. The image is `python:3.13-slim` plus the ngrok binary copied from `ngrok/ngrok:3`, so you get a current agent without a host install. No ports are published.
 - **Secrets:** `NGROK_AUTHTOKEN` and `GITHUB_WEBHOOK_SECRET` come from 1Password and arrive as files in `/run/secrets`, like the two canvas secrets. Only `server` gets them. The canvas doesn't, and the ngrok child process gets only the authtoken.
-- **Output:** pull-request packets still go to `output/ingress/pull-requests.jsonl`, so the GitWebhook node is unaffected. The tunnel address goes to `output/ingress/state.json`.
+- **Output:** pull-request packets still go to `output/ingress/pull-requests.jsonl`, so the Webhook node is unaffected. The tunnel address goes to `output/ingress/state.json`.
 - **Launchers:** `up.py` and `launch.py` start `server` with the rest and print the public URL, or the reason there isn't one. `launch.py` starts it alone next to a canvas that's already running. `down.py` is now a plain `compose down`.
 - **Reserved domain:** `ngrok.json` still works. It's passed to compose as `NGROK_DOMAIN`.
 - **Cleanup:** I deleted `tools/scripts/ingress.py`, removed ngrok from the installer, and added a board card at `docs/robots/board/20261109T183000Z-server-container.md`. I didn't edit `ROBOTS.md`, so its `ingress.py` entry is out of date until it's synthesized from the card.

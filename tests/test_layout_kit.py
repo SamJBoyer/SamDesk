@@ -271,9 +271,9 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
-    from work_dispatcher_app import IssueTicket, WorkDispatcher
+    from work_dispatcher_app import IssueTicket, TicketDispatcher
 
-    node = WorkDispatcher.__new__(WorkDispatcher)
+    node = TicketDispatcher.__new__(TicketDispatcher)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5
@@ -298,10 +298,10 @@ def test_work_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
 def test_merge_board_well_uses_the_fitted_height(dpg_context) -> None:
     """The board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
-    from merge_manager_app import MergeManager
+    from merge_manager_app import MergeResolver
     from samdesk_contracts.zoom import scaled_size, zoom_after_wheel
 
-    node = MergeManager.__new__(MergeManager)
+    node = MergeResolver.__new__(MergeResolver)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5

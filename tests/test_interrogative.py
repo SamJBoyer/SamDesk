@@ -74,15 +74,15 @@ def test_assemble_package_drops_a_model_the_gate_no_longer_sends() -> None:
     package = assemble_package(
         fields,
         who="claude-opus-5-5 effort=xhigh",
-        where="cloud_factory",
-        graphtype="cloud_factory",
+        where="CursorCloudFactory",
+        graphtype="CursorCloudFactory",
     )
     assert package["who"] == "claude-opus-5-5 effort=xhigh"
     assert package["model"] == package["who"]
     assert package["what"] == "https://github.com/acme/widgets"
     assert package["repo_url"] == package["what"]
     assert package["when"] == WHEN_NOW
-    assert package["where"] == "cloud_factory"
+    assert package["where"] == "CursorCloudFactory"
     assert package["why"] == "Cover the widget."
     assert package["instructions"] == package["why"]
     assert package["pictures"] == fields["pictures"]
@@ -93,8 +93,8 @@ def test_assemble_package_keeps_the_request_repo() -> None:
     package = assemble_package(
         {"repo_url": "https://github.com/acme/widgets", "instructions": "do it"},
         who="",
-        where="cloud_remote",
-        graphtype="cloud_remote",
+        where="CursorRemoteFactory",
+        graphtype="CursorRemoteFactory",
     )
     assert "model" not in package
     assert package["who"] == ""

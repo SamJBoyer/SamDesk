@@ -49,7 +49,7 @@ _CLEAR = (0, 0, 0, 0)
 
 def face_width() -> int:
     """Row width. The longest whole line, not the 160px token."""
-    costume = costume_for("work_stage")
+    costume = costume_for("WorkStage")
     return layout.snug_face_width(
         [label for _suffix, label, _tip in FACE_ROWS],
         title=costume.title,
@@ -126,14 +126,14 @@ class WorkStage:
             add_when_pin(
                 tag_prefix,
                 role="in",
-                node="work_stage",
+                node="WorkStage",
                 on_pulse=self.stamp,
                 caption="",
             ),
-            add_model_pin(tag_prefix, role="in", node="work_stage", caption=""),
-            add_whatwhy_pin(tag_prefix, role="in", node="work_stage", caption=""),
+            add_model_pin(tag_prefix, role="in", node="WorkStage", caption=""),
+            add_whatwhy_pin(tag_prefix, role="in", node="WorkStage", caption=""),
         )
-        where_pin = add_where_pin(tag_prefix, role="out", node="work_stage", caption="")
+        where_pin = add_where_pin(tag_prefix, role="out", node="WorkStage", caption="")
         for pin in (*pins, where_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)

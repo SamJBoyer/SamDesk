@@ -26,21 +26,21 @@ sys.path[:0] = [
         "SamDesk-Contracts",
         "SamDesk-Canvas",
         "SamDesk-Engine",
-        "nodes/WorkDispatcher",
-        "nodes/MergeManager",
+        "nodes/TicketDispatcher",
+        "nodes/MergeResolver",
         "nodes/PRManager",
-        "nodes/CloudFactory",
-        "nodes/CloudRemote",
+        "nodes/CursorCloudFactory",
+        "nodes/CursorRemoteFactory",
         "nodes/Pulse",
         "nodes/VisionBoard",
-        "nodes/Git",
+        "nodes/GhAccessNode",
         "nodes/Folder",
-        "nodes/GitIssueBuilder",
+        "nodes/IssueBuilder",
         "nodes/Model",
         "nodes/WorkStage",
         "nodes/Switch",
-        "nodes/GitWebhook",
-        "nodes/PullNumber",
+        "nodes/Webhook",
+        "nodes/PRNumber",
     )
 ]
 
@@ -271,7 +271,7 @@ def fake_cloud_factory():
 
 
 @pytest.fixture
-def cloud_factory(redis_client, fake_cloud_factory):
+def CursorCloudFactory(redis_client, fake_cloud_factory):
     """The real BE loop with a fake runtime: the registry and WORK listen are real."""
     from CloudFactoryManager.manager import CloudFactoryManager
 
@@ -332,7 +332,7 @@ def attach_model(harness, sink, model: str):
     """Drop a Model node, put ``model`` on the short list, and cable it into ``sink``."""
     from model_app import select_model, use_model
 
-    node = harness.drop("model")
+    node = harness.drop("Model")
     assert select_model(node.tag_prefix, model)
     assert use_model(node.tag_prefix, model)
     return wire_pins(harness, node, "model", sink, "model")
@@ -353,15 +353,15 @@ def wait_delivered(harness, workorders, factory):
 
 
 def attach_factory(harness, source, manager=None):
-    """Drop a work stage and CloudFactory, and cable whatwhy → where.
+    """Drop a work stage and CursorCloudFactory, and cable whatwhy → where.
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
     from work_stage_app import ensure_listen
 
-    stage = harness.drop("work_stage")
+    stage = harness.drop("WorkStage")
     wire_pins(harness, source, "whatwhy", stage, "whatwhy")
-    factory = harness.drop("cloud_factory")
+    factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "where", factory, "where")
     assert ensure_listen(stage.tag_prefix)
     if manager is not None:
@@ -373,7 +373,7 @@ def attach_factory(harness, source, manager=None):
 def signal_poll(driver) -> None:
     """Fire a node's poll the way a WHEN cable would."""
     name = getattr(driver, "node_name", "")
-    if name == "merge_manager":
+    if name == "MergeResolver":
         from merge_manager_app import poll_remote
     else:
         from work_dispatcher_app import poll_remote
@@ -385,7 +385,7 @@ def attach_git(harness, sink, url: str):
     """Drop a GH Access Node, set its URL, and cable GH out into ``sink``."""
     from samdesk_contracts.cables import pin_tag
 
-    git = harness.drop("git")
+    git = harness.drop("GhAccessNode")
     git.type_into("git_url", url)
     src = pin_tag(git.tag_prefix, "gh", "out")
     dst = pin_tag(sink.tag_prefix, "gh", "in")

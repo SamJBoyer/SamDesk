@@ -39,7 +39,7 @@ class _FakeSupervisor:
         return "launch-1"
 
 
-def _member(endpoint: str = "cloud_factory", member_id: str = "m-1"):
+def _member(endpoint: str = "CursorCloudFactory", member_id: str = "m-1"):
     return SimpleNamespace(
         member_id=member_id,
         name=endpoint,
@@ -101,7 +101,7 @@ def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
 ) -> None:
     client = _FakeSupervisor(
         [
-            {"node_endpoint": "cloud_factory", "unique_id": "cf-1"},
+            {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
             {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
             {"node_endpoint": "machine_factory", "unique_id": "mf-1"},
         ]
@@ -111,17 +111,17 @@ def test_kill_running_backends_scopes_to_outgoing_member_endpoints(
     )
     engine = DisplayEngine(MagicMock())
 
-    killed = engine._kill_running_backends({"cloud_factory"})
+    killed = engine._kill_running_backends({"CursorCloudFactory"})
 
-    assert killed == {"cloud_factory"}
-    assert client.kills == [("cloud_factory", "cf-1")]
+    assert killed == {"CursorCloudFactory"}
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
 
 
 def test_maybe_launch_skips_alive_unless_force_relaunch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
-        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
@@ -132,9 +132,9 @@ def test_maybe_launch_skips_alive_unless_force_relaunch(
     engine._maybe_launch_backend(member)
     assert client.launches == []
 
-    engine._maybe_launch_backend(member, force_relaunch={"cloud_factory"})
+    engine._maybe_launch_backend(member, force_relaunch={"CursorCloudFactory"})
     assert len(client.launches) == 1
-    assert client.launches[0][0] == "cloud_factory"
+    assert client.launches[0][0] == "CursorCloudFactory"
     parameters = client.launches[0][1]
     assert parameters["MEMBER_ID"] == "m-1"
 
@@ -161,14 +161,14 @@ def test_kill_running_backends_logs_and_continues_when_redis_down(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: _Down()
     )
     engine = DisplayEngine(MagicMock())
-    assert engine._kill_running_backends({"cloud_factory"}) == set()
+    assert engine._kill_running_backends({"CursorCloudFactory"}) == set()
 
 
 def test_force_relaunch_requests_each_endpoint_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
-        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
@@ -177,17 +177,17 @@ def test_force_relaunch_requests_each_endpoint_once(
     launched: set[str] = set()
 
     engine._maybe_launch_backend(
-        _member("cloud_factory", "a"),
-        force_relaunch={"cloud_factory"},
+        _member("CursorCloudFactory", "a"),
+        force_relaunch={"CursorCloudFactory"},
         launched=launched,
     )
     engine._maybe_launch_backend(
-        _member("cloud_factory", "b"),
-        force_relaunch={"cloud_factory"},
+        _member("CursorCloudFactory", "b"),
+        force_relaunch={"CursorCloudFactory"},
         launched=launched,
     )
 
-    assert [item[0] for item in client.launches] == ["cloud_factory"]
+    assert [item[0] for item in client.launches] == ["CursorCloudFactory"]
     assert client.launches[0][1]["MEMBER_ID"] == "a"
 
 
@@ -196,7 +196,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
 ) -> None:
     client = _FakeSupervisor(
         [
-            {"node_endpoint": "cloud_factory", "unique_id": "cf-1"},
+            {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
             {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
         ]
     )
@@ -219,18 +219,18 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
 
     model.delete_file.assert_called_once()
     engine.cables.reset.assert_called_once()
-    assert client.kills == [("cloud_factory", "cf-1")]
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
     model.close_all.assert_called_once()
 
 
 def test_backend_endpoints_for_reads_member_fespec_only() -> None:
     engine = DisplayEngine(MagicMock())
     members = [
-        _member("cloud_factory", "a"),
+        _member("CursorCloudFactory", "a"),
         SimpleNamespace(member_id="b", spec=SimpleNamespace(backends=())),
         SimpleNamespace(member_id="c", spec=None),
     ]
-    assert engine._backend_endpoints_for(members) == {"cloud_factory"}
+    assert engine._backend_endpoints_for(members) == {"CursorCloudFactory"}
 
 
 def test_delete_selected_kills_the_backend_and_records_the_graph(
@@ -239,15 +239,15 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
     """Deleting the last member of an endpoint queues KILLREQUEST and CANVAS:GRAPH."""
     client = _FakeSupervisor(
         [
-            {"node_endpoint": "cloud_factory", "unique_id": "cf-1"},
+            {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"},
             {"node_endpoint": "voice_deck", "unique_id": "vd-1"},
         ]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
-    factory = _member("cloud_factory", "m-factory")
-    remote = _member("cloud_remote", "m-remote")
+    factory = _member("CursorCloudFactory", "m-factory")
+    remote = _member("CursorRemoteFactory", "m-remote")
     engine, model = _board({"m-factory": factory, "m-remote": remote})
     _patch_node_selection(monkeypatch, [hosted_node_tag("m-factory")])
 
@@ -272,7 +272,7 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
         root.removeHandler(handler)
         handler.close()
 
-    assert client.kills == [("cloud_factory", "cf-1")]
+    assert client.kills == [("CursorCloudFactory", "cf-1")]
     assert "m-factory" not in model.members
     assert "m-remote" in model.members
     engine.cables.forget_node.assert_called_once_with(hosted_node_tag("m-factory"))
@@ -284,23 +284,23 @@ def test_delete_selected_kills_the_backend_and_records_the_graph(
         }
     ]
     text = canvas_log.read_text(encoding="utf-8")
-    assert "samdesk.canvas: KILLREQUEST cloud_factory unique_id=cf-1 -> kill-1" in text
-    assert "samdesk.canvas: Deleted node cloud_factory member_id=m-factory" in text
+    assert "samdesk.canvas: KILLREQUEST CursorCloudFactory unique_id=cf-1 -> kill-1" in text
+    assert "samdesk.canvas: Deleted node CursorCloudFactory member_id=m-factory" in text
 
 
 def test_delete_selected_keeps_a_backend_another_member_still_lists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
-        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
     engine, model = _board(
         {
-            "m-1": _member("cloud_factory", "m-1"),
-            "m-2": _member("cloud_factory", "m-2"),
+            "m-1": _member("CursorCloudFactory", "m-1"),
+            "m-2": _member("CursorCloudFactory", "m-2"),
         }
     )
     _patch_node_selection(monkeypatch, [hosted_node_tag("m-1")])
@@ -324,7 +324,7 @@ def test_delete_selected_with_no_nodes_does_not_publish(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeSupervisor(
-        [{"node_endpoint": "cloud_factory", "unique_id": "cf-1"}]
+        [{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-1"}]
     )
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client

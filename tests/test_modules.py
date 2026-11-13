@@ -26,14 +26,14 @@ GIT_URL = "https://github.com/acme/widgets"
 def test_module_files_round_trip(tmp_path: Path) -> None:
     assert next_module_name(tmp_path) == "module-1"
     document = {
-        "members": {"m1": {"type": "samdesk", "node_name": "git", "position": [0, 0]}},
+        "members": {"m1": {"type": "samdesk", "node_name": "GhAccessNode", "position": [0, 0]}},
         "connections": [],
     }
     path = save_module("module-1", document, tmp_path)
     assert available_modules(tmp_path) == [path]
     assert next_module_name(tmp_path) == "module-2"
     assert json.loads(path.read_text(encoding="utf-8"))["name"] == "module-1"
-    assert read_module(path).members["m1"]["node_name"] == "git"
+    assert read_module(path).members["m1"]["node_name"] == "GhAccessNode"
 
 
 def test_save_module_leaves_the_previous_file_when_the_write_fails(
@@ -82,8 +82,8 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     assert texts.index("nodes") < texts.index("modules")
     assert not dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
-    git = harness.drop("git", position=(40, 40))
-    sink = harness.drop("work_dispatcher", position=(460, 40))
+    git = harness.drop("GhAccessNode", position=(40, 40))
+    sink = harness.drop("TicketDispatcher", position=(460, 40))
     git.set("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
@@ -104,8 +104,8 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
 
     [path] = available_modules()
     document = read_module(path)
-    assert {r["node_name"] for r in document.members.values()} == {"git", "work_dispatcher"}
-    saved_git = next(r for r in document.members.values() if r["node_name"] == "git")
+    assert {r["node_name"] for r in document.members.values()} == {"GhAccessNode", "TicketDispatcher"}
+    saved_git = next(r for r in document.members.values() if r["node_name"] == "GhAccessNode")
     assert saved_git["parameters"]["GIT_URL"] == GIT_URL
     assert len(document.connections) == 1
     assert dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
@@ -114,8 +114,8 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     harness.board.on_graph_drop(NODE_EDITOR, module_key(path), None)
     harness.pump(3)
     added = [harness.model.members[mid] for mid in set(harness.model.members) - before]
-    assert sorted(m.name for m in added) == ["git", "work_dispatcher"]
-    new_git = next(m for m in added if m.name == "git")
+    assert sorted(m.name for m in added) == ["GhAccessNode", "TicketDispatcher"]
+    new_git = next(m for m in added if m.name == "GhAccessNode")
     assert new_git.parameters["GIT_URL"] == GIT_URL
     added_ids = {m.member_id for m in added}
     assert all(m.is_hosted() for m in added)

@@ -43,7 +43,7 @@ _INSIDE, _LEFT, _RIGHT, _BOTTOM, _TOP = 0, 1, 2, 4, 8
 
 def face_width() -> int:
     """Face width. The longest whole line, not the 160px token."""
-    costume = costume_for("switch")
+    costume = costume_for("Switch")
     return layout.snug_face_width([TAP], title=costume.title, caption=costume.caption)
 
 
@@ -251,7 +251,7 @@ class Switch:
         )
         for name, role, tip in pins:
             pin = add_where_pin(
-                tag_prefix, role=role, node="switch", caption="", name=name
+                tag_prefix, role=role, node="Switch", caption="", name=name
             )
             self._face(pin, name)
             layout.tooltip(pin, tip)

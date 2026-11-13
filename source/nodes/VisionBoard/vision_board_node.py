@@ -15,7 +15,7 @@ from vision_board_frontend.app import (
 
 PARAMETERS = load_parameter_names(__file__)
 
-NODE_NAME = "vision_board"
+NODE_NAME = "VisionBoard"
 
 
 def get_fe_spec(

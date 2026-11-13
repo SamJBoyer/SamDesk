@@ -30,7 +30,7 @@ def _label(tag: str) -> str:
 
 
 def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
-    stage.host("work_stage")
+    stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     for suffix, label, tip in FACE_ROWS:
         tag = f"{prefix}::{suffix}"
@@ -41,7 +41,7 @@ def test_rows_are_labels_with_tooltips(stage: nh.NodeStage) -> None:
 
 
 def test_rows_show_every_letter_and_stay_narrow(stage: nh.NodeStage) -> None:
-    stage.host("work_stage")
+    stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     font = layout.first_existing_font("font_node_16", "font_body")
     for suffix, label, _tip in FACE_ROWS:
@@ -55,7 +55,7 @@ def test_rows_show_every_letter_and_stay_narrow(stage: nh.NodeStage) -> None:
 
 
 def test_model_tooltip_is_the_cabled_model(stage: nh.NodeStage, monkeypatch) -> None:
-    stage.host("work_stage")
+    stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     node = _LIVE[prefix]
     monkeypatch.setattr(
@@ -69,7 +69,7 @@ def test_model_tooltip_is_the_cabled_model(stage: nh.NodeStage, monkeypatch) -> 
 
 def test_rows_do_not_paint_a_button_face(stage: nh.NodeStage, tmp_path: Path) -> None:
     """The row's empty side is the node body, not a button fill or a hover plate."""
-    stage.host("work_stage")
+    stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     path = tmp_path / "stage.png"
     stage.screenshot(path, crop=False)
@@ -83,7 +83,7 @@ def test_rows_do_not_paint_a_button_face(stage: nh.NodeStage, tmp_path: Path) ->
 
 
 def test_when_flashes_without_a_button_face(stage: nh.NodeStage) -> None:
-    stage.host("work_stage")
+    stage.host("WorkStage")
     prefix = stage.member.hosted_tag()
     tag = f"{prefix}::when"
     node = _LIVE[prefix]

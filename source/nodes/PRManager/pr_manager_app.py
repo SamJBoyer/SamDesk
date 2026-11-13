@@ -85,7 +85,7 @@ COLOR_DIM = MUTED
 
 ELLIPSIS = "…"
 
-_ROW_THEME = "pr_manager::row_theme"
+_ROW_THEME = "PRManager::row_theme"
 
 
 def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
@@ -222,7 +222,7 @@ def open_pr_url(url: str, *, instance: str | None = None) -> tuple[bool, str]:
         opened = webbrowser.open(text)
     except Exception as exc:  # noqa: BLE001
         log_fe_error(
-            "pr_manager",
+            "PRManager",
             str(exc) or "Could not open PR",
             exc,
             instance=instance,
@@ -377,9 +377,9 @@ class PRManager:
             dpg.set_value(tag, shown)
             dpg.configure_item(tag, color=color)
         if color == COLOR_ERR:
-            log_fe_error("pr_manager", shown, instance=self._root_tag)
+            log_fe_error("PRManager", shown, instance=self._root_tag)
         elif color == COLOR_OK:
-            clear_fe_error("pr_manager", instance=self._root_tag)
+            clear_fe_error("PRManager", instance=self._root_tag)
 
     def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
         tag = self._tag("conn_light")
@@ -1054,7 +1054,7 @@ class PRManager:
             path = pull_pr(url=clone_url, repo=repo, pr_number=pr_number)
         except (CloneError, ValueError, OSError) as exc:
             log_fe_error(
-                "pr_manager", f"Pull failed: {exc}", exc, instance=self._root_tag
+                "PRManager", f"Pull failed: {exc}", exc, instance=self._root_tag
             )
             self._ui_queue.put(("row", issue_id, False, url))
             self._ui_queue.put(("status", f"Pull failed: {exc}", COLOR_ERR, url))
@@ -1082,7 +1082,7 @@ class PRManager:
             ok, msg = close_pr(owner, repo, issue_id)
         except Exception as exc:  # noqa: BLE001 — this is the node's only worker
             text = f"Reject failed: {exc}"
-            log_fe_error("pr_manager", text, exc, instance=self._root_tag)
+            log_fe_error("PRManager", text, exc, instance=self._root_tag)
             self._ui_queue.put(("reject_failed", issue_id, text))
             return
         if not ok:
@@ -1139,11 +1139,11 @@ class PRManager:
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
-            node="pr_manager",
+            node="PRManager",
             on_pulse=self.poll_remote,
             caption="",
         )
-        gh_pin = add_gh_pin(tag_prefix, role="in", node="pr_manager", caption="")
+        gh_pin = add_gh_pin(tag_prefix, role="in", node="PRManager", caption="")
         for pin in (when_pin, gh_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)

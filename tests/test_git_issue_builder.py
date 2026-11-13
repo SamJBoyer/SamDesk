@@ -338,8 +338,8 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
 
     import dearpygui.dearpygui as dpg
 
-    git = harness.drop("git")
-    node = harness.drop("git_issue_builder")
+    git = harness.drop("GhAccessNode")
+    node = harness.drop("IssueBuilder")
     git.type_into("git_url", GIT_URL)
     harness.board.on_link(
         "graph_editor",
@@ -405,7 +405,7 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
 
 @pytest.mark.canvas
 def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
-    node = harness.drop("git_issue_builder")
+    node = harness.drop("IssueBuilder")
     long = (
         "the login form flickers on the first paint because styles land "
         "after the frame and the button jumps"

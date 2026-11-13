@@ -23,7 +23,7 @@ def test_pr_manager_lists_mergeable_pulls_and_reject_closes(fake_gh, harness) ->
     fake_gh.add_merge_fail(6, "stuck", "https://github.com/acme/widgets/pull/6")
     fake_gh.add_pull_request(5, title="unscored", mergeable=None)
 
-    manager = harness.drop("pr_manager")
+    manager = harness.drop("PRManager")
     attach_git(harness, manager, REPO_URL)
     harness.pump(4)
 

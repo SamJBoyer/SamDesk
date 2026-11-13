@@ -4,7 +4,7 @@
       "member_id": "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f",
       "type": "samdesk",
       "nickname": "git",
-      "node_name": "git",
+      "node_name": "GhAccessNode",
       "position": [
         252.0,
         -74.0
@@ -15,14 +15,14 @@
       "data": {
         "width": 280.0,
         "height": 120.0,
-        "node_name": "git"
+        "node_name": "GhAccessNode"
       }
     },
     "867861a6-98e8-402c-9896-070316baa0c4": {
       "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
       "type": "samdesk",
       "nickname": "pulse",
-      "node_name": "pulse",
+      "node_name": "Pulse",
       "position": [
         215.97521591986722,
         -207.54502989143427
@@ -34,14 +34,14 @@
       "data": {
         "width": 240.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     },
     "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d": {
       "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
       "type": "samdesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
+      "nickname": "TicketDispatcher",
+      "node_name": "TicketDispatcher",
       "position": [
         637.47826019,
         -210.49232455942123
@@ -53,14 +53,14 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "work_dispatcher"
+        "node_name": "TicketDispatcher"
       }
     },
     "88fd5d26-56b6-48f5-9a2b-f4927cf5672f": {
       "member_id": "88fd5d26-56b6-48f5-9a2b-f4927cf5672f",
       "type": "samdesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
       "position": [
         1421.7345257865977,
         -246.65117730596577
@@ -69,14 +69,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_factory"
+        "node_name": "CursorCloudFactory"
       }
     },
     "a89d4650-5901-4ff5-94ea-5f9223638f29": {
       "member_id": "a89d4650-5901-4ff5-94ea-5f9223638f29",
       "type": "samdesk",
-      "nickname": "work_stage",
-      "node_name": "work_stage",
+      "nickname": "WorkStage",
+      "node_name": "WorkStage",
       "position": [
         1023.780405098685,
         -217.0162959781425
@@ -85,14 +85,14 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "work_stage"
+        "node_name": "WorkStage"
       }
     },
     "ef4c409b-4bc8-41df-ad38-d347551a7325": {
       "member_id": "ef4c409b-4bc8-41df-ad38-d347551a7325",
       "type": "samdesk",
       "nickname": "model",
-      "node_name": "model",
+      "node_name": "Model",
       "position": [
         612.0,
         -450.0
@@ -101,14 +101,14 @@
       "data": {
         "width": 668.0,
         "height": 120.0,
-        "node_name": "model"
+        "node_name": "Model"
       }
     },
     "02507a5f-9d70-4da5-93a6-10ef1aeacc8f": {
       "member_id": "02507a5f-9d70-4da5-93a6-10ef1aeacc8f",
       "type": "samdesk",
       "nickname": "switch",
-      "node_name": "switch",
+      "node_name": "Switch",
       "position": [
         1196.9059589683188,
         -212.39554037716496
@@ -117,14 +117,14 @@
       "data": {
         "width": 160.0,
         "height": 120.0,
-        "node_name": "switch"
+        "node_name": "Switch"
       }
     },
     "fe619296-457f-4779-8d0b-d1d413272071": {
       "member_id": "fe619296-457f-4779-8d0b-d1d413272071",
       "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
       "position": [
         1426.54421687656,
         39.05193755588097
@@ -133,14 +133,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_remote"
+        "node_name": "CursorRemoteFactory"
       }
     },
     "0130ba25-58ae-49bb-a94f-9e0b4ceb666d": {
       "member_id": "0130ba25-58ae-49bb-a94f-9e0b4ceb666d",
       "type": "samdesk",
-      "nickname": "merge_manager",
-      "node_name": "merge_manager",
+      "nickname": "MergeResolver",
+      "node_name": "MergeResolver",
       "position": [
         613.9966186346903,
         112.15812250559624
@@ -149,7 +149,7 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "merge_manager"
+        "node_name": "MergeResolver"
       }
     }
   },

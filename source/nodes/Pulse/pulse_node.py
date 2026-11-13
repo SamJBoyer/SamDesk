@@ -20,7 +20,7 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="pulse",
+        name="Pulse",
         description="Pulse. Timer and tap that fire WHEN.",
         icon=None,
         default_width=DEFAULT_WIDTH,

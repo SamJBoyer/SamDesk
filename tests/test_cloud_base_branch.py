@@ -1,4 +1,4 @@
-"""CloudFactory picks a clone base from the remote, not a hard-coded ``dev``."""
+"""CursorCloudFactory picks a clone base from the remote, not a hard-coded ``dev``."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_launch_options_log_the_selected_base(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     repo = _repo_with(tmp_path, "main")
-    caplog.set_level(logging.INFO, logger="cloud_factory.runtime")
+    caplog.set_level(logging.INFO, logger="CursorCloudFactory.runtime")
     options = cloud_launch_options(repo_url=str(repo))
     assert options["repos"] == [{"url": str(repo), "startingRef": "main"}]
     assert "Selected base branch main" in caplog.text

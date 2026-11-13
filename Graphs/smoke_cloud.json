@@ -3,8 +3,8 @@
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "samdesk",
-      "nickname": "work_dispatcher",
-      "node_name": "work_dispatcher",
+      "nickname": "TicketDispatcher",
+      "node_name": "TicketDispatcher",
       "position": [
         540.0,
         -204.0
@@ -16,14 +16,14 @@
       "data": {
         "width": 780.0,
         "height": 160.0,
-        "node_name": "work_dispatcher"
+        "node_name": "TicketDispatcher"
       }
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
       "type": "samdesk",
       "nickname": "git",
-      "node_name": "git",
+      "node_name": "GhAccessNode",
       "position": [
         96.71254999999958,
         -302.5009900000001
@@ -34,14 +34,14 @@
       "data": {
         "width": 280.0,
         "height": 120.0,
-        "node_name": "git"
+        "node_name": "GhAccessNode"
       }
     },
     "9e0b6bdc-457e-4932-9143-815b09d75108": {
       "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
       "type": "samdesk",
       "nickname": "pulse",
-      "node_name": "pulse",
+      "node_name": "Pulse",
       "position": [
         102.62302205463166,
         -138.87961859841897
@@ -53,14 +53,14 @@
       "data": {
         "width": 268.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     },
     "84ea5d87-ae14-4a27-9e97-49536a096c58": {
       "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
       "type": "samdesk",
-      "nickname": "cloud_remote",
-      "node_name": "cloud_remote",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
       "position": [
         1554.1741650000001,
         -395.62538
@@ -69,14 +69,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_remote"
+        "node_name": "CursorRemoteFactory"
       }
     },
     "6bbacecc-b83d-4e58-9b3b-ede39ec8022e": {
       "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
       "type": "samdesk",
       "nickname": "switch",
-      "node_name": "switch",
+      "node_name": "Switch",
       "position": [
         1232.0721650000003,
         -202.3641800000001
@@ -85,14 +85,14 @@
       "data": {
         "width": 180.0,
         "height": 120.0,
-        "node_name": "switch"
+        "node_name": "Switch"
       }
     },
     "09c72aeb-b6e7-45e0-a477-f98eff4bf67e": {
       "member_id": "09c72aeb-b6e7-45e0-a477-f98eff4bf67e",
       "type": "samdesk",
       "nickname": "model",
-      "node_name": "model",
+      "node_name": "Model",
       "position": [
         375.3074650000006,
         -585.5191499999999
@@ -101,14 +101,14 @@
       "data": {
         "width": 668.0,
         "height": 120.0,
-        "node_name": "model"
+        "node_name": "Model"
       }
     },
     "cd547e55-cf22-4e87-baf4-bbf459a255c8": {
       "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
       "type": "samdesk",
-      "nickname": "work_stage",
-      "node_name": "work_stage",
+      "nickname": "WorkStage",
+      "node_name": "WorkStage",
       "position": [
         966.0,
         -196.0
@@ -117,14 +117,14 @@
       "data": {
         "width": 190.0,
         "height": 120.0,
-        "node_name": "work_stage"
+        "node_name": "WorkStage"
       }
     },
     "a9e83585-5e37-470d-b4b6-2ba83e3a7629": {
       "member_id": "a9e83585-5e37-470d-b4b6-2ba83e3a7629",
       "type": "samdesk",
-      "nickname": "cloud_factory",
-      "node_name": "cloud_factory",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
       "position": [
         1544.511105,
         -62.24981000000013
@@ -133,14 +133,14 @@
       "data": {
         "width": 460.0,
         "height": 152.0,
-        "node_name": "cloud_factory"
+        "node_name": "CursorCloudFactory"
       }
     },
     "68465d8e-c7bd-4b90-bdf2-e5bb16994139": {
       "member_id": "68465d8e-c7bd-4b90-bdf2-e5bb16994139",
       "type": "samdesk",
       "nickname": "pulse",
-      "node_name": "pulse",
+      "node_name": "Pulse",
       "position": [
         492.43546500000053,
         37.38884999999982
@@ -149,7 +149,7 @@
       "data": {
         "width": 240.0,
         "height": 120.0,
-        "node_name": "pulse"
+        "node_name": "Pulse"
       }
     }
   },

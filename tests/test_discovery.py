@@ -68,14 +68,14 @@ def _write_node(root: Path, entry: str, module: str, description: str) -> None:
 def test_tree_manifest_lists_in_repo_nodes() -> None:
     names = {name for name, _module, _directory in discovery.iter_node_manifests()}
     assert {
-        "git",
-        "pulse",
-        "cloud_factory",
-        "cloud_remote",
-        "work_dispatcher",
-        "merge_manager",
-        "folder",
-        "git_issue_builder",
+        "GhAccessNode",
+        "Pulse",
+        "CursorCloudFactory",
+        "CursorRemoteFactory",
+        "TicketDispatcher",
+        "MergeResolver",
+        "Folder",
+        "IssueBuilder",
     } <= names
 
 
@@ -171,7 +171,7 @@ def test_installed_entry_point_fills_a_name_the_tree_does_not_have(
 
 
 def test_load_be_spec_reads_cloud_factory_from_the_tree() -> None:
-    spec = discovery.load_be_spec("cloud_factory")
+    spec = discovery.load_be_spec("CursorCloudFactory")
     assert spec is not None
-    assert spec.name == "cloud_factory"
+    assert spec.name == "CursorCloudFactory"
     assert spec.argv

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-pulse = "pulse_node"
+Pulse = "pulse_node"
 
 [tool.setuptools]
 py-modules = ["pulse_app", "pulse_node"]

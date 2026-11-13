@@ -77,43 +77,43 @@ def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
 
     monkeypatch.setattr("supervisor.engine.launch_spec", fake_launch)
     engine = ExecutionEngine(client)
-    engine._backends["cloud_factory"] = BeSpec(
-        name="cloud_factory", argv=["python", "-c", "pass"]
+    engine._backends["CursorCloudFactory"] = BeSpec(
+        name="CursorCloudFactory", argv=["python", "-c", "pass"]
     )
-    engine._backends["cloud_remote"] = BeSpec(
-        name="cloud_remote", argv=["python", "-c", "pass"]
+    engine._backends["CursorRemoteFactory"] = BeSpec(
+        name="CursorRemoteFactory", argv=["python", "-c", "pass"]
     )
     return engine, launched
 
 
 def test_second_launch_of_the_same_backend_keeps_the_first(monkeypatch) -> None:
     engine, launched = _engine(monkeypatch, _Redis())
-    first = engine.launch("cloud_factory", parameters='{"MEMBER_ID":"a"}')
-    second = engine.launch("cloud_factory", parameters='{"MEMBER_ID":"b"}')
+    first = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}')
+    second = engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"b"}')
     assert second == first
-    assert launched == ["cloud_factory"]
+    assert launched == ["CursorCloudFactory"]
 
 
 def test_a_different_backend_type_still_starts(monkeypatch) -> None:
     engine, launched = _engine(monkeypatch, _Redis())
-    factory = engine.launch("cloud_factory")
-    remote = engine.launch("cloud_remote")
+    factory = engine.launch("CursorCloudFactory")
+    remote = engine.launch("CursorRemoteFactory")
     assert factory != remote
-    assert launched == ["cloud_factory", "cloud_remote"]
+    assert launched == ["CursorCloudFactory", "CursorRemoteFactory"]
 
 
 def test_a_dead_process_does_not_block_the_next_launch(monkeypatch) -> None:
     client = _Redis()
     engine, launched = _engine(monkeypatch, client)
-    first = engine.launch("cloud_factory")
+    first = engine.launch("CursorCloudFactory")
     entry = engine.registry.get(first)
     assert entry is not None
     entry.process.terminate()
     # Heartbeat can outlive the process. A dead registry entry must not count.
     client.hset(heartbeat_key(first), mapping={"unique_id": first, "pid": "1"})
-    second = engine.launch("cloud_factory")
+    second = engine.launch("CursorCloudFactory")
     assert second != first
-    assert launched == ["cloud_factory", "cloud_factory"]
+    assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
 
 
 def test_heartbeat_after_restart_blocks_a_second_process(monkeypatch) -> None:
@@ -123,24 +123,24 @@ def test_heartbeat_after_restart_blocks_a_second_process(monkeypatch) -> None:
     client.hset(
         running_nodes_key(uid),
         mapping={
-            "node_endpoint": "cloud_factory",
+            "node_endpoint": "CursorCloudFactory",
             "unique_id": uid,
             "PID": "4242",
             "status": "running",
         },
     )
     client.hset(heartbeat_key(uid), mapping={"unique_id": uid, "pid": "4242"})
-    assert engine.launch("cloud_factory") == uid
+    assert engine.launch("CursorCloudFactory") == uid
     assert launched == []
 
 
 def test_kill_then_launch_starts_a_replacement(monkeypatch) -> None:
     engine, launched = _engine(monkeypatch, _Redis())
-    first = engine.launch("cloud_factory")
-    engine.kill("cloud_factory", first)
-    second = engine.launch("cloud_factory")
+    first = engine.launch("CursorCloudFactory")
+    engine.kill("CursorCloudFactory", first)
+    second = engine.launch("CursorCloudFactory")
     assert second != first
-    assert launched == ["cloud_factory", "cloud_factory"]
+    assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
 
 
 def test_kills_in_a_read_are_applied_before_launches() -> None:
@@ -148,13 +148,13 @@ def test_kills_in_a_read_are_applied_before_launches() -> None:
         (
             LAUNCHREQUEST_STREAM,
             [
-                ("1-1", {"node_endpoint": "cloud_factory"}),
-                ("1-2", {"node_endpoint": "cloud_remote"}),
+                ("1-1", {"node_endpoint": "CursorCloudFactory"}),
+                ("1-2", {"node_endpoint": "CursorRemoteFactory"}),
             ],
         ),
         (
             KILLREQUEST_STREAM,
-            [("2-1", {"node_endpoint": "cloud_factory", "unique_id": "u"})],
+            [("2-1", {"node_endpoint": "CursorCloudFactory", "unique_id": "u"})],
         ),
     ]
     ordered = list(iter_control_messages(results))
@@ -172,7 +172,7 @@ def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
 
     client = _Redis()
     engine, _launched = _engine(monkeypatch, client)
-    uid = engine.launch("cloud_factory")
+    uid = engine.launch("CursorCloudFactory")
     engine.kill_all()
     assert shutdown_key(uid) in client.hashes
     assert engine.registry.get(uid) is None
@@ -190,7 +190,7 @@ def test_pending_control_messages_are_read_before_new_ones() -> None:
             self.reads.append(dict(streams))
             if streams.get(LAUNCHREQUEST_STREAM) == "0":
                 return [
-                    (LAUNCHREQUEST_STREAM, [("4-1", {"node_endpoint": "cloud_factory"})])
+                    (LAUNCHREQUEST_STREAM, [("4-1", {"node_endpoint": "CursorCloudFactory"})])
                 ]
             return []
 
@@ -223,7 +223,7 @@ def test_a_handler_failure_stays_pending() -> None:
                 return [
                     (
                         KILLREQUEST_STREAM,
-                        [("8-1", {"node_endpoint": "cloud_factory", "unique_id": "u"})],
+                        [("8-1", {"node_endpoint": "CursorCloudFactory", "unique_id": "u"})],
                     )
                 ]
             return []

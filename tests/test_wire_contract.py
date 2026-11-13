@@ -1,7 +1,7 @@
 """WORK hash + sink PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
 
 Gates write a WORK hash and publish the Redis key on the sink's channel.
-CloudFactory's run registry stays in ``wire.cloud``.
+CursorCloudFactory's run registry stays in ``wire.cloud``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ WORK_SAMPLE = {
     "model": "grok-4.6",
     "auto_pr": True,
     "issue": "41",
-    "graphtype": "cloud_factory",
+    "graphtype": "CursorCloudFactory",
 }
 
 
@@ -135,7 +135,7 @@ def test_cloud_order_from_work_accepts_repo_alias() -> None:
     assert parsed["model"] == "grok-4.6"
     assert parsed["pictures"] == []
     assert parsed["ref"] == ""
-    assert parsed["graphtype"] == "cloud_factory"
+    assert parsed["graphtype"] == "CursorCloudFactory"
 
 
 def test_prompt_payload_stays_a_string_without_pictures() -> None:

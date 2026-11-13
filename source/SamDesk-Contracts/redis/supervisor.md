@@ -27,7 +27,7 @@ every 5s (`pid`, `status`, `node`) and exits if `NODE:SHUTDOWN` or
 used during the post-launch grace window. Dead hashes are deleted, not shown
 as exited. The operator panel lists **running nodes** only.
 
-This family is independent of CloudFactory pipeline streams, but shares the same
+This family is independent of CursorCloudFactory pipeline streams, but shares the same
 Redis server via **`REDIS_URL`**.
 
 There is **no** request/response ack path. Producers `XADD` and move on;
@@ -118,7 +118,7 @@ start Redis, and there is no second server to fall back to.
 ### Example
 
 ```text
-XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint cloud_factory parameters ""
+XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint CursorCloudFactory parameters ""
 ```
 
 ---
@@ -150,7 +150,7 @@ XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint cloud_factory parameters ""
 ### Example
 
 ```text
-XADD SUPERVISOR:KILLREQUEST * node_endpoint cloud_factory unique_id 3f2a9c1e-…
+XADD SUPERVISOR:KILLREQUEST * node_endpoint CursorCloudFactory unique_id 3f2a9c1e-…
 ```
 
 ---
@@ -185,9 +185,9 @@ no `NODEHB` and outside the launch grace window.
 ### Example
 
 ```text
-HSET RUNNINGNODES:3f2a9c1e-… node_endpoint cloud_factory unique_id 3f2a9c1e-…
+HSET RUNNINGNODES:3f2a9c1e-… node_endpoint CursorCloudFactory unique_id 3f2a9c1e-…
   parameters "" PID 12345 status running
-  log_path C:/…/metrics/2026-08-17T20-55-03Z/cloud_factory.md
+  log_path C:/…/metrics/2026-08-17T20-55-03Z/CursorCloudFactory.md
   launched_at 2026-08-06T20:00:00+00:00 exit_code "" exited_at ""
 ```
 
@@ -217,8 +217,8 @@ Metadata only — **never** log line bodies.
 ### Example
 
 ```text
-XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint cloud_factory
-  exit_code 1 log_path C:/…/metrics/2026-08-17T20-55-03Z/cloud_factory.md
+XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint CursorCloudFactory
+  exit_code 1 log_path C:/…/metrics/2026-08-17T20-55-03Z/CursorCloudFactory.md
   exited_at 2026-08-06T20:01:00+00:00
 ```
 

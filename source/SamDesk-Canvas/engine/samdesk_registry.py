@@ -6,6 +6,7 @@ import logging
 from typing import Mapping, Optional
 
 from samdesk_contracts import FeSpec, discover_frontends, load_fe_spec
+from samdesk_contracts.chrome import canonical_node_name
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,9 @@ def get_fe_spec(
     The catalog spec is parameterless — it only has to describe a palette entry.
     A graph member instead asks the node to build its spec around the values the
     graph saved, which is why this re-enters the entry point instead of reusing
-    the cached spec.
+    the cached spec. Old catalog ids resolve to the camel-case name.
     """
+    name = canonical_node_name(name)
     if parameters:
         spec = load_fe_spec(name, parameters)
         if spec is not None:
@@ -59,5 +61,5 @@ def palette_key(name: str) -> str:
 
 def parse_palette_key(key: str) -> str | None:
     if key.startswith(PALETTE_PREFIX):
-        return key[len(PALETTE_PREFIX) :]
+        return canonical_node_name(key[len(PALETTE_PREFIX) :])
     return None

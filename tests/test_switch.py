@@ -84,8 +84,8 @@ def test_payload_keeps_the_order_and_names_the_factory() -> None:
     sinks = live_sinks(
         [
             {"sink_id": "switch-1", "graphtype": "switch"},
-            {"sink_id": "factory-a", "graphtype": "cloud_factory"},
-            {"sink_id": "factory-b", "graphtype": "cloud_remote"},
+            {"sink_id": "factory-a", "graphtype": "CursorCloudFactory"},
+            {"sink_id": "factory-b", "graphtype": "CursorRemoteFactory"},
         ],
         member_id="switch-1",
     )
@@ -93,12 +93,12 @@ def test_payload_keeps_the_order_and_names_the_factory() -> None:
     assert [sink_id for sink_id, _payload in routed] == ["factory-a", "factory-b"]
     first = routed[0][1]
     assert first["order_id"] == "o-1"
-    assert first["where"] == "cloud_factory"
-    assert first["graphtype"] == "cloud_factory"
+    assert first["where"] == "CursorCloudFactory"
+    assert first["graphtype"] == "CursorCloudFactory"
     assert first["why"] == "fix the switch"
     assert "sink_id" not in first
     assert "order_id" not in routed[1][1]
-    assert routed[1][1]["where"] == "cloud_remote"
+    assert routed[1][1]["where"] == "CursorRemoteFactory"
 
 
 def test_forward_reaches_only_the_live_output(monkeypatch) -> None:
@@ -110,8 +110,8 @@ def test_forward_reaches_only_the_live_output(monkeypatch) -> None:
 
     def sinks(_tag: str, pin: str) -> list[dict[str, str]]:
         if pin == PIN_UPPER:
-            return [{"sink_id": "factory-a", "graphtype": "cloud_factory"}]
-        return [{"sink_id": "factory-b", "graphtype": "cloud_remote"}]
+            return [{"sink_id": "factory-a", "graphtype": "CursorCloudFactory"}]
+        return [{"sink_id": "factory-b", "graphtype": "CursorRemoteFactory"}]
 
     monkeypatch.setattr("switch_app.connected_addressed_sinks", sinks)
     monkeypatch.setattr("switch_app.work_wire.load_work", lambda _redis, _key: _order())
@@ -123,7 +123,7 @@ def test_forward_reaches_only_the_live_output(monkeypatch) -> None:
     monkeypatch.setattr("switch_app.work_wire.dispatch_work", dispatch)
     node._forward("WORK:o-1")
     assert [row[0] for row in sent] == ["factory-a"]
-    assert sent[0][1]["where"] == "cloud_factory"
+    assert sent[0][1]["where"] == "CursorCloudFactory"
     sent.clear()
     node.toggle()
     node._forward("WORK:o-1")
@@ -192,7 +192,7 @@ def test_tap_shows_the_whole_word_on_a_narrow_face() -> None:
     from switch_app import TAP
 
     with nh.NodeStage() as stage:
-        stage.host("switch")
+        stage.host("Switch")
         tag = f"{stage.member.hosted_tag()}::toggle"
         label = str(dpg.get_item_configuration(tag).get("label") or "")
         assert label == TAP == "tap"
@@ -209,7 +209,7 @@ def test_arm_follows_the_editor_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     from switch_app import _LIVE
 
     with nh.NodeStage() as stage:
-        stage.host("switch")
+        stage.host("Switch")
         prefix = stage.member.hosted_tag()
         node = _LIVE[prefix]
         arrow = f"{prefix}::arm_line"

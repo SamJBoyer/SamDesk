@@ -1,6 +1,6 @@
 """The normalized shape of a place that runs an agent for you.
 
-A Factory turns an order into a working agent. CloudFactory asks Cursor for a
+A Factory turns an order into a working agent. CursorCloudFactory asks Cursor for a
 VM, then answers the same three questions — start this, where has it got to,
 stop it — so a graph can hand work over without knowing the infrastructure.
 It produces a pull-request URL as ``RunStatus.result``.
@@ -36,7 +36,7 @@ class RunHandle:
     """What a factory hands back once an agent exists somewhere.
 
     ``run_key`` is the id the factory's own registry is keyed by — Cursor's
-    ``bc-`` agent id for CloudFactory — and it is the only handle ``poll`` and
+    ``bc-`` agent id for CursorCloudFactory — and it is the only handle ``poll`` and
     ``cancel`` accept. ``run_id`` is the provider's separate id for the run
     itself, when there is one worth keeping for support.
     """
@@ -54,7 +54,7 @@ class RunStatus:
     route the next step.
 
     ``provider_finished`` is the provider's own finished/completed/success,
-    before a runtime rewrites that word. CloudFactory's poll still reports
+    before a runtime rewrites that word. CursorCloudFactory's poll still reports
     ``running`` or ``error`` so a pull-request URL is not published as
     SamDesk finished. A fix on a branch that already has a pull request
     reads the flag: that URL was already there.

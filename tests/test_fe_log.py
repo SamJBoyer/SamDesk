@@ -8,16 +8,16 @@ from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
 
 
 def test_log_fe_error_writes_the_canvas_logger_once_until_cleared(caplog) -> None:
-    clear_fe_error("git")
+    clear_fe_error("GhAccessNode")
     with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-        log_fe_error("git", "Not Found")
-        log_fe_error("git", "Not Found")
-        assert [record.getMessage() for record in caplog.records] == ["git: Not Found"]
-        clear_fe_error("git")
-        log_fe_error("git", "Not Found")
+        log_fe_error("GhAccessNode", "Not Found")
+        log_fe_error("GhAccessNode", "Not Found")
+        assert [record.getMessage() for record in caplog.records] == ["GhAccessNode: Not Found"]
+        clear_fe_error("GhAccessNode")
+        log_fe_error("GhAccessNode", "Not Found")
     assert [record.getMessage() for record in caplog.records] == [
-        "git: Not Found",
-        "git: Not Found",
+        "GhAccessNode: Not Found",
+        "GhAccessNode: Not Found",
     ]
 
 
@@ -44,49 +44,49 @@ def test_log_fe_error_reaches_the_canvas_file(tmp_path) -> None:
     root.addHandler(handler)
     root.setLevel(logging.ERROR)
     try:
-        clear_fe_error("git")
-        log_fe_error("git", "Not Found")
+        clear_fe_error("GhAccessNode")
+        log_fe_error("GhAccessNode", "Not Found")
         handler.flush()
     finally:
         root.setLevel(previous)
         root.removeHandler(handler)
         handler.close()
-    assert path.read_text(encoding="utf-8") == "samdesk.canvas: git: Not Found\n"
+    assert path.read_text(encoding="utf-8") == "samdesk.canvas: GhAccessNode: Not Found\n"
 
 
 def test_a_different_message_is_logged(caplog) -> None:
-    clear_fe_error("pr_manager")
+    clear_fe_error("PRManager")
     with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-        log_fe_error("pr_manager", "Connection failed")
-        log_fe_error("pr_manager", "Pull failed: missing ref")
+        log_fe_error("PRManager", "Connection failed")
+        log_fe_error("PRManager", "Pull failed: missing ref")
     assert [record.getMessage() for record in caplog.records] == [
-        "pr_manager: Connection failed",
-        "pr_manager: Pull failed: missing ref",
+        "PRManager: Connection failed",
+        "PRManager: Pull failed: missing ref",
     ]
 
 
 def test_a_healthy_sibling_does_not_rearm_the_failing_node(caplog) -> None:
     """Two nodes of one type. The healthy poll must not re-arm the other.
 
-    Session 2026-10-10T19-36-34Z wrote ``git: HTTP 404: Not Found`` every Git
-    poll (3 seconds) because the healthy node called ``clear_fe_error("git")``.
+    Session 2026-10-10T19-36-34Z wrote ``GhAccessNode: HTTP 404: Not Found`` every Git
+    poll (3 seconds) because the healthy node called ``clear_fe_error("GhAccessNode")``.
     """
     failing = "samdesk::git-failing"
     healthy = "samdesk::git-healthy"
-    clear_fe_error("git", instance=failing)
-    clear_fe_error("git", instance=healthy)
+    clear_fe_error("GhAccessNode", instance=failing)
+    clear_fe_error("GhAccessNode", instance=healthy)
     with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
-        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
-        clear_fe_error("git", instance=healthy)
-        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
-        log_fe_error("git", "HTTP 404: Not Found", instance=healthy)
-        log_fe_error("git", "HTTP 404: Not Found", instance=healthy)
-        clear_fe_error("git", instance=failing)
-        log_fe_error("git", "HTTP 404: Not Found", instance=failing)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=failing)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=failing)
+        clear_fe_error("GhAccessNode", instance=healthy)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=failing)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=healthy)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=healthy)
+        clear_fe_error("GhAccessNode", instance=failing)
+        log_fe_error("GhAccessNode", "HTTP 404: Not Found", instance=failing)
     assert [record.getMessage() for record in caplog.records] == [
-        "git: HTTP 404: Not Found",
-        "git: HTTP 404: Not Found",
-        "git: HTTP 404: Not Found",
+        "GhAccessNode: HTTP 404: Not Found",
+        "GhAccessNode: HTTP 404: Not Found",
+        "GhAccessNode: HTTP 404: Not Found",
     ]
     assert all("samdesk::" not in record.getMessage() for record in caplog.records)

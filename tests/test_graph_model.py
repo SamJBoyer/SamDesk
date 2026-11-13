@@ -55,7 +55,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
                 "members": {
                     "m1": {
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "TicketDispatcher",
                         "position": [1, 2],
                         "parameters": {"GIT_URL": "https://github.com/acme/widgets"},
                     }
@@ -65,7 +65,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     records = read_graph_document(path)
-    assert records.members["m1"]["node_name"] == "work_dispatcher"
+    assert records.members["m1"]["node_name"] == "TicketDispatcher"
     assert records.members["m1"]["parameters"]["GIT_URL"] == "https://github.com/acme/widgets"
     assert records.members["m1"]["member_id"] == "m1"
     assert records.connections == []
@@ -164,11 +164,11 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
                 "members": {
                     "git-1": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                     },
                     "td-1": {
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "TicketDispatcher",
                     },
                 },
                 "connections": [
@@ -206,8 +206,8 @@ def test_read_graph_document_reads_a_clock_cable_as_when(tmp_path: Path) -> None
         json.dumps(
             {
                 "members": {
-                    "pulse-1": {"type": "samdesk", "node_name": "pulse"},
-                    "board-1": {"type": "samdesk", "node_name": "work_dispatcher"},
+                    "pulse-1": {"type": "samdesk", "node_name": "Pulse"},
+                    "board-1": {"type": "samdesk", "node_name": "TicketDispatcher"},
                 },
                 "connections": [
                     {
@@ -244,7 +244,7 @@ def test_read_graph_document_rejects_a_bad_connection(tmp_path: Path) -> None:
         json.dumps(
             {
                 "members": {
-                    "m1": {"type": "samdesk", "node_name": "git"},
+                    "m1": {"type": "samdesk", "node_name": "GhAccessNode"},
                 },
                 "connections": [{"src": "git-1", "dst": "td-1", "kind": "git"}],
             }
@@ -287,7 +287,7 @@ def test_save_leaves_the_previous_graph_when_the_write_fails(
     path.write_text(original, encoding="utf-8")
     model = GraphModel(path)
     model.members["m"] = _StubMember(  # type: ignore[assignment]
-        {"member_id": "m", "type": "samdesk", "node_name": "git"}
+        {"member_id": "m", "type": "samdesk", "node_name": "GhAccessNode"}
     )
     real_write = Path.write_text
 
@@ -310,19 +310,19 @@ def test_save_replaces_the_graph_and_removes_the_temp_file(tmp_path: Path) -> No
     path.write_text('{"members": {"old": true}}', encoding="utf-8")
     model = GraphModel(path)
     model.members["m"] = _StubMember(  # type: ignore[assignment]
-        {"member_id": "m", "type": "samdesk", "node_name": "git"}
+        {"member_id": "m", "type": "samdesk", "node_name": "GhAccessNode"}
     )
     model.save()
 
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["members"]["m"]["node_name"] == "git"
+    assert saved["members"]["m"]["node_name"] == "GhAccessNode"
     assert saved["connections"] == []
     assert not (tmp_path / "board.json.tmp").exists()
 
 
 def _git_spec() -> FeSpec:
     return FeSpec(
-        name="git",
+        name="GhAccessNode",
         description="",
         icon=None,
         default_width=160,
@@ -337,7 +337,7 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
     import engine.graph_model as gm
 
     def only_git(name: str, parameters=None):
-        return _git_spec() if name == "git" else None
+        return _git_spec() if name == "GhAccessNode" else None
 
     monkeypatch.setattr(gm, "get_fe_spec", only_git)
     kept = {
@@ -357,13 +357,13 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
                 "members": {
                     "keep": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                         "member_id": "keep",
                         "position": [0, 0],
                     },
                     "also": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                         "member_id": "also",
                         "position": [10, 0],
                     },

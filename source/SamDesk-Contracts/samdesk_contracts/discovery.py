@@ -23,6 +23,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, Optional
 
+from samdesk_contracts.chrome import canonical_node_name
 from samdesk_contracts.exec_spec import BeSpec, FeSpec
 from samdesk_contracts.paths import resolve_canvas_root, resolve_source_root
 
@@ -330,7 +331,10 @@ def load_fe_spec(
     """Resolve one FE spec by name, built with ``parameters`` folded in.
 
     Matches the manifest / entry-point name first, then ``FeSpec.name``.
+    An old catalog id (``git``, ``work_dispatcher``, …) resolves to the
+    camel-case name.
     """
+    name = canonical_node_name(name)
 
     def call(mod: Optional[ModuleType]) -> FeSpec | None:
         return _call_fe(mod, parameters)
@@ -341,7 +345,7 @@ def load_fe_spec(
 
 def load_be_spec(name: str) -> BeSpec | None:
     """Resolve one BE spec by manifest name or ``BeSpec.name``."""
-    spec = _scan(name, _call_be)
+    spec = _scan(canonical_node_name(name), _call_be)
     return spec if isinstance(spec, BeSpec) else None
 
 

@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-model = "model_node"
+Model = "model_node"
 
 [tool.setuptools]
 py-modules = ["model_app", "model_node"]

@@ -57,7 +57,7 @@ class VisionBoard:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         self.board = load_board(dict(parameters or {}))
         self.camera = Camera()
-        self._root_tag = "vision_board"
+        self._root_tag = "VisionBoard"
         self._w = float(BOARD_W)
         self._h = float(BOARD_H)
         self._view_zoom = 1.0

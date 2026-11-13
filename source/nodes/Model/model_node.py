@@ -29,7 +29,7 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="model",
+        name="Model",
         description="MODEL source. Search the catalog, queue a model, click a row to broadcast it.",
         icon=None,
         default_width=DEFAULT_WIDTH,

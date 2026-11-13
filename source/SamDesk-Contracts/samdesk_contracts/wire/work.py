@@ -157,7 +157,7 @@ def list_work(redis: Any, *, sink_id: str = "") -> list[dict[str, str]]:
 
 
 def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """The mapping CloudFactory.launch needs. Extra hash keys are ignored here.
+    """The mapping CursorCloudFactory.launch needs. Extra hash keys are ignored here.
 
     ``who`` is the model string (it wins over a leftover ``model`` field).
     ``what`` is the repo. ``why`` is the request. ``when`` defaults to

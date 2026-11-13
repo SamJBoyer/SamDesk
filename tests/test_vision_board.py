@@ -30,7 +30,7 @@ from vision_board_frontend.board import (
 )
 from vision_board_node import get_be_spec, get_fe_spec
 
-NODE = "vision_board"
+NODE = "VisionBoard"
 
 
 def test_fe_spec_is_a_native_board() -> None:

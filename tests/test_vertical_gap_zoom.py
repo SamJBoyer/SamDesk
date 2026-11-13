@@ -35,11 +35,11 @@ def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, flo
 
 def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
     """PR Manager, Ticket Dispatcher, Switch, and Pulse, 40 world px apart."""
-    pr = harness.drop("pr_manager", position=(80.0, 80.0))
-    wd = harness.drop("work_dispatcher", position=(80.0, 520.0))
-    switch = harness.drop("switch", position=(80.0, 900.0))
-    pulse = harness.drop("pulse", position=(80.0, 1200.0))
-    side = harness.drop("pulse", position=(640.0, 80.0))
+    pr = harness.drop("PRManager", position=(80.0, 80.0))
+    wd = harness.drop("TicketDispatcher", position=(80.0, 520.0))
+    switch = harness.drop("Switch", position=(80.0, 900.0))
+    pulse = harness.drop("Pulse", position=(80.0, 1200.0))
+    side = harness.drop("Pulse", position=(640.0, 80.0))
 
     # A short empty board hides the row-count error. Open the wells up.
     pr.set("max_depth", 6)
@@ -48,7 +48,7 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
     wd.fire("max_depth", 8)
     harness.pump(SETTLE_FRAMES)
 
-    stack = (("pr_manager", pr), ("work_dispatcher", wd), ("switch", switch), ("pulse", pulse))
+    stack = (("PRManager", pr), ("TicketDispatcher", wd), ("switch", switch), ("pulse", pulse))
     sizes = {name: _border(node.tag_prefix) for name, node in stack}
 
     def span(rect: tuple[float, float, float, float]) -> tuple[float, float]:
@@ -59,7 +59,7 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
         _w, h = span(sizes[name])
         harness._place(node.member_id, (x0, y))
         y += h + GAP
-    pr_w, _pr_h = span(sizes["pr_manager"])
+    pr_w, _pr_h = span(sizes["PRManager"])
     harness._place(side.member_id, (x0 + pr_w + GAP, 60.0))
     harness.pump(SETTLE_FRAMES)
 
@@ -77,9 +77,9 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
                 )
                 assert gap > 2.0, f"{above} touches {name} at {zoom:.3f}"
             above = name
-        horizontal = _gap(rects["pr_manager"], rects["side"], "x")
+        horizontal = _gap(rects["PRManager"], rects["side"], "x")
         assert abs(horizontal - expected) <= 2.0, (
-            f"horizontal pr_manager → pulse at {zoom:.3f}: "
+            f"horizontal PRManager → pulse at {zoom:.3f}: "
             f"gap {horizontal:.1f}px, proportional {expected:.1f}px"
         )
 

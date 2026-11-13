@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-folder = "folder_node"
+Folder = "folder_node"
 
 [tool.setuptools]
 py-modules = ["folder_app", "folder_node"]

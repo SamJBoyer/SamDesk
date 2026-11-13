@@ -13,8 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = {
-    "WorkDispatcher": "work_dispatcher_app",
-    "MergeManager": "merge_manager_app",
+    "TicketDispatcher": "work_dispatcher_app",
+    "MergeResolver": "merge_manager_app",
 }
 REPO = "https://github.com/acme/widgets"
 
@@ -80,10 +80,10 @@ def _host(module, node, tag: str = "gate") -> str:
 def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
     import work_dispatcher_app as app
     from samdesk_contracts.wire.work import WorkUnrouted
-    from work_dispatcher_app import IssueTicket, WorkDispatcher
+    from work_dispatcher_app import IssueTicket, TicketDispatcher
 
-    monkeypatch.setattr(WorkDispatcher, "_connect_redis", lambda self: None)
-    node = WorkDispatcher()
+    monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
+    node = TicketDispatcher()
     node._redis = object()
     _host(app, node)
     try:
@@ -133,10 +133,10 @@ def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> N
 def test_work_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
     import dearpygui.dearpygui as dpg
     import work_dispatcher_app as app
-    from work_dispatcher_app import WorkDispatcher
+    from work_dispatcher_app import TicketDispatcher
 
-    monkeypatch.setattr(WorkDispatcher, "_connect_redis", lambda self: None)
-    node = WorkDispatcher()
+    monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
+    node = TicketDispatcher()
     _host(app, node)
     try:
         with dpg.window():
@@ -154,10 +154,10 @@ def test_work_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> No
 
 def test_merge_manager_lists_and_sends(dpg_context, monkeypatch) -> None:
     import merge_manager_app as app
-    from merge_manager_app import GateRow, MergeManager
+    from merge_manager_app import GateRow, MergeResolver
 
-    monkeypatch.setattr(MergeManager, "_connect_redis", lambda self: None)
-    node = MergeManager()
+    monkeypatch.setattr(MergeResolver, "_connect_redis", lambda self: None)
+    node = MergeResolver()
     node._redis = object()
     node._current_repo_url = REPO
     _host(app, node)

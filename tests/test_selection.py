@@ -35,9 +35,9 @@ def _link_ends(editor: str) -> set[str]:
 def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     from engine.display_engine import NODE_EDITOR
 
-    git = harness.drop("git", position=(40, 40))
-    near = harness.drop("work_dispatcher", position=(460, 40))
-    far = harness.drop("merge_manager", position=(40, 920))
+    git = harness.drop("GhAccessNode", position=(40, 40))
+    near = harness.drop("TicketDispatcher", position=(460, 40))
+    far = harness.drop("MergeResolver", position=(40, 920))
     harness.board.on_link(
         NODE_EDITOR,
         (
@@ -86,7 +86,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
 
 
 def test_backspace_deletes_a_selected_node_but_not_while_typing(harness, monkeypatch) -> None:
-    git = harness.drop("git", position=(40, 40))
+    git = harness.drop("GhAccessNode", position=(40, 40))
     field = dpg.get_alias_id(git.tag("git_url"))
     harness.board.select_member(git.member_id)
     harness.pump(1)

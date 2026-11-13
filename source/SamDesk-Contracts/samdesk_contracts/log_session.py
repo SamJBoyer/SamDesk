@@ -8,7 +8,7 @@ A session is one Supervisor generation (not a SamDesk-Canvas open). Layout::
         2026-08-17T20-55-03Z/
           supervisor.md
           canvas.md
-          cloud_factory.md
+          CursorCloudFactory.md
       Traces/                   # agent-run JSONL, beside the logs folder
       perf/                     # FPS report (not written into the session logs)
       ingress/                  # signed pull-request packets

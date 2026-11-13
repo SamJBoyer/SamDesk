@@ -75,7 +75,7 @@ class CanvasHarness:
     Typical use::
 
         with CanvasHarness(graph_path=tmp_path / "graph.json") as harness:
-            d = harness.drop("work_dispatcher")
+            d = harness.drop("TicketDispatcher")
             harness.wait_until(lambda: d.get("status_text") != "Idle")
     """
 

@@ -21,7 +21,7 @@ Older timestamp folders are previous Supervisor generations. Canvas reopen does 
 |--------|------|
 | Supervisor | `supervisor.md` |
 | Canvas / FE host | `canvas.md` |
-| Node BE stdout/stderr | `{endpoint}.md` (e.g. `cloud_factory.md`) |
+| Node BE stdout/stderr | `{endpoint}.md` (e.g. `CursorCloudFactory.md`) |
 | Agent traces | `output/Traces/<graph>/issue-<n>/<agent_id>.jsonl` |
 | FPS | `output/perf/fps.log` (not a line in `canvas.md`) |
 

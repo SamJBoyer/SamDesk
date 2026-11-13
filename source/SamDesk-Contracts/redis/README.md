@@ -15,7 +15,7 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 Two families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — Canvas-owned Supervisor BE and launched BE nodes
-2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<sink_id>`` pub/sub) and **CloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the sink; leftover hashes do not start work
+2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<sink_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the sink; leftover hashes do not start work
 
 ## Connection
 
@@ -30,7 +30,7 @@ Do **not** hardcode host/port.
 
 **`DEV_FLUSH_MODE`** — debug convenience, default off. SamDesk-Canvas `main()` FLUSHDB's the database named by `REDIS_URL` (`flush_live_redis`) **before** `ensure_supervisor_running()` only when the env var is explicitly truthy (`1` / `true` / `yes` / `on`, case-insensitive). Unset, empty, and `0` / `false` / `no` / `off` do not flush. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1`. `python -m supervisor` alone does not flush. Ordinary pytest runs fence Redis to `redis://127.0.0.1:6390/0`. `redis_client` flushes that URL, or an explicit `REDIS_URL` that is not the compose bus (`127.0.0.1:6379` / `redis:6379`). It does not fall back to `DEFAULT_REDIS_URL`.
 
-CloudFactory, Ticket Dispatcher, `SupervisorClient`, and the Supervisor BE all read **`REDIS_URL`**. They connect. They do not start Redis. The Canvas container entrypoint (`docker/entrypoint.py`) starts `redis-server` and sets `REDIS_URL=redis://127.0.0.1:6379/0` before the Canvas process. There is no sibling Redis container and no attach-or-provision fallback.
+CursorCloudFactory, Ticket Dispatcher, `SupervisorClient`, and the Supervisor BE all read **`REDIS_URL`**. They connect. They do not start Redis. The Canvas container entrypoint (`docker/entrypoint.py`) starts `redis-server` and sets `REDIS_URL=redis://127.0.0.1:6379/0` before the Canvas process. There is no sibling Redis container and no attach-or-provision fallback.
 
 **Bind.** Inside the container, `redis-server` listens on `0.0.0.0:6379` with persistence off, so Docker can forward the published port. Compose publishes that port as `127.0.0.1:6379:6379` only. Clients inside the container use `127.0.0.1`. Host clients use the same URL. URL resolution goes through `Redis.from_url` — do not hardcode host/port.
 
@@ -56,7 +56,7 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
 ## Agent traces (db 1)
 
-CloudFactory and CloudRemote write through `samdesk_contracts.trace.TraceFile`; the Engine's trace-sync thread (`samdesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
+CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trace.TraceFile`; the Engine's trace-sync thread (`samdesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
 
 | Key | Type | Fields | Retention |
 |-----|------|--------|-----------|

@@ -114,8 +114,8 @@ def _assert_columns(driver, zoom: float, *, complete: bool = False) -> None:
 
 
 def test_factory_board_scales_without_collapsing(harness) -> None:
-    factory = harness.drop("cloud_factory")
-    remote = harness.drop("cloud_remote")
+    factory = harness.drop("CursorCloudFactory")
+    remote = harness.drop("CursorRemoteFactory")
     _seed_ticket(factory)
 
     for zoom in (0.4, 0.5, 1.0, 1.6):
@@ -138,7 +138,7 @@ def test_factory_board_scales_without_collapsing(harness) -> None:
     harness.board.zoom = zoom
     harness.board.cables.zoom = zoom
     apply_theme_zoom(zoom)
-    fresh = harness.drop("cloud_factory", position=None)
+    fresh = harness.drop("CursorCloudFactory", position=None)
     _seed_ticket(fresh)
     harness.pump(2)
     _assert_columns(fresh, zoom, complete=True)

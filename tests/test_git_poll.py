@@ -16,7 +16,7 @@ from git_app import (
     POLL_BACKOFF_SEC,
     POLL_INTERVAL_SEC,
     POLL_MAX_BACKOFF_SEC,
-    GitNode,
+    GhAccessNode,
     poll_wait_sec,
 )
 from samdesk_contracts.human_gate import GitHubResult
@@ -52,7 +52,7 @@ def test_poll_wait_honors_the_rate_limit_reset() -> None:
 
 
 def test_stale_poll_does_not_repaint_a_new_url() -> None:
-    node = GitNode({PARAM_GIT_URL: URL})
+    node = GhAccessNode({PARAM_GIT_URL: URL})
     seen: list[tuple] = []
     node._set_conn_light = seen.append
     node._ui_queue.put(("conn", (1, 0, 0, 255), "https://github.com/acme/old"))
@@ -88,7 +88,7 @@ def test_git_poll_sends_if_none_match_and_accepts_a_304(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    node = GitNode({PARAM_GIT_URL: URL})
+    node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:
         assert done.wait(2)
@@ -117,7 +117,7 @@ def test_git_poll_does_not_retry_a_rate_limit_every_tick(monkeypatch) -> None:
         )
 
     monkeypatch.setattr("git_app.check_repo", fake)
-    node = GitNode({PARAM_GIT_URL: URL})
+    node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:
         assert started.wait(2)
@@ -146,7 +146,7 @@ def test_git_poll_wakes_when_the_url_changes(monkeypatch) -> None:
         return GitHubResult((True, ""), etag='W/"z"', remaining=4000)
 
     monkeypatch.setattr("git_app.check_repo", fake)
-    node = GitNode({PARAM_GIT_URL: URL})
+    node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:
         assert first.wait(2)
@@ -163,7 +163,7 @@ def test_git_poll_wakes_when_the_url_changes(monkeypatch) -> None:
         node.shutdown()
 
 
-def _colors(node: GitNode) -> list:
+def _colors(node: GhAccessNode) -> list:
     found = []
     while True:
         try:

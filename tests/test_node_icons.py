@@ -10,16 +10,16 @@ from engine import icons
 from engine.icons import ICON_PX, render_node_icon
 
 _NODES = (
-    "git",
-    "folder",
-    "pulse",
-    "cloud_factory",
-    "cloud_remote",
-    "work_dispatcher",
-    "merge_manager",
-    "pr_manager",
-    "git_issue_builder",
-    "vision_board",
+    "GhAccessNode",
+    "Folder",
+    "Pulse",
+    "CursorCloudFactory",
+    "CursorRemoteFactory",
+    "TicketDispatcher",
+    "MergeResolver",
+    "PRManager",
+    "IssueBuilder",
+    "VisionBoard",
 )
 
 
@@ -67,7 +67,7 @@ def test_unknown_node_gets_its_own_monogram() -> None:
     ralph = _pixels("ralph")
     other = _pixels("other")
     assert ralph != other
-    assert ralph != _pixels("git")
+    assert ralph != _pixels("GhAccessNode")
     assert ralph == _pixels("ralph")
 
 
@@ -77,7 +77,7 @@ def _interior(index: int) -> bool:
 
 
 def test_cloud_factory_stacks_meet_the_cloud() -> None:
-    sheet = _bytes("cloud_factory")
+    sheet = _bytes("CursorCloudFactory")
     cloud = {
         index
         for index, pixel in enumerate(sheet)
@@ -121,24 +121,24 @@ def _at(sheet: list[tuple[int, int, int, int]], x: int, y: int) -> tuple[int, in
 def test_icon_colors_follow_the_node_class() -> None:
     from samdesk_contracts.chrome import costume_for
 
-    purple = costume_for("cloud_factory").hover_color
-    orange = costume_for("work_dispatcher").hover_color
-    blue = costume_for("git").hover_color
-    red = costume_for("pulse").hover_color
-    for name in ("cloud_factory", "cloud_remote"):
+    purple = costume_for("CursorCloudFactory").hover_color
+    orange = costume_for("TicketDispatcher").hover_color
+    blue = costume_for("GhAccessNode").hover_color
+    red = costume_for("Pulse").hover_color
+    for name in ("CursorCloudFactory", "CursorRemoteFactory"):
         sheet = _bytes(name)
         assert _at(sheet, 2, 24) == purple
         assert _at(sheet, 8, 42) == NODE_BG
-    for name in ("work_dispatcher", "merge_manager"):
+    for name in ("TicketDispatcher", "MergeResolver"):
         sheet = _bytes(name)
         assert _at(sheet, 2, 24) == orange
         assert _at(sheet, 8, 42) == NODE_BG
-    for name in ("git", "git_issue_builder"):
+    for name in ("GhAccessNode", "IssueBuilder"):
         sheet = _bytes(name)
         assert _at(sheet, 2, 24) == blue
         assert _at(sheet, 40, 10) == blue
         assert PAPER in sheet
-    pulse = _bytes("pulse")
+    pulse = _bytes("Pulse")
     assert _at(pulse, 2, 24) == red
     assert _at(pulse, 40, 10) == red
     assert PAPER in pulse
@@ -148,7 +148,7 @@ def test_icon_colors_follow_the_node_class() -> None:
 
 
 def test_dark_costumes_still_read_on_ink() -> None:
-    for name in ("git", "folder"):
+    for name in ("GhAccessNode", "Folder"):
         colors = {pixel for pixel in _bytes(name)} - {NODE_BG, PAPER}
         assert colors, name
         for color in colors:
@@ -156,7 +156,7 @@ def test_dark_costumes_still_read_on_ink() -> None:
 
 
 def test_ticket_arrow_stays_distinct_on_paper() -> None:
-    colors = {pixel for pixel in _bytes("work_dispatcher")} - {NODE_BG, PAPER}
+    colors = {pixel for pixel in _bytes("TicketDispatcher")} - {NODE_BG, PAPER}
     assert colors
     for color in colors:
         assert icons._contrast(color, PAPER) >= 3.0
@@ -202,21 +202,21 @@ def test_texture_cache_does_not_keep_replaced_pixels(tmp_path: Path, monkeypatch
     try:
         path = tmp_path / "icon.png"
         path.write_bytes(b"fake")
-        suffix = "samdesk:git"
-        generated = icons.get_icon_texture_for_path(None, tag_suffix=suffix, name="git")
-        assert fake.data[str(generated)] == render_node_icon("git")
+        suffix = "samdesk:GhAccessNode"
+        generated = icons.get_icon_texture_for_path(None, tag_suffix=suffix, name="GhAccessNode")
+        assert fake.data[str(generated)] == render_node_icon("GhAccessNode")
 
-        loaded = icons.get_icon_texture_for_path(str(path), tag_suffix=suffix, name="git")
+        loaded = icons.get_icon_texture_for_path(str(path), tag_suffix=suffix, name="GhAccessNode")
         assert fake.data[str(loaded)] == [0.1, 0.2, 0.3, 1.0]
 
-        again = icons.get_icon_texture_for_path(None, tag_suffix=suffix, name="git")
-        assert fake.data[str(again)] == render_node_icon("git")
+        again = icons.get_icon_texture_for_path(None, tag_suffix=suffix, name="GhAccessNode")
+        assert fake.data[str(again)] == render_node_icon("GhAccessNode")
 
-        reloaded = icons.get_icon_texture_for_path(str(path), tag_suffix=suffix, name="git")
+        reloaded = icons.get_icon_texture_for_path(str(path), tag_suffix=suffix, name="GhAccessNode")
         assert fake.data[str(reloaded)] == [0.1, 0.2, 0.3, 1.0]
 
         from_key = icons.get_icon_texture_for_path(None, tag_suffix=suffix)
-        assert fake.data[str(from_key)] == render_node_icon("git")
+        assert fake.data[str(from_key)] == render_node_icon("GhAccessNode")
     finally:
         icons._CACHE.clear()
         icons._CACHE.update(previous)

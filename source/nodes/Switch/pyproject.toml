@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-switch = "switch_node"
+Switch = "switch_node"
 
 [tool.setuptools]
 py-modules = ["switch_app", "switch_node"]

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-pr_manager = "pr_manager_node"
+PRManager = "pr_manager_node"
 
 [tool.setuptools]
 py-modules = ["pr_manager_app", "pr_manager_node"]

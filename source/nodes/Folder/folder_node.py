@@ -20,7 +20,7 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="folder",
+        name="Folder",
         description="FOLDER source. Broadcasts a folder grant's name on a FOLDER pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,

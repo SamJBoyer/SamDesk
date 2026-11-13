@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-node"
+version = "0.1.0"
+description = "SamDesk GH Access Node: a repo URL broadcast on a gh pin"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+]
+
+[project.entry-points."SamDesk.nodes"]
+GhAccessNode = "git_node"
+
+[tool.setuptools]
+py-modules = ["git_app", "git_node"]

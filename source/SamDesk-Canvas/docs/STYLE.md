@@ -62,14 +62,14 @@ uses green for `ok` and orange for `warn`.
 |---|---|---|---|
 | Pulse | `  PULSE` | `06   timer` | red |
 | Ticket Dispatcher | `  TICKET DISPATCHER` | `01   gate` | orange |
-| CloudFactory | `  CURSOR CLOUD FACTORY` | `02   factory` | purple |
-| CloudRemote | `  CURSOR REMOTE FACTORY` | `09   machine` | purple |
+| CursorCloudFactory | `  CURSOR CLOUD FACTORY` | `02   factory` | purple |
+| CursorRemoteFactory | `  CURSOR REMOTE FACTORY` | `09   machine` | purple |
 | Merge Resolver | `  MERGE RESOLVER` | `03   merge` | orange |
 | GH Access Node | `  GH ACCESS NODE` | `05   remote` | blue |
-| GitIssueBuilder | `  ISSUEBUILDER` | `10   issue` | blue |
+| IssueBuilder | `  ISSUEBUILDER` | `10   issue` | blue |
 | Folder | `  FOLDER` | `11   local` | olive |
 
-Cursor Cloud Factory and Cursor Remote Factory share a purple ring. Ticket Dispatcher and Merge Resolver share an orange ring. GH Access Node and GitIssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
+Cursor Cloud Factory and Cursor Remote Factory share a purple ring. Ticket Dispatcher and Merge Resolver share an orange ring. GH Access Node and IssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
 the FE. Delete removes the selected member. A selected node lifts its title

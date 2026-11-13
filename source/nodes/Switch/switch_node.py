@@ -20,7 +20,7 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="switch",
+        name="Switch",
         description="Switch. Sends a work order to the upper or the lower output.",
         icon=None,
         default_width=DEFAULT_WIDTH,

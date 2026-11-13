@@ -32,7 +32,7 @@ from samdesk_contracts import (
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | Supervisor-generation log sessions (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
 | [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<sink_id>` publish (`dispatch_to_connected_sinks`) |
-| [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CloudFactory reports in, and `normalize_status` |
+| [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`samdesk_contracts/agent_errors.py`](samdesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
 | [`samdesk_contracts/factory.py`](samdesk_contracts/factory.py) | `AgentFactory` — the launch / poll / cancel surface, plus `RunHandle` / `RunStatus` |
@@ -49,4 +49,4 @@ from samdesk_contracts import (
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
 | **Supervisor** (Canvas-owned, `SamDesk-Canvas/supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
 | **SamDesk canvas (`SamDesk-Canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
-| **CloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |
+| **CursorCloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

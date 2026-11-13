@@ -43,12 +43,12 @@ def test_attach_reuses_current_and_does_not_move_files(tmp_path: Path, monkeypat
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     first = begin_log_session()
-    (first / "cloud_factory.md").write_text("kept\n", encoding="utf-8")
+    (first / "CursorCloudFactory.md").write_text("kept\n", encoding="utf-8")
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     attached = attach_log_session()
     assert attached == first
     assert first.parent == (home / "logs").resolve()
-    assert (first / "cloud_factory.md").read_text(encoding="utf-8") == "kept\n"
+    assert (first / "CursorCloudFactory.md").read_text(encoding="utf-8") == "kept\n"
     assert first.is_dir()
 
 
@@ -71,10 +71,10 @@ def test_session_log_path_is_one_md_per_node(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     session = begin_log_session()
-    path = session_log_path("cloud_factory")
+    path = session_log_path("CursorCloudFactory")
     assert path.parent == session
-    assert path.name == "cloud_factory.md"
-    other = session_log_path("cloud_factory")
+    assert path.name == "CursorCloudFactory.md"
+    other = session_log_path("CursorCloudFactory")
     assert other == path
 
 
@@ -85,9 +85,9 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
     begin_log_session()
     from supervisor.process_registry import instance_log_path
 
-    path = instance_log_path("cloud_factory", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-    assert path == session_log_path("cloud_factory")
-    assert path.name == "cloud_factory.md"
+    path = instance_log_path("CursorCloudFactory", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    assert path == session_log_path("CursorCloudFactory")
+    assert path.name == "CursorCloudFactory.md"
 
 
 def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) -> None:

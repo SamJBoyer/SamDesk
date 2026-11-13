@@ -12,7 +12,7 @@ from samdesk_contracts.testing import FakeGh
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
 from work_dispatcher_app import (
-    WorkDispatcher,
+    TicketDispatcher,
     poll_remote,
 )
 
@@ -20,7 +20,7 @@ REPO_URL = "https://github.com/acme/widgets"
 
 
 def test_saved_depth_and_label_come_from_parameters() -> None:
-    node = WorkDispatcher({"ISSUE_LABEL": "docs", "MAX_DEPTH": "5"})
+    node = TicketDispatcher({"ISSUE_LABEL": "docs", "MAX_DEPTH": "5"})
     assert node._label == "docs"
     assert node._max_depth == 5
 
@@ -38,7 +38,7 @@ def test_below_capacity_submission_seats_every_ticket() -> None:
 
     dpg = _open_context()
     try:
-        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node = TicketDispatcher({"MAX_DEPTH": "5"})
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
         )
@@ -60,7 +60,7 @@ def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
     assert MAX_DEPTH_LIMIT == 20
     dpg = _open_context()
     try:
-        node = WorkDispatcher({"MAX_DEPTH": "5"})
+        node = TicketDispatcher({"MAX_DEPTH": "5"})
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
         )
@@ -71,7 +71,7 @@ def test_at_capacity_submission_scrolls_like_merge_manager() -> None:
 
 
 def test_poll_remote_wakes_the_fetch() -> None:
-    node = WorkDispatcher()
+    node = TicketDispatcher()
     assert not node._wake.is_set()
     node.poll_remote()
     assert node._wake.is_set()
@@ -106,7 +106,7 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     fake_gh.add_issue(9, "broke", "Did not.")
     _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
 
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     attach_git(harness, gate, REPO_URL)
     signal_poll(gate)
 
@@ -116,8 +116,8 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     assert not gate.exists("ticket_fail_41")
 
 
-def _node_on(redis_client) -> WorkDispatcher:
-    node = WorkDispatcher()
+def _node_on(redis_client) -> TicketDispatcher:
+    node = TicketDispatcher()
     node._redis = redis_client
     return node
 
@@ -176,7 +176,7 @@ def test_the_board_refuses_to_guess_when_redis_is_unreachable() -> None:
 
     gh = FakeGh()
     gh.add_issue(41, "free", "Do it.")
-    node = WorkDispatcher()
+    node = TicketDispatcher()
     assert node._redis is None
     with gh.install(human_gate):
         ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
@@ -186,7 +186,7 @@ def test_the_board_refuses_to_guess_when_redis_is_unreachable() -> None:
 
 @pytest.mark.canvas
 def test_layout_is_one_list_with_three_pins(harness) -> None:
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
     assert gate.exists("gh.in")
@@ -206,12 +206,12 @@ def test_when_cable_fetches_the_remote(
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
 
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     attach_git(harness, gate, REPO_URL)
     harness.pump(2)
     assert gate.get("status_text") == "Idle"
 
-    source = harness.drop("pulse")
+    source = harness.drop("Pulse")
     src = pin_tag(source.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -220,7 +220,7 @@ def test_when_cable_fetches_the_remote(
     linked = next(link for link in harness.board.cables.links.values() if link.dst == dst)
     assert linked.kind == "when"
 
-    git = harness.drop("git")
+    git = harness.drop("GhAccessNode")
     before = len(harness.board.cables.links)
     harness.board.on_link(
         "graph_editor", (pin_tag(git.tag_prefix, "gh", "out"), dst)
@@ -250,8 +250,8 @@ def test_when_cable_fires_the_when_sink(harness) -> None:
     """A when cable fires Ticket Dispatcher's when sink, which calls poll_remote."""
     from work_dispatcher_app import _LIVE
 
-    gate = harness.drop("work_dispatcher")
-    source = harness.drop("pulse")
+    gate = harness.drop("TicketDispatcher")
+    source = harness.drop("Pulse")
     src = pin_tag(source.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -276,7 +276,7 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
 
     dpg = _open_context()
     try:
-        node = WorkDispatcher()
+        node = TicketDispatcher()
         node._tickets[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
             "work_dispatcher_app.connected_gh_url", lambda _tag: REPO_URL
@@ -298,7 +298,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
 
     dpg = _open_context()
     try:
-        node = WorkDispatcher()
+        node = TicketDispatcher()
         other = "https://github.com/acme/other"
         node._current_repo_url = REPO_URL
         node._tickets[41] = IssueTicket(41, "old", "body", REPO_URL)
@@ -362,7 +362,7 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
     from work_dispatcher_app import IssueTicket, _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
-    gate = harness.drop("work_dispatcher")
+    gate = harness.drop("TicketDispatcher")
     git = attach_git(harness, gate, REPO_URL)
     signal_poll(gate)
     harness.wait_for_widget(gate, "ticket_btn_41")

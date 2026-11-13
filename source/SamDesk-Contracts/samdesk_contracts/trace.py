@@ -4,7 +4,7 @@ Session logs are for operating SamDesk and keep one short line per event. A
 trace is the whole record of one agent run: the prompt, every assistant block,
 whole thinking blocks, and tool calls with their arguments and results.
 
-Writers (CloudFactory, CloudRemote) publish to the trace DB (``TRACE_DB``, db 1
+Writers (CursorCloudFactory, CursorRemoteFactory) publish to the trace DB (``TRACE_DB``, db 1
 of the ``REDIS_URL`` server) so several readers can follow a run and a
 ``DEV_FLUSH_MODE`` flush of the bus DB does not lose it:
 

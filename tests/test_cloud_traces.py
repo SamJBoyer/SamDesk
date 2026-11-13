@@ -214,7 +214,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
 
     class _Bus:
         def work_sinks(self, pin):
-            return [{"sink_id": "sink-1", "graphtype": "cloud_factory"}]
+            return [{"sink_id": "sink-1", "graphtype": "CursorCloudFactory"}]
 
         def graph_name(self):
             return "mega_cloud"

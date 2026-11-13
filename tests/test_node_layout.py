@@ -4,7 +4,7 @@ For each node, each fixture state it offers, at zoom 1.0 and 2.0: no clipped
 text, no overflow past the node padding, no large empty regions, token widths
 on interactive items, proportional zoom, and a tooltip on every interactive
 item. ``KNOWN_FAILING`` holds any node that still misses that bar; the
-golden node (``git``) must never be listed.
+golden node (``GhAccessNode``) must never be listed.
 """
 
 from __future__ import annotations
@@ -296,14 +296,14 @@ def _tooltips(frame: Frame) -> list[str]:
 
 
 def test_golden_node_is_never_xfailed() -> None:
-    assert "git" not in KNOWN_FAILING
+    assert "GhAccessNode" not in KNOWN_FAILING
 
 
 def test_merge_list_fits_at_wheel_zoom(stage: nh.NodeStage) -> None:
     """Wheel zoom is 1.1^n. Scaling the well as one blob clips the last row."""
     import dearpygui.dearpygui as dpg
 
-    stage.host("merge_manager", "many")
+    stage.host("MergeResolver", "many")
     scroll = f"{stage.member.hosted_tag()}::issue_scroll"
     for zoom in (1.21, 0.909, 1.9487):
         stage.set_zoom(zoom)

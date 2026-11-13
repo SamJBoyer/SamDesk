@@ -77,7 +77,7 @@ class PulseNode:
         add_when_pin(
             tag_prefix,
             role="in",
-            node="pulse",
+            node="Pulse",
             on_pulse=self.pulse,
             caption="",
         )
@@ -113,7 +113,7 @@ class PulseNode:
                 )
                 self._layout.record(self._tag("pulse"), PULSE_W, ROW_H)
                 self._tooltip(self._tag("pulse"), "fire a pulse")
-        add_when_pin(tag_prefix, role="out", node="pulse", caption="")
+        add_when_pin(tag_prefix, role="out", node="Pulse", caption="")
         dpg.bind_item_theme(self._tag("pulse"), self._idle_theme)
         dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self

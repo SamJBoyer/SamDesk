@@ -328,21 +328,21 @@ def _monogram(icon: _Icon, _mark: _Color, accent: _Color, name: str) -> None:
 
 
 _MARKS: dict[str, _Mark] = {
-    "git": _git,
-    "folder": _folder,
-    "pulse": _pulse,
-    "cloud_factory": _cloud_factory,
-    "cloud_remote": _cloud_remote,
-    "work_dispatcher": _work_dispatcher,
-    "merge_manager": _merge_manager,
-    "pr_manager": _pr_manager,
-    "git_issue_builder": _git_issue_builder,
-    "vision_board": _vision_board,
+    "GhAccessNode": _git,
+    "Folder": _folder,
+    "Pulse": _pulse,
+    "CursorCloudFactory": _cloud_factory,
+    "CursorRemoteFactory": _cloud_remote,
+    "TicketDispatcher": _work_dispatcher,
+    "MergeResolver": _merge_manager,
+    "PRManager": _pr_manager,
+    "IssueBuilder": _git_issue_builder,
+    "VisionBoard": _vision_board,
 }
 
 # Git, the issue builder, and Pulse paint the tile with the class color.
 # Cloud nodes keep a purple ring, dispatch and merge an orange ring, on ink.
-_FILLED = frozenset({"git", "git_issue_builder", "pulse"})
+_FILLED = frozenset({"GhAccessNode", "IssueBuilder", "Pulse"})
 
 
 def render_node_icon(name: str, size: int = ICON_PX) -> list[float]:

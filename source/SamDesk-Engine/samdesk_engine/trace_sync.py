@@ -1,6 +1,6 @@
 """Trace sync: files agent traces and logs from Redis under ``metrics/Traces``.
 
-CloudFactory and CloudRemote publish ``AGENTTRACE`` / ``AGENTLOG`` on the
+CursorCloudFactory and CursorRemoteFactory publish ``AGENTTRACE`` / ``AGENTLOG`` on the
 trace DB (``samdesk_contracts.trace``). This thread reads both streams with
 the ``TRACE_SYNC_GROUP`` consumer group under one stable consumer name, so a
 restarted engine first re-reads what it had not acknowledged and then picks

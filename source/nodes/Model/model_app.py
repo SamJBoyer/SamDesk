@@ -118,7 +118,7 @@ def list_sdk_models() -> list[object]:
         client = Client.launch_bridge(timeout=20)
         return list(client.models.list(api_key=key) or [])
     except Exception as exc:  # noqa: BLE001
-        log_fe_error("model", "could not list models", exc)
+        log_fe_error("Model", "could not list models", exc)
         return []
     finally:
         close = getattr(client, "close", None)
@@ -213,7 +213,7 @@ class ModelNode:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
-        pin = add_model_pin(tag_prefix, role="out", node="model", caption="")
+        pin = add_model_pin(tag_prefix, role="out", node="Model", caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         with self._layout, dpg.group(parent=pin, tag=self._tag("body")) as body:
