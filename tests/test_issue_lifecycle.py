@@ -14,7 +14,7 @@ from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
-from ticket_dispatcher_app import CLAIMED, FAILED, _issue_claims
+from samdesk_contracts.wire.claims import CLAIMED, FAILED, issue_claims
 
 pytestmark = pytest.mark.redis
 
@@ -46,7 +46,7 @@ def place_order(redis_client, *, issue: str, order_id: str = "", repo_url: str =
 
 
 def claims(redis_client, *, sent: set[str] | None = None, repo: str = "widgets"):
-    return _issue_claims(redis_client, "acme", repo, sent or set())
+    return issue_claims(redis_client, "acme", repo, sent or set())
 
 
 def issue_writes(gh: FakeGh) -> list[tuple[str, str]]:
@@ -310,3 +310,88 @@ def test_another_repos_orders_are_ignored(redis_client) -> None:
 
     assert claims(redis_client, sent={"anything"}) == {}
     assert claims(redis_client, repo="other", sent=set()) == {}
+
+
+# --- MergeResolver: "fixing" follows the registry ---------------------------
+
+
+def test_a_handed_off_fix_frees_the_pull_when_handoff_does_not_hold(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """MergeResolver passes handoff_holds=False: a finished fix is done."""
+    gh = FakeGh()
+    gh.add_issue(41, TITLE, INSTRUCTIONS)
+    gh.add_pull_request(1)
+    CursorCloudFactory.github = gh
+    place_order(redis_client, issue="41")
+
+    assert CursorCloudFactory.poll_orders() == 1
+    running = issue_claims(redis_client, "acme", "widgets", set(), handoff_holds=False)
+    assert running == {41: (CLAIMED, "")}
+
+    assert CursorCloudFactory.poll_runs(force=True) == 0
+    assert CursorCloudFactory.poll_runs(force=True) == 1
+    assert issue_claims(redis_client, "acme", "widgets", set(), handoff_holds=False) == {}
+    # TicketDispatcher's default still holds the ticket after handoff.
+    assert claims(redis_client) == {41: (CLAIMED, "")}
+
+
+def test_a_restarted_merge_resolver_still_sees_the_running_fix(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """A fresh instance (canvas restart) reads the live run, not an empty set."""
+    import merge_resolver_app
+
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 1
+
+    node = merge_resolver_app.MergeResolver()
+    try:
+        assert node._read_claims("acme", "widgets") == {41: (CLAIMED, "")}
+    finally:
+        node.shutdown()
+
+
+def test_a_failed_fix_comes_back_to_merge_resolver_as_failed(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    import merge_resolver_app
+
+    fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 0
+
+    node = merge_resolver_app.MergeResolver()
+    try:
+        assert node._read_claims("acme", "widgets") == {41: (FAILED, "could not start")}
+    finally:
+        node.shutdown()
+
+
+@pytest.mark.canvas
+def test_merge_resolver_rebuilds_fixing_from_claims_and_keeps_newer_presses() -> None:
+    import time
+
+    import dearpygui.dearpygui as dpg
+    import merge_resolver_app
+
+    dpg.create_context()
+    node = merge_resolver_app.MergeResolver()
+    try:
+        rows = [merge_resolver_app.GateRow(n, f"pr {n}", "", f"b{n}", "dev") for n in (1, 2, 3)]
+        before = time.monotonic()
+        node._stale = {1, 2, 3}  # memory from before a restart or a stale poll
+        node._pressed = {3: time.monotonic()}  # pressed after this poll started
+        claims = {1: (CLAIMED, ""), 2: (FAILED, "run failed")}
+
+        node._sync_rows(rows, [], claims, before)
+
+        assert node._stale == {1, 3}  # 2 failed: armed again; 3: just pressed
+        assert node._failed == {2: "run failed"}
+
+        # Redis unreadable (claims None): the board keeps its own marks.
+        node._sync_rows(rows, [], None, time.monotonic())
+        assert node._stale == {1, 3}
+    finally:
+        node.shutdown()
+        dpg.destroy_context()

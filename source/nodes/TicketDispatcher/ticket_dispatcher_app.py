@@ -8,7 +8,6 @@ repo cannot repaint the new one.
 from __future__ import annotations
 
 import queue
-import time
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -45,30 +44,19 @@ from samdesk_ui.cables import (
     add_whatwhy_pin,
     add_when_pin,
 )
-from samdesk_contracts.wire import cloud as cloud_wire
-from samdesk_contracts.wire import remote as remote_wire
-from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.claims import (
+    CLAIMED,
+    FAILED,
+    SESSION_CLAIM_TTL_SEC,
+    SessionOrders,
+    issue_claims,
+)
 from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
 )
 
 DEFAULT_LABEL = LABEL_AGENT_READY
-
-# What Redis says about a ticket. A ticket with neither is offered on the board.
-CLAIMED = "claimed"
-FAILED = "failed"
-# CLOUDFINISHED entries read back when settling orders; newest first.
-FINISHED_LOOKBACK = 500
-# An order this process sent holds its ticket only while nothing else in Redis
-# knows it: no run, no remote queue entry, no settled row. If none of those
-# appears inside this window the order never reached a factory (a dead stage,
-# a factory that was not running), so the ticket returns to the board.
-SESSION_CLAIM_TTL_SEC = 15 * 60
-_FAILURE_REASONS = {
-    cloud_wire.STATUS_STARTUP_ERROR: "could not start",
-    cloud_wire.STATUS_ERROR: "run failed",
-}
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
@@ -96,156 +84,6 @@ class IssueTicket:
     reason: str = ""
 
 
-def _order_target(fields: Mapping[str, str]) -> Optional[tuple[tuple[str, str], int]]:
-    """``((owner, repo), issue number)`` a WORK or run hash names, else ``None``."""
-    raw = str(fields.get("issue") or fields.get("ticket") or "").strip().lstrip("#")
-    if not raw.isdigit():
-        return None
-    parsed = parse_github_repo(str(fields.get("repo_url") or ""))
-    if parsed is None:
-        slug = str(fields.get("repo") or "").strip()
-        if slug.count("/") != 1:
-            return None
-        parsed = (slug.split("/")[0], slug.split("/")[1])
-    return (parsed[0].lower(), parsed[1].lower()), int(raw)
-
-
-def _durable_outcomes(client, order_ids: Mapping[str, int]) -> dict[str, dict[str, str]]:
-    """``CLOUDSETTLED`` rows for these orders. Empty when the hash was never written.
-
-    A stream page is not the whole history. The hash is, and it carries ``seq``
-    so two outcomes for one ticket still have an order after the stream trims.
-    """
-    ids = [order_id for order_id in order_ids if order_id]
-    if not ids:
-        return {}
-    rows: list = []
-    try:
-        pipe = client.pipeline()
-    except Exception:
-        pipe = None
-    if pipe is None:
-        for order_id in ids:
-            try:
-                rows.append(client.hgetall(cloud_wire.cloudsettled_key(order_id)) or {})
-            except Exception:
-                rows.append({})
-    else:
-        for order_id in ids:
-            pipe.hgetall(cloud_wire.cloudsettled_key(order_id))
-        try:
-            rows = list(pipe.execute())
-        except Exception:
-            return {}
-    out: dict[str, dict[str, str]] = {}
-    for order_id, raw in zip(ids, rows):
-        if not raw:
-            continue
-        try:
-            parsed = cloud_wire.parse_cloudfinished(raw)
-        except ValueError:
-            continue
-        parsed["seq"] = str(raw.get("seq") or "")
-        out[order_id] = parsed
-    return out
-
-
-def _issue_claims(
-    client,
-    owner: str,
-    repo: str,
-    session_orders: set[str],
-) -> dict[int, tuple[str, str]]:
-    """Which tickets on ``owner/repo`` Redis says are taken, and which failed.
-
-    The registry the factories already keep is the record; nothing on GitHub
-    is consulted. ``{number: (CLAIMED, "")}`` is a ticket with an order that is
-    still live: a run on a VM, a run that has handed its pull request to
-    GitHub, an order held for a remote machine, or an order this process just
-    sent. ``{number: (FAILED, reason)}`` is a ticket whose newest settled
-    order errored. A ticket whose newest order was cancelled, or that has no
-    order at all, is absent: it is offered again.
-
-    A WORK hash with no run and no outcome that this process did not send and
-    no remote machine is holding never started. It is not a claim.
-    """
-    wanted = (owner.lower(), repo.lower())
-    targets: dict[str, int] = {}
-    for fields in work_wire.list_work(client):
-        target = _order_target(fields)
-        order_id = str(fields.get("order_id") or "").strip()
-        if target and target[0] == wanted and order_id:
-            targets[order_id] = target[1]
-
-    runs: dict[str, dict[str, str]] = {}
-    for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
-        for key in client.scan_iter(match=f"{prefix}*", count=100):
-            fields = client.hgetall(key)
-            try:
-                run = cloud_wire.parse_cloudrun(fields)
-            except ValueError:
-                continue
-            runs[run["order_id"]] = run
-            target = _order_target(run)
-            if target and target[0] == wanted:
-                targets.setdefault(run["order_id"], target[1])
-
-    outcomes: dict[str, tuple[int, str]] = {}
-    entries = client.xrevrange(cloud_wire.CLOUDFINISHED_STREAM, count=FINISHED_LOOKBACK)
-    for rank, (_entry_id, fields) in enumerate(entries or []):
-        try:
-            parsed = cloud_wire.parse_cloudfinished(fields)
-        except ValueError:
-            continue
-        outcomes.setdefault(parsed["order_id"], (rank, parsed["status"]))
-    durable = _durable_outcomes(client, targets)
-
-    held: set[str] = set()
-    for key in client.scan_iter(match=f"{remote_wire.CLOUDQUEUE_PREFIX}*", count=100):
-        held.update(remote_wire.parse_queue_ids(client.lrange(key, 0, -1)))
-
-    claimed: set[int] = set()
-    newest: dict[int, tuple[int, str]] = {}
-    for order_id, number in targets.items():
-        run = runs.get(order_id)
-        remembered = durable.get(order_id)
-        if remembered and (
-            remembered["pr_url"]
-            or remembered["status"] == cloud_wire.STATUS_FINISHED
-        ):
-            # Handoff drops the live hash. The ticket stays taken.
-            claimed.add(number)
-            continue
-        if run and (run["pr_url"] or run["status"] not in cloud_wire.TERMINAL_STATUSES):
-            claimed.add(number)
-            continue
-        if remembered is not None:
-            try:
-                seq = int(remembered.get("seq") or "0")
-            except ValueError:
-                seq = 0
-            # A hash outranks anything still inside the stream window.
-            rank = -seq if seq else -(10**9)
-            if number not in newest or rank < newest[number][0]:
-                newest[number] = (rank, remembered["status"])
-            continue
-        settled = outcomes.get(order_id)
-        if settled is not None:
-            if number not in newest or settled[0] < newest[number][0]:
-                newest[number] = settled
-            continue
-        if run is None and (order_id in session_orders or order_id in held):
-            claimed.add(number)
-
-    claims: dict[int, tuple[str, str]] = {}
-    for number, (_rank, status) in newest.items():
-        if status in _FAILURE_REASONS:
-            claims[number] = (FAILED, _FAILURE_REASONS[status])
-    for number in claimed:
-        claims[number] = (CLAIMED, "")
-    return claims
-
-
 class TicketDispatcher(PollBoard):
     NODE = "TicketDispatcher"
     WELL = "ticket_scroll"
@@ -257,10 +95,19 @@ class TicketDispatcher(PollBoard):
         super().__init__(parameters)
         self._label = self._values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._labels_for = ""
-        # Orders this node published, with when (``time.monotonic``). A WORK
-        # hash nobody has picked up yet is only known to be live while this
-        # process remembers sending it, and only for ``SESSION_CLAIM_TTL_SEC``.
-        self._session_orders: dict[str, float] = {}
+        # Orders this node published. A WORK hash nobody has picked up yet is
+        # only known to be live while this process remembers sending it, and
+        # only for ``SESSION_CLAIM_TTL_SEC``.
+        self._sessions = SessionOrders(SESSION_CLAIM_TTL_SEC)
+
+    @property
+    def _session_orders(self) -> dict[str, float]:
+        """Order id -> ``time.monotonic()`` at send (the ``SessionOrders`` map)."""
+        return self._sessions.sent
+
+    @_session_orders.setter
+    def _session_orders(self, value: dict[str, float]) -> None:
+        self._sessions.sent = dict(value)
 
 
     def build_ui(
@@ -466,18 +313,10 @@ class TicketDispatcher(PollBoard):
 
     def _live_session_orders(self) -> set[str]:
         """Order ids still inside the claim window. Older ones are forgotten."""
-        now = time.monotonic()
-        with self._state_lock:
-            for order_id, sent_at in list(self._session_orders.items()):
-                if now - sent_at >= SESSION_CLAIM_TTL_SEC:
-                    del self._session_orders[order_id]
-            return set(self._session_orders)
+        return self._sessions.live()
 
     def _remember_orders(self, order_ids) -> None:
-        now = time.monotonic()
-        with self._state_lock:
-            for order_id in order_ids:
-                self._session_orders[str(order_id)] = now
+        self._sessions.remember(order_ids)
 
     def _fetch_labeled(
         self,
@@ -504,7 +343,7 @@ class TicketDispatcher(PollBoard):
             return False, [], "Redis unavailable — cannot tell which tickets are taken"
         sent = self._live_session_orders()
         try:
-            claims = _issue_claims(self._redis, owner, repo, sent)
+            claims = issue_claims(self._redis, owner, repo, sent)
         except (redis.RedisError, OSError) as exc:
             self._redis = None
             return False, [], f"Redis read failed: {exc}"

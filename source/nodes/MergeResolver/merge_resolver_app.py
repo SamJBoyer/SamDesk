@@ -4,16 +4,20 @@ Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
 conflicting row orders a factory to fix that PR *on its own branch*, which is
 the whole reason the order carries a ``ref``: starting from ``dev`` would
 produce a fix that never reaches the branch it is meant to unblock. The
-pressed row stays on the board as *fixing* — pulsing, disabled — until GitHub
-stops listing the PR, so a later poll cannot dispatch it twice and the
-operator can see which conflicts are already in hand. A null ``mergeable``
-is GitHub still calculating, not a resolved conflict, so that row stays
-fixing until the score lands.
+pressed row stays on the board as *fixing* — pulsing, disabled — while the
+factory registry in Redis holds a live order for that pull
+(``samdesk_contracts.wire.claims``), so a later poll, a restart, or a re-cable
+cannot dispatch it twice. A fix whose agent failed re-arms the row with the
+reason in its tooltip. A finished fix frees the row; if GitHub still marks the
+pull conflicting, it needs another agent. A null ``mergeable`` is GitHub still
+calculating, not a resolved conflict, so a fixing row stays until the score
+lands.
 """
 
 from __future__ import annotations
 
 import math
+import time
 import queue
 from dataclasses import dataclass
 from typing import Mapping, Optional
@@ -42,6 +46,7 @@ from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
 )
+from samdesk_contracts.wire.claims import CLAIMED, FAILED, SessionOrders, issue_claims
 from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
@@ -93,9 +98,16 @@ class MergeResolver(PollBoard):
 
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         super().__init__(parameters)
-        # Dispatched PRs. They stay on the board as "fixing" until GitHub
-        # drops them. A null mergeable does not drop them.
+        # PRs with a live fix order ("fixing"). Rebuilt from Redis claims on
+        # every poll; a press adds to it until the next poll sees the order.
         self._stale: set[int] = set()
+        # PRs whose newest fix failed: number -> reason ("run failed").
+        self._failed: dict[int, str] = {}
+        # Orders this process sent (bridge until a factory records them), and
+        # when each PR was pressed, so a poll that started earlier cannot
+        # re-arm a row pressed while it ran.
+        self._sessions = SessionOrders()
+        self._pressed: dict[int, float] = {}
         self._clock = 0.0
 
     def _report_poll_failure(self, message: str, exc: BaseException, url: str) -> None:
@@ -198,6 +210,7 @@ class MergeResolver(PollBoard):
         for rid in list(self._rows):
             self._drop_row(rid)
         self._stale.clear()
+        self._failed.clear()
         self._apply_layout()
         if self._current_repo_url:
             self._set_status("Connected", COLOR_DIM, "reading the repo")
@@ -205,10 +218,24 @@ class MergeResolver(PollBoard):
             self._set_status("No Git connection", COLOR_DIM, "")
 
     def _sync_rows(
-        self, rows: list[GateRow], unscored: Optional[list[int]] = None
+        self,
+        rows: list[GateRow],
+        unscored: Optional[list[int]] = None,
+        claims: Optional[dict[int, tuple[str, str]]] = None,
+        started: float = 0.0,
     ) -> None:
         conflict_ids = {row.id for row in rows}
         pending = set(unscored or ())
+        if claims is not None:
+            # Redis is the record. Keep only presses newer than this read.
+            pressed = {rid for rid, at in self._pressed.items() if at >= started}
+            self._pressed = {rid: at for rid, at in self._pressed.items() if rid in pressed}
+            self._stale = {n for n, (state, _r) in claims.items() if state == CLAIMED} | pressed
+            self._failed = {
+                n: reason
+                for n, (state, reason) in claims.items()
+                if state == FAILED and n not in self._stale
+            }
         # A null mergeable is GitHub rescoring, not a resolved conflict.
         self._stale &= conflict_ids | pending
         # Confirmed conflicts stay. A dispatched row also stays while that
@@ -273,6 +300,7 @@ class MergeResolver(PollBoard):
             return
 
         owner, repo = parsed
+        started = time.monotonic()
         ok, rows, err, unscored = self._fetch_rows(owner, repo)
         if not ok:
             log_fe_error(
@@ -292,8 +320,27 @@ class MergeResolver(PollBoard):
             )
             return
         clear_fe_error("MergeResolver", instance=self._root_tag)
+        claims = self._read_claims(owner, repo)
         self._ui_queue.put(("conn", True, url))
-        self._ui_queue.put(("sync", rows, unscored, url))
+        self._ui_queue.put(("sync", rows, unscored, url, claims, started))
+
+    def _read_claims(self, owner: str, repo: str) -> Optional[dict[int, tuple[str, str]]]:
+        """Worker thread: live and failed fix orders for this repo, or ``None``
+        when Redis cannot be read (the board then keeps its own marks)."""
+        if self._redis is None:
+            self._connect_redis()
+        if self._redis is None:
+            return None
+        try:
+            return issue_claims(
+                self._redis, owner, repo, self._sessions.live(), handoff_holds=False
+            )
+        except (redis.RedisError, OSError) as exc:
+            log_fe_error(
+                "MergeResolver", f"Redis read failed: {exc}", exc, instance=self._root_tag
+            )
+            self._redis = None
+            return None
 
     def _fetch_rows(
         self, owner: str, repo: str
@@ -347,9 +394,11 @@ class MergeResolver(PollBoard):
             elif kind == "sync":
                 pending = msg[2] if len(msg) > 2 else None
                 fetched_for = msg[3] if len(msg) > 3 else None
+                claims = msg[4] if len(msg) > 4 else None
+                started = msg[5] if len(msg) > 5 else 0.0
                 if not self._accepts_repo(fetched_for):
                     continue
-                self._sync_rows(msg[1], pending)
+                self._sync_rows(msg[1], pending, claims, started)
 
     def _set_status(
         self, text: str, color: tuple[int, int, int, int], detail: str = ""
@@ -395,8 +444,13 @@ class MergeResolver(PollBoard):
 
     def _row_tip(self, row: GateRow) -> str:
         state = self._row_state(row)
+        failed = self._failed.get(row.id, "")
         lead = {
-            "conflict": "conflicting · press to send an agent",
+            "conflict": (
+                f"last fix: {failed} · press to send another agent"
+                if failed
+                else "conflicting · press to send an agent"
+            ),
             "fixing": "an agent is fixing this · leaves when GitHub can merge it",
             "blocked": "no head branch · an agent has nowhere to stand",
         }[state]
@@ -488,6 +542,12 @@ class MergeResolver(PollBoard):
 
     # --- dispatch ---
 
+    def _mark_sent(self, issue_id: int, order_ids) -> None:
+        self._sessions.remember(order_ids)
+        self._pressed[issue_id] = time.monotonic()
+        self._failed.pop(issue_id, None)
+        self._stale.add(issue_id)
+
     def _on_row_pressed(self, sender, app_data, user_data: int) -> None:
         issue_id = user_data
         if issue_id in self._stale:
@@ -567,7 +627,7 @@ class MergeResolver(PollBoard):
             )
             if exc.delivered:
                 # Part of the dispatch landed: that fix is in hand.
-                self._stale.add(issue_id)
+                self._mark_sent(issue_id, exc.delivered)
                 self._ensure_row(row)
             return
         except WorkUnrouted:
@@ -600,7 +660,7 @@ class MergeResolver(PollBoard):
             self._redis = None
             return
 
-        self._stale.add(issue_id)
+        self._mark_sent(issue_id, order_ids)
         self._ensure_row(row)
         self._show_summary()
         self._set_tip(

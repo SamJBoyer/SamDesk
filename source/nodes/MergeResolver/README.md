@@ -10,9 +10,16 @@ whether or not they are filled, and scrolls past them. Clicking a conflicting ro
 WHATWHY hash (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the
 board (it also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`
 or `main` is still treated as a fix) as *fixing* (pulsing, disarmed) so the next poll cannot send a second
+agent. Each poll rebuilds *fixing* from the factory registry in Redis
+(`samdesk_contracts.wire.claims`, the same reader TicketDispatcher uses): a
+live run, a queued remote order, or an order this process sent in the last 15
+minutes keeps the row fixing, so a canvas restart or a re-cable does not re-arm
+it. A fix whose newest order failed re-arms the row, and its tooltip names the
+reason (`last fix: run failed`). A fix that handed its pull request to GitHub
+frees the row; if GitHub still marks the pull conflicting it needs another
 agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
-so that row stays fixing until the score lands. The mark drops when GitHub
-scores the pull mergeable, or when the pull is gone.
+so a fixing row stays until the score lands. When Redis cannot be read the
+board keeps its own marks until the next poll that can.
 
 If nothing is listening on a cabled sink, the dispatch is refused with
 `WorkUndelivered` and the status line says *Not delivered*; if only some sinks
