@@ -3,9 +3,9 @@
 Supervisor is **Engine infrastructure**, not a `SamDesk.nodes` Catalog entry. It is a subsystem of the Engine process, in `engine/samdesk_engine/supervisor/`:
 
 - **Supervisor:** `samdesk_engine.supervisor.Supervisor`, started by `Engine.start_services()` and stopped by `Engine.shutdown()`. It runs on its own threads (stream reader, lock heartbeat, exit reaper), never the Dear PyGui frame thread, and imports neither Dear PyGui nor the canvas. There is no separate Supervisor process and no `python -m` entry point.
-- **Panel:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `samdesk_canvas.panels.supervisor.SupervisorPanel`. It talks to the Supervisor over Redis like any client; its "start be" button calls `Engine.ensure_supervisor()`.
+- **Panel:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `samdesk_canvas.panels.supervisor.SupervisorPanel`. It talks to the Supervisor over Redis like any client; its "start be" and "send" buttons call `Engine.ensure_supervisor()` on an `offload` worker, never the frame thread ("send" then queues its `LAUNCHREQUEST` from the same worker).
 
-Back-ends are still real OS child processes. They do not outlive the Engine: shutdown stops every back-end this Engine launched. An Engine that died uncleanly leaves its back-ends and keys behind; the next Engine clears them when it takes the lock (see [Start-up cleanup](#start-up-cleanup)). Nothing is adopted; the graph launches fresh back-ends.
+Back-ends are still real OS child processes. They do not outlive the Engine: shutdown stops every back-end this Engine launched. `Engine.shutdown()` calls `stop_services()` in a `finally`, so an earlier shutdown step that raises does not skip it, and an `atexit` hook calls it if the process exits without reaching `shutdown()`. `stop_services()` also sets a closing flag: a `ensure_supervisor()` still running on a worker stops what it started instead of taking the lock again. A stop takes the back-end's whole process tree, even children of a back-end that already exited: on Windows each back-end is started suspended and assigned to its own kill-on-close Job Object before it runs (closing the job, including the Engine dying, also stops the tree); on POSIX each back-end leads its own process group (`start_new_session`) and the signals go to the group. An Engine that died uncleanly leaves its back-ends and keys behind; the next Engine clears them when it takes the lock (see [Start-up cleanup](#start-up-cleanup)). Nothing is adopted; the graph launches fresh back-ends.
 
 Supervisor uses Redis for:
 
@@ -268,9 +268,15 @@ Taken by `Supervisor.start()` with `SET NX` (one Lua call that also writes
 `SUPERVISOR:ALIVE`). A second Engine finds it held and stands by. A token whose
 pid is dead on this host is taken over with compare-and-set. Refresh and
 release compare the token first, so an Engine never extends or deletes a lock
-another Engine holds. An Engine whose refresh finds another token has lost the
-lock: it stops consuming and stops its own back-ends. Released on
-`Engine.shutdown()`.
+another Engine holds. Released on `Engine.shutdown()`.
+
+The heartbeat (`redis_bus.heartbeat_lock`, one Lua call) has three outcomes:
+
+- The lock still holds this Engine's token: both keys are extended.
+- The lock is absent (it expired during a Redis outage longer than the TTL, laptop sleep, or a debugger pause, and nobody took it): the same token takes it back and `SUPERVISOR:ALIVE` is rewritten in the same call. The back-ends keep running, no start-up cleanup runs, and `supervisor.md` gets a warning (`... had expired with no other owner ...`).
+- Another token holds it: a real takeover. This Engine stops consuming, stops its own back-ends, goes to `lost`, and logs `Lost the Supervisor lock: another Engine holds it (<token>)`.
+
+A heartbeat that cannot reach Redis is not a loss: it logs once and retries every 2.5 s. When Redis answers again the outcomes above apply.
 
 ---
 
