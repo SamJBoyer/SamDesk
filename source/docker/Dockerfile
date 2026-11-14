@@ -1,4 +1,4 @@
-# SamDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
+# SamDesk operator desktop: the canvas (its Engine runs the Supervisor) on Xvfb, published with Selkies.
 #
 # The image holds the shared runtime (Python 3.13 venv). Contracts, Canvas, and
 # Nodes come from the compose bind-mount of the worktree — discovery reads

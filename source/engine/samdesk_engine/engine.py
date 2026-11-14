@@ -13,9 +13,11 @@ One engine per process — Dear PyGui allows one context. The engine owns:
   The real frame interval feeds an FPS monitor: the top panel shows it, and
   ``output/perf/fps.log`` records the rate once a second plus a dropped-frame
   alert. Those lines are not written to the session log;
-* Supervisor startup when ``start_supervisor`` is set (``services.py``),
-  and with it the trace-sync thread that files agent traces from Redis under
-  ``output/Traces`` (``trace_sync.py``);
+* when ``start_supervisor`` is set: this Engine's log session, the
+  Supervisor subsystem (``samdesk_engine.supervisor``, its own threads, never
+  the frame thread), and the trace-sync thread that files agent traces from
+  Redis under ``output/Traces`` (``trace_sync.py``). ``shutdown()`` stops the
+  Supervisor, which stops every back-end it launched;
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -27,7 +29,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Callable, Iterable, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Iterable, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import offload
@@ -62,6 +64,9 @@ from samdesk_engine.dock import (
 )
 from samdesk_engine.fps import FPS_TAG, FpsMonitor, target_hz
 from samdesk_engine.trace_sync import TraceSync
+
+if TYPE_CHECKING:
+    from samdesk_engine.supervisor import Supervisor
 
 log = logging.getLogger("samdesk.engine")
 
@@ -127,6 +132,8 @@ class Engine:
         self._booted = False
         self._services_started = False
         self.trace_sync: Optional[TraceSync] = None
+        self.supervisor: Optional["Supervisor"] = None
+        self._session_logs: list = []
         self._last_tick = 0.0
         self._display_check_at = 0.0
         self._display_reading = False
@@ -225,15 +232,47 @@ class Engine:
         return self._booted
 
     def start_services(self) -> None:
-        """Start the Supervisor, attach ``canvas.md``, and start trace sync when
-        ``start_supervisor`` is set. ``boot()`` calls this; call it earlier so
-        graph-load errors land in the session log. Runs once."""
+        """When ``start_supervisor`` is set: begin this Engine's log session
+        (``canvas.md``, ``supervisor.md``), start the Supervisor, and start
+        trace sync. ``boot()`` calls this; call it earlier so graph-load errors
+        land in the session log. Quick (nothing waits on a child). Runs once."""
         if self._services_started or not self.start_supervisor:
             return
         self._services_started = True
-        services.start_supervisor()
+        self._session_logs = services.begin_session()
+        self.supervisor = services.start_supervisor()
         self.trace_sync = TraceSync()
         self.trace_sync.start()
+
+    def ensure_supervisor(self) -> bool:
+        """Start the Supervisor if it is not running (the panel's start button).
+
+        Returns True when this Engine's Supervisor runs. Blocks briefly on
+        Redis, so call it off the frame thread. False when services are off,
+        Redis is down, or another live Engine holds the lock.
+        """
+        if not self.start_supervisor:
+            return False
+        if self.supervisor is None:
+            from samdesk_engine.supervisor import Supervisor
+
+            self.supervisor = Supervisor()
+        return self.supervisor.start()
+
+    def stop_services(self) -> None:
+        """Stop the Supervisor (and with it every back-end), trace sync, and the
+        session log handlers. ``shutdown()`` calls this. Idempotent."""
+        if self.supervisor is not None:
+            try:
+                self.supervisor.stop()
+            except Exception:
+                log.exception("Supervisor stop failed")
+        if self.trace_sync is not None:
+            self.trace_sync.stop()
+        if self._session_logs:
+            services.end_session(self._session_logs)
+            self._session_logs = []
+        self._services_started = False
 
     def boot(self) -> "Engine":
         """Start services, build the dock and every panel, show the viewport."""
@@ -356,10 +395,11 @@ class Engine:
             self.shutdown()
 
     def shutdown(self) -> None:
-        """Shut panels down in reverse order, then release the context."""
-        if self.trace_sync is not None:
-            self.trace_sync.stop()
+        """Shut panels down in reverse order, release the context, then stop
+        services (the Supervisor and its back-ends last, after the panels have
+        sent their final requests)."""
         if not self._context:
+            self.stop_services()
             return
         try:
             for panel in reversed(list(self._panels.values())):
@@ -382,6 +422,7 @@ class Engine:
             self._menus = {}
             self._sizes = {}
             self._pointer = None
+            self.stop_services()
 
     # --- dock ---
 

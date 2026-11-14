@@ -2,8 +2,8 @@
 
 In-repo nodes are found by reading ``[project.entry-points."SamDesk.nodes"]``
 from ``nodes/**/pyproject.toml`` (stdlib ``tomllib``). Each node directory is
-put on ``sys.path`` and ``PYTHONPATH`` so the canvas and Supervisor-launched
-backends import it without ``pip install``.
+put on ``sys.path`` and ``PYTHONPATH`` so the canvas and the back-ends its
+Supervisor launches import it without ``pip install``.
 
 Installed ``SamDesk.nodes`` entry points are a fallback for a package that is
 not in the tree. A tree entry with the same name wins.
@@ -171,7 +171,7 @@ def import_path_entries(root: Path | None = None) -> list[Path]:
 def apply_import_path(root: Path | None = None) -> str:
     """Put discovered roots at the front of ``sys.path`` and ``PYTHONPATH``.
 
-    Child processes (Supervisor, then each backend) inherit ``PYTHONPATH``.
+    Back-end processes the Supervisor launches inherit ``PYTHONPATH``.
     Returns the value written to the environment.
     """
     entries = [str(path) for path in import_path_entries(root)]

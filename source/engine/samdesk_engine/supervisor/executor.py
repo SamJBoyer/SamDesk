@@ -1,4 +1,11 @@
-"""Execution engine: discover BE nodes, launch/kill by unique_id, write RUNNINGNODES."""
+"""Launch and kill back-end processes by unique_id, and keep RUNNINGNODES in step.
+
+``ExecutionEngine`` is the Supervisor's process half. It runs on the
+Supervisor's own threads inside the Engine process, never on the frame thread.
+Only processes this generation launched are managed: the in-memory registry
+is the truth, and a ``RUNNINGNODES`` hash left by an earlier Engine is stale
+(``cleanup.py`` clears those when the lock is taken).
+"""
 
 from __future__ import annotations
 
@@ -23,7 +30,8 @@ from samdesk_contracts.supervisor_client import (
 )
 
 from samdesk_contracts.parameters import coerce_parameters
-from samdesk_supervisor.process_registry import ProcessRegistry, launch_spec
+from samdesk_engine.supervisor.process_registry import ProcessRegistry, launch_spec
+from samdesk_engine.supervisor.redis_bus import this_host
 
 log = logging.getLogger("samdesk.supervisor")
 
@@ -47,18 +55,16 @@ class ExecutionEngine:
         self,
         redis: redis.Redis,
         registry: Optional[ProcessRegistry] = None,
+        *,
+        owner: str = "",
     ) -> None:
         self.redis = redis
         self.registry = registry or ProcessRegistry()
+        # The Supervisor lock token, stamped on each RUNNINGNODES hash.
+        self.owner = owner
         self._backends: dict[str, BeSpec] = {}
         self._lock = threading.RLock()
         self.discover_backends()
-        try:
-            n = self.reconcile_stale()
-            if n:
-                log.info("Cleared %d stale RUNNINGNODES hash(es) at start", n)
-        except Exception:
-            log.exception("Stale RUNNINGNODES sweep failed at start")
 
     def discover_backends(self) -> dict[str, BeSpec]:
         """Refresh the in-memory map of name → BeSpec from samdesk_contracts."""
@@ -137,6 +143,10 @@ class ExecutionEngine:
                     "launched_at": launched_at,
                     "exit_code": "",
                     "exited_at": "",
+                    # Which host and Supervisor launched it, so the next
+                    # Engine can tell whether this pid is on its machine.
+                    "host": this_host(),
+                    "supervisor": self.owner,
                 },
             )
             log.info(
@@ -150,12 +160,12 @@ class ExecutionEngine:
             return unique_id
 
     def _running_singleton(self, node_endpoint: str, member: str = "") -> Optional[str]:
-        """unique_id of a live process for this endpoint and member, if one exists.
+        """unique_id of a live process this generation launched for this
+        endpoint and member, if one exists.
 
-        The in-memory registry wins. After a Supervisor restart the registry
-        is empty, so a ``RUNNINGNODES`` hash that still heartbeats also counts.
+        Only the in-memory registry counts. A hash or heartbeat from an
+        earlier Engine is never adopted; ``cleanup.py`` stops those.
         """
-        dead: set[str] = set()
         for entry in self.registry.items():
             if entry.node_endpoint != node_endpoint:
                 continue
@@ -163,25 +173,6 @@ class ExecutionEngine:
                 continue
             if entry.alive:
                 return entry.unique_id
-            dead.add(entry.unique_id)
-        try:
-            keys = list(self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100))
-        except Exception:
-            return None
-        for key in keys:
-            try:
-                data = self.redis.hgetall(key) or {}
-            except Exception:
-                continue
-            if (data.get("node_endpoint") or "").strip() != node_endpoint:
-                continue
-            if _member_of(data.get("parameters")) != member:
-                continue
-            uid = (data.get("unique_id") or "").strip()
-            if not uid or uid in dead:
-                continue
-            if is_reported_node_alive(data, self.redis):
-                return uid
         return None
 
     def kill(self, node_endpoint: str, unique_id: str) -> None:
@@ -202,9 +193,8 @@ class ExecutionEngine:
                     f"node_endpoint mismatch for {unique_id}: "
                     f"expected {stored.get('node_endpoint')!r}, got {node_endpoint!r}"
                 )
-            # After a Supervisor restart the registry is empty but the process
-            # may still be running. Ask it to stop, or it keeps running
-            # unmanaged and the next launch starts a duplicate.
+            # Not ours (an earlier Engine's, missed by the start-up sweep).
+            # Ask it to stop, or it keeps running unmanaged.
             try:
                 request_shutdown(self.redis, unique_id)
             except Exception:
@@ -225,6 +215,11 @@ class ExecutionEngine:
         log.info("Killed %s unique_id=%s", entry.node_endpoint, unique_id)
 
     def kill_all(self) -> None:
+        """Stop every process this generation launched and drop its hash.
+
+        Only the registry: a hash with no registry entry belongs to another
+        generation, and this Supervisor may no longer hold the lock.
+        """
         ids = self.registry.all_ids()
         for unique_id in ids:
             try:
@@ -237,23 +232,8 @@ class ExecutionEngine:
                 self.redis.delete(running_nodes_key(unique_id))
             except Exception:
                 pass
-        # Also clear any exited Redis-only hashes left behind by the reaper.
-        try:
-            for key in self.redis.scan_iter(match=_RUNNING_NODES_MATCH, count=100):
-                # A hash with no registry entry may still be a live process
-                # from before a Supervisor restart; stop it before forgetting it.
-                text = key.decode() if isinstance(key, bytes) else str(key)
-                uid = text[len(RUNNINGNODES_PREFIX) :]
-                if uid:
-                    try:
-                        request_shutdown(self.redis, uid)
-                    except Exception:
-                        log.warning(
-                            "request_shutdown failed for %s", uid, exc_info=True
-                        )
-                self.redis.delete(key)
-        except Exception:
-            pass
+        if ids:
+            log.info("Stopped %d back-end process(es)", len(ids))
 
     def reap_exits(self) -> int:
         """Drop dead managed processes from Redis; return count reaped.
@@ -310,9 +290,9 @@ class ExecutionEngine:
     def reconcile_stale(self) -> int:
         """Delete RUNNINGNODES hashes that have no heartbeat and are past grace.
 
-        After a Supervisor restart the in-memory registry is empty, but Redis
-        still holds hashes from the previous process. A present NODEHB key
-        means the node is running — do not delete that hash.
+        Catches a hash whose process died without the reaper seeing it. A
+        present NODEHB key means the node is running — do not delete that
+        hash.
         """
         dropped = 0
         try:

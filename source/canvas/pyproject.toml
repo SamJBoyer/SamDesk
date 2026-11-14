@@ -14,7 +14,6 @@ dependencies = [
     "samdesk-contracts",
     "samdesk-ui",
     "samdesk-engine",
-    "samdesk-supervisor",
 ]
 
 [project.scripts]

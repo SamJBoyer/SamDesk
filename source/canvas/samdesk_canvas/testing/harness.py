@@ -63,7 +63,7 @@ def _canvas_api() -> tuple[Any, Any, Any, Any, Any]:
     except ImportError as exc:  # pragma: no cover - environment problem
         raise RuntimeError(
             "samdesk_canvas is not importable. Put source/contracts, ui, engine, "
-            "canvas, and supervisor (samdesk_contracts.core_package_dirs()) "
+            "and canvas (samdesk_contracts.core_package_dirs()) "
             f"on sys.path before booting CanvasHarness. Original error: {exc}"
         ) from exc
     return GraphModel, NODE_EDITOR, discover_samdesk_frontends, palette_key, build_canvas

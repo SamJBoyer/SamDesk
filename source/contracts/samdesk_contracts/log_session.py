@@ -1,6 +1,7 @@
-"""Supervisor-owned log sessions: write in place, never relocate live files.
+"""Engine log sessions: write in place, never relocate live files.
 
-A session is one Supervisor generation (not a canvas open). Layout::
+A session is one Engine start (the Supervisor runs inside the Engine, so it is
+also one Supervisor generation). Layout::
 
     output/
       logs/
@@ -13,8 +14,9 @@ A session is one Supervisor generation (not a canvas open). Layout::
       perf/                     # FPS report (not written into the session logs)
       ingress/                  # signed pull-request packets
 
-``CURRENT`` is a pointer only. Timestamp folders are the archive: a new Supervisor
-process creates a sibling folder and points ``CURRENT`` at it. Files are born in
+``CURRENT`` is a pointer only. Timestamp folders are the archive: each Engine
+start creates a sibling folder and points ``CURRENT`` at it. ``supervisor_pid``
+in ``CURRENT`` is the pid of the Engine process that runs the Supervisor. Files are born in
 their session folder and are not moved. They stay under ``logs/`` so the root
 of ``output/`` is not a pile of session folders.
 """
@@ -140,7 +142,7 @@ def resolve_session_log_dir() -> Path:
 
 
 def begin_log_session(*, supervisor_pid: int | None = None) -> Path:
-    """Start a new Supervisor generation: new folder, point CURRENT at it.
+    """Start a new session (one per Engine start): new folder, point CURRENT at it.
 
     Does not rename or move any existing session folder.
     """

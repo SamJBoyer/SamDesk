@@ -2,6 +2,12 @@
 
 Selecting a node on the board (``CANVAS:SELECTED``) opens its log in the Logs tab.
 
+The Supervisor itself runs inside the Engine process
+(``samdesk_engine.supervisor``); this panel talks to it over Redis like any
+other client. "start be" asks the Engine to (re)start it
+(``Engine.ensure_supervisor``), for example after another Engine that held the
+lock has closed.
+
 The once-a-second status poll and "start be" run on ``offload`` workers, so a
 slow or hung Redis never stalls the frame. An explicit refresh (``force``) is
 still synchronous, bounded by the ``redis_connect`` timeouts.
@@ -17,7 +23,6 @@ import dearpygui.dearpygui as dpg
 from samdesk_contracts import (
     SupervisorClient,
     discover_backends,
-    ensure_supervisor_running,
     offload,
 )
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OFF, STATUS_OK
@@ -350,7 +355,7 @@ class SupervisorPanel(Panel):
         )
 
     def _start_backend_async(self) -> None:
-        """The start-be button. Spawning and waiting can take seconds."""
+        """The start-be button. Taking the lock talks to Redis, so it runs on a worker."""
         if self._starting_backend:
             return
         self._starting_backend = True
@@ -359,7 +364,7 @@ class SupervisorPanel(Panel):
         def work() -> bool:
             if self.client.backend_ok():
                 return True
-            return bool(ensure_supervisor_running())
+            return self._start_engine_supervisor()
 
         def done(ok: bool) -> None:
             self._starting_backend = False
@@ -382,11 +387,18 @@ class SupervisorPanel(Panel):
             hint = "output/logs/CURRENT → supervisor.md"
         self._append_log(f"Backend failed to start — see {hint}")
 
+    def _start_engine_supervisor(self) -> bool:
+        """``Engine.ensure_supervisor`` on the host, when it has one."""
+        ensure = getattr(self.host, "ensure_supervisor", None)
+        if ensure is None:
+            return False
+        return bool(ensure())
+
     def _ensure_backend(self) -> bool:
         if self.client.backend_ok():
             return True
         self._append_log("Starting supervisor backend…")
-        ok = ensure_supervisor_running()
+        ok = self._start_engine_supervisor()
         self._report_backend(ok)
         return ok
 

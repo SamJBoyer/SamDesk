@@ -1,5 +1,10 @@
 """Thin Redis stream client for Supervisor LAUNCHREQUEST / KILLREQUEST.
 
+The Supervisor itself runs inside the Engine process
+(``samdesk_engine.supervisor``). This module is the Redis side every other
+process uses to talk to it: the key and stream names, the connection helpers,
+and ``SupervisorClient``.
+
 Connection standard: ``REDIS_URL`` (default ``redis://127.0.0.1:6379/0``).
 Streams and hashes share the database named by that URL.
 """
@@ -8,10 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 import sys
-import time
-from pathlib import Path
 from typing import Mapping, Optional
 from urllib.parse import urlparse, urlunparse
 
@@ -171,7 +173,7 @@ def flush_live_redis(redis_url: Optional[str] = None) -> None:
     """FLUSHDB the database named by ``REDIS_URL``.
 
     Canvas boot calls this when ``DEV_FLUSH_MODE`` is on (default off).
-    ``python -m samdesk_supervisor`` alone does not. Refuses the trace DB.
+    Starting the Supervisor alone does not. Refuses the trace DB.
     """
     url = resolve_redis_url(redis_url)
     if redis_url_db(url) == TRACE_DB:
@@ -311,96 +313,3 @@ class SupervisorClient:
             if endpoint and uid:
                 self.kill_node(endpoint, uid)
         return len(running)
-
-
-def ensure_supervisor_running(
-    *,
-    timeout: float = 12.0,
-    redis_url: Optional[str] = None,
-) -> bool:
-    """Spawn the Canvas-owned Supervisor BE if it is not already alive.
-
-    Canvas launches ``python -m samdesk_supervisor`` on startup. Redis holds the
-    singleton flag so a second BE cannot start while one is alive.
-
-    A new log session is created only when this function actually spawns a
-    Supervisor. If one is already alive, the existing ``output/logs/CURRENT`` session
-    is reused — canvas open does not rotate logs.
-    """
-    from samdesk_contracts.log_session import (
-        attach_log_session,
-        begin_log_session,
-        session_log_path,
-        update_current_session,
-    )
-    from samdesk_contracts.paths import (
-        ENV_LOGS_DIR,
-        ENV_LOGS_ROOT,
-        ENV_SOURCE_ROOT,
-        resolve_logs_root,
-        resolve_source_root,
-    )
-
-    client = SupervisorClient(redis_url=redis_url)
-    if client.backend_ok():
-        try:
-            attach_log_session()
-        except Exception:
-            pass
-        return True
-
-    creationflags = 0
-    if sys.platform == "win32":
-        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-
-    from samdesk_contracts.discovery import apply_import_path
-
-    apply_import_path()
-    root = resolve_source_root()
-    session_dir = begin_log_session()
-    log_path = session_log_path("supervisor")
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_fh = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
-    env = os.environ.copy()
-    env[ENV_SOURCE_ROOT] = str(root)
-    env[ENV_LOGS_DIR] = str(session_dir)
-    # Child traces, perf, and ingress use the output home. SAMDESK_LOGS_DIR is the session.
-    env[ENV_LOGS_ROOT] = str(resolve_logs_root())
-
-    try:
-        from datetime import datetime, timezone
-
-        started = datetime.now(timezone.utc).isoformat()
-        log_fh.write(f"--- supervisor spawn at {started} source={root} session={session_dir} ---\n")
-        log_fh.flush()
-        proc = subprocess.Popen(
-            [sys.executable, "-u", "-m", "samdesk_supervisor"],
-            cwd=str(root),
-            stdout=log_fh,
-            stderr=subprocess.STDOUT,
-            text=True,
-            creationflags=creationflags,
-            env=env,
-        )
-        try:
-            update_current_session(supervisor_pid=proc.pid)
-        except Exception:
-            pass
-        log_fh.write(f"--- supervisor pid={proc.pid} ---\n")
-        log_fh.flush()
-    except Exception:
-        _log.exception("Supervisor spawn failed")
-        return False
-    finally:
-        # Child inherits the fd; close our copy so we do not leak handles.
-        try:
-            log_fh.close()
-        except Exception:
-            pass
-
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if client.backend_ok():
-            return True
-        time.sleep(0.25)
-    return client.backend_ok()

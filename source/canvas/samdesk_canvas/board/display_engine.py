@@ -498,7 +498,7 @@ class DisplayEngine:
                 return set()
             if not client.backend_ok():
                 log.warning(
-                    "Skip BE kill on graph switch: Supervisor BE not alive"
+                    "Skip BE kill on graph switch: no Supervisor alive on this Redis"
                 )
                 return set()
             for entry in client.list_running():
@@ -564,8 +564,8 @@ class DisplayEngine:
                 return
             if not client.backend_ok():
                 log.warning(
-                    "Skip BE launch for %s: Supervisor BE not alive "
-                    "(canvas should start it on launch; use Supervisor panel Start BE)",
+                    "Skip BE launch for %s: no Supervisor alive on this Redis "
+                    "(the Engine starts it on launch; use Supervisor panel start be)",
                     node_name,
                 )
                 return

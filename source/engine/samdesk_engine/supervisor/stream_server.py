@@ -1,25 +1,29 @@
-"""Stream consumer for LAUNCHREQUEST and KILLREQUEST."""
+"""Stream consumer for LAUNCHREQUEST and KILLREQUEST, plus the lock heartbeat.
+
+Three daemon threads inside the Engine process: the stream reader, the lock /
+ALIVE heartbeat, and the exit reaper. None of them touches Dear PyGui.
+"""
 
 from __future__ import annotations
 
 import logging
-import os
 import threading
-from typing import Optional
+from typing import Callable, Optional
 
 import redis
 
-from samdesk_supervisor.engine import ExecutionEngine, NodeKillError, NodeLaunchError
-from samdesk_supervisor.redis_bus import (
+from samdesk_engine.supervisor.executor import (
+    ExecutionEngine,
+    NodeKillError,
+    NodeLaunchError,
+)
+from samdesk_engine.supervisor.redis_bus import (
     ALIVE_TTL_SECONDS,
     CONSUMER_GROUP,
     KILLREQUEST_STREAM,
     LAUNCHREQUEST_STREAM,
-    clear_supervisor_alive,
     ensure_consumer_groups,
-    mark_supervisor_alive,
-    refresh_supervisor_singleton,
-    release_supervisor_singleton,
+    refresh_lock,
 )
 
 log = logging.getLogger("samdesk.supervisor")
@@ -63,12 +67,20 @@ class SupervisorServer:
         engine: ExecutionEngine,
         *,
         consumer_name: str = "supervisor-be",
-        singleton_owner: Optional[str] = None,
+        owner: str = "",
+        prepare: Optional[Callable[[], None]] = None,
+        on_lock_lost: Optional[Callable[[], None]] = None,
     ) -> None:
+        """``owner`` is the lock token the heartbeat refreshes (empty: no
+        heartbeat, for tests). ``prepare`` runs on the stream thread before
+        the first read. ``on_lock_lost`` runs on the heartbeat thread when
+        another owner holds the lock."""
         self.redis = redis
         self.engine = engine
         self.consumer_name = consumer_name
-        self.singleton_owner = singleton_owner or str(os.getpid())
+        self.owner = owner
+        self._prepare = prepare
+        self._on_lock_lost = on_lock_lost
         self._stop = threading.Event()
         self._handler_attempts: dict[tuple[str, str], int] = {}
         self._thread: Optional[threading.Thread] = None
@@ -80,7 +92,6 @@ class SupervisorServer:
             return
         self._stop.clear()
         ensure_consumer_groups(self.redis)
-        mark_supervisor_alive(self.redis)
         self._heartbeat = threading.Thread(
             target=self._heartbeat_loop, name="samdesk-supervisor-heartbeat", daemon=True
         )
@@ -90,31 +101,34 @@ class SupervisorServer:
         self._thread = threading.Thread(
             target=self._listen_loop, name="samdesk-supervisor-streams", daemon=True
         )
-        self._heartbeat.start()
+        if self.owner:
+            self._heartbeat.start()
         self._reaper.start()
         self._thread.start()
-        log.info("Supervisor stream consumer listening")
+
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
 
     def stop(self) -> None:
+        """Stop the threads. The lock and the processes are the caller's."""
         self._stop.set()
-        clear_supervisor_alive(self.redis)
-        release_supervisor_singleton(self.redis, owner=self.singleton_owner)
-        if self._thread:
-            self._thread.join(timeout=3)
-        if self._heartbeat:
-            self._heartbeat.join(timeout=3)
-        if self._reaper:
-            self._reaper.join(timeout=3)
+        me = threading.current_thread()
+        for thread in (self._thread, self._heartbeat, self._reaper):
+            if thread is not None and thread is not me and thread.is_alive():
+                thread.join(timeout=3)
 
     def _heartbeat_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                mark_supervisor_alive(self.redis, ttl=ALIVE_TTL_SECONDS)
-                if not refresh_supervisor_singleton(
-                    self.redis, owner=self.singleton_owner
-                ):
-                    log.error("Lost supervisor singleton — shutting down")
+                if not refresh_lock(self.redis, self.owner):
+                    log.error(
+                        "Lost the Supervisor lock (another Engine holds it); "
+                        "this Supervisor stops"
+                    )
                     self._stop.set()
+                    if self._on_lock_lost is not None:
+                        self._on_lock_lost()
                     break
             except Exception as exc:
                 log.warning("Heartbeat failed: %s", exc)
@@ -129,6 +143,12 @@ class SupervisorServer:
             self._stop.wait(_REAP_INTERVAL_S)
 
     def _listen_loop(self) -> None:
+        if self._prepare is not None:
+            try:
+                self._prepare()
+            except Exception:
+                log.exception("Supervisor start-up cleanup failed; consuming anyway")
+        log.info("Supervisor stream consumer listening")
         while not self._stop.is_set():
             try:
                 results = self._next_batch()

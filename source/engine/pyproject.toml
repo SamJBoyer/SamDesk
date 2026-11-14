@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "samdesk-engine"
 version = "0.1.0"
-description = "SamDesk Engine: Dear PyGui context, five-slot dock, frame loop, Supervisor start-up"
+description = "SamDesk Engine: Dear PyGui context, five-slot dock, frame loop, and the in-process Supervisor"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=2.0",
+    "redis>=5.0.0",
     "samdesk-contracts",
     "samdesk-ui",
 ]

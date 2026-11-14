@@ -15,24 +15,13 @@ from samdesk_contracts import BeSpec
 from samdesk_contracts.log_session import attach_log_session, session_log_path
 from samdesk_contracts.node_runtime import ENV_LOG_PATH, ENV_NODE, ENV_UNIQUE_ID
 from samdesk_contracts.parameters import ENV_PARAMETERS
-from samdesk_contracts.paths import resolve_logs_root
 from samdesk_contracts.secrets import declared_secret_names, scoped_env
-
-
-def logs_root() -> Path:
-    return resolve_logs_root()
 
 
 def instance_log_path(node_endpoint: str, unique_id: str = "") -> Path:
     """Absolute path for a managed BE's session transcript (one file per node)."""
     attach_log_session()
     return session_log_path(node_endpoint)
-
-
-def supervisor_self_log_path() -> Path:
-    """Absolute path for the Supervisor BE bootstrap log."""
-    attach_log_session()
-    return session_log_path("supervisor")
 
 
 @dataclass
@@ -108,6 +97,40 @@ def _taskkill(pid: int, force: bool) -> None:
         subprocess.run(args, capture_output=True, text=True, check=False, timeout=15)
     except Exception:
         pass
+
+
+def kill_pid_tree(pid: int, *, grace_seconds: float = 2.0) -> None:
+    """Stop a process this Supervisor did not start (an earlier Engine's child).
+
+    Windows: ``taskkill /T`` then ``/T /F``. POSIX: SIGTERM, then SIGKILL after
+    ``grace_seconds``. The caller proves the pid is that node first.
+    """
+    from samdesk_contracts.node_runtime import pid_is_alive
+
+    if pid <= 0:
+        return
+    if sys.platform == "win32":
+        _taskkill(pid, force=False)
+        deadline = time.time() + grace_seconds
+        while time.time() < deadline and pid_is_alive(pid):
+            time.sleep(0.05)
+        if pid_is_alive(pid):
+            _taskkill(pid, force=True)
+        return
+    import signal
+
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return
+    deadline = time.time() + grace_seconds
+    while time.time() < deadline and pid_is_alive(pid):
+        time.sleep(0.05)
+    if pid_is_alive(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 class ProcessRegistry:
