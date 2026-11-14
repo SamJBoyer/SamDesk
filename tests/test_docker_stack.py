@@ -142,13 +142,11 @@ def test_undecorated_viewport_fills_xvfb() -> None:
 
 
 def test_supervisor_only_connects_to_redis() -> None:
-    bus = (SOURCE / "supervisor" / "samdesk_supervisor" / "redis_bus.py").read_text(
-        encoding="utf-8"
-    )
-    main = (SOURCE / "supervisor" / "samdesk_supervisor" / "__main__.py").read_text(
-        encoding="utf-8"
-    )
-    assert not (SOURCE / "supervisor" / "samdesk_supervisor" / "redis_provision.py").exists()
+    package = SOURCE / "engine" / "samdesk_engine" / "supervisor"
+    bus = (package / "redis_bus.py").read_text(encoding="utf-8")
+    main = (package / "service.py").read_text(encoding="utf-8")
+    assert not (package / "redis_provision.py").exists()
+    assert not (SOURCE / "supervisor").exists()
     assert not (TOOLS / "scripts" / "start_redis.py").exists()
     assert not (TOOLS / "scripts" / "stop_redis.py").exists()
     assert "docker" not in bus.lower()

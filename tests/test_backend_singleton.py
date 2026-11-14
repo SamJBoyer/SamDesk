@@ -1,4 +1,4 @@
-"""Supervisor keeps one process per backend type."""
+"""Supervisor keeps one process per (backend type, member), and adopts nothing."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from samdesk_contracts.supervisor_client import (
     LAUNCHREQUEST_STREAM,
     running_nodes_key,
 )
-from samdesk_supervisor.engine import ExecutionEngine, NodeKillError
-from samdesk_supervisor.process_registry import ManagedProcess
-from samdesk_supervisor.stream_server import iter_control_messages
+from samdesk_engine.supervisor.executor import ExecutionEngine, NodeKillError
+from samdesk_engine.supervisor.process_registry import ManagedProcess
+from samdesk_engine.supervisor.stream_server import iter_control_messages
 
 
 class _Proc:
@@ -48,8 +48,9 @@ class _Redis:
     def exists(self, key: str) -> int:
         return 1 if key in self.hashes else 0
 
-    def delete(self, key: str) -> None:
-        self.hashes.pop(key, None)
+    def delete(self, *keys: str) -> None:
+        for key in keys:
+            self.hashes.pop(key, None)
 
     def set(self, key: str, value: str, **_kwargs: object) -> None:
         self.hashes[key] = {"value": value}
@@ -61,7 +62,7 @@ class _Redis:
 
 
 def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
-    monkeypatch.setattr("samdesk_supervisor.engine.discover_backends", lambda: {})
+    monkeypatch.setattr("samdesk_engine.supervisor.executor.discover_backends", lambda: {})
     launched: list[str] = []
 
     def fake_launch(spec: BeSpec, *, unique_id: str, parameters: str = "") -> ManagedProcess:
@@ -76,7 +77,7 @@ def _engine(monkeypatch, client: _Redis) -> tuple[ExecutionEngine, list[str]]:
             log_path="",
         )
 
-    monkeypatch.setattr("samdesk_supervisor.engine.launch_spec", fake_launch)
+    monkeypatch.setattr("samdesk_engine.supervisor.executor.launch_spec", fake_launch)
     engine = ExecutionEngine(client)
     engine._backends["CursorCloudFactory"] = BeSpec(
         name="CursorCloudFactory", argv=["python", "-c", "pass"]
@@ -104,7 +105,9 @@ def test_another_member_of_the_same_type_gets_its_own_process(monkeypatch) -> No
     assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
 
 
-def test_a_restarted_supervisor_matches_the_member_on_the_running_hash(monkeypatch) -> None:
+def test_a_hash_from_an_earlier_engine_is_not_adopted(monkeypatch) -> None:
+    """The Supervisor lives and dies with its Engine. A running hash it did not
+    launch (the start-up sweep normally removes it) never stands in for a BE."""
     client = _Redis()
     engine, launched = _engine(monkeypatch, client)
     uid = "already-running"
@@ -119,9 +122,9 @@ def test_a_restarted_supervisor_matches_the_member_on_the_running_hash(monkeypat
         },
     )
     client.hset(heartbeat_key(uid), mapping={"unique_id": uid, "pid": "4242"})
-    assert engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}') == uid
+    assert engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"a"}') != uid
     assert engine.launch("CursorCloudFactory", parameters='{"MEMBER_ID":"b"}') != uid
-    assert launched == ["CursorCloudFactory"]
+    assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
 
 
 def test_a_different_backend_type_still_starts(monkeypatch) -> None:
@@ -146,7 +149,7 @@ def test_a_dead_process_does_not_block_the_next_launch(monkeypatch) -> None:
     assert launched == ["CursorCloudFactory", "CursorCloudFactory"]
 
 
-def test_heartbeat_after_restart_blocks_a_second_process(monkeypatch) -> None:
+def test_a_heartbeat_from_an_earlier_engine_does_not_block_a_launch(monkeypatch) -> None:
     client = _Redis()
     engine, launched = _engine(monkeypatch, client)
     uid = "already-running"
@@ -160,8 +163,8 @@ def test_heartbeat_after_restart_blocks_a_second_process(monkeypatch) -> None:
         },
     )
     client.hset(heartbeat_key(uid), mapping={"unique_id": uid, "pid": "4242"})
-    assert engine.launch("CursorCloudFactory") == uid
-    assert launched == []
+    assert engine.launch("CursorCloudFactory") != uid
+    assert launched == ["CursorCloudFactory"]
 
 
 def test_kill_then_launch_starts_a_replacement(monkeypatch) -> None:
@@ -209,7 +212,7 @@ def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
 
 
 def test_pending_control_messages_are_read_before_new_ones() -> None:
-    from samdesk_supervisor.stream_server import SupervisorServer
+    from samdesk_engine.supervisor.stream_server import SupervisorServer
 
     class _Bus:
         def __init__(self) -> None:
@@ -232,7 +235,7 @@ def test_pending_control_messages_are_read_before_new_ones() -> None:
 
 
 def test_a_handler_failure_stays_pending() -> None:
-    from samdesk_supervisor.stream_server import SupervisorServer, _MAX_HANDLER_ATTEMPTS
+    from samdesk_engine.supervisor.stream_server import SupervisorServer, _MAX_HANDLER_ATTEMPTS
 
     class _Boom:
         def kill(self, *_args) -> None:
@@ -283,7 +286,7 @@ def test_a_handler_failure_stays_pending() -> None:
 
 
 def test_kill_of_an_untracked_process_asks_it_to_shut_down(monkeypatch) -> None:
-    """After a Supervisor restart the registry is empty; the BE must still stop."""
+    """A hash the start-up sweep missed is not in the registry; the BE must still stop."""
     from samdesk_contracts.node_runtime import shutdown_key
 
     client = _Redis()
@@ -315,27 +318,41 @@ def test_a_refused_kill_does_not_request_a_shutdown(monkeypatch) -> None:
     assert running_nodes_key("old") in client.hashes
 
 
-def test_kill_all_asks_untracked_processes_to_shut_down(monkeypatch) -> None:
+def test_kill_all_stops_only_what_this_generation_launched(monkeypatch) -> None:
+    """Another Engine may hold the lock by now; its nodes are not ours to stop."""
     from samdesk_contracts.node_runtime import shutdown_key
 
     client = _Redis()
     engine, _ = _engine(monkeypatch, client)
-    for uid in ("old-a", "old-b"):
-        client.hset(
-            running_nodes_key(uid),
-            mapping={"node_endpoint": "CursorCloudFactory", "unique_id": uid},
-        )
+    ours = engine.launch("CursorCloudFactory")
+    client.hset(
+        running_nodes_key("theirs"),
+        mapping={"node_endpoint": "CursorCloudFactory", "unique_id": "theirs"},
+    )
 
     engine.kill_all()
 
-    for uid in ("old-a", "old-b"):
-        assert client.hashes[shutdown_key(uid)] == {"value": "1"}
-        assert running_nodes_key(uid) not in client.hashes
+    assert shutdown_key(ours) in client.hashes
+    assert running_nodes_key(ours) not in client.hashes
+    assert shutdown_key("theirs") not in client.hashes
+    assert running_nodes_key("theirs") in client.hashes
+
+
+def test_a_launch_records_its_host_and_supervisor(monkeypatch) -> None:
+    from samdesk_engine.supervisor.redis_bus import this_host
+
+    client = _Redis()
+    engine, _ = _engine(monkeypatch, client)
+    engine.owner = "box:1:abc"
+    uid = engine.launch("CursorCloudFactory")
+    stored = client.hashes[running_nodes_key(uid)]
+    assert stored["host"] == this_host()
+    assert stored["supervisor"] == "box:1:abc"
 
 
 def test_an_exited_child_is_not_force_killed_by_pid(monkeypatch) -> None:
     """Windows reuses pids: ``taskkill /F`` on an exited child could hit a stranger."""
-    from samdesk_supervisor import process_registry
+    from samdesk_engine.supervisor import process_registry
 
     calls: list[tuple[int, bool]] = []
     monkeypatch.setattr(

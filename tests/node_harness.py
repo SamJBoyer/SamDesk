@@ -33,7 +33,6 @@ NODE_SOURCE_DIRS = (
     "ui",
     "engine",
     "canvas",
-    "supervisor",
     "nodes/TicketDispatcher",
     "nodes/MergeResolver",
     "nodes/TestDispatcher",

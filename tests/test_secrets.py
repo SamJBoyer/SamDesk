@@ -107,7 +107,7 @@ def test_catalog_is_every_name_the_tree_declares(tmp_path) -> None:
 
 
 def test_supervisor_launch_passes_only_declared_secrets(monkeypatch, tmp_path) -> None:
-    from samdesk_supervisor import process_registry
+    from samdesk_engine.supervisor import process_registry
 
     captured: dict[str, dict[str, str]] = {}
 

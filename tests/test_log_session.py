@@ -1,4 +1,4 @@
-"""Supervisor log sessions: write in place, one file per node, CURRENT pointer."""
+"""Engine log sessions: write in place, one file per node, CURRENT pointer."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def test_instance_log_path_matches_session_file(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setenv(ENV_LOGS_ROOT, str(home))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
     begin_log_session()
-    from samdesk_supervisor.process_registry import instance_log_path
+    from samdesk_engine.supervisor.process_registry import instance_log_path
 
     path = instance_log_path("CursorCloudFactory", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
     assert path == session_log_path("CursorCloudFactory")
@@ -108,41 +108,33 @@ def test_default_canvas_logs_sit_under_output_logs(tmp_path: Path, monkeypatch) 
     assert delivery_log() == output / "ingress" / "pull-requests.jsonl"
 
 
-def test_spawned_supervisor_inherits_the_output_home(tmp_path: Path, monkeypatch) -> None:
-    source = tmp_path / "source"
-    source.mkdir(parents=True)
-    monkeypatch.setenv(ENV_SOURCE_ROOT, str(source))
-    monkeypatch.delenv(ENV_LOGS_ROOT, raising=False)
+def test_each_engine_start_begins_its_own_session(tmp_path: Path, monkeypatch) -> None:
+    """No child to hand a session to: every Engine start opens a new folder."""
+    import logging
+
+    from samdesk_engine import services
+
+    monkeypatch.setenv(ENV_LOGS_ROOT, str(tmp_path / "output"))
     monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
 
-    class _Client:
-        def __init__(self, redis_url=None) -> None:
-            self._seen = 0
+    first = services.begin_session()
+    first_dir = Path(os.environ[ENV_LOGS_DIR])
+    services.end_session(first)
+    monkeypatch.delenv(ENV_LOGS_DIR, raising=False)
+    second = services.begin_session()
+    try:
+        second_dir = Path(os.environ[ENV_LOGS_DIR])
+        assert second_dir != first_dir
+        assert second_dir.parent == first_dir.parent == (tmp_path / "output" / "logs").resolve()
+        pointer = read_current_pointer()
+        assert pointer is not None and pointer["session"] == second_dir.name
+        assert pointer["supervisor_pid"] == os.getpid()
 
-        def backend_ok(self) -> bool:
-            self._seen += 1
-            return self._seen > 1
-
-    captured: dict = {}
-
-    class _Proc:
-        pid = 99
-
-    def _popen(*args, **kwargs):
-        captured.update(kwargs)
-        return _Proc()
-
-    monkeypatch.setattr(
-        "samdesk_contracts.supervisor_client.SupervisorClient", _Client
-    )
-    monkeypatch.setattr(
-        "samdesk_contracts.supervisor_client.subprocess.Popen", _popen
-    )
-    from samdesk_contracts.supervisor_client import ensure_supervisor_running
-
-    assert ensure_supervisor_running(timeout=1) is True
-    output = (tmp_path / "output").resolve()
-    assert captured["env"][ENV_LOGS_ROOT] == str(output)
-    session = Path(captured["env"][ENV_LOGS_DIR])
-    assert session.parent == output / "logs"
-    assert session.is_dir()
+        logging.getLogger("samdesk.supervisor.test").warning("supervisor line")
+        logging.getLogger("samdesk.canvas.test").warning("canvas line")
+    finally:
+        services.end_session(second)
+    supervisor = (second_dir / "supervisor.md").read_text(encoding="utf-8")
+    canvas = (second_dir / "canvas.md").read_text(encoding="utf-8")
+    assert "supervisor line" in supervisor and "canvas line" not in supervisor
+    assert "canvas line" in canvas and "supervisor line" not in canvas
