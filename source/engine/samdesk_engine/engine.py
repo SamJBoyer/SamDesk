@@ -17,7 +17,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
   Supervisor subsystem (``samdesk_engine.supervisor``, its own threads, never
   the frame thread), and the trace-sync thread that files agent traces from
   Redis under ``output/Traces`` (``trace_sync.py``). ``shutdown()`` stops the
-  Supervisor, which stops every back-end it launched;
+  Supervisor, which stops every back-end it launched, even when earlier
+  shutdown steps raise; an ``atexit`` hook does the same if the process exits
+  without reaching ``shutdown()``;
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -26,8 +28,10 @@ the panels (``canvas/main.py`` for the operator app).
 
 from __future__ import annotations
 
+import atexit
 import logging
 import os
+import threading
 import time
 from typing import TYPE_CHECKING, Callable, Iterable, Optional, Sequence
 
@@ -133,6 +137,14 @@ class Engine:
         self._services_started = False
         self.trace_sync: Optional[TraceSync] = None
         self.supervisor: Optional["Supervisor"] = None
+        # Guards ``supervisor`` and ``_closing`` between ``ensure_supervisor``
+        # (an offload worker) and ``stop_services`` (the frame thread / atexit).
+        self._services_lock = threading.Lock()
+        # Set by ``stop_services``, cleared by ``start_services``. A start
+        # that finishes after it stops the Supervisor again.
+        self._closing = False
+        self._services_gen = 0
+        self._atexit_registered = False
         self._session_logs: list = []
         self._last_tick = 0.0
         self._display_check_at = 0.0
@@ -239,10 +251,33 @@ class Engine:
         if self._services_started or not self.start_supervisor:
             return
         self._services_started = True
+        with self._services_lock:
+            self._closing = False
+        self._register_atexit()
         self._session_logs = services.begin_session()
-        self.supervisor = services.start_supervisor()
+        supervisor = services.start_supervisor()
+        with self._services_lock:
+            self.supervisor = supervisor
         self.trace_sync = TraceSync()
         self.trace_sync.start()
+
+    def _register_atexit(self) -> None:
+        """Backstop: stop the Supervisor (and its back-ends) at interpreter exit
+        if ``shutdown()`` never ran. ``stop_services`` unregisters it."""
+        if not self._atexit_registered:
+            atexit.register(self._stop_services_at_exit)
+            self._atexit_registered = True
+
+    def _unregister_atexit(self) -> None:
+        if self._atexit_registered:
+            atexit.unregister(self._stop_services_at_exit)
+            self._atexit_registered = False
+
+    def _stop_services_at_exit(self) -> None:
+        try:
+            self.stop_services()
+        except Exception:
+            log.exception("stop_services at exit failed")
 
     def ensure_supervisor(self) -> bool:
         """Start the Supervisor if it is not running (the panel's start button).
@@ -253,18 +288,39 @@ class Engine:
         """
         if not self.start_supervisor:
             return False
-        if self.supervisor is None:
-            from samdesk_engine.supervisor import Supervisor
+        with self._services_lock:
+            if self._closing:
+                return False
+            if self.supervisor is None:
+                from samdesk_engine.supervisor import Supervisor
 
-            self.supervisor = Supervisor()
-        return self.supervisor.start()
+                self.supervisor = Supervisor()
+            supervisor = self.supervisor
+            generation = self._services_gen
+        ok = supervisor.start()
+        with self._services_lock:
+            late = self._closing or self._services_gen != generation
+        if late:
+            # ``stop_services`` ran while this start was in flight: do not
+            # leave a Supervisor (and its lock) running after shutdown.
+            log.info("Supervisor start finished after shutdown began; stopping it")
+            supervisor.stop()
+            return False
+        return ok
 
     def stop_services(self) -> None:
         """Stop the Supervisor (and with it every back-end), trace sync, and the
-        session log handlers. ``shutdown()`` calls this. Idempotent."""
-        if self.supervisor is not None:
+        session log handlers. ``shutdown()`` calls this; so does the ``atexit``
+        backstop. Idempotent. A ``ensure_supervisor`` still in flight sees the
+        closing flag and stops what it started."""
+        with self._services_lock:
+            self._closing = True
+            self._services_gen += 1
+            supervisor = self.supervisor
+        self._unregister_atexit()
+        if supervisor is not None:
             try:
-                self.supervisor.stop()
+                supervisor.stop()
             except Exception:
                 log.exception("Supervisor stop failed")
         if self.trace_sync is not None:
@@ -409,20 +465,24 @@ class Engine:
                     log.exception("panel %s shutdown failed", panel.panel_id)
                 self.pubsub.unsubscribe_owner(panel.panel_id)
         finally:
-            if current_pubsub() is self.pubsub:
-                bind_pubsub(None)
-            self.pubsub.reset()
-            frame_pump.reset()
             try:
-                dpg.destroy_context()
-            except Exception:
-                log.exception("destroy_context failed")
-            self._context = False
-            self._booted = False
-            self._menus = {}
-            self._sizes = {}
-            self._pointer = None
-            self.stop_services()
+                if current_pubsub() is self.pubsub:
+                    bind_pubsub(None)
+                self.pubsub.reset()
+                frame_pump.reset()
+                try:
+                    dpg.destroy_context()
+                except Exception:
+                    log.exception("destroy_context failed")
+                self._context = False
+                self._booted = False
+                self._menus = {}
+                self._sizes = {}
+                self._pointer = None
+            finally:
+                # Last, and whatever raised above: the back-ends must not
+                # outlive the Engine.
+                self.stop_services()
 
     # --- dock ---
 
