@@ -9,6 +9,11 @@ short TTL the heartbeat refreshes. ``SUPERVISOR:ALIVE`` carries the same token
 and is written in the same step, so there is no window where the lock exists
 and ALIVE does not. Refresh and release compare the token first (one Lua
 call), so an Engine never extends or deletes a lock another Engine holds.
+
+The heartbeat uses ``heartbeat_lock``: when the lock simply expired (a Redis
+outage longer than the TTL, laptop sleep, a debugger pause) and nobody else
+took it, the same token takes it back in the same Lua call, ALIVE included.
+Only another token on the lock is a takeover.
 """
 
 from __future__ import annotations
@@ -62,6 +67,29 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
+
+# KEYS: lock, alive. ARGV: token, lock ttl, alive ttl.
+# Heartbeat: extend while ours (1); take back an absent lock with the same
+# token (2); otherwise return the token that holds it now.
+_HEARTBEAT = """
+local cur = redis.call('GET', KEYS[1])
+if cur == ARGV[1] then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+  redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[3]))
+  return 1
+end
+if not cur then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
+  redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[3]))
+  return 2
+end
+return cur
+"""
+
+# Results of ``heartbeat_lock``.
+LOCK_HELD = "held"
+LOCK_REACQUIRED = "reacquired"
+LOCK_TAKEN = "taken"
 
 # KEYS: lock, alive. ARGV: token. Delete each key only if it still holds it.
 _RELEASE = """
@@ -217,6 +245,40 @@ def refresh_lock(
     if not held:
         _HELD_HERE.discard(owner)
     return held
+
+
+def heartbeat_lock(
+    client: redis.Redis,
+    owner: str,
+    *,
+    lock_ttl: int = LOCK_TTL_SECONDS,
+    alive_ttl: int = ALIVE_TTL_SECONDS,
+) -> tuple[str, Optional[str]]:
+    """One heartbeat. Returns ``(status, holder)``.
+
+    ``LOCK_HELD``: still ours, both keys extended. ``LOCK_REACQUIRED``: the
+    lock had expired with no other owner; ``owner`` holds it again and ALIVE
+    is rewritten (one Lua call, so no rival can slip in between).
+    ``LOCK_TAKEN``: another token holds it; ``holder`` is that token.
+    Redis errors propagate, so the caller can retry on its next beat.
+    """
+    result = client.eval(
+        _HEARTBEAT,
+        2,
+        SUPERVISOR_SINGLETON_KEY,
+        SUPERVISOR_ALIVE_KEY,
+        owner,
+        lock_ttl,
+        alive_ttl,
+    )
+    if result == 1:
+        _HELD_HERE.add(owner)
+        return LOCK_HELD, owner
+    if result == 2:
+        _HELD_HERE.add(owner)
+        return LOCK_REACQUIRED, owner
+    _HELD_HERE.discard(owner)
+    return LOCK_TAKEN, str(result) if result else None
 
 
 def release_lock(client: Optional[redis.Redis], owner: str) -> None:

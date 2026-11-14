@@ -22,13 +22,18 @@ from samdesk_engine.supervisor.redis_bus import (
     CONSUMER_GROUP,
     KILLREQUEST_STREAM,
     LAUNCHREQUEST_STREAM,
+    LOCK_REACQUIRED,
+    LOCK_TAKEN,
     ensure_consumer_groups,
-    refresh_lock,
+    heartbeat_lock,
+    release_lock,
 )
 
 log = logging.getLogger("samdesk.supervisor")
 
 _REAP_INTERVAL_S = 1.0
+# Lock / ALIVE heartbeat cadence; also the retry cadence while Redis is down.
+HEARTBEAT_INTERVAL_S = ALIVE_TTL_SECONDS / 2
 # A handler that keeps failing is acked after this many deliveries so one
 # poison message cannot pin the consumer. A crash before XACK stays pending
 # and is retried on the next read.
@@ -119,20 +124,55 @@ class SupervisorServer:
                 thread.join(timeout=3)
 
     def _heartbeat_loop(self) -> None:
+        """Refresh the lock and ALIVE.
+
+        Redis errors are retried on the next beat; they do not mean the lock
+        is lost. A lock that expired with no other owner (an outage longer
+        than the TTL, sleep, a debugger pause) is taken back with the same
+        token and the back-ends keep running. Only another owner's token on
+        the lock is a takeover: then ``on_lock_lost`` runs and this loop ends.
+        """
+        failing = False
         while not self._stop.is_set():
             try:
-                if not refresh_lock(self.redis, self.owner):
+                status, holder = heartbeat_lock(self.redis, self.owner)
+            except Exception as exc:
+                if not failing:
+                    log.warning(
+                        "Heartbeat failed: %s (retrying every %.1fs; the "
+                        "back-ends keep running)",
+                        exc,
+                        HEARTBEAT_INTERVAL_S,
+                    )
+                failing = True
+            else:
+                if failing:
+                    log.info("Heartbeat reached Redis again")
+                failing = False
+                if self._stop.is_set():
+                    if status == LOCK_REACQUIRED:
+                        # Stopping, and the owner may already have released:
+                        # do not leave a lock behind.
+                        release_lock(self.redis, self.owner)
+                    break
+                if status == LOCK_TAKEN:
                     log.error(
-                        "Lost the Supervisor lock (another Engine holds it); "
-                        "this Supervisor stops"
+                        "Lost the Supervisor lock: another Engine holds it (%s); "
+                        "this Supervisor stops its back-ends",
+                        holder,
                     )
                     self._stop.set()
                     if self._on_lock_lost is not None:
                         self._on_lock_lost()
                     break
-            except Exception as exc:
-                log.warning("Heartbeat failed: %s", exc)
-            self._stop.wait(ALIVE_TTL_SECONDS / 2)
+                if status == LOCK_REACQUIRED:
+                    log.warning(
+                        "Supervisor lock %s had expired with no other owner "
+                        "(Redis outage, sleep, or a pause longer than the TTL); "
+                        "took it back and kept the back-ends running",
+                        self.owner,
+                    )
+            self._stop.wait(HEARTBEAT_INTERVAL_S)
 
     def _reaper_loop(self) -> None:
         while not self._stop.is_set():

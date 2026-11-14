@@ -14,6 +14,13 @@ canvas on one Redis), this one stays in ``standby``: the UI runs, the stream
 is left to the holder, and the reason is logged. ``start()`` can be called
 again later (the Supervisor panel's start button) to retry.
 
+The heartbeat keeps the lock. If the lock merely expired (Redis down longer
+than the TTL, sleep, a debugger pause) and nobody else took it, the heartbeat
+takes it back with the same token and nothing else changes: no cleanup, the
+back-ends keep running. Redis errors alone are retried, never treated as a
+loss. Only another owner's token on the lock is a takeover (``lost``): the
+back-ends are stopped. The stale-state cleanup runs only in ``start()``.
+
 ``Supervisor.stop()`` stops the threads, stops every back-end this
 generation launched (``request_shutdown`` first, then the process tree), and
 releases the lock and ALIVE if they are still ours.
@@ -148,8 +155,8 @@ class Supervisor:
         return self._ready.wait(timeout)
 
     def _lock_lost(self) -> None:
-        """Heartbeat thread: another Engine took the lock. Stop our back-ends
-        and keep out of its way."""
+        """Heartbeat thread: another owner's token is on the lock (a real
+        takeover, not an expiry). Stop our back-ends and keep out of its way."""
         # ``stop`` holds the lock while it joins this thread; do not wait on it.
         if not self._lock.acquire(blocking=False):
             return
