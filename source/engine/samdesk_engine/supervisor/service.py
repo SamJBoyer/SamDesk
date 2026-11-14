@@ -159,7 +159,7 @@ class Supervisor:
             self.state = LOST
             if self.engine is not None:
                 try:
-                    self.engine.kill_all()
+                    self.engine.close()
                 except Exception:
                     log.exception("kill_all after lock loss failed")
             self.owner = ""
@@ -184,7 +184,7 @@ class Supervisor:
             server.stop()
         if engine is not None:
             try:
-                engine.kill_all()
+                engine.close()
             except Exception:
                 log.exception("kill_all on Supervisor stop failed")
         if owner:

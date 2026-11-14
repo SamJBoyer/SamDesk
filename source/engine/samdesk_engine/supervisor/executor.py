@@ -64,6 +64,8 @@ class ExecutionEngine:
         self.owner = owner
         self._backends: dict[str, BeSpec] = {}
         self._lock = threading.RLock()
+        # Set by ``close``: no launch after the final ``kill_all``.
+        self._closed = False
         self.discover_backends()
 
     def discover_backends(self) -> dict[str, BeSpec]:
@@ -112,6 +114,12 @@ class ExecutionEngine:
 
         spec = self._resolve_spec(node_endpoint)
         with self._lock:
+            if self._closed:
+                # ``close`` already ran its ``kill_all``; a process started now
+                # would be in no registry anyone stops.
+                raise NodeLaunchError(
+                    f"Supervisor is stopping; not launching {node_endpoint}"
+                )
             existing = self._running_singleton(node_endpoint, _member_of(parameters))
             if existing:
                 log.info(
@@ -220,20 +228,33 @@ class ExecutionEngine:
         Only the registry: a hash with no registry entry belongs to another
         generation, and this Supervisor may no longer hold the lock.
         """
-        ids = self.registry.all_ids()
-        for unique_id in ids:
-            try:
-                request_shutdown(self.redis, unique_id)
-            except Exception:
-                log.warning("request_shutdown failed for %s", unique_id, exc_info=True)
-        self.registry.kill_all()
-        for unique_id in ids:
-            try:
-                self.redis.delete(running_nodes_key(unique_id))
-            except Exception:
-                pass
+        # Under the launch lock, so a launch in flight on the stream thread is
+        # either in the registry snapshot or has not started its process yet.
+        with self._lock:
+            ids = self.registry.all_ids()
+            for unique_id in ids:
+                try:
+                    request_shutdown(self.redis, unique_id)
+                except Exception:
+                    log.warning(
+                        "request_shutdown failed for %s", unique_id, exc_info=True
+                    )
+            self.registry.kill_all()
+            for unique_id in ids:
+                try:
+                    self.redis.delete(running_nodes_key(unique_id))
+                except Exception:
+                    pass
         if ids:
             log.info("Stopped %d back-end process(es)", len(ids))
+
+    def close(self) -> None:
+        """Refuse further launches, then ``kill_all``. The Supervisor calls this
+        on stop and on lock loss, when the stream thread may still be handling
+        a launch it read before it saw the stop."""
+        with self._lock:
+            self._closed = True
+            self.kill_all()
 
     def reap_exits(self) -> int:
         """Drop dead managed processes from Redis; return count reaped.

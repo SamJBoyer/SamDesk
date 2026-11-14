@@ -169,6 +169,9 @@ class SupervisorServer:
 
             retry = False
             for stream_name, msg_id, fields in iter_control_messages(results):
+                if self._stop.is_set():
+                    # Unacked messages stay pending for the next consumer.
+                    break
                 key = (str(stream_name), str(msg_id))
                 try:
                     self._handle_message(stream_name, fields)

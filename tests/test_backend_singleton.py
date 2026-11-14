@@ -211,6 +211,59 @@ def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
     assert engine.registry.get(uid) is None
 
 
+def test_no_launch_after_close(monkeypatch) -> None:
+    """A launch the stream thread handles after stop / lock loss ran ``close``
+    would start a process no registry stops; it is refused instead."""
+    from samdesk_engine.supervisor.executor import NodeLaunchError
+
+    client = _Redis()
+    engine, launched = _engine(monkeypatch, client)
+    uid = engine.launch("CursorCloudFactory")
+    engine.close()
+    assert engine.registry.get(uid) is None
+    with pytest.raises(NodeLaunchError):
+        engine.launch("CursorRemoteFactory")
+    assert launched == ["CursorCloudFactory"]
+    assert not engine.registry.all_ids()
+
+
+def test_stream_batch_stops_handling_once_stopped(monkeypatch) -> None:
+    """Messages left in a batch after stop stay unacked (pending) and unhandled."""
+    from samdesk_engine.supervisor.stream_server import SupervisorServer
+
+    handled: list[str] = []
+    acked: list[str] = []
+
+    class _Bus:
+        def xreadgroup(self, group, consumer, streams, count=None, block=None):
+            _ = group, consumer, count, block
+            if streams.get(LAUNCHREQUEST_STREAM) == "0":
+                return [
+                    (
+                        LAUNCHREQUEST_STREAM,
+                        [
+                            ("5-1", {"node_endpoint": "CursorCloudFactory"}),
+                            ("5-2", {"node_endpoint": "CursorRemoteFactory"}),
+                        ],
+                    )
+                ]
+            return []
+
+        def xack(self, stream, group, msg_id):
+            acked.append(msg_id)
+
+    server = SupervisorServer(_Bus(), engine=None)  # type: ignore[arg-type]
+
+    def handle(stream_name, fields):
+        handled.append(fields["node_endpoint"])
+        server._stop.set()
+
+    monkeypatch.setattr(server, "_handle_message", handle)
+    server._listen_loop()
+    assert handled == ["CursorCloudFactory"]
+    assert acked == ["5-1"]
+
+
 def test_pending_control_messages_are_read_before_new_ones() -> None:
     from samdesk_engine.supervisor.stream_server import SupervisorServer
 
