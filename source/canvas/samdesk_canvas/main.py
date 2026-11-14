@@ -143,6 +143,9 @@ def main() -> None:
         start_supervisor=True,
         save_on_shutdown=True,
     )
+    # SIGTERM (docker compose down) asks the frame loop to stop, so the Engine
+    # shuts down in order and supervisor.md records the back-ends it stops.
+    engine.install_signal_handlers()
     # Supervisor first, so the graph's BE LAUNCHREQUESTs find it, and so a
     # graph that fails to load is recorded in canvas.md.
     engine.start_services()

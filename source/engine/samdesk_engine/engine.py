@@ -19,7 +19,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
   Redis under ``output/Traces`` (``trace_sync.py``). ``shutdown()`` stops the
   Supervisor, which stops every back-end it launched, even when earlier
   shutdown steps raise; an ``atexit`` hook does the same if the process exits
-  without reaching ``shutdown()``;
+  without reaching ``shutdown()``. SIGTERM (``docker compose down``) only
+  sets a flag (``request_stop``); the frame loop sees it, leaves, and runs
+  ``shutdown()`` on the frame thread;
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -31,6 +33,7 @@ from __future__ import annotations
 import atexit
 import logging
 import os
+import signal
 import threading
 import time
 from typing import TYPE_CHECKING, Callable, Iterable, Optional, Sequence
@@ -150,6 +153,10 @@ class Engine:
         self._display_check_at = 0.0
         self._display_reading = False
         self._frame_errors: set[tuple[str, type]] = set()
+        # Set by ``request_stop`` (a signal handler, any thread) and ``stop``.
+        self._stop_requested = threading.Event()
+        self._signals_installed = False
+        self._previous_sigterm = None
 
     def _add(self, panel: Panel) -> None:
         pid = str(panel.panel_id or "")
@@ -235,7 +242,67 @@ class Engine:
         return False
 
     def stop(self) -> None:
+        """End the frame loop (the Quit menu). Frame thread only."""
+        self._stop_requested.set()
         dpg.stop_dearpygui()
+
+    def request_stop(self) -> None:
+        """Ask the frame loop to end at the top of the next ``step()``.
+
+        Safe from any thread and from a signal handler: it only sets a flag,
+        never calls Dear PyGui. ``run()`` then leaves its loop and
+        ``shutdown()`` stops the panels, the Supervisor, and the back-ends.
+        """
+        self._stop_requested.set()
+
+    @property
+    def stop_requested(self) -> bool:
+        return self._stop_requested.is_set()
+
+    def install_signal_handlers(self) -> bool:
+        """SIGTERM (``docker stop``, ``docker compose down``) becomes
+        ``request_stop()``, so the Engine shuts down in order instead of dying
+        mid-frame. Main thread only; returns False elsewhere. Idempotent.
+
+        A repeat SIGTERM while shutting down is ignored; the container's grace
+        period (``stop_grace_period``) is the backstop.
+        """
+        if self._signals_installed:
+            return True
+        if threading.current_thread() is not threading.main_thread():
+            return False
+        sig = getattr(signal, "SIGTERM", None)
+        if sig is None:
+            return False
+
+        def on_signal(signum, _frame) -> None:
+            first = not self._stop_requested.is_set()
+            self.request_stop()
+            if first:
+                # A plain write from a signal handler: logging takes locks the
+                # interrupted frame may hold.
+                try:
+                    os.write(2, f"SamDesk: signal {signum}; shutting down\n".encode())
+                except OSError:
+                    pass
+
+        self._previous_sigterm = signal.signal(sig, on_signal)
+        self._signals_installed = True
+        return True
+
+    def _restore_signal_handlers(self) -> None:
+        """Put back what ``install_signal_handlers`` replaced (end of
+        ``shutdown``), so a later SIGTERM does not land on a dead Engine."""
+        if not self._signals_installed:
+            return
+        if threading.current_thread() is not threading.main_thread():
+            return
+        try:
+            signal.signal(signal.SIGTERM, self._previous_sigterm or signal.SIG_DFL)
+        except (ValueError, OSError):
+            return
+        self._signals_installed = False
+        self._previous_sigterm = None
 
     # --- lifecycle ---
 
@@ -390,7 +457,7 @@ class Engine:
         """Run one frame. Returns False once the viewport has closed."""
         if not self._booted:
             raise RuntimeError("Engine.boot() must run before step()")
-        if not dpg.is_dearpygui_running():
+        if self._stop_requested.is_set() or not dpg.is_dearpygui_running():
             return False
         now = time.perf_counter()
         # Panels see a clamped dt so a hitch does not jump the graph. The FPS
@@ -438,17 +505,31 @@ class Engine:
 
         ``SAMDESK_FRAME_PACE_MS`` is the time from one frame start to the next.
         Sleep only the part of that budget this frame has not already spent.
+        SIGTERM ends the loop the same way closing the viewport does
+        (``install_signal_handlers``).
         """
-        self.boot()
-        pace = self._pace_seconds()
+        self.install_signal_handlers()
+        if self._stop_requested.is_set():
+            # SIGTERM arrived before the first frame (during graph load).
+            try:
+                self.shutdown()
+            finally:
+                self._stop_requested.clear()
+                self._restore_signal_handlers()
+            return
         try:
+            self.boot()
+            pace = self._pace_seconds()
             while self.step():
                 if pace:
                     remaining = pace - (time.perf_counter() - self._last_tick)
                     if remaining > 0:
                         time.sleep(remaining)
         finally:
-            self.shutdown()
+            try:
+                self.shutdown()
+            finally:
+                self._restore_signal_handlers()
 
     def shutdown(self) -> None:
         """Shut panels down in reverse order, release the context, then stop
@@ -483,6 +564,7 @@ class Engine:
                 # Last, and whatever raised above: the back-ends must not
                 # outlive the Engine.
                 self.stop_services()
+                self._stop_requested.clear()
 
     # --- dock ---
 

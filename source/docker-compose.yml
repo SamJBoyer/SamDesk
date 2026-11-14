@@ -24,6 +24,11 @@ services:
     image: samdesk-canvas:local
     container_name: samdesk-canvas
     restart: on-failure
+    # `down` sends SIGTERM; docker/entrypoint.py passes it to the canvas, whose
+    # Engine stops its panels, the Supervisor, and every back-end (logged in
+    # supervisor.md). The entrypoint kills the canvas after 25 s
+    # (SAMDESK_CANVAS_STOP_TIMEOUT); Docker's SIGKILL comes after this.
+    stop_grace_period: 30s
     shm_size: 1gb
     ports:
       - "127.0.0.1:8082:8080"

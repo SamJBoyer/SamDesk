@@ -336,7 +336,75 @@ def start_canvas() -> subprocess.Popen:
     return subprocess.Popen([python, "-m", "samdesk_canvas"], env=env, cwd=str(source))
 
 
+# How long the canvas gets to shut down after SIGTERM before it is killed.
+# Below compose's ``stop_grace_period`` so this script, not Docker's SIGKILL,
+# decides; the Engine stops its panels, the Supervisor, and every back-end.
+CANVAS_STOP_TIMEOUT = float(os.environ.get("SAMDESK_CANVAS_STOP_TIMEOUT", "25"))
+STOP_SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP")
+
+
+class StopForwarder:
+    """Pass a container stop to the canvas, and only the canvas.
+
+    tini (PID 1) signals this script alone. Without a handler Python dies on
+    SIGTERM at once, tini exits, and the kernel kills the canvas before its
+    Engine logs ``Supervisor stopping`` or stops a back-end. Here the signal
+    becomes SIGTERM to the canvas; Redis, Xvfb, and Selkies keep running so
+    the Engine can still reach Redis while it shuts down.
+    """
+
+    def __init__(self) -> None:
+        self.child: subprocess.Popen | None = None
+        self.stopping = False
+        self.deadline = 0.0
+
+    def install(self) -> None:
+        import signal
+
+        for name in STOP_SIGNALS:
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                signal.signal(sig, self.handle)
+
+    def handle(self, signum, _frame=None) -> None:
+        if not self.stopping:
+            self.stopping = True
+            self.deadline = time.monotonic() + CANVAS_STOP_TIMEOUT
+        self.forward()
+
+    def forward(self) -> None:
+        import signal
+
+        child = self.child
+        if child is not None and child.poll() is None:
+            try:
+                child.send_signal(signal.SIGTERM)
+            except OSError:
+                pass
+
+    def wait(self, child: subprocess.Popen) -> int:
+        """Wait for the canvas. After a stop, kill it once the timeout passes."""
+        self.child = child
+        if self.stopping:
+            self.forward()
+        while True:
+            try:
+                return child.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            if self.stopping and time.monotonic() >= self.deadline:
+                print(
+                    f"samdesk canvas did not stop within {CANVAS_STOP_TIMEOUT:.0f}s; killing it",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                child.kill()
+                return child.wait()
+
+
 def main() -> int:
+    stopper = StopForwarder()
+    stopper.install()
     os.environ["DISPLAY"] = current_display()
     os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     os.environ.setdefault("GLFW_PLATFORM", "X11")
@@ -351,14 +419,18 @@ def main() -> int:
     start_pulseaudio()
     os.environ["REDIS_URL"] = LOCAL_REDIS_URL
     start_redis()
+    if stopper.stopping:
+        return 0
     canvas = start_canvas()
+    stopper.child = canvas
     deadline = time.time() + 5
-    while time.time() < deadline:
+    while time.time() < deadline and not stopper.stopping:
         if canvas.poll() is not None:
             raise RuntimeError(f"SamDesk exited before Selkies started (code {canvas.returncode})")
         time.sleep(0.05)
-    start_selkies()
-    return canvas.wait()
+    if not stopper.stopping:
+        start_selkies()
+    return stopper.wait(canvas)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-Status (2026-11-14): all five items resolved on dev. Tests: `tests/test_supervisor_resilience.py`.
+Status (2026-11-14): all five items resolved on dev. Tests: `tests/test_supervisor_resilience.py`. A follow-up found in that pass is also fixed: `docker compose down` killed the canvas before the Engine logged `Supervisor stopping`, because tini signals only `docker/entrypoint.py` and that script died on SIGTERM. The entrypoint now passes SIGTERM to the canvas and waits (25 s, compose `stop_grace_period` 30 s); the Engine turns SIGTERM into `request_stop()` and shuts down from the frame loop. Tests: `tests/test_engine_sigterm.py`.
 
 # In-Engine Supervisor: review leftovers
 
