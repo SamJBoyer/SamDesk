@@ -1,17 +1,19 @@
 # Supervisor Redis packages
 
-Supervisor is **Canvas infrastructure**, not a `SamDesk.nodes` Catalog entry. It lives under `canvas/supervisor/`:
+Supervisor is **Engine infrastructure**, not a `SamDesk.nodes` Catalog entry. It is a subsystem of the Engine process, in `engine/samdesk_engine/supervisor/`:
 
-- **BE:** `python -m samdesk_supervisor` (started on canvas launch by `Engine.start_services()` via `samdesk_contracts.ensure_supervisor_running()`)
-- **FE:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `supervisor.panel.SupervisorPanel`
+- **Supervisor:** `samdesk_engine.supervisor.Supervisor`, started by `Engine.start_services()` and stopped by `Engine.shutdown()`. It runs on its own threads (stream reader, lock heartbeat, exit reaper), never the Dear PyGui frame thread, and imports neither Dear PyGui nor the canvas. There is no separate Supervisor process and no `python -m` entry point.
+- **Panel:** the SamDesk Engine's right panel, collapsible (Nodes / Logs tabs): `samdesk_canvas.panels.supervisor.SupervisorPanel`. It talks to the Supervisor over Redis like any client; its "start be" button calls `Engine.ensure_supervisor()`.
+
+Back-ends are still real OS child processes. They do not outlive the Engine: shutdown stops every back-end this Engine launched. An Engine that died uncleanly leaves its back-ends and keys behind; the next Engine clears them when it takes the lock (see [Start-up cleanup](#start-up-cleanup)). Nothing is adopted; the graph launches fresh back-ends.
 
 Supervisor uses Redis for:
 
 1. **Streams** launch / kill / exit control plane
 2. **RUNNINGNODES** instance registry hashes
-3. **Singleton** lock so only one Supervisor BE can run
+3. **Singleton** lock so only one Engine per Redis supervises
 4. **Alive** heartbeat key
-5. **Per-node session files** under worktree `metrics/{session}/` (not Redis)
+5. **Per-node session files** under worktree `output/logs/{session}/` (not Redis)
 
 Node backends are discovered from `nodes/**/pyproject.toml` (`SamDesk.nodes`
 manifest) via `get_be_spec()` → `BeSpec` (argv + optional cwd). Installed
@@ -64,33 +66,54 @@ node endpoint; the banners carry `unique_id`.
 
 Log path convention: `<worktree>/output/logs/<session>/<node_endpoint>.md`
 resolved from `SAMDESK_LOGS_DIR` (the live session folder), else
-`metrics/CURRENT`, with `metrics/` itself from `SAMDESK_LOGS_ROOT` or the parent of
-`SAMDESK_SOURCE_ROOT`. Session identity is a Supervisor generation — canvas
-open does not rotate or move files.
-Supervisor BE self-log: `<worktree>/metrics/<session>/supervisor.md`.
-Canvas process: `<worktree>/metrics/<session>/canvas.md`.
-Frame-rate lines go to `<worktree>/metrics/perf/fps.log`, not into those files.
+`output/logs/CURRENT`, with `output/` itself from `SAMDESK_LOGS_ROOT` or the
+parent of `SAMDESK_SOURCE_ROOT`. A session is one Engine start: each start
+writes a new folder and points `CURRENT` at it. Files are not moved.
+Supervisor lines (logger `samdesk.supervisor`): `<worktree>/output/logs/<session>/supervisor.md`.
+Every other Engine-process line: `<worktree>/output/logs/<session>/canvas.md`.
+Frame-rate lines go to `<worktree>/output/perf/fps.log`, not into those files.
 
 ---
 
 ## Bootstrap
 
-Canvas startup (`canvas/samdesk_canvas/main.py`) FLUSHDB's the database named by
-`REDIS_URL` only when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`;
-default off — unset and `0` / `false` / `no` / `off` do not flush),
-then calls `samdesk_contracts.ensure_supervisor_running()`, which runs
-`python -m samdesk_supervisor` from `canvas/` and waits for
-`SUPERVISOR:ALIVE` (default timeout 12s). Flush first so the new
-supervisor recreates consumer groups, `SUPERVISOR:ALIVE`, and
-`SUPERVISOR:SINGLETON` on empty DBs. `python -m samdesk_supervisor` alone does not
-flush. The BE is **not** launched via `SUPERVISOR:LAUNCHREQUEST` and is
-**not** a Catalog / FeSpec drop.
+Canvas startup (`canvas/samdesk_canvas/main.py`) calls `Engine.start_services()`
+before the graph loads. That begins the log session, FLUSHDB's the database
+named by `REDIS_URL` only when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` /
+`yes` / `on`; default off), then calls `Supervisor.start()`
+(`engine/samdesk_engine/services.py`). `start()` is quick and does not wait on a
+process: it connects, takes the lock (writing `SUPERVISOR:ALIVE` in the same
+Lua call), sweeps stale keys, and starts its threads. A `LAUNCHREQUEST` the
+board sends before the consumer reads its first entry waits in the stream.
+Starting the Supervisor alone does not flush. The Supervisor is **not**
+launched via `SUPERVISOR:LAUNCHREQUEST` and is **not** a Catalog / FeSpec drop.
 
 The Canvas container starts `redis-server` before the Canvas process
 (`docker/entrypoint.py`, `start_redis`) and sets `REDIS_URL` to
-`redis://127.0.0.1:6379/0`. The Supervisor BE only connects
-(`canvas/supervisor/redis_bus.py`, `connect_handles`). It does not
+`redis://127.0.0.1:6379/0`. The Supervisor only connects
+(`engine/samdesk_engine/supervisor/redis_bus.py`, `connect_handles`). It does not
 start Redis, and there is no second server to fall back to.
+
+### Two Engines, one Redis
+
+A desktop canvas and the container canvas can both point at `127.0.0.1:6379`.
+Only the one holding `SUPERVISOR:SINGLETON` supervises. The other logs
+`Supervisor lock is held by <token> ...` to `supervisor.md`, stays in
+`standby`, and still runs its UI; its board's launches are served by the
+holder. Its Supervisor panel's "start be" retries the lock (for example after
+the holder closed). Standby touches neither the lock nor ALIVE.
+
+### Start-up cleanup
+
+Holding the lock means no other Supervisor is alive on this Redis, so every
+`RUNNINGNODES:*` hash and `NODEHB:*` heartbeat belongs to a dead Engine
+(`engine/samdesk_engine/supervisor/cleanup.py`):
+
+1. Before `start()` returns: for each such `unique_id`, `SET NODE:SHUTDOWN:<unique_id> 1`, then delete its `RUNNINGNODES` hash and `NODEHB` key. The board's launch check at graph load therefore does not see the dead generation as running.
+2. On the stream thread, before the first read: for each swept node whose hash names this host (`host`) and whose heartbeat reported a pid that is still alive, wait up to 6 s for it to obey the flag, then kill that pid's tree. A record from another host is only flagged, never killed by pid.
+
+A lock whose token names a dead pid on this host is taken over at once
+(compare-and-set). A lock from another host is left to expire on its 10 s TTL.
 
 ---
 
@@ -101,7 +124,7 @@ start Redis, and there is no second server to fall back to.
 | Type | Stream |
 | Key | `SUPERVISOR:LAUNCHREQUEST` |
 | Consumer group | `supervisor` |
-| Primary consumer | Supervisor BE (`python -m samdesk_supervisor`) |
+| Primary consumer | Supervisor in the Engine process that holds the lock |
 | Producers | Supervisor panel, SamDesk canvas (FE drop with BE), manual `XADD` |
 
 ### Fields
@@ -113,11 +136,11 @@ start Redis, and there is no second server to fall back to.
 
 ### On consume
 
-1. If this `node_endpoint` already has a live process (in-memory registry, or a `RUNNINGNODES` hash that still heartbeats), keep that `unique_id` and stop. Kills in the same read are applied before launches, so a graph switch can replace the process.
+1. If this `(node_endpoint, MEMBER_ID)` already has a live process that this Engine launched (the in-memory registry; a hash from an earlier Engine never counts), keep that `unique_id` and stop. Kills in the same read are applied before launches, so a graph switch can replace the process.
 2. Assign `unique_id` (UUID4)
 3. Resolve `node_endpoint` via `discover_backends()` / `get_backend`
-4. Open `metrics/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `SAMDESK_*` env
-5. `HSET RUNNINGNODES:<unique_id>` with identity, PID, `status=running`, `log_path`, `launched_at`
+4. Open `output/logs/{session}/{node_endpoint}.md` (append); `Popen` with stdout/stderr redirected and `SAMDESK_*` env
+5. `HSET RUNNINGNODES:<unique_id>` with identity, PID, `status=running`, `log_path`, `launched_at`, `host`, `supervisor`
 
 ### Example
 
@@ -134,7 +157,7 @@ XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint CursorCloudFactory parameters ""
 | Type | Stream |
 | Key | `SUPERVISOR:KILLREQUEST` |
 | Consumer group | `supervisor` |
-| Primary consumer | Supervisor BE |
+| Primary consumer | Supervisor in the Engine process that holds the lock |
 | Producers | Supervisor panel, tools, manual `XADD` |
 
 ### Fields
@@ -165,7 +188,7 @@ XADD SUPERVISOR:KILLREQUEST * node_endpoint CursorCloudFactory unique_id 3f2a9c1
 |----------|-------|
 | Type | Hash |
 | Key | `RUNNINGNODES:<unique_id>` |
-| Writer | Supervisor BE on launch and on reaped exit |
+| Writer | Supervisor on launch and on reaped exit |
 | Readers | Supervisor panel (running list), operators |
 
 ### Fields
@@ -181,18 +204,22 @@ XADD SUPERVISOR:KILLREQUEST * node_endpoint CursorCloudFactory unique_id 3f2a9c1
 | `launched_at` | ISO-8601 UTC timestamp |
 | `exit_code` | Process exit code as string; empty while `running` |
 | `exited_at` | ISO-8601 UTC timestamp; empty while `running` |
+| `host` | Hostname of the Engine that launched it; start-up cleanup kills by pid only on this host |
+| `supervisor` | Lock token (`<host>:<pid>:<nonce>`) of the Supervisor that launched it |
 
 Natural process death publishes `NODEEXIT` and **deletes** the hash. Dead
-procs are not tracked. A Supervisor restart also sweeps Redis for hashes with
-no `NODEHB` and outside the launch grace window.
+procs are not tracked. The reaper also drops hashes with no `NODEHB` past the
+launch grace window. Engine shutdown deletes the hashes of every back-end it
+stops; start-up cleanup deletes whatever a dead Engine left.
 
 ### Example
 
 ```text
 HSET RUNNINGNODES:3f2a9c1e-… node_endpoint CursorCloudFactory unique_id 3f2a9c1e-…
   parameters "" PID 12345 status running
-  log_path C:/…/metrics/2026-08-17T20-55-03Z/CursorCloudFactory.md
+  log_path C:/…/output/logs/2026-08-17T20-55-03Z/CursorCloudFactory.md
   launched_at 2026-08-06T20:00:00+00:00 exit_code "" exited_at ""
+  host samdesk-canvas supervisor samdesk-canvas:41:9f2c11ab
 ```
 
 ---
@@ -203,7 +230,7 @@ HSET RUNNINGNODES:3f2a9c1e-… node_endpoint CursorCloudFactory unique_id 3f2a9c
 |----------|-------|
 | Type | Stream |
 | Key | `NODEEXIT` |
-| Writer | Supervisor BE reaper (natural exit only) |
+| Writer | Supervisor reaper (natural exit only) |
 | Readers | Operators / future attach points (alerts, auto-restart) |
 
 Metadata only — **never** log line bodies.
@@ -222,7 +249,7 @@ Metadata only — **never** log line bodies.
 
 ```text
 XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint CursorCloudFactory
-  exit_code 1 log_path C:/…/metrics/2026-08-17T20-55-03Z/CursorCloudFactory.md
+  exit_code 1 log_path C:/…/output/logs/2026-08-17T20-55-03Z/CursorCloudFactory.md
   exited_at 2026-08-06T20:01:00+00:00
 ```
 
@@ -234,10 +261,16 @@ XADD NODEEXIT * unique_id 3f2a9c1e-… node_endpoint CursorCloudFactory
 |----------|-------|
 | Type | String |
 | Key | `SUPERVISOR:SINGLETON` (`SUPERVISOR_SINGLETON_KEY`) |
-| Value | Owner token (typically Supervisor BE PID as string) |
+| Value | Owner token `<host>:<pid>:<nonce>` of the Engine process that supervises |
+| TTL | 10 seconds (refreshed every 2.5 s by the Supervisor heartbeat) |
 
-Acquired when the Supervisor BE starts; a second BE exits if the lock is already held.
-Released on clean shutdown.
+Taken by `Supervisor.start()` with `SET NX` (one Lua call that also writes
+`SUPERVISOR:ALIVE`). A second Engine finds it held and stands by. A token whose
+pid is dead on this host is taken over with compare-and-set. Refresh and
+release compare the token first, so an Engine never extends or deletes a lock
+another Engine holds. An Engine whose refresh finds another token has lost the
+lock: it stops consuming and stops its own back-ends. Released on
+`Engine.shutdown()`.
 
 ---
 
@@ -247,12 +280,12 @@ Released on clean shutdown.
 |----------|-------|
 | Type | String |
 | Key | `SUPERVISOR:ALIVE` (`SUPERVISOR_ALIVE_KEY`) |
-| Value | `"1"` |
-| TTL | 5 seconds (refreshed by Supervisor BE heartbeat) |
+| Value | The lock holder's owner token (same as `SUPERVISOR:SINGLETON`) |
+| TTL | 5 seconds (refreshed with the lock) |
 
-Presence of the key means the Supervisor BE process is reachable. Cleared on
-shutdown. `ensure_supervisor_running()` / `SupervisorClient.backend_ok()` observe
-this key.
+Presence of the key means some Engine on this Redis is supervising. Deleted on
+shutdown only if it still holds that Engine's token. `SupervisorClient.backend_ok()`
+(the panel's backend lamp, the board's launch check) observes this key.
 
 ---
 
@@ -263,6 +296,6 @@ this key.
 | Connection | **`REDIS_URL`** (default `redis://127.0.0.1:6379/0`) |
 | Server | Canvas entrypoint starts `redis-server` in the same container and sets `REDIS_URL` |
 
-See `docker/entrypoint.py` and `canvas/supervisor/redis_bus.py`.
-`SupervisorClient` and `ensure_supervisor_running()` also honor `REDIS_URL`.
+See `docker/entrypoint.py` and `engine/samdesk_engine/supervisor/redis_bus.py`.
+`SupervisorClient` also honors `REDIS_URL`.
 

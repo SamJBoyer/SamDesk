@@ -1,3 +1,5 @@
+Status (2026-11-14): item 1 fixed on dev by folding the Supervisor into the Engine. The lock (`SUPERVISOR:SINGLETON`, value `<host>:<pid>:<nonce>`) and `SUPERVISOR:ALIVE` are written in one Lua call (`source/engine/samdesk_engine/supervisor/redis_bus.py`, `acquire_lock`); refresh and release compare the token first; only a lock whose pid is dead on this host is taken over early; `ExecutionEngine.kill_all` stops only its own registry. Tests: `tests/test_supervisor_in_engine.py`. Items 2 (POSIX process group) and 3 (`NODE:SHUTDOWN:<uuid>` never expires) are still open; the file paths below now live in `source/engine/samdesk_engine/supervisor/` (`engine.py` is `executor.py`).
+
 # Supervisor robustness: singleton startup window, process-tree kill, shutdown keys
 
 Found 2026-11-13 in a read-only sweep. Deferred: all three are about how the

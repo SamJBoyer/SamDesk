@@ -2,8 +2,8 @@
 
 Runtime output for this worktree. Session logs, agent traces, ingress, and performance reports are children of this folder.
 
-- `logs/CURRENT` — JSON pointer at the live session folder (`session`, `started_at`, `supervisor_pid`).
-- `logs/{timestamp}Z/` — one folder per Supervisor generation. Log files are born here and never moved. Canvas, supervisor, and node transcripts stay in this folder so they do not sit in the root of `output/`.
+- `logs/CURRENT` — JSON pointer at the live session folder (`session`, `started_at`, `supervisor_pid`: the Engine process, which runs the Supervisor).
+- `logs/{timestamp}Z/` — one folder per Engine start. Log files are born here and never moved. Canvas, supervisor, and node transcripts stay in this folder so they do not sit in the root of `output/`.
 - `logs/{timestamp}Z/{node}.md` — one file per node in that session (append). `supervisor.md` and `canvas.md` are the infrastructure logs.
 - `Traces/<graph>/issue-<n>/<agent_id>.jsonl` — one JSONL trace per cloud agent run (prompt, thinking, assistant blocks, tool calls and results). Outside the session folders, so a restart appends to the same file.
 - `Traces/<graph>/issue-<n>/<agent_id>.log` — that agent's session lines (`<ts> [<level>] <node>: <line>`).
@@ -13,7 +13,7 @@ Runtime output for this worktree. Session logs, agent traces, ingress, and perfo
 - `ingress/events.jsonl` — one line per signed delivery (`event`, `action`, `number`, `merged`, `base`). The raw body is not kept.
 - `ingress/state.json` — the ngrok tunnel address (`public_url`) and `error` when the tunnel is down.
 
-A session starts when a Supervisor BE starts, not when canvas opens. Reopening the canvas while Supervisor is still alive appends to the same session. Read `logs/CURRENT`, then that folder.
+A session starts each time the Engine (the canvas process, which runs the Supervisor) starts. Read `logs/CURRENT`, then that folder.
 
 `SAMDESK_LOGS_ROOT` overrides this folder. `SAMDESK_LOGS_DIR` is one live session folder under `logs/`.
 

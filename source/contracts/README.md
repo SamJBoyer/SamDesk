@@ -28,8 +28,8 @@ from samdesk_contracts import (
 | [`samdesk_contracts/`](samdesk_contracts/) | Python package (`samdesk-contracts`), imported from this directory |
 | [`samdesk_contracts/node_runtime.py`](samdesk_contracts/node_runtime.py) | `NodeRuntime` — 5s heartbeat + Redis kill switch for every Python BE |
 | [`samdesk_contracts/parameters.py`](samdesk_contracts/parameters.py) | Graph parameter names (`parameters.yaml`) and the Redis/env JSON packet |
-| [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_canvas_root()` / `resolve_logs_root()` — Supervisor cwd and worktree `output/` follow the running checkout. Canvas transcripts are `output/logs` |
-| [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | Supervisor-generation log sessions (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
+| [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_source_root()` / `resolve_logs_root()` — the source tree and worktree `output/` follow the running checkout. Session transcripts are `output/logs` |
+| [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
 | [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<sink_id>` publish (`dispatch_to_connected_sinks`) |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
@@ -47,6 +47,6 @@ from samdesk_contracts import (
 |--------|------|
 | **Ticket Dispatcher** | Publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<sink_id>` |
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
-| **Supervisor** (`supervisor/samdesk_supervisor/`) | Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Bootstrapped by canvas startup via `ensure_supervisor_running()` — not a Catalog node. |
+| **Supervisor** (`engine/samdesk_engine/supervisor/`) | Runs inside the Engine process on its own threads. Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Started by `Engine.start_services()`, stopped (with every back-end it launched) by `Engine.shutdown()` — not a Catalog node. |
 | **SamDesk canvas (`canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
 | **CursorCloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |
