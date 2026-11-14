@@ -8,8 +8,10 @@ other client. "start be" asks the Engine to (re)start it
 (``Engine.ensure_supervisor``), for example after another Engine that held the
 lock has closed.
 
-The once-a-second status poll and "start be" run on ``offload`` workers, so a
-slow or hung Redis never stalls the frame. An explicit refresh (``force``) is
+The once-a-second status poll, "start be", and "send" run on ``offload``
+workers, so a slow or hung Redis, or a Supervisor start (Redis connect, key
+sweep, back-end discovery, joining a lost generation's threads), never stalls
+the frame. "send" launches after the start finishes, from the same worker. An explicit refresh (``force``) is
 still synchronous, bounded by the ``redis_connect`` timeouts.
 """
 
@@ -17,7 +19,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import (
@@ -356,28 +358,53 @@ class SupervisorPanel(Panel):
 
     def _start_backend_async(self) -> None:
         """The start-be button. Taking the lock talks to Redis, so it runs on a worker."""
+        self._ensure_backend_async(None)
+
+    def _ensure_backend_async(self, then: Optional[Callable[[], object]]) -> bool:
+        """Make sure a Supervisor runs, on an ``offload`` worker, then (still on
+        the worker) run ``then`` when it does. The outcome is reported on the
+        frame thread. Returns False when a start is already in flight."""
         if self._starting_backend:
-            return
+            return False
         self._starting_backend = True
-        self._append_log("Starting supervisor backend…")
 
-        def work() -> bool:
-            if self.client.backend_ok():
-                return True
-            return self._start_engine_supervisor()
+        def work() -> tuple[bool, bool, object, dict]:
+            started = False
+            ok = self.client.backend_ok()
+            if not ok:
+                started = True
+                ok = self._start_engine_supervisor()
+            result = then() if (ok and then is not None) else None
+            # The refresh (Redis reads and a node-tree rescan) also stays here.
+            return ok, started, result, self._fetch_status(rescan=True)
 
-        def done(ok: bool) -> None:
+        def done(outcome: tuple[bool, bool, object, dict]) -> None:
             self._starting_backend = False
-            self._report_backend(ok)
+            ok, started, result, status = outcome
+            if self._root_tag in _LIVE:
+                self._last_poll = time.monotonic()
+                self._apply_status(status)
+            if then is None or started:
+                self._report_backend(ok)
+            if then is None:
+                return
+            if not ok:
+                self._append_log("Send: backend not running")
+                return
+            self._append_log(str(result))
 
         def failed(exc: BaseException) -> None:
             self._starting_backend = False
             self._append_log(f"Backend failed to start — {exc}")
 
+        self._append_log(
+            "Starting supervisor backend…" if then is None else "Send: checking the backend…"
+        )
         offload.submit(work, on_done=done, on_error=failed, name="start-supervisor")
+        return True
 
     def _report_backend(self, ok: bool) -> None:
-        self._poll_status(force=True)
+        """Log the start outcome. The caller has already refreshed status."""
         if ok:
             self._append_log("Backend running")
             return
@@ -393,14 +420,6 @@ class SupervisorPanel(Panel):
         if ensure is None:
             return False
         return bool(ensure())
-
-    def _ensure_backend(self) -> bool:
-        if self.client.backend_ok():
-            return True
-        self._append_log("Starting supervisor backend…")
-        ok = self._start_engine_supervisor()
-        self._report_backend(ok)
-        return ok
 
     def build_ui(
         self,
@@ -612,16 +631,20 @@ class SupervisorPanel(Panel):
         return self._running_by_uid(uid)
 
     def _on_send(self) -> None:
-        if not self._ensure_backend():
-            self._append_log("Send: backend not running")
-            return
+        """Launch the selected catalog BE. Starting the Supervisor (when it is
+        not alive) and the LAUNCHREQUEST run on a worker; the result is logged
+        on a later frame."""
         name = self._selected_catalog_name()
         if not name:
             self._append_log("Send: select a catalog BE node")
             return
-        entry_id = self.client.launch_node(name, parameters="")
-        self._append_log(f"LAUNCHREQUEST {name} -> {entry_id}")
-        self._poll_status(force=True)
+
+        def launch() -> str:
+            entry_id = self.client.launch_node(name, parameters="")
+            return f"LAUNCHREQUEST {name} -> {entry_id}"
+
+        if not self._ensure_backend_async(launch):
+            self._append_log("Send: the backend is still starting; try again")
 
     def _on_stop(self) -> None:
         if not self.client.backend_ok():
