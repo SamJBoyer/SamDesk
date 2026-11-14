@@ -29,6 +29,14 @@ every 5s (`pid`, `status`, `node`) and exits if `NODE:SHUTDOWN` or
 used during the post-launch grace window. Dead hashes are deleted, not shown
 as exited. The operator panel lists **running nodes** only.
 
+`request_shutdown` writes the flag with a 60 s TTL (`SHUTDOWN_FLAG_TTL_SEC`,
+twelve heartbeat checks), so a running node sees it in time and a flag for a
+node that is gone does not stay in Redis. The flag is also deleted early: by
+`NodeRuntime.stop()` (with the node's `NODEHB`), by the Supervisor once a
+kill or `kill_all` has confirmed the process gone, and by the reaper on a
+natural exit. A flag the Supervisor cannot follow up on (start-up cleanup,
+an untracked hash, another host's node) lives out its TTL.
+
 This family is independent of CursorCloudFactory pipeline streams, but shares the same
 Redis server via **`REDIS_URL`**.
 
@@ -109,7 +117,7 @@ Holding the lock means no other Supervisor is alive on this Redis, so every
 `RUNNINGNODES:*` hash and `NODEHB:*` heartbeat belongs to a dead Engine
 (`engine/samdesk_engine/supervisor/cleanup.py`):
 
-1. Before `start()` returns: for each such `unique_id`, `SET NODE:SHUTDOWN:<unique_id> 1`, then delete its `RUNNINGNODES` hash and `NODEHB` key. The board's launch check at graph load therefore does not see the dead generation as running.
+1. Before `start()` returns: for each such `unique_id`, `SET NODE:SHUTDOWN:<unique_id> 1 EX 60`, then delete its `RUNNINGNODES` hash and `NODEHB` key. The board's launch check at graph load therefore does not see the dead generation as running.
 2. On the stream thread, before the first read: for each swept node whose hash names this host (`host`) and whose heartbeat reported a pid that is still alive, wait up to 6 s for it to obey the flag, then kill that pid's tree. A record from another host is only flagged, never killed by pid.
 
 A lock whose token names a dead pid on this host is taken over at once
@@ -171,8 +179,8 @@ XADD SUPERVISOR:LAUNCHREQUEST * node_endpoint CursorCloudFactory parameters ""
 
 1. Look up managed process by `unique_id` (or Redis-only stale/exited hash)
 2. Verify `node_endpoint` matches
-3. Graceful → force shutdown if still alive
-4. `DEL RUNNINGNODES:<unique_id>` (log file is left on disk)
+3. `SET NODE:SHUTDOWN:<unique_id> 1 EX 60`, then graceful → force shutdown of the process tree if still alive
+4. `DEL RUNNINGNODES:<unique_id>` (log file is left on disk), and `DEL NODE:SHUTDOWN:<unique_id>` once the process is gone
 
 ### Example
 

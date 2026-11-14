@@ -38,6 +38,7 @@ class _Proc:
 class _Redis:
     def __init__(self) -> None:
         self.hashes: dict[str, dict[str, str]] = {}
+        self.ever_set: list[str] = []
 
     def hset(self, key: str, mapping: dict | None = None, **_kwargs: object) -> None:
         self.hashes[key] = {str(k): str(v) for k, v in (mapping or {}).items()}
@@ -54,6 +55,8 @@ class _Redis:
 
     def set(self, key: str, value: str, **_kwargs: object) -> None:
         self.hashes[key] = {"value": value}
+        # Every key ever set, including flags a later stop cleared again.
+        self.ever_set.append(key)
 
     def scan_iter(self, match: str = "*", count: int = 100):
         for key in list(self.hashes):
@@ -207,7 +210,7 @@ def test_kill_all_asks_the_node_to_stop(monkeypatch) -> None:
     engine, _launched = _engine(monkeypatch, client)
     uid = engine.launch("CursorCloudFactory")
     engine.kill_all()
-    assert shutdown_key(uid) in client.hashes
+    assert shutdown_key(uid) in client.ever_set
     assert engine.registry.get(uid) is None
 
 
@@ -385,9 +388,9 @@ def test_kill_all_stops_only_what_this_generation_launched(monkeypatch) -> None:
 
     engine.kill_all()
 
-    assert shutdown_key(ours) in client.hashes
+    assert shutdown_key(ours) in client.ever_set
     assert running_nodes_key(ours) not in client.hashes
-    assert shutdown_key("theirs") not in client.hashes
+    assert shutdown_key("theirs") not in client.ever_set
     assert running_nodes_key("theirs") in client.hashes
 
 

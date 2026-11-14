@@ -35,6 +35,7 @@ from samdesk_contracts.node_runtime import (
     HEARTBEAT_INTERVAL_SEC,
     NODE_HEARTBEAT_PREFIX,
     NODE_SHUTDOWN_KEY,
+    SHUTDOWN_FLAG_TTL_SEC,
     NodeRuntime,
     clear_shutdown,
     heartbeat_key,
@@ -193,5 +194,6 @@ __all__ = [
     "HEARTBEAT_INTERVAL_SEC",
     "NODE_HEARTBEAT_PREFIX",
     "NODE_SHUTDOWN_KEY",
+    "SHUTDOWN_FLAG_TTL_SEC",
     "NodeRuntime",
 ]

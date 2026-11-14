@@ -129,8 +129,9 @@ def test_engine_shutdown_kills_its_backends(redis_client, sleeper_backend) -> No
         engine.shutdown()
     assert _wait(lambda: not any(pid_is_alive(pid) for pid in pids), 10)
     assert not list(redis_client.scan_iter(match=f"{RUNNINGNODES_PREFIX}*"))
+    # The stop confirmed each process gone, so its flag is not left behind.
     for uid in uids:
-        assert redis_client.get(shutdown_key(uid)) == "1"
+        assert redis_client.get(shutdown_key(uid)) is None
 
 
 def test_start_clears_what_a_dead_engine_left(

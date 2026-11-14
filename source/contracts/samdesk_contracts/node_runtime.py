@@ -7,7 +7,10 @@ Install one ``NodeRuntime`` at BE process start (see ``from_env``). It:
    ``RUNNINGNODES`` hash.
 2. Polls ``NODE:SHUTDOWN`` (global) and ``NODE:SHUTDOWN:<unique_id>``. A value
    of ``1`` stops the process. Losing Redis also stops the process — that is
-   the informal "kill everything" path when Redis is downed.
+   the informal "kill everything" path when Redis is downed. Flags expire
+   after ``SHUTDOWN_FLAG_TTL_SEC``; a node deletes its own flag and heartbeat
+   in ``stop()``, and the Supervisor deletes the flag once it has stopped the
+   process.
 3. Exposes ``should_stop()`` for cooperative loops, and force-exits after a
    short grace if the main thread does not leave on its own.
 
@@ -41,6 +44,9 @@ HEARTBEAT_INTERVAL_SEC = 5.0
 HEARTBEAT_TTL_SEC = 15
 HEARTBEAT_GRACE_SEC = 20.0
 SHUTDOWN_FORCE_EXIT_SEC = 3.0
+# Lifetime of a ``NODE:SHUTDOWN`` flag. Twelve heartbeat checks: a live node
+# sees it in time, and a flag for an exited node does not pile up in Redis.
+SHUTDOWN_FLAG_TTL_SEC = 60
 ENV_UNIQUE_ID = "SAMDESK_UNIQUE_ID"
 ENV_NODE = "SAMDESK_NODE"
 ENV_LOG_PATH = "SAMDESK_LOG_PATH"
@@ -132,12 +138,21 @@ def is_reported_node_alive(
     return False
 
 
-def request_shutdown(client: object, unique_id: Optional[str] = None) -> None:
-    """Set the kill switch. ``unique_id=None`` stops every NodeRuntime."""
-    if unique_id:
-        client.set(shutdown_key(unique_id), "1")  # type: ignore[union-attr]
-    else:
-        client.set(NODE_SHUTDOWN_KEY, "1")  # type: ignore[union-attr]
+def request_shutdown(
+    client: object,
+    unique_id: Optional[str] = None,
+    *,
+    ttl: int = SHUTDOWN_FLAG_TTL_SEC,
+) -> None:
+    """Set the kill switch. ``unique_id=None`` stops every NodeRuntime.
+
+    The flag expires after ``ttl`` seconds (``SHUTDOWN_FLAG_TTL_SEC``): a
+    running node checks it every ``HEARTBEAT_INTERVAL_SEC``, so it has seen
+    the flag long before then, and a flag for a node that is already gone
+    does not stay in Redis for good.
+    """
+    key = shutdown_key(unique_id) if unique_id else NODE_SHUTDOWN_KEY
+    client.set(key, "1", ex=max(int(ttl), 1))  # type: ignore[union-attr]
 
 
 def clear_shutdown(client: object, unique_id: Optional[str] = None) -> None:
@@ -223,8 +238,10 @@ class NodeRuntime:
             self._thread.join(timeout=2)
             self._thread = None
         if self.unique_id:
+            # The node is leaving: its heartbeat and its own shutdown flag (if
+            # it obeyed one) have nothing left to describe.
             try:
-                self.redis.delete(heartbeat_key(self.unique_id))
+                self.redis.delete(heartbeat_key(self.unique_id), shutdown_key(self.unique_id))
             except Exception:
                 pass
         if _CURRENT is self:

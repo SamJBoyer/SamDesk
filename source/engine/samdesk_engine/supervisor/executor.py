@@ -19,6 +19,7 @@ import redis
 
 from samdesk_contracts import BeSpec, discover_backends, get_backend
 from samdesk_contracts.node_runtime import (
+    clear_shutdown,
     is_reported_node_alive,
     request_shutdown,
 )
@@ -30,7 +31,11 @@ from samdesk_contracts.supervisor_client import (
 )
 
 from samdesk_contracts.parameters import coerce_parameters
-from samdesk_engine.supervisor.process_registry import ProcessRegistry, launch_spec
+from samdesk_engine.supervisor.process_registry import (
+    ManagedProcess,
+    ProcessRegistry,
+    launch_spec,
+)
 from samdesk_engine.supervisor.redis_bus import this_host
 
 log = logging.getLogger("samdesk.supervisor")
@@ -220,7 +225,18 @@ class ExecutionEngine:
         request_shutdown(self.redis, unique_id)
         self.registry.stop(unique_id)
         self.redis.delete(running_nodes_key(unique_id))
-        log.info("Killed %s unique_id=%s", entry.node_endpoint, unique_id)
+        self._clear_flag_if_gone(entry)
+        log.info("Killed %s unique_id=%s pid=%s", entry.node_endpoint, unique_id, entry.pid)
+
+    def _clear_flag_if_gone(self, entry: ManagedProcess) -> None:
+        """Drop ``NODE:SHUTDOWN:<uid>`` once the process is gone. A process that
+        somehow survived the stop keeps its flag until the TTL."""
+        if entry.alive:
+            return
+        try:
+            clear_shutdown(self.redis, entry.unique_id)
+        except Exception:
+            pass
 
     def kill_all(self) -> None:
         """Stop every process this generation launched and drop its hash.
@@ -231,22 +247,29 @@ class ExecutionEngine:
         # Under the launch lock, so a launch in flight on the stream thread is
         # either in the registry snapshot or has not started its process yet.
         with self._lock:
-            ids = self.registry.all_ids()
-            for unique_id in ids:
+            entries = self.registry.items()
+            for entry in entries:
                 try:
-                    request_shutdown(self.redis, unique_id)
+                    request_shutdown(self.redis, entry.unique_id)
                 except Exception:
                     log.warning(
-                        "request_shutdown failed for %s", unique_id, exc_info=True
+                        "request_shutdown failed for %s", entry.unique_id, exc_info=True
                     )
             self.registry.kill_all()
-            for unique_id in ids:
+            for entry in entries:
                 try:
-                    self.redis.delete(running_nodes_key(unique_id))
+                    self.redis.delete(running_nodes_key(entry.unique_id))
                 except Exception:
                     pass
-        if ids:
-            log.info("Stopped %d back-end process(es)", len(ids))
+                self._clear_flag_if_gone(entry)
+                log.info(
+                    "Stopped %s unique_id=%s pid=%s",
+                    entry.node_endpoint,
+                    entry.unique_id,
+                    entry.pid,
+                )
+        if entries:
+            log.info("Stopped %d back-end process(es)", len(entries))
 
     def close(self) -> None:
         """Refuse further launches, then ``kill_all``. The Supervisor calls this
@@ -292,6 +315,7 @@ class ExecutionEngine:
                         approximate=True,
                     )
                     self.redis.delete(key)
+                clear_shutdown(self.redis, unique_id)
                 reaped += 1
                 log.info(
                     "Reaped %s unique_id=%s exit_code=%s log=%s",
