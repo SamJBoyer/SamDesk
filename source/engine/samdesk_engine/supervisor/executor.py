@@ -274,6 +274,7 @@ class ExecutionEngine:
                 f"--- exit unique_id={unique_id} exit_code={exit_code} at {exited_at} ---"
             )
             entry.close_log()
+            entry.release_tree()
             self.registry.pop(unique_id)
             key = running_nodes_key(unique_id)
             try:
