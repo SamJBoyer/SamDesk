@@ -182,6 +182,7 @@ ENV PATH="/opt/samdesk/bin:${PATH}" \
 WORKDIR /workspace
 
 COPY docker/entrypoint.py /usr/local/bin/samdesk-entrypoint.py
+COPY docker/splash.py /usr/local/bin/samdesk_splash.py
 COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
 COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 

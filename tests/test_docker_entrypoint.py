@@ -169,6 +169,49 @@ def test_redis_server_listens_for_the_published_port() -> None:
     assert entrypoint.LOCAL_REDIS_URL == "redis://127.0.0.1:6379/0"
 
 
+def test_splash_path_prefers_the_mounted_source_tree(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source"
+    (source / "docker").mkdir(parents=True)
+    splash = source / "docker" / "splash.py"
+    splash.write_text("# mounted\n", encoding="utf-8")
+    monkeypatch.setenv("SAMDESK_SOURCE_ROOT", str(source))
+    monkeypatch.setenv("SAMDESK_WORKSPACE", str(tmp_path / "missing"))
+    assert entrypoint._splash_path() == splash
+
+
+def test_splash_path_falls_back_to_the_script_beside_the_entrypoint(monkeypatch) -> None:
+    monkeypatch.delenv("SAMDESK_SOURCE_ROOT", raising=False)
+    monkeypatch.setenv("SAMDESK_WORKSPACE", "/no/such/samdesk-workspace")
+    assert entrypoint._splash_path() == Path(entrypoint.__file__).resolve().parent / "splash.py"
+
+
+def test_show_boot_splash_paints_then_watches(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "seen.txt"
+    docker = tmp_path / "docker"
+    docker.mkdir()
+    (docker / "splash.py").write_text(
+        "def paint_splash(display=None):\n"
+        f"    open({str(log)!r}, 'a', encoding='utf-8').write(f'paint {{display}}\\n')\n"
+        "    return (32, 32)\n"
+        "def watch_splash(display=None, shown=None):\n"
+        f"    open({str(log)!r}, 'a', encoding='utf-8').write(f'watch {{display}} {{shown}}\\n')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SAMDESK_SOURCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", ":7")
+    thread = entrypoint.show_boot_splash()
+    assert thread is not None
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert log.read_text(encoding="utf-8") == "paint :7\nwatch :7 (32, 32)\n"
+
+
+def test_show_boot_splash_is_not_fatal_when_the_module_is_missing(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(entrypoint, "_splash_path", lambda: None)
+    assert entrypoint.show_boot_splash() is None
+    assert "splash.py not found" in capsys.readouterr().err
+
+
 def test_start_redis_raises_when_the_process_exits(tmp_path: Path) -> None:
     log_path = tmp_path / "redis.log"
     log_path.write_text("redis failed\n", encoding="utf-8")

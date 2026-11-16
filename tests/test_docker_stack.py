@@ -110,6 +110,13 @@ def test_selkies_pixelflux_compat_shim_aliases_software_encoders() -> None:
     assert "import selkies_pixelflux_compat" in hook
 
 
+def test_boot_splash_is_painted_before_the_canvas_starts() -> None:
+    assert "COPY docker/splash.py /usr/local/bin/samdesk_splash.py" in DOCKERFILE
+    main = ENTRYPOINT.split("def main()", 1)[1]
+    assert main.index("start_xvfb()") < main.index("show_boot_splash()")
+    assert main.index("show_boot_splash()") < main.index("start_canvas()")
+
+
 def test_entrypoint_starts_display_then_canvas_then_selkies() -> None:
     assert "Xvfb" in ENTRYPOINT
     assert "selkies" in ENTRYPOINT
