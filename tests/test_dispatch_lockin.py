@@ -249,6 +249,33 @@ def test_one_bad_order_does_not_end_the_work_stage_listener(
 
 
 @pytest.mark.redis
+def test_a_work_stage_without_a_selected_model_does_not_forward(
+    stage, redis_client, factory_inbox, monkeypatch
+) -> None:
+    """An empty model pin must not become the factory's ``auto`` model."""
+    import work_stage_app as app
+
+    monkeypatch.setattr(app, "connected_model", lambda _tag: "")
+    order_id = _deliver(redis_client, STAGE, order_id=work_wire.new_order_id())
+    _wait(lambda: "no model selected" in stage._fault, message="the fault")
+    assert order_id in stage._fault
+    assert any("no model selected" in message for message in stage.errors.messages)
+    assert factory_inbox.drain(timeout=0.2) == []
+    kept = redis_client.hgetall(work_wire.work_key(order_id))
+    assert kept.get("sink_id") == STAGE
+    assert kept.get("model", "") != "auto"
+    assert kept.get("who", "") != "auto"
+
+    monkeypatch.setattr(app, "connected_model", lambda _tag: "grok")
+    _deliver(redis_client, STAGE, order_id=work_wire.new_order_id())
+    (got,) = _received(factory_inbox, 1)
+    forwarded = redis_client.hgetall(work_wire.work_key(got["key"].split(":", 1)[1]))
+    assert forwarded["model"] == "grok"
+    assert forwarded["who"] == "grok"
+    assert stage._fault == ""
+
+
+@pytest.mark.redis
 def test_a_work_stage_with_no_where_sink_says_so(stage, redis_client) -> None:
     stage.sinks.clear()
     order_id = _deliver(redis_client, STAGE, order_id=work_wire.new_order_id())

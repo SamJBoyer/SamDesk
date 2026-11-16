@@ -88,6 +88,7 @@ def test_t1d_issue_pictures_travel_on_the_work_hash(
     )
 
     dispatcher = connect_dispatcher(harness, factory=True)
+    attach_model(harness, harness.driver_for("WorkStage"), "grok-4.7")
     dispatch(harness, dispatcher, 41)
 
     _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("CursorCloudFactory"))

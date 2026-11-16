@@ -6,7 +6,8 @@ Who arrives on MODEL. The WHEN cable is the clock; the package field stays ``now
 What and why arrive together on WHATWHY: the repo and the request
 Ticket Dispatcher and Merge Resolver publish. The stage has no gh sink. WHERE
 names the factory, which is the computer the files are edited on. That
-factory receives the whole package.
+factory receives the whole package. An empty MODEL pin is not a model: the
+package is not forwarded, and the ticket row says no model is selected.
 """
 
 from __future__ import annotations
@@ -367,6 +368,13 @@ class WorkStage:
             )
             return
         who = connected_model(self._root_tag)
+        if not who:
+            # Nothing selected on the model node. Do not forward: the factory
+            # would otherwise launch with its "auto" model.
+            self._set_fault(
+                f"no model selected — order {fields.get('order_id') or key} not forwarded"
+            )
+            return
         first, *rest = sinks
         payload = assemble_package(
             fields,

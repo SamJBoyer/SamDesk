@@ -21,6 +21,7 @@ from conftest import (
     WORK_CONTRACT_FIELDS,
     attach_factory,
     attach_git,
+    attach_model,
     signal_poll,
     wait_delivered,
 )
@@ -1584,6 +1585,7 @@ def test_ticket_dispatcher_publishes_a_work_hash(
     fake_gh.add_issue(41, TITLE, INSTRUCTIONS)
     dispatcher = harness.drop("TicketDispatcher")
     factory = attach_factory(harness, dispatcher, manager=CursorCloudFactory)
+    attach_model(harness, harness.driver_for("WorkStage"), "grok-4.7")
     attach_git(harness, dispatcher, REPO_URL)
     signal_poll(dispatcher)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
