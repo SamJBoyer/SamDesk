@@ -48,6 +48,7 @@ from samdesk_canvas.board.zoom import (
     scaled_span,
     screen_to_grid,
     snap_point_to_unit,
+    snap_to_unit,
     world_to_display,
     zoom_after_wheel,
 )
@@ -72,6 +73,9 @@ BOX_DRAG_PX = 8.0
 # path; arrows are the trackpad stand-in. Dear PyGui does not expose the node
 # editor's own pan, so this shifts the same view offset wheel-zoom uses.
 ARROW_PAN_PX_PER_SEC = 640.0
+# How far, in screen pixels, a settling node may jump to share an edge or a
+# center with another node. X and Y magnetize on their own.
+NODE_SNAP_PX = 8.0
 # Widgets that already use the arrows. Panning would steal the caret or the
 # highlighted row.
 _ARROW_WIDGETS = (
@@ -106,6 +110,91 @@ class _HeightPad:
     arm: bool = False
 
 
+# A node rect in world units: origin x, origin y, width, height.
+_SnapRect = tuple[float, float, float, float]
+
+
+def node_snap_threshold(zoom: float) -> float:
+    """World-unit magnet radius. The same on-screen distance at every zoom."""
+    scale = abs(float(zoom))
+    if scale < 1e-6:
+        scale = 1.0
+    return NODE_SNAP_PX / scale
+
+
+def _member_size(member) -> tuple[float, float]:
+    def span(name: str) -> float:
+        try:
+            return max(0.0, float(getattr(member, name, 0.0) or 0.0))
+        except (TypeError, ValueError):
+            return 0.0
+
+    return span("width"), span("height")
+
+
+def _display_drifted(display: tuple[float, float], expected) -> bool:
+    return (
+        abs(display[0] - float(expected[0])) > 0.5
+        or abs(display[1] - float(expected[1])) > 0.5
+    )
+
+
+def _axis_deltas(
+    origin: float, size: float, peer_origin: float, peer_size: float
+) -> list[float]:
+    """Shifts that line this node up with one peer on a single axis.
+
+    Earlier entries win a tie: shared leading edge, shared trailing edge,
+    shared center, then sitting flush against the peer.
+    """
+    end = origin + size
+    peer_end = peer_origin + peer_size
+    return [
+        peer_origin - origin,
+        peer_end - end,
+        (peer_origin + peer_size * 0.5) - (origin + size * 0.5),
+        peer_end - origin,
+        peer_origin - end,
+    ]
+
+
+def _best_delta(deltas: Iterable[float], threshold: float) -> Optional[float]:
+    best: Optional[float] = None
+    for delta in deltas:
+        if abs(delta) > threshold:
+            continue
+        if best is None or abs(delta) < abs(best):
+            best = delta
+    return best
+
+
+def magnet_delta(
+    rects: Iterable[_SnapRect],
+    peers: Iterable[_SnapRect],
+    threshold: float,
+) -> tuple[float, float, bool, bool]:
+    """One shift that pulls every rect toward peer edges and centers.
+
+    X and Y are chosen independently. The shift is ``(0, 0)`` with the
+    matching flag false when nothing on that axis sits inside ``threshold``.
+    A group passes every moving rect so the selection keeps its spacing.
+    """
+    xs: list[float] = []
+    ys: list[float] = []
+    for x, y, w, h in rects:
+        for px, py, pw, ph in peers:
+            xs.extend(_axis_deltas(x, w, px, pw))
+            ys.extend(_axis_deltas(y, h, py, ph))
+    dx = _best_delta(xs, threshold)
+    dy = _best_delta(ys, threshold)
+    return (
+        0.0 if dx is None else dx,
+        0.0 if dy is None else dy,
+        dx is not None,
+        dy is not None,
+    )
+
+
 class DisplayEngine:
     def __init__(self, model: GraphModel) -> None:
         self.model = model
@@ -120,6 +209,13 @@ class DisplayEngine:
         self.pointer_elsewhere: Optional[Callable[[list[float]], bool]] = None
         # Last editor-grid pose per hosted node, used to detect an in-progress drag.
         self._last_node_display: dict[str, tuple[float, float]] = {}
+        # Hosted tags whose display actually moved while a drag was in progress.
+        # Mouse-down alone is not enough: a box select holds the button too.
+        self._dragged_nodes: set[str] = set()
+        # Shared magnet for a group that settles together. None snaps each node alone.
+        self._release_snap: Optional[tuple[float, float, bool, bool]] = None
+        self._snap_exclude: set[str] = set()
+        self._snap_skip_tags: set[str] = set()
         self._mouse_was_down = False
         self._drag_anchor: Optional[tuple[float, float]] = None
         # Dear PyGui uuid -> ImNodes id. A drag breaks the position match, so
@@ -614,13 +710,22 @@ class DisplayEngine:
     def sync_members(self) -> None:
         """Sync node positions into the model and refresh selection chrome."""
         self._sync_ref_node()
+        hosted: list[SamDeskMember] = []
         for member in list(self.model.members.values()):
             if member.is_hosted():
-                self._sync_member_world_position(member)
+                hosted.append(member)
             elif dpg.does_item_exist(member.hosted_tag()):
                 # Stale binding — re-attach or destroy.
                 member._node_tag = member.hosted_tag()
+                hosted.append(member)
+        try:
+            self._arm_release_snap(hosted)
+            for member in hosted:
                 self._sync_member_world_position(member)
+        finally:
+            self._release_snap = None
+            self._snap_exclude = set()
+            self._snap_skip_tags = set()
 
         self._extend_drag_selection()
         self._draw_selection_rings()
@@ -1039,10 +1144,14 @@ class DisplayEngine:
         the editor owns the pointer. Writing a snapped pose back in that window
         fights Dear PyGui and the node jitters between the two positions.
         """
+        return self._pointer_drag(tag, display, commit=True)
+
+    def _pointer_drag(self, tag, display, *, commit: bool) -> bool:
         display_xy = (float(display[0]), float(display[1]))
         key = str(tag)
         prev = self._last_node_display.get(key)
-        self._last_node_display[key] = display_xy
+        if commit:
+            self._last_node_display[key] = display_xy
         if prev is not None and (
             abs(display_xy[0] - prev[0]) > 0.5
             or abs(display_xy[1] - prev[1]) > 0.5
@@ -1058,30 +1167,146 @@ class DisplayEngine:
         except Exception:
             return False
 
-    def _sync_member_world_position(self, member: SamDeskMember) -> None:
-        """Write a user drag back into world units; snap once the node is idle."""
+    def _read_member_display(self, member) -> Optional[tuple[str, tuple[float, float]]]:
         tag = member._node_tag or member.hosted_tag()
         if not dpg.does_item_exist(tag):
-            return
+            return None
         try:
             display = dpg.get_item_pos(tag)
         except Exception:
-            return
+            return None
         if display is None or len(display) < 2:
+            return None
+        return str(tag), (float(display[0]), float(display[1]))
+
+    def _member_key(self, member) -> str:
+        tag = getattr(member, "_node_tag", None)
+        if tag:
+            return str(tag)
+        hosted = getattr(member, "hosted_tag", None)
+        if callable(hosted):
+            return str(hosted())
+        return ""
+
+    def _peer_rects(self, member) -> list[_SnapRect]:
+        """Stationary nodes this one may magnetize to. The mover is not a peer."""
+        members = getattr(self.model, "members", None)
+        if not isinstance(members, dict):
+            return []
+        rects: list[_SnapRect] = []
+        for other in members.values():
+            if other is member:
+                continue
+            member_id = getattr(other, "member_id", None)
+            if member_id is not None and str(member_id) in self._snap_exclude:
+                continue
+            key = self._member_key(other)
+            if key and key in self._snap_skip_tags:
+                continue
+            pos = getattr(other, "position", None)
+            if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+                continue
+            try:
+                origin = (float(pos[0]), float(pos[1]))
+            except (TypeError, ValueError):
+                continue
+            width, height = _member_size(other)
+            rects.append((origin[0], origin[1], width, height))
+        return rects
+
+    def _arm_release_snap(self, members: list) -> None:
+        """Share one magnet across every node that settles on this frame.
+
+        A multi-select drag moves the selection as one rigid body. Snapping
+        each node to the others would pull that spacing closed.
+        """
+        self._release_snap = None
+        self._snap_exclude = set()
+        self._snap_skip_tags = set()
+        settling: list[tuple[object, tuple[float, float]]] = []
+        for member in members:
+            read = self._read_member_display(member)
+            if read is None:
+                continue
+            tag, display = read
+            dragging = self._pointer_drag(tag, display, commit=False)
+            expected = world_to_display(member.position, self.zoom, self.pan)
+            moved = _display_drifted(display, expected)
+            dragged = tag in self._dragged_nodes
+            if dragging or moved or dragged:
+                self._snap_skip_tags.add(tag)
+                member_id = getattr(member, "member_id", None)
+                if member_id is not None:
+                    self._snap_exclude.add(str(member_id))
+            if not dragging and (moved or dragged):
+                settling.append((member, display))
+        if len(settling) < 2:
             return
-        expected = world_to_display(member.position, self.zoom, self.pan)
-        moved = (
-            abs(float(display[0]) - expected[0]) > 0.5
-            or abs(float(display[1]) - expected[1]) > 0.5
-        )
-        dragging = self._node_move_in_progress(tag, display)
-        if moved:
+        rects: list[_SnapRect] = []
+        for member, display in settling:
             world = display_to_world(display, self.zoom, self.pan)
-            if not dragging:
-                world = snap_point_to_unit(world, self.zoom)
-            member.position[0] = world[0]
-            member.position[1] = world[1]
-        if moved and not dragging:
+            width, height = _member_size(member)
+            rects.append((world[0], world[1], width, height))
+        self._release_snap = magnet_delta(
+            rects, self._peer_rects(None), node_snap_threshold(self.zoom)
+        )
+
+    def _snap_settled_world(self, member, world: list[float]) -> list[float]:
+        release = self._release_snap
+        if release is None:
+            width, height = _member_size(member)
+            release = magnet_delta(
+                [(world[0], world[1], width, height)],
+                self._peer_rects(member),
+                node_snap_threshold(self.zoom),
+            )
+        dx, dy, snapped_x, snapped_y = release
+        x = world[0] + dx
+        y = world[1] + dy
+        if not snapped_x:
+            x = snap_to_unit(x, self.zoom)
+        if not snapped_y:
+            y = snap_to_unit(y, self.zoom)
+        return [float(x), float(y)]
+
+    def _sync_member_world_position(self, member: SamDeskMember) -> None:
+        """Write a user drag back into world units.
+
+        The raw pose is kept while the editor still has the pointer. When the
+        drag settles, X and Y each magnetize to a nearby node. An axis with
+        no magnet lands on the pixel grid, as an idle move always has.
+        """
+        read = self._read_member_display(member)
+        if read is None:
+            return
+        tag, display = read
+        expected = world_to_display(member.position, self.zoom, self.pan)
+        moved = _display_drifted(display, expected)
+        dragging = self._node_move_in_progress(tag, display)
+        world = display_to_world(display, self.zoom, self.pan)
+        if dragging:
+            if moved:
+                self._dragged_nodes.add(tag)
+                member.position[0] = world[0]
+                member.position[1] = world[1]
+            return
+        dragged = tag in self._dragged_nodes
+        self._dragged_nodes.discard(tag)
+        if not moved and not dragged:
+            return
+        snapped = self._snap_settled_world(member, world)
+        changed = (
+            abs(snapped[0] - float(member.position[0])) > 1e-6
+            or abs(snapped[1] - float(member.position[1])) > 1e-6
+        )
+        member.position[0] = snapped[0]
+        member.position[1] = snapped[1]
+        parked = world_to_display(snapped, self.zoom, self.pan)
+        if (
+            changed
+            or abs(parked[0] - display[0]) > 0.5
+            or abs(parked[1] - display[1]) > 0.5
+        ):
             self.apply_member_view(member)
             self.cables.apply_zoom_hooks(self.zoom)
 
