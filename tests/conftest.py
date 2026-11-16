@@ -82,6 +82,42 @@ def pytest_collection_modifyitems(config, items) -> None:
             item.add_marker(pytest.mark.forked)
 
 
+def _dearpygui_segfault(reports: list) -> bool:
+    """True when a forked canvas child died inside Dear PyGui's renderer."""
+    for report in reports:
+        if getattr(report, "outcome", "") != "failed":
+            continue
+        if "CRASHED with signal 11" in str(getattr(report, "longrepr", "") or ""):
+            return True
+    return False
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Run a forked canvas test again once when Dear PyGui segfaults.
+
+    ``pytest-forked`` owns the protocol and returns immediately, so this hook
+    has to run first. One render-time SIGSEGV is the upstream crash documented
+    in ``docs/bugs/canvas_context_recreate_segfault.md``. A second crash is a
+    real failure.
+    """
+    forked = item.config.getvalue("forked") or item.get_closest_marker("forked")
+    if not forked:
+        return None
+    import pytest_forked
+
+    ihook = item.ihook
+    ihook.pytest_runtest_logstart(nodeid=item.nodeid, location=item.location)
+    reports = pytest_forked.forked_run_report(item)
+    if _dearpygui_segfault(reports):
+        reports = pytest_forked.forked_run_report(item)
+    for report in reports:
+        ihook.pytest_runtest_logreport(report=report)
+    item.session._setupstate.teardown_exact(nextitem)
+    ihook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)
+    return True
+
+
 def _is_live_compose_redis(url: str) -> bool:
     """True when ``url`` may be the compose bus, so pytest must not FLUSHDB it.
 
