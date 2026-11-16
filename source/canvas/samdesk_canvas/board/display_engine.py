@@ -913,15 +913,20 @@ class DisplayEngine:
         self.host_all_members(force_relaunch=force_relaunch)
         self._notify_graph_changed()
 
-    def save_graph(self) -> None:
+    def _prepare_save(self) -> None:
+        """Pull positions, live parameters, and cables into the model."""
         self.sync_members()
+        self.model.capture_parameters()
         self._store_connections()
+
+    def save_graph(self) -> None:
+        """Write the open graph, including live parameters and cables."""
+        self._prepare_save()
         self.model.save()
         self._notify_graph_changed()
 
     def save_graph_as(self, path: Path) -> None:
-        self.sync_members()
-        self._store_connections()
+        self._prepare_save()
         self.model.save_as(path)
         remember_last_graph(self.model.path)
         self._notify_graph_changed()
@@ -960,14 +965,6 @@ class DisplayEngine:
         self._kill_running_backends(outgoing_keys, orphan_endpoints=outgoing)
         self.model.close_all()
         self._notify_graph_changed()
-
-    def capture_parameters(self) -> dict[str, dict[str, str]]:
-        """Push live sub-GUI values and cables into the graph, and save it."""
-        captured = self.model.capture_parameters()
-        self._store_connections()
-        self.model.save()
-        self._notify_graph_changed()
-        return captured
 
     def _store_connections(self) -> None:
         """Copy live cables into the graph document (disk write is the caller's)."""

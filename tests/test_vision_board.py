@@ -161,10 +161,10 @@ def _instance(driver):
 
 
 @pytest.mark.canvas
-def test_mb3_places_a_sticky_and_capture_writes_it_into_the_graph(
+def test_mb3_places_a_sticky_and_save_writes_it_into_the_graph(
     harness, tmp_path: Path
 ) -> None:
-    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
+    from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
     driver = harness.drop(NODE)
     board = _instance(driver)
@@ -174,7 +174,7 @@ def test_mb3_places_a_sticky_and_capture_writes_it_into_the_graph(
     harness.pump(2)
     assert driver.exists(f"note_{note_id}"), "the sticky was never drawn"
 
-    invoke_callback(dpg.get_item_callback(CAPTURE_TAG), CAPTURE_TAG, None, None)
+    invoke_callback(dpg.get_item_callback(SAVE_TAG), SAVE_TAG, None, None)
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     notes = json.loads(saved["members"][driver.member_id]["parameters"]["NOTES"])

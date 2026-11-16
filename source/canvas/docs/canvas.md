@@ -16,7 +16,7 @@ source/
     panels/
       canvas.py                  # center: CanvasPanel wraps the board (DisplayEngine)
       catalog.py                 # left: FE palette (drag onto the board)
-      file_explorer.py           # top: brand + graph pick / save / save-as / capture / delete
+      file_explorer.py           # top: brand + graph pick / save / save-as / delete
       status.py                  # bottom: status line (ENGINE:STATUS) + keymap
       supervisor.py              # right: SupervisorPanel (Nodes / Logs tabs)
     board/
@@ -46,7 +46,7 @@ Boot opens the last graph recorded in `graphs/CURRENT` when that file still poin
 | --- | --- |
 | `engine_window` | Engine primary window (no title bar) |
 | `engine_menu` | Menu bar; top-level menus `engine_menu::graph`, `engine_menu::view` |
-| `graph_bar` | Top panel (`files`): brand, graph combo, save / capture / delete |
+| `graph_bar` | Top panel (`files`): brand, graph combo, save / delete. Ctrl+S saves. |
 | `engine_row` | Horizontal row: Catalog + editor + Supervisor |
 | `catalog_sidebar` | Left panel (`catalog`); collapsible |
 | `catalog_sidebar::toggle` | `catalog` header — click to collapse / expand; stays visible as a rail |

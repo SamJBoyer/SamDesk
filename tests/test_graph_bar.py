@@ -1,4 +1,4 @@
-"""Graph bar (file explorer panel) seams: Capture, a cabled Git URL, refuse a random JSON.
+"""Graph bar (file explorer panel) seams: Save, a cabled Git URL, refuse a random JSON.
 
 The explorer reports on the bottom status strip over local pub/sub, so a status
 assertion pumps one frame first.
@@ -105,26 +105,63 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
     assert explorer._dialog_default_path() == str(home)
 
 
-def test_capture_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
-    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
+def test_save_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
+    from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
     driver = harness.drop("TicketDispatcher")
     driver.select("label_combo", "needs-a-human")
 
-    callback = dpg.get_item_callback(CAPTURE_TAG)
+    callback = dpg.get_item_callback(SAVE_TAG)
     assert callback is not None
-    invoke_callback(callback, CAPTURE_TAG, None, None)
+    invoke_callback(callback, SAVE_TAG, None, None)
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     parameters = saved["members"][driver.member_id]["parameters"]
     assert "GIT_URL" not in parameters
     assert parameters["ISSUE_LABEL"] == "needs-a-human"
-    assert "captured" in _status(harness)
+    assert "saved" in _status(harness)
+    assert "parameter" in _status(harness)
 
 
-def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
+def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path) -> None:
+    from samdesk_canvas.panels.file_explorer import NAME_TAG, SAVE_AS_TAG
+
+    driver = harness.drop("TicketDispatcher")
+    driver.select("label_combo", "needs-a-human")
+    dpg.set_value(NAME_TAG, "renamed")
+
+    callback = dpg.get_item_callback(SAVE_AS_TAG)
+    assert callback is not None
+    invoke_callback(callback, SAVE_AS_TAG, None, None)
+
+    saved = json.loads((tmp_path / "graphs" / "renamed.json").read_text(encoding="utf-8"))
+    parameters = saved["members"][driver.member_id]["parameters"]
+    assert parameters["ISSUE_LABEL"] == "needs-a-human"
+
+
+def test_ctrl_s_saves_live_parameters(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = harness.drop("TicketDispatcher")
+    driver.select("label_combo", "needs-a-human")
+    path = tmp_path / "graph.json"
+
+    monkeypatch.setattr(dpg, "is_key_down", lambda key: False)
+    harness.engine._on_key(None, dpg.mvKey_S)
+    before = json.loads(path.read_text(encoding="utf-8"))
+    assert before["members"][driver.member_id]["parameters"].get("ISSUE_LABEL") != "needs-a-human"
+
+    monkeypatch.setattr(dpg, "is_key_down", lambda key: key == dpg.mvKey_LControl)
+    harness.engine._on_key(None, dpg.mvKey_S)
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["members"][driver.member_id]["parameters"]["ISSUE_LABEL"] == "needs-a-human"
+    assert "saved" in _status(harness)
+
+
+def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> None:
     from samdesk_ui.cables import pin_tag
-    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG
+    from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
     dispatcher = harness.drop("TicketDispatcher")
     stage = harness.drop("WorkStage")
@@ -132,9 +169,9 @@ def test_capture_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> 
     dst = pin_tag(stage.tag_prefix, "whatwhy", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
-    callback = dpg.get_item_callback(CAPTURE_TAG)
+    callback = dpg.get_item_callback(SAVE_TAG)
     assert callback is not None
-    invoke_callback(callback, CAPTURE_TAG, None, None)
+    invoke_callback(callback, SAVE_TAG, None, None)
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     assert saved["connections"] == [

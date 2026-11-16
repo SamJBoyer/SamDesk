@@ -80,7 +80,7 @@ toward paper, tints the body, and draws a signal outline.
 ```
 ┌ Graph  View ────────────────────────────────────────────────┐
 │ SAMDESK  infinite canvas                                     │
-│ graph combo  save  capture  delete                           │
+│ graph combo  save  delete                                    │
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │
 ├──────────┴─────────────────────────────────────┴─────────────┤
@@ -96,6 +96,7 @@ black is a layout failure.
 
 - `infinite canvas`
 - `del selected  ·  wheel zoom  ·  drag catalog onto the graph`
+- `ctrl+s save`
 - `N nodes seated`
 - `blocked — …` / `error — …  (see logs)`
 
