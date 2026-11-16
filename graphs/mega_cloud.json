@@ -43,8 +43,8 @@
       "nickname": "MergeResolver",
       "node_name": "MergeResolver",
       "position": [
-        606.5444462809916,
-        -179.3258925619835
+        607.9141988708782,
+        -193.89583716225707
       ],
       "parameters": {
         "MAX_DEPTH": "7"
@@ -190,13 +190,29 @@
       "nickname": "TestDispatcher",
       "node_name": "TestDispatcher",
       "position": [
-        609.307,
-        185.05300000000003
+        613.5732733292782,
+        12.660380569342863
       ],
       "parameters": {
         "SKILL": "test",
         "MAX_DEPTH": "6"
       },
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "TestDispatcher"
+      }
+    },
+    "4944dad8-6a05-4bec-8cfd-541a957c9437": {
+      "member_id": "4944dad8-6a05-4bec-8cfd-541a957c9437",
+      "type": "samdesk",
+      "nickname": "TestDispatcher",
+      "node_name": "TestDispatcher",
+      "position": [
+        136.0,
+        -1.0
+      ],
+      "parameters": {},
       "data": {
         "width": 340.0,
         "height": 141.0,
