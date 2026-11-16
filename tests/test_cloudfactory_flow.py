@@ -1106,6 +1106,78 @@ def test_cancel_with_no_run_does_not_pretend_close_stopped_it(
     assert agent.closed is False
 
 
+def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | None = None):
+    """A cloud client whose newest run has ``status``. ``cancel_run`` is counted."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            _ = agent_id, runtime, api_key
+            return [
+                SimpleNamespace(
+                    id="run-done",
+                    created_at="01",
+                    status=status,
+                    git=SimpleNamespace(branches=()),
+                )
+            ]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+            if cancel_error is not None:
+                raise cancel_error
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    return runtime, cancelled
+
+
+@pytest.mark.parametrize("status", ["finished", "error", "cancelled", "expired"])
+def test_cancel_of_a_terminal_run_does_not_call_cancel_run(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """Cursor rejects CancelRun once the run is terminal. That stop is done."""
+    runtime, cancelled = _cancel_client(monkeypatch, status=status)
+    runtime.cancel("bc-done")
+    assert cancelled == []
+
+
+def test_cancel_treats_run_not_cancellable_as_already_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run can finish between the status read and CancelRun."""
+    runtime, cancelled = _cancel_client(
+        monkeypatch,
+        status="running",
+        cancel_error=RuntimeError(
+            "invalid_argument: [run_not_cancellable] Run is already finished"
+        ),
+    )
+    runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
+
+
+def test_cancel_of_a_live_run_still_raises_when_the_stop_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, cancelled = _cancel_client(
+        monkeypatch, status="running", cancel_error=RuntimeError("unavailable")
+    )
+    with pytest.raises(AgentRunError, match="cannot be cancelled"):
+        runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
+
+
 def test_a_send_failure_cancels_the_run_instead_of_closing_the_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

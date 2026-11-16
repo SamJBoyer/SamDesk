@@ -114,7 +114,11 @@ so its `CLOUDRUN` hash is kept and marked `cancel_pending` (with what to do
 once it lands). The outcome is already recorded, so each later poll only
 retries the cancel, without asking Cursor about the run again, and then drops
 the hash or records the fix. Nothing is published to `CLOUDFINISHED`, written
-to `CLOUDSETTLED`, or linked to the issue a second time.
+to `CLOUDSETTLED`, or linked to the issue a second time. A run Cursor has
+already finished, failed, or cancelled is not still billing: `cancel_run`
+answers `[run_not_cancellable]` and `AsyncRun.cancel` refuses a terminal
+status. That stop counts as done, the live hash is dropped, and the order
+leaves the running column.
 
 ## SDK calls time out
 

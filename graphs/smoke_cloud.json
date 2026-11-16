@@ -22,7 +22,7 @@
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
       "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
       "type": "samdesk",
-      "nickname": "git",
+      "nickname": "GhAccessNode",
       "node_name": "GhAccessNode",
       "position": [
         96.71254999999958,
@@ -40,7 +40,7 @@
     "9e0b6bdc-457e-4932-9143-815b09d75108": {
       "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
       "type": "samdesk",
-      "nickname": "pulse",
+      "nickname": "Pulse",
       "node_name": "Pulse",
       "position": [
         102.62302205463166,
@@ -56,52 +56,22 @@
         "node_name": "Pulse"
       }
     },
-    "84ea5d87-ae14-4a27-9e97-49536a096c58": {
-      "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
-      "type": "samdesk",
-      "nickname": "CursorRemoteFactory",
-      "node_name": "CursorRemoteFactory",
-      "position": [
-        1554.1741650000001,
-        -395.62538
-      ],
-      "parameters": {},
-      "data": {
-        "width": 460.0,
-        "height": 152.0,
-        "node_name": "CursorRemoteFactory"
-      }
-    },
     "6bbacecc-b83d-4e58-9b3b-ede39ec8022e": {
       "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
       "type": "samdesk",
-      "nickname": "switch",
+      "nickname": "Switch",
       "node_name": "Switch",
       "position": [
         1232.0721650000003,
         -202.3641800000001
       ],
-      "parameters": {},
+      "parameters": {
+        "ROUTE": "upper"
+      },
       "data": {
         "width": 180.0,
         "height": 120.0,
         "node_name": "Switch"
-      }
-    },
-    "09c72aeb-b6e7-45e0-a477-f98eff4bf67e": {
-      "member_id": "09c72aeb-b6e7-45e0-a477-f98eff4bf67e",
-      "type": "samdesk",
-      "nickname": "model",
-      "node_name": "Model",
-      "position": [
-        375.3074650000006,
-        -585.5191499999999
-      ],
-      "parameters": {},
-      "data": {
-        "width": 668.0,
-        "height": 120.0,
-        "node_name": "Model"
       }
     },
     "cd547e55-cf22-4e87-baf4-bbf459a255c8": {
@@ -126,10 +96,12 @@
       "nickname": "CursorCloudFactory",
       "node_name": "CursorCloudFactory",
       "position": [
-        1544.511105,
-        -62.24981000000013
+        1553.0854894199483,
+        -148.65879312879744
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 460.0,
         "height": 152.0,
@@ -139,24 +111,63 @@
     "68465d8e-c7bd-4b90-bdf2-e5bb16994139": {
       "member_id": "68465d8e-c7bd-4b90-bdf2-e5bb16994139",
       "type": "samdesk",
-      "nickname": "pulse",
+      "nickname": "Pulse",
       "node_name": "Pulse",
       "position": [
         492.43546500000053,
         37.38884999999982
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
         "node_name": "Pulse"
+      }
+    },
+    "200fad2a-1530-41ec-a214-0eb9b751f294": {
+      "member_id": "200fad2a-1530-41ec-a214-0eb9b751f294",
+      "type": "samdesk",
+      "nickname": "Model",
+      "node_name": "Model",
+      "position": [
+        370.65752044242697,
+        -535.8774567405205
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "composer-2.5 fast=true",
+        "CHOSEN": "composer-2.5 fast=true"
+      },
+      "data": {
+        "width": 668.0,
+        "height": 120.0,
+        "node_name": "Model"
+      }
+    },
+    "bb91fd65-8b45-4647-953c-ff1402059884": {
+      "member_id": "bb91fd65-8b45-4647-953c-ff1402059884",
+      "type": "samdesk",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
+      "position": [
+        1555.3216404986395,
+        -385.77755471019503
+      ],
+      "parameters": {},
+      "data": {
+        "width": 684.0,
+        "height": 152.0,
+        "node_name": "CursorRemoteFactory"
       }
     }
   },
   "connections": [
     {
       "src": {
-        "member_id": "09c72aeb-b6e7-45e0-a477-f98eff4bf67e",
+        "member_id": "200fad2a-1530-41ec-a214-0eb9b751f294",
         "name": "model",
         "role": "out"
       },
@@ -226,7 +237,7 @@
         "role": "out"
       },
       "dst": {
-        "member_id": "84ea5d87-ae14-4a27-9e97-49536a096c58",
+        "member_id": "bb91fd65-8b45-4647-953c-ff1402059884",
         "name": "where",
         "role": "in"
       },

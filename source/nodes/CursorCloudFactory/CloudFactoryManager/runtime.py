@@ -374,6 +374,54 @@ async def _bounded(awaitable: Any) -> Any:
         raise TimeoutError(f"Cursor SDK call timed out after {limit:g}s") from None
 
 
+def _provider_already_stopped(run: Any) -> str:
+    """The provider status when ``run`` is already terminal, else ``""``.
+
+    cursor-sdk treats ``finished``, ``error``, ``cancelled``, and ``expired``
+    as terminal. ``AsyncRun.cancel`` raises before the RPC, and
+    ``client.cancel_run`` answers HTTP 400 ``[run_not_cancellable]`` (1.3:
+    "Run is already finished"). There is no VM left to stop, so a retry
+    never lands.
+    """
+    if run is None:
+        return ""
+    raw = _first_attr(run, "status", "state")
+    status = normalize_status(raw)
+    if status in {
+        wire.STATUS_FINISHED,
+        wire.STATUS_ERROR,
+        wire.STATUS_CANCELLED,
+    }:
+        return raw or status
+    return ""
+
+
+def _cancel_refused(exc: BaseException) -> bool:
+    """True when Cursor rejected the stop because the run is already done."""
+    current: BaseException | None = exc
+    for _ in range(4):
+        if current is None:
+            return False
+        text = " ".join(
+            part
+            for part in (
+                str(current),
+                str(getattr(current, "code", "") or ""),
+                str(getattr(current, "message", "") or ""),
+            )
+            if part
+        ).lower()
+        if (
+            "run_not_cancellable" in text
+            or "already finished" in text
+            or "already in terminal" in text
+            or "cancel is not applicable" in text
+        ):
+            return True
+        current = current.__cause__
+    return False
+
+
 def _first_attr(obj: Any, *names: str) -> str:
     """Read the first attribute that exists, camelCase or snake_case.
 
@@ -667,7 +715,9 @@ class CursorCloudFactory:
         except AgentError:
             raise
         except Exception as exc:  # noqa: BLE001
-            raise AgentRunError(f"Cursor agent {run_key} cannot be cancelled") from exc
+            raise AgentRunError(
+                f"Cursor agent {run_key} cannot be cancelled: {exc}"
+            ) from exc
 
     async def _async_latest_run(self, agent_id: str) -> Any:
         """The agent's newest run, or ``None`` before Cursor has opened one.
@@ -702,7 +752,33 @@ class CursorCloudFactory:
         await self._stop_run(client, run_key, run)
 
     async def _stop_run(self, client: Any, agent_id: str, run: Any) -> None:
-        """Send CancelRun for ``run``. Never treats ``agent.close`` as a stop."""
+        """Send CancelRun for ``run``. Never treats ``agent.close`` as a stop.
+
+        A run Cursor has already finished, failed, or cancelled is not still
+        billing. Calling cancel on it raises, and the manager would retry that
+        forever while the live hash kept the order in the running column.
+        That stop counts as done.
+        """
+        stopped = _provider_already_stopped(run)
+        if stopped:
+            self.log.info(
+                "Cloud agent %s already %s; cancel is not applicable",
+                agent_id,
+                stopped,
+            )
+            return
+        try:
+            await self._send_cancel(client, agent_id, run)
+        except AgentRunError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — a finished run is not a failure
+            if _cancel_refused(exc):
+                self.log.info("Cloud agent %s already stopped: %s", agent_id, exc)
+                return
+            raise
+
+    async def _send_cancel(self, client: Any, agent_id: str, run: Any) -> None:
+        """CancelRun for ``run``, or the run's own ``cancel`` when that is all."""
         run_id = _first_attr(run, "id", "run_id", "runId") if run is not None else ""
         method = getattr(client, "cancel_run", None)
         if run_id and callable(method):

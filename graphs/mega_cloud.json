@@ -133,8 +133,8 @@
       "nickname": "CursorRemoteFactory",
       "node_name": "CursorRemoteFactory",
       "position": [
-        1644.8250000000003,
-        -134.387
+        1359.3684506529958,
+        62.939443259479006
       ],
       "parameters": {
         "MACHINE": "",
@@ -166,32 +166,14 @@
         "node_name": "Model"
       }
     },
-    "703d6585-e852-4675-aeaa-10c101eed45c": {
-      "member_id": "703d6585-e852-4675-aeaa-10c101eed45c",
-      "type": "samdesk",
-      "nickname": "CursorCloudFactory",
-      "node_name": "CursorCloudFactory",
-      "position": [
-        1638.1700000000003,
-        -373.96700000000004
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 460.0,
-        "height": 152.0,
-        "node_name": "CursorCloudFactory"
-      }
-    },
     "9da69ba7-4647-418b-be72-d6e64292c2ae": {
       "member_id": "9da69ba7-4647-418b-be72-d6e64292c2ae",
       "type": "samdesk",
       "nickname": "TestDispatcher",
       "node_name": "TestDispatcher",
       "position": [
-        613.5732733292782,
-        12.660380569342863
+        613.8735867768596,
+        19.51372727272718
       ],
       "parameters": {
         "SKILL": "test",
@@ -203,20 +185,36 @@
         "node_name": "TestDispatcher"
       }
     },
-    "4944dad8-6a05-4bec-8cfd-541a957c9437": {
-      "member_id": "4944dad8-6a05-4bec-8cfd-541a957c9437",
+    "739b88d8-1236-4892-ab20-6bafc0f8697e": {
+      "member_id": "739b88d8-1236-4892-ab20-6bafc0f8697e",
       "type": "samdesk",
       "nickname": "TestDispatcher",
       "node_name": "TestDispatcher",
       "position": [
-        136.0,
-        -1.0
+        215.0,
+        34.0
       ],
       "parameters": {},
       "data": {
         "width": 340.0,
         "height": 141.0,
         "node_name": "TestDispatcher"
+      }
+    },
+    "6fc768bb-bdea-4405-ba29-3e41a6624984": {
+      "member_id": "6fc768bb-bdea-4405-ba29-3e41a6624984",
+      "type": "samdesk",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
+      "position": [
+        1590.0,
+        -242.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 684.0,
+        "height": 152.0,
+        "node_name": "CursorCloudFactory"
       }
     }
   },
@@ -281,19 +279,6 @@
       },
       "dst": {
         "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
-        "name": "where",
-        "role": "in"
-      },
-      "kind": "where"
-    },
-    {
-      "src": {
-        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
-        "name": "upper",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "703d6585-e852-4675-aeaa-10c101eed45c",
         "name": "where",
         "role": "in"
       },
