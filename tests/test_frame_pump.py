@@ -109,7 +109,9 @@ def test_registration_after_the_first_frame_still_ticks() -> None:
         render()
         assert dpg.get_frame_count() >= FRAMES
         frame_pump.register(counter)
-        render()
+        # A fixed frame count under-counts when a render returns before the
+        # callback runs. Wait for the ticks; a pump armed at frame 1 stays at 0.
+        render_until(lambda: counter.ticks >= FRAMES - 2)
     assert counter.ticks >= FRAMES - 2, (
         f"pump registered at frame {FRAMES} produced {counter.ticks} ticks; "
         "the pump must arm relative to the current frame, not at frame 1"

@@ -41,6 +41,10 @@ jobs:
           cache-dependency-path: |
             source/requirements.txt
             source/requirements-dev.txt
+      - name: X utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends x11-utils xvfb
       - name: Install
         run: pip install -r source/requirements.txt -r source/requirements-dev.txt
       - name: pytest (no display)
