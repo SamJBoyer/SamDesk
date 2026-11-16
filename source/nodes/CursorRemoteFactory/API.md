@@ -10,7 +10,7 @@ list_running_cloud_agents(tag_prefix) -> list:order_id
 Orders that currently have an agent on the selected remote. Call this to get ids; pass order_id to abort_cloud_agent.
 
 abort_cloud_agent(tag_prefix, order_id) -> bool
-Cancel a running agent from list_running_cloud_agents. Writes CLOUDFINISHED cancelled; the BE stops the agent.
+Abort a running agent from list_running_cloud_agents. Writes CLOUDFINISHED error so the order stays on the completed column as failed. The BE stops the agent.
 
 list_completed_orders(tag_prefix) -> list:order_id
 Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order.

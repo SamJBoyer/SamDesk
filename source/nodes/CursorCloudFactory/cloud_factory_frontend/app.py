@@ -617,9 +617,9 @@ class CursorCloudFactoryFE:
         row = next((item for item in self._live if item.agent_id == agent_id), None)
         if row is None:
             return False
-        return self._cancel(row.order_id, agent_id)
+        return self._cancel(row.order_id, agent_id, self.wire.STATUS_ERROR)
 
-    def _cancel(self, order_id: str, agent_id: str = "") -> bool:
+    def _cancel(self, order_id: str, agent_id: str = "", status: str = "") -> bool:
         if not self._connect_redis():
             self._link_down = True
             self._paint_lamps()
@@ -631,7 +631,7 @@ class CursorCloudFactoryFE:
                 client,
                 self.wire.cloudfinished_fields(
                     order_id=order_id,
-                    status=self.wire.STATUS_CANCELLED,
+                    status=status or self.wire.STATUS_CANCELLED,
                     agent_id=agent_id,
                 ),
             )
@@ -1253,7 +1253,7 @@ def list_running_cloud_agents(tag_prefix: str) -> list[dict[str, str]]:
 
 
 def abort_cloud_agent(tag_prefix: str, agent_id: str) -> bool:
-    """ABORT_CLOUD_AGENT — cancel an agent_id from LIST_RUNNING_CLOUD_AGENTS."""
+    """ABORT_CLOUD_AGENT — file an agent_id from LIST_RUNNING_CLOUD_AGENTS as failed."""
     fe = _fe(tag_prefix)
     return False if fe is None else fe.abort_cloud_agent(agent_id)
 

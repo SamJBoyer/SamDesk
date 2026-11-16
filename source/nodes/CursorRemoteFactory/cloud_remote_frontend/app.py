@@ -238,7 +238,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         row = next((item for item in self._live if item.order_id == order_id), None)
         if row is None:
             return False
-        return self._cancel(row.order_id, row.agent_id)
+        return self._cancel(row.order_id, row.agent_id, self.wire.STATUS_ERROR)
 
     def _on_abort_live(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
@@ -316,7 +316,7 @@ def list_running_cloud_agents(tag_prefix: str) -> list[str]:
 
 
 def abort_cloud_agent(tag_prefix: str, order_id: str) -> bool:
-    """abort_cloud_agent — cancel an order_id from list_running_cloud_agents."""
+    """abort_cloud_agent — file an order_id from list_running_cloud_agents as failed."""
     fe = _fe(tag_prefix)
     return False if fe is None else fe.abort_cloud_agent(order_id)
 
