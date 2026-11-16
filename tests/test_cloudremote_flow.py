@@ -331,7 +331,7 @@ def test_aborting_the_agent_launches_the_next_order(
     assert not redis_client.exists(remote_wire.remoterun_key(agent_id))
     assert (
         redis_client.hget(remote_wire.cloudsettled_key(first), "status")
-        == remote_wire.STATUS_CANCELLED
+        == remote_wire.STATUS_ERROR
     )
 
     assert CursorRemoteFactory.poll_orders() == 1
@@ -809,7 +809,7 @@ def test_remote_api_lists_ids_and_acts_on_them(harness, redis_client, read_strea
     assert list_running_cloud_agents(fe.tag_prefix) == []
     assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id, done_id}
     assert get_completed_order_status(fe.tag_prefix, queued_id) == remote_wire.STATUS_CANCELLED
-    assert get_completed_order_status(fe.tag_prefix, running_id) == remote_wire.STATUS_CANCELLED
+    assert get_completed_order_status(fe.tag_prefix, running_id) == remote_wire.STATUS_ERROR
     before = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
     assert dismiss_completed_order(fe.tag_prefix, done_id) is True
     assert dismiss_completed_order(fe.tag_prefix, done_id) is False

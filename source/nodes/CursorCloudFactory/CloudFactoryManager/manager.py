@@ -454,6 +454,11 @@ class CloudFactoryManager:
                 if self._honor_reject(agent_id, run):
                     settled += 1
                 continue
+            if done and done["status"] == self.wire.STATUS_ERROR:
+                # Abort already filed this run as failed. Stop the VM only.
+                if self._honor_failure(agent_id, run):
+                    settled += 1
+                continue
             try:
                 state = self.runtime.poll(agent_id)
             except AgentError as exc:
@@ -480,6 +485,22 @@ class CloudFactoryManager:
         )
         self._drop_run(agent_id, run)
         self.log.info("Agent %s cancelled after order %s was rejected", agent_id, run["order_id"])
+        return True
+
+    def _honor_failure(self, agent_id: str, run: dict[str, str]) -> bool:
+        """The order is already filed as failed. Stop the VM and drop the hash.
+
+        The front end writes ``error`` when the operator aborts a running
+        agent, so the completed column keeps the ticket. Publishing again
+        would add a second stream entry.
+        """
+        try:
+            self.runtime.cancel(agent_id)
+        except AgentError as exc:
+            self.log.warning("Could not stop failed agent %s: %s", agent_id, exc)
+            return False
+        self._drop_run(agent_id, run)
+        self.log.info("Agent %s stopped after order %s failed", agent_id, run["order_id"])
         return True
 
     def _apply_state(self, agent_id: str, run: dict[str, str], state: Any) -> bool:
@@ -854,12 +875,23 @@ class CloudFactoryManager:
             return False
         agent_id = self.run_for_order(order_id)
         if agent_id:
-            return self.cancel(agent_id)
+            return self._stop_agent(agent_id, self.wire.STATUS_CANCELLED)
         self._publish(order_id=order_id, status=self.wire.STATUS_CANCELLED)
         self.log.info("Order %s rejected", order_id)
         return True
 
     def cancel(self, agent_id: str) -> bool:
+        """Abort a running agent.
+
+        The order is filed as ``error`` and stays on the completed queue.
+        The live hash is dropped so the running column and the machine free up.
+        """
+        stopped = self._stop_agent(agent_id, self.wire.STATUS_ERROR)
+        if stopped:
+            self.log.info("Agent %s aborted as failed", agent_id)
+        return stopped
+
+    def _stop_agent(self, agent_id: str, status: str) -> bool:
         key = self.wire.cloudrun_key(agent_id)
         if not self.redis.exists(key):
             return False
@@ -871,7 +903,7 @@ class CloudFactoryManager:
         run = self.wire.parse_cloudrun(self.redis.hgetall(key))
         self._publish(
             order_id=run["order_id"],
-            status=self.wire.STATUS_CANCELLED,
+            status=status,
             agent_id=agent_id,
         )
         self._drop_run(agent_id, run)

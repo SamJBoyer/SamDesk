@@ -33,8 +33,9 @@ set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:
 is the shared `CLOUDSETTLED:<order_id>` row. `CLOUDFINISHED` is still failure
 and cancel only, shared with CursorCloudFactory.
 The two boards do not list each other's running agents. The complete
-column lists orders that finished, failed, or were cancelled. Dismiss
-removes that ticket from this board only. The settlement hash stays.
+column lists orders that finished, failed, or were cancelled. Aborting a
+running agent writes `error`, so that order stays on the column as failed.
+Dismiss removes that ticket from this board only. The settlement hash stays.
 
 ## Requirements
 

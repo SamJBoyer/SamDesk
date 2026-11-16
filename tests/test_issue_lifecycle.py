@@ -224,6 +224,19 @@ def test_a_rejected_order_returns_to_the_board_unmarked(
     assert claims(redis_client) == {}
 
 
+def test_an_aborted_run_stays_marked_failed(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """Abort files the ticket as failed. A reject clears it instead."""
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 1
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+
+    assert CursorCloudFactory.cancel(agent_id) is True
+
+    assert claims(redis_client) == {41: (FAILED, "run failed")}
+
+
 def test_a_cancel_during_retry_offers_the_ticket_again(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
