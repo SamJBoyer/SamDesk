@@ -27,7 +27,7 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     from samdesk_canvas.board.display_engine import NODE_EDITOR
     from samdesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
     from samdesk_canvas.panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
-    from samdesk_canvas.panels.file_explorer import CAPTURE_TAG, GRAPH_BAR_TAG, SELECT_TAG
+    from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, SAVE_TAG, SELECT_TAG
     from samdesk_canvas.panels.status import KEYMAP_TAG, STATUS_TAG
 
     assert [p.panel_id for p in harness.engine.panels()] == [
@@ -43,7 +43,8 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert dpg.does_item_exist(NODE_EDITOR)
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
     assert dpg.does_item_exist(SELECT_TAG)
-    assert dpg.does_item_exist(CAPTURE_TAG)
+    assert dpg.does_item_exist(SAVE_TAG)
+    assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::capture")
     assert dpg.does_item_exist(STATUS_TAG)
     assert dpg.does_item_exist(KEYMAP_TAG)
 
@@ -57,7 +58,6 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert labels(harness.engine.menu("Graph")) == [
         "Save",
         "Save as",
-        "Capture parameters",
         "Delete graph",
         "",
         "Clear cables",
@@ -65,6 +65,13 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
         "Quit",
     ]
     assert labels(harness.engine.menu("View")) == ["Catalog", "Minimap"]
+    save_item = next(
+        child
+        for child in dpg.get_item_children(harness.engine.menu("Graph"), slot=1) or []
+        if dpg.get_item_label(child) == "Save"
+    )
+    assert dpg.get_item_configuration(save_item)["shortcut"] == "Ctrl+S"
+    assert "ctrl+s save" in str(dpg.get_value(KEYMAP_TAG))
     assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::live")
 
 

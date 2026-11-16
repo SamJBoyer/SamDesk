@@ -26,6 +26,7 @@ from samdesk_canvas.board.graph_model import (
     graph_path_for_name,
     graphs_dir,
 )
+from samdesk_canvas.hotkeys import dispatch
 
 log = logging.getLogger("samdesk.canvas")
 
@@ -40,7 +41,6 @@ DIALOG_TAG = f"{GRAPH_BAR_TAG}::dialog"
 SAVE_TAG = f"{GRAPH_BAR_TAG}::save"
 NAME_TAG = f"{GRAPH_BAR_TAG}::name"
 SAVE_AS_TAG = f"{GRAPH_BAR_TAG}::save_as"
-CAPTURE_TAG = f"{GRAPH_BAR_TAG}::capture"
 DELETE_TAG = f"{GRAPH_BAR_TAG}::delete"
 
 # Dear ImGui's small combo popup shows at most four rows. The list itself is
@@ -65,11 +65,10 @@ class FileExplorerPanel(Panel):
 
     def build_menus(self) -> None:
         graph = self.host.menu(GRAPH_MENU)
-        dpg.add_menu_item(label="Save", parent=graph, callback=self._on_save)
-        dpg.add_menu_item(label="Save as", parent=graph, callback=self._on_save_as)
         dpg.add_menu_item(
-            label="Capture parameters", parent=graph, callback=self._on_capture
+            label="Save", parent=graph, shortcut="Ctrl+S", callback=self._on_save
         )
+        dpg.add_menu_item(label="Save as", parent=graph, callback=self._on_save_as)
         dpg.add_menu_item(label="Delete graph", parent=graph, callback=self._on_delete)
 
     def build(self, parent: str) -> None:
@@ -91,6 +90,8 @@ class FileExplorerPanel(Panel):
             with dpg.tooltip(BROWSE_TAG):
                 dpg.add_text("open any .json as a graph")
             dpg.add_button(label="save", width=44, tag=SAVE_TAG, callback=self._on_save)
+            with dpg.tooltip(SAVE_TAG):
+                dpg.add_text("save the graph, including current values and cables")
             dpg.add_input_text(
                 tag=NAME_TAG,
                 width=88,
@@ -101,11 +102,6 @@ class FileExplorerPanel(Panel):
             dpg.add_button(
                 label="save as", width=56, tag=SAVE_AS_TAG, callback=self._on_save_as
             )
-            dpg.add_button(
-                label="capture", width=58, tag=CAPTURE_TAG, callback=self._on_capture
-            )
-            with dpg.tooltip(CAPTURE_TAG):
-                dpg.add_text("store current sub-GUI values and cables in the graph")
             dpg.add_button(
                 label="delete", width=48, tag=DELETE_TAG, callback=self._on_delete
             )
@@ -215,17 +211,25 @@ class FileExplorerPanel(Panel):
             return
         self._load(Path(selected))
 
+    def on_key(self, key) -> None:
+        dispatch(key, self._on_save)
+
     def _on_save(self, sender=None, app_data=None, user_data=None) -> None:
         try:
             self.board.save_graph()
         except (GraphError, OSError) as exc:
             self._status(str(exc), TONE_WARN)
             return
+        params = sum(
+            len(member.parameters) for member in self.board.model.members.values()
+        )
         cables = len(self.board.model.connections)
+        detail = f"{self._member_count()} nodes"
+        if params:
+            detail += f", {params} parameters"
         if cables:
-            self._status(f"saved {self._member_count()} nodes, {cables} cables", TONE_OK)
-        else:
-            self._status(f"saved {self._member_count()} nodes", TONE_OK)
+            detail += f", {cables} cables"
+        self._status(f"saved {detail}", TONE_OK)
 
     def _on_save_as(self, sender=None, app_data=None, user_data=None) -> None:
         name = str(dpg.get_value(NAME_TAG) or "").strip()
@@ -240,24 +244,6 @@ class FileExplorerPanel(Panel):
             return
         dpg.set_value(NAME_TAG, "")
         self._status(f"saved {path.stem}", TONE_OK)
-
-    def _on_capture(self, sender=None, app_data=None, user_data=None) -> None:
-        try:
-            captured = self.board.capture_parameters()
-        except (GraphError, OSError) as exc:
-            self._status(str(exc), TONE_WARN)
-            return
-        params = sum(len(values) for values in captured.values())
-        cables = len(self.board.model.connections)
-        if not params and not cables:
-            self._status("nothing to capture", TONE_NOTE)
-            return
-        parts = []
-        if params:
-            parts.append(f"{params} parameter(s)")
-        if cables:
-            parts.append(f"{cables} cable(s)")
-        self._status(f"captured {', '.join(parts)}", TONE_OK)
 
     def _on_delete(self, sender=None, app_data=None, user_data=None) -> None:
         deleted = self.board.graph_path()

@@ -684,6 +684,7 @@ class GraphModel:
         """Pull current values out of every hosted FE into its member record.
 
         Returns the captured values per member id, for members that reported any.
+        Save calls this so the write includes those live parameters.
         """
         captured: dict[str, dict[str, str]] = {}
         for member_id, member in self.members.items():

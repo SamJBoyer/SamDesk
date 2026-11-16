@@ -10,10 +10,15 @@ from samdesk_contracts.chrome import HINT, MUTED, STATUS_OK, STATUS_WARNING
 from samdesk_ui.panel import BOTTOM, Panel
 from samdesk_contracts.pubsub import STATUS, TONE_NOTE, TONE_OK, TONE_WARN, Fields
 
+from samdesk_canvas.hotkeys import SAVE_WHISPER
+
 STATUS_BAR_TAG = "bottom_bar"
 STATUS_TAG = f"{STATUS_BAR_TAG}::status"
 KEYMAP_TAG = f"{STATUS_BAR_TAG}::keymap"
-KEYMAP = "del selected  ·  wheel zoom  ·  arrows pan  ·  middle-drag pan  ·  drag catalog onto the graph"
+KEYMAP = (
+    "del selected  ·  wheel zoom  ·  arrows pan  ·  middle-drag pan  ·  "
+    f"{SAVE_WHISPER}  ·  drag catalog onto the graph"
+)
 TONE_COLORS = {TONE_NOTE: MUTED, TONE_OK: STATUS_OK, TONE_WARN: STATUS_WARNING}
 
 
