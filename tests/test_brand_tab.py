@@ -86,6 +86,10 @@ def test_brand_web_root_sets_title_icon_and_manifest(tmp_path: Path) -> None:
     assert f'rel="icon" href="favicon.ico?v={version}"' in html
     assert html.count('rel="icon"') == 1
     assert "sizes=\"32x32\"" in html
+    assert html.count('id="samdesk-splash"') == 1
+    assert 'aria-label="samdesk starting"' in html
+    assert "status-display" in html
+    assert 'classList.contains("hidden")' in html
 
     js = (web / "selkies-core.js").read_text(encoding="utf-8")
     assert "document.title='samdesk'" in js

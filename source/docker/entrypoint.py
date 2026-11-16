@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -402,6 +404,70 @@ class StopForwarder:
                 return child.wait()
 
 
+def _splash_path() -> Path | None:
+    """Bind-mounted splash first, then the copy baked in beside this script."""
+    candidates: list[Path] = []
+    source = os.environ.get("SAMDESK_SOURCE_ROOT", "").strip()
+    if source:
+        candidates.append(Path(source) / "docker" / "splash.py")
+    workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
+    candidates.append(code_root(workspace) / "docker" / "splash.py")
+    here = Path(__file__).resolve().parent
+    candidates.append(here / "splash.py")
+    candidates.append(here / "samdesk_splash.py")
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _load_splash():
+    path = _splash_path()
+    if path is None:
+        return None
+    spec = importlib.util.spec_from_file_location("samdesk_boot_splash", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def show_boot_splash() -> threading.Thread | None:
+    """Paint the boot plate before the canvas imports. Never fatal.
+
+    A browser that connects while the canvas is still starting reads this
+    framebuffer. The root is true black until the plate is painted, and
+    Selkies hides its status line once the peer is up, so that black frame
+    looks like a dropped stream.
+    """
+    try:
+        module = _load_splash()
+    except Exception as exc:
+        print(f"boot splash skipped: {exc}", file=sys.stderr)
+        return None
+    if module is None:
+        print("boot splash skipped: splash.py not found", file=sys.stderr)
+        return None
+    display = current_display()
+    try:
+        shown = module.paint_splash(display)
+    except Exception as exc:
+        print(f"boot splash skipped: {exc}", file=sys.stderr)
+        shown = None
+    watch = getattr(module, "watch_splash", None)
+    if watch is None:
+        return None
+    thread = threading.Thread(
+        target=watch,
+        args=(display, shown),
+        name="samdesk-splash",
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
 def main() -> int:
     stopper = StopForwarder()
     stopper.install()
@@ -416,6 +482,7 @@ def main() -> int:
     os.chdir(workspace)
 
     start_xvfb()
+    show_boot_splash()
     start_pulseaudio()
     os.environ["REDIS_URL"] = LOCAL_REDIS_URL
     start_redis()
