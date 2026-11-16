@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 import urllib.parse
 import webbrowser
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Optional
 
 import dearpygui.dearpygui as dpg
@@ -36,6 +38,7 @@ from samdesk_contracts.chrome import (
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_ui.zoom import scaled_size, snap_style
+from .open_pull import install_open_hook, write_open_signal
 from samdesk_contracts.wire.factory import (
     STATUS_CANCELLED,
     STATUS_ERROR,
@@ -87,6 +90,16 @@ LAMP_OK = False
 
 _LOG = logging.getLogger("CursorCloudFactory.frontend")
 _LIVE: dict[str, "CursorCloudFactoryFE"] = {}
+# The Selkies page opens the tab. These stay module-level because both boards
+# share one page and one signal file.
+_HOOK_READY = False
+_HOOK_FRESH = False
+_SIGNAL_OK = True
+_ARMED_URL = ""
+_ARMED_BY = ""
+_CLICK_SEQ = 0
+_CLICK_URL = ""
+_CLICK_STAMP = 0
 
 
 def _browser_url(url: str) -> str:
@@ -107,7 +120,7 @@ def _browser_url(url: str) -> str:
 
 
 def _open_pull_request(url: str) -> bool:
-    """Open a pull request in the system browser. False when ``url`` is not a link."""
+    """Open a pull request. False when ``url`` is not a link."""
     target = _browser_url(url)
     if not target:
         return False
@@ -115,15 +128,109 @@ def _open_pull_request(url: str) -> bool:
     return True
 
 
-def _launch_browser(url: str) -> None:
-    """Hand ``url`` to the system browser off the frame thread.
+def _web_root() -> Optional[Path]:
+    """The Selkies page directory, when this process is the one serving it.
 
-    ``webbrowser.open`` waits for the helper process. A slow browser must not
-    stall the canvas.
+    Pytest sets ``PYTEST_CURRENT_TEST``. A test only sees a page when it
+    points ``SAMDESK_OPEN_ROOT`` at a temporary one, so a run inside the
+    operator image does not rewrite the live page.
     """
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        raw = os.environ.get("SAMDESK_OPEN_ROOT", "")
+    else:
+        raw = os.environ.get("SELKIES_WEB_ROOT", "/opt/selkies_web")
+    if not raw:
+        return None
+    root = Path(raw)
+    if (root / "index.html").is_file():
+        return root
+    return None
+
+
+def _publish_signal() -> bool:
+    """Write the current hover and click. False when the page file cannot be written."""
+    global _SIGNAL_OK
+    root = _web_root()
+    if root is None or not _SIGNAL_OK:
+        return False
+    try:
+        write_open_signal(root, _ARMED_URL, _CLICK_SEQ, _CLICK_URL, _CLICK_STAMP)
+    except OSError:
+        _SIGNAL_OK = False
+        _LOG.warning(
+            "Could not publish the pull request for the Selkies page",
+            exc_info=True,
+        )
+        return False
+    return True
+
+
+def _install_open_hook() -> None:
+    """Add the opener to the Selkies page once, then publish an empty signal."""
+    global _HOOK_READY, _HOOK_FRESH
+    if _HOOK_READY:
+        return
+    root = _web_root()
+    if root is None:
+        return
+    try:
+        state = install_open_hook(root)
+    except OSError:
+        _LOG.warning("Could not install the pull-request opener", exc_info=True)
+        return
+    if state == "missing":
+        return
+    _HOOK_READY = True
+    _HOOK_FRESH = state == "added"
+    if not _publish_signal():
+        _HOOK_READY = False
+        return
+    if _HOOK_FRESH:
+        _LOG.info(
+            "Refresh the SamDesk page so a finished ticket can open its pull request"
+        )
+
+
+def _set_armed_pull(owner: str, url: str) -> None:
+    """Remember the finished pull under the pointer. Another board's arm stays."""
+    global _ARMED_URL, _ARMED_BY
+    target = _browser_url(url) if url else ""
+    if _ARMED_BY == owner and _ARMED_URL == target:
+        return
+    if not target and _ARMED_BY != owner:
+        return
+    _ARMED_BY = owner if target else ""
+    _ARMED_URL = target
+    if _HOOK_READY:
+        _publish_signal()
+
+
+def _publish_click(url: str) -> bool:
+    """Record this press so the page can open it if the hover has not arrived."""
+    global _CLICK_SEQ, _CLICK_URL, _CLICK_STAMP
+    _CLICK_SEQ += 1
+    _CLICK_URL = url
+    _CLICK_STAMP = time.time_ns() // 1_000_000
+    return _publish_signal()
+
+
+def _launch_browser(url: str) -> None:
+    """Open ``url`` in the browser that is showing the canvas.
+
+    That browser is the Selkies page. A process with no page falls back to
+    the system browser, off the frame thread: ``webbrowser.open`` waits for
+    the helper, and a slow browser must not stall the canvas.
+    """
+    target = _browser_url(url)
+    if not target:
+        return
+    if not _HOOK_READY:
+        _install_open_hook()
+    if _HOOK_READY and _publish_click(target):
+        return
     threading.Thread(
         target=_open_browser_now,
-        args=(url,),
+        args=(target,),
         name="samdesk-open-pr",
         daemon=True,
     ).start()
@@ -394,6 +501,7 @@ class CursorCloudFactoryFE:
         dpg.set_item_user_data(parent, self._attach())
         self._apply_depth()
         self._poll(force=True)
+        _install_open_hook()
         if not self._frame_registered:
             frame_pump.register(self._on_frame)
             self._frame_registered = True
@@ -610,12 +718,14 @@ class CursorCloudFactoryFE:
         if not dpg.does_item_exist(self._root_tag):
             return
         self._poll()
+        self._sync_open_arm()
         if self._starting or self._live:
             self._paint_lamps()
         if self._poll_ran and not self._fe_failed:
             clear_fe_error(self._pin_node(), instance=self._root_tag)
 
     def shutdown(self) -> None:
+        _set_armed_pull(self._root_tag, "")
         if self._frame_registered:
             frame_pump.unregister(self._on_frame)
             self._frame_registered = False
@@ -788,6 +898,30 @@ class CursorCloudFactoryFE:
         url = self._completed_pull(order_id)
         if url:
             _open_pull_request(url)
+            return
+        # The page may already have opened the pull under the pointer. A press
+        # that is not a successful run tells it to close that tab.
+        if _HOOK_READY:
+            _publish_click("")
+
+    def _sync_open_arm(self) -> None:
+        """Publish the finished pull under the pointer, before the press."""
+        if not _HOOK_READY:
+            return
+        url = ""
+        for row in self._completed:
+            btn = self._tag(f"complete_title_{row.order_id}")
+            if not dpg.does_item_exist(btn):
+                continue
+            try:
+                hovered = bool(dpg.is_item_hovered(btn))
+            except Exception:
+                continue
+            if not hovered:
+                continue
+            url = self._completed_pull(row.order_id)
+            break
+        _set_armed_pull(self._root_tag, url)
 
     def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         runs: dict[str, dict[str, str]] = {}
@@ -1173,7 +1307,10 @@ class CursorCloudFactoryFE:
         name = (title or "").strip() or "untitled"
         detail = _lamp_tip(kind, status)
         if pull:
-            detail = f"{detail} · open pull request"
+            action = "open pull request"
+            if _HOOK_FRESH:
+                action = "refresh the page · open pull request"
+            detail = f"{detail} · {action}"
         return f"{name}\n{detail}"
 
     def _row_tip(self, kind: str, key: str, title: str, status: str) -> str:

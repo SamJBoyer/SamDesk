@@ -46,11 +46,13 @@ or issue text of its own. The FE **abort** on the queued column writes `CLOUDFIN
 order instead of starting a VM. **abort** on the running column stops the live
 agent and files the order as failed (`error`) on the complete column. The
 complete column lists orders that finished, failed, or were cancelled.
-Pressing a ticket opens its pull request in the browser when that run
-finished successfully. A failed or cancelled ticket does not open a page.
-Selecting a ticket and pressing **dismiss** removes it from that
-column only. Dismiss does not write `CLOUDFINISHED`. The settlement hash stays,
-so a new front-end instance shows the order again.
+Pressing a ticket opens its pull request in the browser that is showing
+the canvas, when that run finished successfully. Refresh that page once
+if the board was just started and the press does nothing. A failed or
+cancelled ticket does not open a page. Selecting a ticket and pressing
+**dismiss** removes it from that column only. Dismiss does not write
+`CLOUDFINISHED`. The settlement hash stays, so a new front-end instance
+shows the order again.
 
 The launch path talks to the SDK through ``AsyncClient.launch_bridge`` (the
 sync ``Agent.create`` path ``select()``s a pipe and raises ``WinError 10038``
