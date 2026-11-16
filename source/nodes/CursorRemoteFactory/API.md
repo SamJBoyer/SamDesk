@@ -13,7 +13,7 @@ abort_cloud_agent(tag_prefix, order_id) -> bool
 Cancel a running agent from list_running_cloud_agents. Writes CLOUDFINISHED cancelled; the BE stops the agent.
 
 list_completed_orders(tag_prefix) -> list:order_id
-Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order.
+Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order. Pressing one of these tickets opens its pull request in the browser when the run finished successfully. A failed or cancelled ticket does not.
 
 get_completed_order_status(tag_prefix, order_id) -> status
 Status of one completed order from list_completed_orders. finished, error, startup_error, or cancelled. Empty when that id is not on the column.

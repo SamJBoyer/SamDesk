@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 import time
+import urllib.parse
+import webbrowser
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -81,7 +85,58 @@ LAMP_ERROR = True
 LAMP_STARTING = "starting"
 LAMP_OK = False
 
+_LOG = logging.getLogger("CursorCloudFactory.frontend")
 _LIVE: dict[str, "CursorCloudFactoryFE"] = {}
+
+
+def _browser_url(url: str) -> str:
+    """An http(s) link with a host, or empty.
+
+    Other schemes stay closed, and so does a link that carries credentials.
+    """
+    target = str(url or "").strip()
+    try:
+        parsed = urllib.parse.urlparse(target)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    if parsed.username or parsed.password:
+        return ""
+    return target
+
+
+def _open_pull_request(url: str) -> bool:
+    """Open a pull request in the system browser. False when ``url`` is not a link."""
+    target = _browser_url(url)
+    if not target:
+        return False
+    _launch_browser(target)
+    return True
+
+
+def _launch_browser(url: str) -> None:
+    """Hand ``url`` to the system browser off the frame thread.
+
+    ``webbrowser.open`` waits for the helper process. A slow browser must not
+    stall the canvas.
+    """
+    threading.Thread(
+        target=_open_browser_now,
+        args=(url,),
+        name="samdesk-open-pr",
+        daemon=True,
+    ).start()
+
+
+def _open_browser_now(url: str) -> None:
+    try:
+        opened = bool(webbrowser.open(url, new=2, autoraise=True))
+    except Exception:
+        _LOG.warning("Could not open pull request", exc_info=True)
+        return
+    if not opened:
+        _LOG.warning("No browser available to open the pull request")
 
 
 def _clamp_depth(value: object) -> int:
@@ -137,6 +192,7 @@ class OrderRow:
     order_id: str
     title: str
     status: str
+    pr_url: str = ""
 
 
 @dataclass
@@ -715,7 +771,23 @@ class CursorCloudFactoryFE:
             self._selected_live = str(key)
         elif kind == "complete":
             self._selected_complete = str(key)
+            self._open_completed_pull(str(key))
         self._paint_selection()
+
+    def _completed_pull(self, order_id: str) -> str:
+        """Browser URL for a finished order, else empty.
+
+        Failed and cancelled rows never open, even when a URL was stored.
+        """
+        row = next((item for item in self._completed if item.order_id == order_id), None)
+        if row is None or row.status != self.wire.STATUS_FINISHED:
+            return ""
+        return _browser_url(row.pr_url)
+
+    def _open_completed_pull(self, order_id: str) -> None:
+        url = self._completed_pull(order_id)
+        if url:
+            _open_pull_request(url)
 
     def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
         runs: dict[str, dict[str, str]] = {}
@@ -761,12 +833,13 @@ class CursorCloudFactoryFE:
         client: redis.Redis,
         live_by_order: dict[str, dict[str, str]],
         finished_by_order: dict[str, dict[str, str]],
-        handed_off: set[str],
+        handed_off: Mapping[str, str],
     ) -> tuple[list[OrderRow], list[OrderRow]]:
         """Waiting orders, and orders that finished, failed, or were cancelled.
 
         A pull URL or a terminal status means the order is done and lands
-        on the complete column.
+        on the complete column. A successful row keeps its pull URL so a
+        press can open it.
         """
         sink_id = member_id_from_node(self._root_tag)
         hashes = work_wire.list_work(client, sink_id=sink_id)
@@ -812,11 +885,16 @@ class CursorCloudFactoryFE:
                 finished_by_order.get(order_id) or {}
             )
             status = str(done.get("status") or "")
-            pr_url = str(done.get("pr_url") or "")
+            pr_url = str(done.get("pr_url") or "") or str(handed_off.get(order_id) or "")
             success = order_id in handed_off or (bool(pr_url) and status not in failures)
             if success and status not in TERMINAL_STATUSES:
                 status = self.wire.STATUS_FINISHED
-            row = OrderRow(order_id=order_id, title=parsed["title"], status=status)
+            row = OrderRow(
+                order_id=order_id,
+                title=parsed["title"],
+                status=status,
+                pr_url=pr_url if success else "",
+            )
             if (status in TERMINAL_STATUSES or success) and self._shows_complete():
                 completed.append(row)
                 continue
@@ -830,7 +908,7 @@ class CursorCloudFactoryFE:
         client: redis.Redis,
         live_by_order: dict[str, dict[str, str]],
         finished_by_order: dict[str, dict[str, str]],
-        handed_off: set[str],
+        handed_off: Mapping[str, str],
     ) -> list[OrderRow]:
         queued, completed = self._split_orders(
             client, live_by_order, finished_by_order, handed_off
@@ -897,7 +975,7 @@ class CursorCloudFactoryFE:
             runs = self._scan_runs(client)
             finished = self._finished_by_order(client)
             handed_off = {
-                run["order_id"]
+                run["order_id"]: str(run["pr_url"] or "")
                 for run in runs.values()
                 if run["pr_url"]
                 and run["status"]
@@ -1091,9 +1169,16 @@ class CursorCloudFactoryFE:
             return
         dpg.add_drawlist(parent=well, tag=tag, width=width, height=height)
 
-    def _title_tip(self, kind: str, title: str, status: str) -> str:
+    def _title_tip(self, kind: str, title: str, status: str, pull: str = "") -> str:
         name = (title or "").strip() or "untitled"
-        return f"{name}\n{_lamp_tip(kind, status)}"
+        detail = _lamp_tip(kind, status)
+        if pull:
+            detail = f"{detail} · open pull request"
+        return f"{name}\n{detail}"
+
+    def _row_tip(self, kind: str, key: str, title: str, status: str) -> str:
+        pull = self._completed_pull(key) if kind == "complete" else ""
+        return self._title_tip(kind, title, status, pull)
 
     def _fit(self, text: str, item: str, width: float) -> str:
         """``text`` shortened with an ellipsis so it fits ``width`` px."""
@@ -1145,7 +1230,7 @@ class CursorCloudFactoryFE:
         title_tip = self._tag(f"{kind}_title_tip_{key}")
         if dpg.does_item_exist(row_tag):
             self._label_ticket(kind, key, title)
-            _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+            _tooltip(title_tag, self._row_tip(kind, key, title, status), text_tag=title_tip)
             _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
             self._sync_empty(kind, True)
             return
@@ -1173,7 +1258,7 @@ class CursorCloudFactoryFE:
                         "label": "",
                         "callback": self._on_ticket_pressed,
                         "user_data": (kind, key),
-                        "tooltip": self._title_tip(kind, title, status),
+                        "tooltip": self._row_tip(kind, key, title, status),
                     },
                 ),
             ],
@@ -1186,7 +1271,7 @@ class CursorCloudFactoryFE:
             self._layout.apply_zoom(self._zoom)
             self._apply_depth()
         self._label_ticket(kind, key, title)
-        _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+        _tooltip(title_tag, self._row_tip(kind, key, title, status), text_tag=title_tip)
         _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
         self._sync_empty(kind, True)
 
@@ -1209,7 +1294,7 @@ class CursorCloudFactoryFE:
             self._label_ticket("complete", row.order_id, row.title)
             _tooltip(
                 self._tag(f"complete_title_{row.order_id}"),
-                self._title_tip("complete", row.title, row.status),
+                self._row_tip("complete", row.order_id, row.title, row.status),
                 text_tag=self._tag(f"complete_title_tip_{row.order_id}"),
             )
 

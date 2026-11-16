@@ -45,7 +45,9 @@ or issue text of its own. The FE **abort** on the queued column writes `CLOUDFIN
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM. **abort** on the running column cancels the live
 agent. The complete column lists orders that finished, failed, or were
-cancelled. Selecting a ticket and pressing **dismiss** removes it from that
+cancelled. Pressing a ticket opens its pull request in the browser when
+that run finished successfully. A failed or cancelled ticket does not
+open a page. Selecting a ticket and pressing **dismiss** removes it from that
 column only. Dismiss does not write `CLOUDFINISHED`. The settlement hash stays,
 so a new front-end instance shows the order again.
 

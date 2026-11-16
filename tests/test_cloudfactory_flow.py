@@ -1921,7 +1921,7 @@ def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) 
 
 @pytest.mark.canvas
 def test_dismiss_removes_a_completed_order_from_the_column(
-    harness, redis_client, read_stream
+    harness, redis_client, read_stream, monkeypatch
 ) -> None:
     """Dismiss drops the selected ticket. It does not write CLOUDFINISHED."""
     import dearpygui.dearpygui as dpg
@@ -1968,8 +1968,11 @@ def test_dismiss_removes_a_completed_order_from_the_column(
         dpg.get_item_configuration(fe.tag(f"complete_lamp_{failed_id}")).get("fill")
     ) == STATUS_FAIL[:3]
 
+    opened: list[str] = []
+    monkeypatch.setattr("cloud_factory_frontend.app._launch_browser", opened.append)
     before = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     fe.click(f"complete_title_{finished_id}")
+    assert opened == ["https://github.com/acme/widgets/pull/3"]
     fe.click("dismiss_btn")
     harness.wait_until(
         lambda: not shows_ticket(fe, "complete", "shipped ticket"),
@@ -1993,6 +1996,119 @@ def test_dismiss_removes_a_completed_order_from_the_column(
     assert ticket_labels(fe, "complete") == []
     assert not shows_ticket(fe, "queue", "shipped ticket")
     assert not shows_ticket(fe, "queue", "failed ticket")
+
+
+@pytest.mark.canvas
+def test_pressing_a_successful_completed_ticket_opens_its_pull_request(
+    harness, redis_client, monkeypatch
+) -> None:
+    """A finished pull opens in the browser. Anything else stays closed."""
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import _open_pull_request
+
+    opened: list[str] = []
+    monkeypatch.setattr("cloud_factory_frontend.app._launch_browser", opened.append)
+    shipped = "https://github.com/acme/widgets/pull/3"
+    handoff = "https://github.com/acme/widgets/pull/11"
+    assert _open_pull_request("javascript:alert(1)") is False
+    assert _open_pull_request("https://user:tok@github.com/acme/widgets/pull/1") is False
+    assert _open_pull_request("") is False
+    assert opened == []
+    assert _open_pull_request(shipped) is True
+    assert opened == [shipped]
+    opened.clear()
+
+    shipped_id = store_order(redis_client, title="shipped ticket")
+    failed_id = store_order(redis_client, title="failed ticket")
+    cancelled_id = store_order(redis_client, title="cancelled ticket")
+    blank_id = store_order(redis_client, title="nameless ticket")
+    script_id = store_order(redis_client, title="script ticket")
+    queued_id = store_order(redis_client, title="queued ticket")
+    handoff_id = store_order(redis_client, title="handoff ticket")
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=shipped_id,
+            status=wire.STATUS_FINISHED,
+            agent_id="bc-ship01",
+            pr_url=shipped,
+        ),
+        stream=False,
+    )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=failed_id,
+            status=wire.STATUS_ERROR,
+            agent_id="bc-fail01",
+            pr_url="https://github.com/acme/widgets/pull/4",
+        ),
+        stream=False,
+    )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=cancelled_id,
+            status=wire.STATUS_CANCELLED,
+            agent_id="bc-stop01",
+        ),
+        stream=False,
+    )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=blank_id,
+            status=wire.STATUS_FINISHED,
+            agent_id="bc-blank01",
+        ),
+        stream=False,
+    )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=script_id,
+            status=wire.STATUS_FINISHED,
+            agent_id="bc-script01",
+            pr_url="javascript:alert(1)",
+        ),
+        stream=False,
+    )
+    seed_run(
+        redis_client,
+        agent_id="bc-hand01",
+        order_id=handoff_id,
+        title="handoff ticket",
+        pr_url=handoff,
+    )
+    fe = harness.drop("CursorCloudFactory")
+    harness.wait_until(
+        lambda: shows_ticket(fe, "complete", "shipped ticket")
+        and shows_ticket(fe, "complete", "failed ticket")
+        and shows_ticket(fe, "complete", "cancelled ticket")
+        and shows_ticket(fe, "complete", "nameless ticket")
+        and shows_ticket(fe, "complete", "script ticket")
+        and shows_ticket(fe, "complete", "handoff ticket")
+        and shows_ticket(fe, "queue", "queued ticket"),
+        message="completed orders and the queued order to appear",
+    )
+    assert not shows_ticket(fe, "queue", "handoff ticket")
+
+    def hover(suffix: str) -> str:
+        kids = dpg.get_item_children(f"{fe.tag(suffix)}::tip", 1) or []
+        return "" if not kids else str(dpg.get_value(kids[0]) or "")
+
+    assert "open pull request" in hover(f"complete_title_{shipped_id}")
+    assert "open pull request" not in hover(f"complete_title_{failed_id}")
+
+    for order_id in (failed_id, cancelled_id, blank_id, script_id):
+        fe.click(f"complete_title_{order_id}")
+    fe.click(f"queue_title_{queued_id}")
+    assert opened == [], "only a successful pull opens a browser"
+    fe.click(f"complete_title_{shipped_id}")
+    fe.click(f"complete_title_{handoff_id}")
+    assert opened == [shipped, handoff]
+    fe.click(f"complete_title_{shipped_id}")
+    assert opened == [shipped, handoff, shipped]
 
 
 # --- live transcript -------------------------------------------------------

@@ -816,3 +816,47 @@ def test_remote_api_lists_ids_and_acts_on_them(harness, redis_client, read_strea
     after = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
     assert after == before
     assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id}
+
+
+@pytest.mark.canvas
+def test_pressing_a_successful_completed_ticket_opens_its_pull_request(
+    harness, redis_client, monkeypatch
+) -> None:
+    """The remote board opens a finished pull and leaves a failed one closed."""
+    opened: list[str] = []
+    monkeypatch.setattr("cloud_factory_frontend.app._launch_browser", opened.append)
+    shipped = "https://github.com/acme/widgets/pull/9"
+    done_id = store_order(redis_client, title="shipped ticket")
+    failed_id = store_order(redis_client, title="failed ticket")
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(
+            order_id=done_id,
+            status=remote_wire.STATUS_FINISHED,
+            agent_id="bc-done01",
+            pr_url=shipped,
+        ),
+        stream=False,
+    )
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(
+            order_id=failed_id,
+            status=remote_wire.STATUS_ERROR,
+            agent_id="bc-fail01",
+            pr_url="https://github.com/acme/widgets/pull/8",
+        ),
+        stream=False,
+    )
+    fe = harness.drop("CursorRemoteFactory")
+    harness.wait_until(
+        lambda: shows_ticket(fe, "complete", "shipped ticket")
+        and shows_ticket(fe, "complete", "failed ticket"),
+        message="finished and failed orders to appear in complete",
+    )
+    fe.click(f"complete_title_{failed_id}")
+    assert opened == []
+    fe.click(f"complete_title_{done_id}")
+    assert opened == [shipped]
+    fe.click(f"complete_title_{done_id}")
+    assert opened == [shipped, shipped]
