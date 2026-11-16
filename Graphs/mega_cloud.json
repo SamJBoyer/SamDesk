@@ -153,8 +153,8 @@
       "nickname": "switch",
       "node_name": "switch",
       "position": [
-        1263.3156464999993,
-        -303.73435389999986
+        1250.0,
+        -274.0
       ],
       "parameters": {
         "ROUTE": "upper"
