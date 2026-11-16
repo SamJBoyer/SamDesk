@@ -640,6 +640,7 @@ def test_only_unfinished_runs_are_polled(
 def test_cancelling_a_run_stops_it_and_says_so(
     CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
+    """Aborting a run stops the VM and files the order as failed."""
     order_id = place_order(redis_client)
     CursorCloudFactory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
@@ -650,10 +651,37 @@ def test_cancelling_a_run_stops_it_and_says_so(
     assert agent_id not in runs_on(redis_client)
     assert (
         redis_client.hget(wire.cloudsettled_key(order_id), "status")
-        == wire.STATUS_CANCELLED
+        == wire.STATUS_ERROR
     )
-    assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
-    assert CursorCloudFactory.poll_runs() == 0, "a cancelled run is already accounted for"
+    assert finished(read_stream)[-1]["status"] == wire.STATUS_ERROR
+    assert CursorCloudFactory.poll_runs() == 0, "an aborted run is already accounted for"
+
+
+def test_an_abort_recorded_on_the_board_stops_the_vm(
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
+) -> None:
+    """The board writes error and leaves the hash. The VM still has to stop."""
+    order_id = place_order(redis_client)
+    CursorCloudFactory.poll_orders()
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=order_id,
+            status=wire.STATUS_ERROR,
+            agent_id=agent_id,
+        ),
+    )
+
+    assert CursorCloudFactory.poll_runs(force=True) == 1
+
+    assert fake_cloud_factory.cancelled == [agent_id]
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_ERROR
+    )
+    assert [item["status"] for item in finished(read_stream)] == [wire.STATUS_ERROR]
 
 
 def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
@@ -1076,6 +1104,78 @@ def test_cancel_with_no_run_does_not_pretend_close_stopped_it(
     with pytest.raises(AgentRunError, match="cannot be cancelled"):
         runtime.cancel("bc-norun")
     assert agent.closed is False
+
+
+def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | None = None):
+    """A cloud client whose newest run has ``status``. ``cancel_run`` is counted."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            _ = agent_id, runtime, api_key
+            return [
+                SimpleNamespace(
+                    id="run-done",
+                    created_at="01",
+                    status=status,
+                    git=SimpleNamespace(branches=()),
+                )
+            ]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+            if cancel_error is not None:
+                raise cancel_error
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    return runtime, cancelled
+
+
+@pytest.mark.parametrize("status", ["finished", "error", "cancelled", "expired"])
+def test_cancel_of_a_terminal_run_does_not_call_cancel_run(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """Cursor rejects CancelRun once the run is terminal. That stop is done."""
+    runtime, cancelled = _cancel_client(monkeypatch, status=status)
+    runtime.cancel("bc-done")
+    assert cancelled == []
+
+
+def test_cancel_treats_run_not_cancellable_as_already_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run can finish between the status read and CancelRun."""
+    runtime, cancelled = _cancel_client(
+        monkeypatch,
+        status="running",
+        cancel_error=RuntimeError(
+            "invalid_argument: [run_not_cancellable] Run is already finished"
+        ),
+    )
+    runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
+
+
+def test_cancel_of_a_live_run_still_raises_when_the_stop_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, cancelled = _cancel_client(
+        monkeypatch, status="running", cancel_error=RuntimeError("unavailable")
+    )
+    with pytest.raises(AgentRunError, match="cannot be cancelled"):
+        runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
 
 
 def test_a_send_failure_cancels_the_run_instead_of_closing_the_agent(
@@ -1856,9 +1956,12 @@ def test_reject_refuses_a_queued_order_before_it_launches(
 
 
 @pytest.mark.canvas
-def test_abort_cancels_a_running_agent(
+def test_abort_files_a_running_agent_as_failed(
     harness, redis_client, read_stream
 ) -> None:
+    import dearpygui.dearpygui as dpg
+    from cloud_factory_frontend.app import list_completed_orders
+
     order_id = store_order(redis_client)
     agent_id = seed_run(redis_client, order_id=order_id)
     fe = harness.drop("CursorCloudFactory")
@@ -1875,8 +1978,16 @@ def test_abort_cancels_a_running_agent(
         message="the aborted agent to leave the running column",
     )
     assert shows_ticket(fe, "complete", TITLE)
+    assert fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_ERROR
+    lamp_tip = fe.tag(f"complete_lamp_dl_{order_id}") + "::hover::tip"
+    tip_lines = dpg.get_item_children(lamp_tip, 1) or []
+    assert tip_lines and dpg.get_value(tip_lines[0]) == "failed"
+    assert any(
+        row["order_id"] == order_id and row["status"] == wire.STATUS_ERROR
+        for row in list_completed_orders(fe.tag_prefix)
+    )
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
-    assert reports[-1]["status"] == wire.STATUS_CANCELLED
+    assert reports[-1]["status"] == wire.STATUS_ERROR
     assert reports[-1]["agent_id"] == agent_id
 
 
@@ -1914,7 +2025,7 @@ def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) 
         for item in reports
     )
     assert any(
-        item["agent_id"] == live_id and item["status"] == wire.STATUS_CANCELLED
+        item["agent_id"] == live_id and item["status"] == wire.STATUS_ERROR
         for item in reports
     )
 

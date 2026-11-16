@@ -43,11 +43,12 @@ after the ping does the same and leaves those rows on the board.
 The work stage writes a `WORK:<order_id>` hash and publishes that key on this node's sink. The hash carries who, what, when, where, and why; `model` is who. This node does not take a GitHub URL
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
-order instead of starting a VM. **abort** on the running column cancels the live
-agent. The complete column lists orders that finished, failed, or were
-cancelled. Pressing a ticket opens its pull request in the browser when
-that run finished successfully. A failed or cancelled ticket does not
-open a page. Selecting a ticket and pressing **dismiss** removes it from that
+order instead of starting a VM. **abort** on the running column stops the live
+agent and files the order as failed (`error`) on the complete column. The
+complete column lists orders that finished, failed, or were cancelled.
+Pressing a ticket opens its pull request in the browser when that run
+finished successfully. A failed or cancelled ticket does not open a page.
+Selecting a ticket and pressing **dismiss** removes it from that
 column only. Dismiss does not write `CLOUDFINISHED`. The settlement hash stays,
 so a new front-end instance shows the order again.
 
@@ -116,7 +117,11 @@ so its `CLOUDRUN` hash is kept and marked `cancel_pending` (with what to do
 once it lands). The outcome is already recorded, so each later poll only
 retries the cancel, without asking Cursor about the run again, and then drops
 the hash or records the fix. Nothing is published to `CLOUDFINISHED`, written
-to `CLOUDSETTLED`, or linked to the issue a second time.
+to `CLOUDSETTLED`, or linked to the issue a second time. A run Cursor has
+already finished, failed, or cancelled is not still billing: `cancel_run`
+answers `[run_not_cancellable]` and `AsyncRun.cancel` refuses a terminal
+status. That stop counts as done, the live hash is dropped, and the order
+leaves the running column.
 
 ## SDK calls time out
 

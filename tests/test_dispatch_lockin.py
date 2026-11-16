@@ -619,6 +619,141 @@ def test_a_failed_cancel_after_a_handoff_is_retried_without_a_second_handoff(
     assert _finished(read_stream) == []
 
 
+def _terminal_runtime(monkeypatch, *, status: str = "finished", cancel_error: BaseException | None = None):
+    """The real cloud runtime, pointed at one scripted run."""
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+    run = SimpleNamespace(
+        id="run-done",
+        created_at="01",
+        status=status,
+        git=SimpleNamespace(branches=(SimpleNamespace(pr_url=PR_URL),)),
+    )
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            _ = agent_id, runtime, api_key
+            return [run]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+            if cancel_error is not None:
+                raise cancel_error
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "follow", lambda *_args, **_kwargs: None)
+    runtime.cancelled = cancelled  # type: ignore[attr-defined]
+    return runtime
+
+
+@pytest.mark.redis
+def test_a_finished_run_is_handed_off_without_calling_cancel(
+    redis_client, monkeypatch
+) -> None:
+    """Cursor already finished the run. CancelRun is refused, so the hash drops."""
+    runtime = _terminal_runtime(monkeypatch)
+    manager = _cloud_manager(redis_client, runtime)
+    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    redis_client.hset(
+        cloud_wire.cloudrun_key(AGENT),
+        mapping=cloud_wire.cloudrun_fields(
+            order_id=order_id,
+            repo_url=REPO_URL,
+            title="Document the frame pump",
+            status=cloud_wire.STATUS_RUNNING,
+            run_id="run-done",
+        ),
+    )
+
+    assert manager.poll_runs() == 1
+    assert AGENT not in _runs(redis_client)
+    assert runtime.cancelled == []
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED
+    assert settled["pr_url"] == PR_URL
+
+
+@pytest.mark.redis
+def test_a_finished_run_stuck_on_cancel_retry_is_dropped(
+    redis_client, monkeypatch
+) -> None:
+    """The live bug: settlement is finished, and cancel keeps being refused."""
+    runtime = _terminal_runtime(monkeypatch)
+    manager = _cloud_manager(redis_client, runtime)
+    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    redis_client.hset(
+        cloud_wire.cloudrun_key(AGENT),
+        mapping={
+            **cloud_wire.cloudrun_fields(
+                order_id=order_id,
+                repo_url=REPO_URL,
+                title="Document the frame pump",
+                status=cloud_wire.STATUS_RUNNING,
+                run_id="run-done",
+            ),
+            "cancel_pending": "1",
+            "settle": "drop",
+        },
+    )
+    cloud_wire.publish_finished(
+        redis_client,
+        cloud_wire.cloudfinished_fields(
+            order_id=order_id,
+            status=cloud_wire.STATUS_FINISHED,
+            agent_id=AGENT,
+            pr_url=PR_URL,
+        ),
+        stream=False,
+    )
+
+    assert manager.poll_runs() == 0
+    assert AGENT not in _runs(redis_client)
+    assert runtime.cancelled == []
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED
+    assert settled["pr_url"] == PR_URL
+
+
+@pytest.mark.redis
+def test_run_not_cancellable_while_the_status_still_says_running_drops_the_hash(
+    redis_client, monkeypatch
+) -> None:
+    runtime = _terminal_runtime(
+        monkeypatch,
+        status="running",
+        cancel_error=RuntimeError(
+            "invalid_argument: [run_not_cancellable] Run is already finished"
+        ),
+    )
+    manager = _cloud_manager(redis_client, runtime)
+    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    redis_client.hset(
+        cloud_wire.cloudrun_key(AGENT),
+        mapping={
+            **cloud_wire.cloudrun_fields(
+                order_id=order_id,
+                repo_url=REPO_URL,
+                title="Document the frame pump",
+                status=cloud_wire.STATUS_RUNNING,
+                run_id="run-done",
+            ),
+            "cancel_pending": "1",
+            "settle": "drop",
+        },
+    )
+
+    assert manager.poll_runs() == 0
+    assert AGENT not in _runs(redis_client)
+    assert runtime.cancelled == [("run-done", AGENT)]
+
+
 @pytest.mark.redis
 def test_a_failed_cancel_of_a_failed_run_keeps_retrying_until_it_lands(
     redis_client, read_stream, monkeypatch

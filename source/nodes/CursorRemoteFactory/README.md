@@ -35,8 +35,9 @@ and cancel only, shared with CursorCloudFactory.
 The two boards do not list each other's running agents. The complete
 column lists orders that finished, failed, or were cancelled. Pressing a
 ticket opens its pull request in the browser when that run finished
-successfully. A failed or cancelled ticket does not open a page. Dismiss
-removes that ticket from this board only. The settlement hash stays.
+successfully. A failed or cancelled ticket does not open a page. Aborting a
+running agent writes `error`, so that order stays on the column as failed.
+Dismiss removes that ticket from this board only. The settlement hash stays.
 
 ## Requirements
 
