@@ -35,7 +35,13 @@ KNOWN_BROKEN: dict[str, str] = {}
 
 
 def _tracked() -> list[Path]:
-    return sorted(GRAPHS.rglob("*.json"))
+    # Dot folders are local and git-ignored, e.g. graphs/.mcp-backup/ (copies
+    # the MCP server takes before an agent's first change).
+    return sorted(
+        path
+        for path in GRAPHS.rglob("*.json")
+        if not any(part.startswith(".") for part in path.relative_to(GRAPHS).parts)
+    )
 
 
 def _case(path: Path):
