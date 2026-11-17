@@ -49,7 +49,11 @@ def test_compose_does_not_publish_on_all_interfaces() -> None:
     assert '"8082:8080"' not in COMPOSE
     assert '"6080:6080"' not in COMPOSE
     assert '"5540:5540"' not in COMPOSE
-    assert "0.0.0.0" not in COMPOSE
+    assert '"8765:8765"' not in COMPOSE
+    # The one 0.0.0.0 is the MCP server's in-container bind, which the
+    # loopback-only publish 127.0.0.1:8765:8765 is the only way to reach.
+    assert COMPOSE.replace('SAMDESK_MCP_BIND: "0.0.0.0"', "").count("0.0.0.0") == 0
+    assert "127.0.0.1:8765:8765" in COMPOSE
 
 
 def test_compose_publishes_redis_insight_on_loopback() -> None:

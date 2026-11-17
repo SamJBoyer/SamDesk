@@ -301,6 +301,54 @@ def harness(
 
 
 @pytest.fixture
+def mcp_harness(
+    tmp_path: Path,
+    artifacts_dir: Path,
+    fast_polling: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A booted canvas whose Engine serves MCP on a free port (``engine.mcp.url``).
+
+    The open graph is ``graph.json`` inside the fenced graphs home, so graph
+    names resolve and backups stay under ``tmp_path``.
+    """
+    from samdesk_ui import frame_pump
+    from samdesk_canvas.testing import CanvasHarness
+
+    graphs_root = tmp_path / "graphs"
+    graphs_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
+    monkeypatch.delenv("SAMDESK_MCP", raising=False)
+    monkeypatch.delenv("SAMDESK_MCP_READONLY", raising=False)
+    monkeypatch.delenv("SAMDESK_MCP_BIND", raising=False)
+    frame_pump.reset()
+    canvas = CanvasHarness(
+        graph_path=graphs_root / "graph.json",
+        artifacts_dir=artifacts_dir,
+        supervisor_panel=False,
+        mcp=True,
+    )
+    canvas.boot()
+    try:
+        yield canvas
+    finally:
+        canvas.shutdown()
+        frame_pump.reset()
+
+
+@pytest.fixture
+def mcp(mcp_harness):
+    """The real SDK client, connected to ``mcp_harness`` over Streamable HTTP."""
+    from mcp_harness import McpClient
+
+    client = McpClient(mcp_harness)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
 def fake_gh(monkeypatch: pytest.MonkeyPatch):
     """Swap GitHub REST (``github_request``) for canned answers — no network, no auth."""
     import samdesk_contracts.human_gate as human_gate

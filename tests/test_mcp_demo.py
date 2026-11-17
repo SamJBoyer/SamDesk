@@ -1,0 +1,72 @@
+"""``tools/scripts/mcp_demo.py`` against a harnessed canvas: it builds the
+labelled demo graph, describes it, screenshots it, saves it, and calls no action."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.canvas
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "tools" / "scripts"
+
+
+def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, capsys) -> None:
+    from samdesk_contracts.log_session import session_log_path
+    from samdesk_ui.capture import png_size
+
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import mcp_demo
+    finally:
+        sys.path.remove(str(SCRIPTS))
+
+    out = tmp_path / "shots" / "demo.png"
+    box: dict = {}
+
+    def work() -> None:
+        try:
+            box["code"] = asyncio.run(mcp_demo.run(mcp_harness.engine.mcp.url, out, "", 0.0, False))
+        except BaseException as exc:  # noqa: BLE001
+            box["error"] = exc
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 60
+    while thread.is_alive():
+        assert time.monotonic() < deadline, "the demo never finished"
+        mcp_harness.pump(1)
+    assert box == {"code": 0}
+
+    width, height = png_size(out.read_bytes())
+    assert width > 600 and height > 150
+    saved = json.loads((tmp_path / "graphs" / "mcp-demo.json").read_text(encoding="utf-8"))
+    assert sorted(m["nickname"] for m in saved["members"].values()) == [
+        "Bug intake", "Cloud agents", "Coder", "Every minute", "Repo", "Stage",
+    ]
+    assert len(saved["connections"]) == 5
+    # It put the canvas back on the graph that was open.
+    assert mcp_harness.model.path.name == "graph.json"
+
+    printed = capsys.readouterr().out
+    assert "‘Bug intake’ (TicketDispatcher)" in printed
+    assert "runs whenever ‘Every minute’ (Pulse) fires" in printed
+    audit = session_log_path("mcp").read_text(encoding="utf-8")
+    assert " call arrange " in audit and " call screenshot " in audit
+    assert "call_action" not in audit
+
+
+def test_demo_reports_a_server_that_is_not_there(capsys) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import mcp_demo
+    finally:
+        sys.path.remove(str(SCRIPTS))
+    assert mcp_demo.main(["--url", "http://127.0.0.1:1/mcp", "--pause", "0"]) == 2
+    assert "Is SamDesk running" in capsys.readouterr().err
