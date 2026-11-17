@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 
@@ -20,7 +20,7 @@ from samdesk_contracts import pubsub
 from samdesk_ui import hit_test
 from samdesk_ui.scroll_box import claims_wheel
 from samdesk_ui.cables import bind_graph
-from samdesk_contracts.chrome import SIGNAL
+from samdesk_contracts.chrome import PAPER, SIGNAL
 
 from samdesk_canvas.board.cables import CableGraph
 from samdesk_canvas.board.fonts import bind_font_tree, node_font_tag
@@ -29,8 +29,11 @@ from samdesk_canvas.board.graph_model import (
     GraphError,
     GraphModel,
     available_graphs,
+    graph_path_for_name,
+    graphs_dir,
     is_graph_file,
     remember_last_graph,
+    write_empty_graph,
 )
 from samdesk_canvas.board.samdesk_member import (
     NODE_EDITOR,
@@ -39,10 +42,11 @@ from samdesk_canvas.board.samdesk_member import (
     hosted_node_tag,
     member_id_from_hosted_tag,
 )
-from samdesk_canvas.board.samdesk_registry import parse_palette_key
+from samdesk_canvas.board.samdesk_registry import get_fe_spec, parse_palette_key
 from samdesk_canvas.board.modules import next_module_name, parse_module_key, read_module, save_module
 from samdesk_canvas.board.theme import apply_theme_zoom
 from samdesk_canvas.board.zoom import (
+    ZOOM_MIN,
     display_to_world,
     pan_after_zoom,
     scaled_span,
@@ -63,6 +67,10 @@ REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "SAMDESK_NODE"
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 SELECTION_LAYER = "graph_selection_layer"
+# Nicknames float just above their node: a label on the graph, not a widget.
+LABEL_LAYER = "graph_label_layer"
+LABEL_FONT_PX = 16.0
+LABEL_GAP = 4.0
 # Signal outline sits just outside the node border. The stroke is centered
 # on that path, so the board clip is inset by half the thickness.
 RING_PAD = 3.0
@@ -349,11 +357,24 @@ class DisplayEngine:
             if member_id and member_id not in to_delete:
                 to_delete.append(member_id)
 
-        removed = [
-            self.model.members[member_id]
-            for member_id in to_delete
-            if member_id in self.model.members
-        ]
+        self.delete_members(to_delete)
+
+        try:
+            dpg.clear_selected_nodes(NODE_EDITOR)
+        except Exception:
+            pass
+
+    def delete_members(self, member_ids: Iterable[str]) -> list[str]:
+        """Remove these members: their BEs, cables, records, and hosted nodes.
+
+        The Delete key's path once the selection is known; also what an agent
+        calls. Returns the ids that were on the board and are now gone.
+        """
+        removed = []
+        for member_id in member_ids:
+            member = self.model.members.get(member_id)
+            if member is not None and member not in removed:
+                removed.append(member)
         if removed:
             removed_ids = {member.member_id for member in removed}
             staying = self._backend_endpoints_for(
@@ -379,11 +400,7 @@ class DisplayEngine:
                     member.member_id,
                 )
             self._notify_graph_changed()
-
-        try:
-            dpg.clear_selected_nodes(NODE_EDITOR)
-        except Exception:
-            pass
+        return [member.member_id for member in removed]
 
     def on_key_press(self, sender, app_data, user_data=None) -> None:
         if app_data not in (dpg.mvKey_Delete, dpg.mvKey_Back):
@@ -420,8 +437,26 @@ class DisplayEngine:
         if module is not None:
             self.drop_module(module, (float(world[0]), float(world[1])))
             return
+        self.add_node(samdesk_name, position=(float(world[0]), float(world[1])))
+
+    def add_node(
+        self,
+        name: str,
+        *,
+        position: tuple[float, float],
+        parameters: Optional[Mapping[str, str]] = None,
+        nickname: Optional[str] = None,
+    ) -> SamDeskMember:
+        """Host one catalog node at a world position and launch its BE.
+
+        What a catalog drop does once it knows where the pointer is; also what
+        an agent calls. Raises ``KeyError`` when the node is not installed.
+        """
         member = self.model.add_samdesk_node(
-            samdesk_name, position=(float(world[0]), float(world[1]))
+            name,
+            position=(float(position[0]), float(position[1])),
+            parameters=parameters,
+            nickname=nickname,
         )
         self._maybe_launch_backend(member)
         member.open_on_graph(parent=NODE_EDITOR)
@@ -431,6 +466,7 @@ class DisplayEngine:
         self.apply_member_view(member)
         self.cables.apply_zoom_hooks(self.zoom)
         self._notify_graph_changed()
+        return member
 
     # --- modules ---
 
@@ -729,6 +765,7 @@ class DisplayEngine:
 
         self._extend_drag_selection()
         self._draw_selection_rings()
+        self._draw_nickname_labels()
         self._sync_canvas_selection()
 
     def select_member(self, member_id: str) -> None:
@@ -855,6 +892,143 @@ class DisplayEngine:
                     thickness=RING_THICKNESS,
                     parent=SELECTION_LAYER,
                 )
+
+    def member_screen_rect(self, member_id: str) -> Optional[node_select.Rect]:
+        """Viewport rect of a hosted node's border, or None before it is laid out."""
+        member = self.model.members.get(member_id)
+        if member is None:
+            return None
+        return node_select.border_rect(member.hosted_tag(), self._im_ids)
+
+    def _draw_nickname_labels(self) -> None:
+        """Paint each labeled member's nickname just above its node.
+
+        A viewport drawlist like the selection outline, so it never changes a
+        node's layout. A label that would leave the board is not drawn.
+        """
+        if not dpg.does_item_exist(LABEL_LAYER):
+            dpg.add_viewport_drawlist(tag=LABEL_LAYER, front=True)
+        else:
+            dpg.delete_item(LABEL_LAYER, children_only=True)
+        labeled = [m for m in self.model.members.values() if m.has_nickname()]
+        if not labeled:
+            return
+        board = hit_test.screen_rect(hit_test.item_state(EDITOR_HOST_TAG))
+        if board is None:
+            return
+        size = max(6.0, round(LABEL_FONT_PX * float(self.zoom)))
+        for member in labeled:
+            rect = self.member_screen_rect(member.member_id)
+            if rect is None:
+                continue
+            left = rect[0]
+            top = rect[1] - size - LABEL_GAP * float(self.zoom)
+            # Half the font size per glyph is a safe upper bound for this face.
+            width = size * 0.62 * len(member.nickname)
+            if not node_select.rect_contains(board, (left, top, left + width, top + size)):
+                continue
+            dpg.draw_text(
+                (left, top),
+                member.nickname,
+                size=size,
+                color=(PAPER[0], PAPER[1], PAPER[2], 235),
+                parent=LABEL_LAYER,
+            )
+
+    # --- agent operations (the MCP server, through Engine.call_on_frame) ---
+
+    def connect(self, pin_a: str, pin_b: str) -> tuple[bool, str]:
+        """Cable two pins by tag, the way a drag between them does.
+
+        Returns ``(linked, note)``; ``note`` is the status line the drag would
+        have shown (``linked  a.out  →  b.in`` or ``blocked — …``).
+        """
+        self.on_link(NODE_EDITOR, (pin_a, pin_b))
+        note = str(self.cables.last_note or "")
+        return note.startswith(("linked", "already linked")), note
+
+    def disconnect(self, src_pin: str, dst_pin: str) -> bool:
+        """Cut the cable from ``src_pin`` to ``dst_pin``. False when there is none."""
+        for item, link in list(self.cables.links.items()):
+            if str(link.src) == str(src_pin) and str(link.dst) == str(dst_pin):
+                self.on_delink(NODE_EDITOR, item)
+                return True
+        return False
+
+    def rename_member(self, member_id: str, nickname: str) -> str:
+        """Set a member's nickname; the label above the node follows next frame."""
+        member = self.model.members[member_id]
+        return member.set_nickname(nickname)
+
+    def move_members(self, positions: Mapping[str, tuple[float, float]]) -> None:
+        """Place members at world positions (snapped to the pixel grid)."""
+        for member_id, position in positions.items():
+            member = self.model.members.get(member_id)
+            if member is None:
+                continue
+            world = snap_point_to_unit(
+                [float(position[0]), float(position[1])], self.zoom
+            )
+            member.position = [float(world[0]), float(world[1])]
+            self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
+
+    def set_member_parameters(
+        self, member_id: str, values: Mapping[str, str]
+    ) -> dict[str, str]:
+        """Merge ``values`` into a member's graph parameters and rebuild its FE.
+
+        A node takes its parameters when it is built, so the node is hosted
+        again around the merged values, as it would be on the next graph load:
+        same member id, position, nickname, and cables. Values the operator
+        typed and has not saved yet are kept (they are read first). A BE whose
+        launch parameters changed is stopped and launched again. Returns the
+        member's parameters afterwards.
+        """
+        member = self.model.members[member_id]
+        merged = dict(member.parameters)
+        merged.update(member.read_live_parameters())
+        merged.update({str(k): str(v) for k, v in values.items()})
+        spec = get_fe_spec(member.name, parameters=merged)
+        if spec is None:
+            raise KeyError(f"Unknown SamDesk FE node: {member.name}")
+        before = self._backend_parameters(member)
+        node_tag = member.hosted_tag()
+        prefix = f"{node_tag}::"
+        self._store_connections()
+        cables = [
+            dict(conn)
+            for conn in self.model.connections
+            if member_id in (conn["src"]["member_id"], conn["dst"]["member_id"])
+        ]
+        # Cables first, while the pins still exist (see ``CableGraph.reset``).
+        self.cables.forget_node(node_tag)
+        self.cables.hooks.pop(node_tag, None)
+        for key in [k for k in self.cables.hooks if str(k).startswith(prefix)]:
+            self.cables.hooks.pop(key, None)
+        member.destroy_node()
+        self._height_pads.pop(member_id, None)
+        member.spec = spec
+        member.set_parameters(merged)
+        member.open_on_graph(parent=NODE_EDITOR)
+        apply_theme_zoom(self.zoom)
+        self.apply_member_view(member)
+        self.cables.apply_zoom_hooks(self.zoom)
+        self.cables.restore_connections(cables)
+        self._store_connections()
+        if spec.backends and self._backend_parameters(member) != before:
+            keys = self._backend_keys_for([member])
+            self._maybe_launch_backend(
+                member, force_relaunch=self._kill_running_backends(keys)
+            )
+        return dict(member.parameters)
+
+    def new_graph(self, path: Path) -> None:
+        """Create an empty graph file at ``path`` and open it.
+
+        Raises ``GraphError`` when the file exists; the open graph is intact then.
+        """
+        self.load_graph(write_empty_graph(path))
 
     # --- graph file operations (driven by the file explorer) ---
 
@@ -1097,14 +1271,94 @@ class DisplayEngine:
             return
         if origin is None:
             origin = self.editor_drop_pos()
-        self.pan = pan_after_zoom(self.pan, old, new, origin)
-        self.zoom = new
-        self.cables.zoom = new
-        apply_theme_zoom(new)
+        self.set_view(new, pan_after_zoom(self.pan, old, new, origin))
+        self.note(f"zoom {new:.0%}")
+
+    def set_view(self, zoom: float, pan) -> None:
+        """Show the graph at ``zoom`` with the view offset ``pan`` (screen pixels)."""
+        self.pan = [float(pan[0]), float(pan[1])]
+        self.zoom = float(zoom)
+        self.cables.zoom = self.zoom
+        apply_theme_zoom(self.zoom)
         for member in self.model.members.values():
             self.apply_member_view(member)
-        self.cables.apply_zoom_hooks(new)
-        self.note(f"zoom {new:.0%}")
+        self.cables.apply_zoom_hooks(self.zoom)
+
+    def member_world_size(self, member: SamDeskMember) -> tuple[float, float]:
+        """A node's border size in world units: measured once laid out, else
+        its content box plus room for the title bar and padding."""
+        rect = self.member_screen_rect(member.member_id)
+        zoom = abs(float(self.zoom)) or 1.0
+        if rect is not None:
+            return (rect[2] - rect[0]) / zoom, (rect[3] - rect[1]) / zoom
+        width, height = _member_size(member)
+        return width + 24.0, height + 64.0
+
+    def graph_world_bounds(self) -> Optional[tuple[float, float, float, float]]:
+        """World rect around every member (left, top, right, bottom), or None when empty."""
+        boxes = []
+        for member in self.model.members.values():
+            width, height = self.member_world_size(member)
+            x, y = float(member.position[0]), float(member.position[1])
+            boxes.append((x, y, x + width, y + height))
+        if not boxes:
+            return None
+        return (
+            min(b[0] for b in boxes),
+            min(b[1] for b in boxes),
+            max(b[2] for b in boxes),
+            max(b[3] for b in boxes),
+        )
+
+    def view_offset(self) -> Optional[tuple[float, float]]:
+        """Screen position of editor-grid ``(0, 0)``, from a laid-out node.
+
+        It includes the node editor's own (middle-drag) pan, which Dear PyGui
+        does not expose. None while no node has been drawn.
+        """
+        for member in self.model.members.values():
+            rect = self.member_screen_rect(member.member_id)
+            read = self._read_member_display(member)
+            if rect is None or read is None:
+                continue
+            return rect[0] - read[1][0], rect[1] - read[1][1]
+        return None
+
+    def fit_view(self, margin: float = 48.0) -> bool:
+        """Zoom out (never in past 100%) and pan so the whole graph is on the board.
+
+        False when there is nothing to fit or the board is not laid out yet.
+        """
+        bounds = self.graph_world_bounds()
+        board = hit_test.screen_rect(hit_test.item_state(EDITOR_HOST_TAG))
+        offset = self.view_offset()
+        if bounds is None or board is None or offset is None:
+            return False
+        # Room above the top row for nickname labels.
+        top_room = LABEL_FONT_PX + 2 * LABEL_GAP
+        graph_w = max(1.0, bounds[2] - bounds[0])
+        graph_h = max(1.0, bounds[3] - bounds[1] + top_room)
+        avail_w = max(1.0, (board[2] - board[0]) - 2 * margin)
+        avail_h = max(1.0, (board[3] - board[1]) - 2 * margin)
+        zoom = max(ZOOM_MIN, min(1.0, avail_w / graph_w, avail_h / graph_h))
+        pan = (
+            board[0] + margin - offset[0] - bounds[0] * zoom,
+            board[1] + margin - offset[1] - (bounds[1] - top_room) * zoom,
+        )
+        self.set_view(zoom, pan)
+        return True
+
+    def board_screen_rect(self) -> Optional[node_select.Rect]:
+        """Viewport rect of the board (the editor's slot), or None before layout."""
+        return hit_test.screen_rect(hit_test.item_state(EDITOR_HOST_TAG))
+
+    def graphs_home(self) -> Path:
+        """The directory graphs are listed from and saved into by name."""
+        return graphs_dir()
+
+    def graph_path_for(self, name: str) -> Path:
+        """``<graphs home>/<name>.json`` for a typed-in graph name."""
+        return graph_path_for_name(name)
 
     def apply_member_view(self, member: SamDeskMember) -> None:
         """Place and size a hosted node from its canonical world rect."""

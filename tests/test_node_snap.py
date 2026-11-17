@@ -115,6 +115,7 @@ def _engine(monkeypatch, displays, *, mouse_down=False):
     engine._sync_ref_node = lambda: None
     engine._extend_drag_selection = lambda: None
     engine._draw_selection_rings = lambda: None
+    engine._draw_nickname_labels = lambda: None
     engine._sync_canvas_selection = lambda: None
     return engine, mouse
 

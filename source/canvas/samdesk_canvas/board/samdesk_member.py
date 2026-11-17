@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import FeSpec, normalize_parameters
-from samdesk_contracts.chrome import MUTED, STATUS_FAIL, costume_for
+from samdesk_contracts.chrome import MUTED, STATUS_FAIL, canonical_node_name, costume_for
 
 from samdesk_canvas.board.theme import node_theme_for
 
@@ -126,13 +126,28 @@ class SamDeskMember:
 
     @classmethod
     def from_member_dict(cls, member: dict[str, Any], spec: FeSpec) -> "SamDeskMember":
-        return cls(
+        loaded = cls(
             spec,
             member_id=member.get("member_id"),
             position=tuple(member.get("position", (0.0, 0.0))),
             parameters=member.get("parameters"),
             data=dict(member.get("data") or {}),
         )
+        loaded.set_nickname(member.get("nickname"))
+        return loaded
+
+    def set_nickname(self, nickname: Any) -> str:
+        """Label this member. Blank, or the node's own name (including a
+        legacy catalog id for it), means unlabeled: the nickname is the name."""
+        text = " ".join(str(nickname or "").split())
+        if not text or canonical_node_name(text) == self.name:
+            text = self.name
+        self.nickname = text
+        return text
+
+    def has_nickname(self) -> bool:
+        """True when a person or an agent gave this member its own label."""
+        return bool(self.nickname) and self.nickname != self.name
 
     def set_parameters(self, values: Mapping[str, str]) -> dict[str, str]:
         """Replace this member's saved parameters, keeping declared names only."""

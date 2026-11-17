@@ -349,47 +349,34 @@ class NodeStage:
     def screenshot(self, path: Path, *, margin: int = 12, crop: bool = True) -> Path:
         """Write the frame buffer, cropped to the node's rect (plus pins), to ``path``.
 
-        Encodes with ``scripts/preview.encode_png`` so the container needs no Pillow.
+        Capture and PNG encoding are ``samdesk_ui.capture`` (no Pillow), the
+        same code the MCP ``screenshot`` tool uses.
         """
-        if str(ROOT / "tools" / "scripts") not in sys.path:
-            sys.path.insert(0, str(ROOT / "tools" / "scripts"))
-        from preview import encode_png
+        from samdesk_ui import capture
 
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.pump(2)
         rect = self.node_rect() if crop else None
         grabbed: dict[str, Any] = {}
-        dpg.output_frame_buffer(callback=lambda _s, data: grabbed.setdefault("buf", data))
+        capture.request_frame(lambda frame: grabbed.setdefault("frame", frame))
         for _ in range(10):
             self.pump(1)
-            if "buf" in grabbed:
+            if "frame" in grabbed:
                 break
-        buf = grabbed.get("buf")
-        if buf is None:
+        frame = grabbed.get("frame")
+        if frame is None:
             raise RuntimeError("frame buffer never arrived; is the viewport shown?")
-        width, height = int(buf.get_width()), int(buf.get_height())
-        x0, y0, x1, y1 = 0, 0, width, height
+        box = None
         margin = int(round(margin * self.zoom))
         if rect is not None:
-            x0 = max(0, int(rect.x) - margin)
-            y0 = max(0, int(rect.y) - margin)
-            x1 = min(width, int(rect.right) + margin)
-            y1 = min(height, int(rect.bottom) + margin)
-        pixels = memoryview(buf)
-        rgb = bytearray()
-        for y in range(y0, y1):
-            start = (y * width + x0) * 4
-            row = pixels[start : start + (x1 - x0) * 4]
-            for i in range(0, len(row), 4):
-                rgb += bytes(
-                    (
-                        int(row[i] * 255 + 0.5),
-                        int(row[i + 1] * 255 + 0.5),
-                        int(row[i + 2] * 255 + 0.5),
-                    )
-                )
-        path.write_bytes(encode_png(x1 - x0, y1 - y0, bytes(rgb)))
+            box = (
+                int(rect.x) - margin,
+                int(rect.y) - margin,
+                int(rect.right) + margin,
+                int(rect.bottom) + margin,
+            )
+        path.write_bytes(frame.png(box))
         return path
 
 

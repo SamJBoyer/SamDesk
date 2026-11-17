@@ -111,6 +111,22 @@ def log_fe_error(
         logger.error("%s: %s", name, text)
 
 
+def last_fe_error(instance: str) -> str:
+    """The failure an FE instance last logged and has not cleared, or ``""``.
+
+    ``instance`` is the hosted tag passed to ``log_fe_error``. A host reads
+    this to tell which node on the graph is in an error state.
+    """
+    ident = (instance or "").strip()
+    if not ident:
+        return ""
+    with _fe_error_lock:
+        for (_name, key), text in _last_fe_error.items():
+            if key == ident:
+                return text
+    return ""
+
+
 def clear_fe_error(node: str, *, instance: str | None = None) -> None:
     """Allow the next identical ``log_fe_error`` for this instance to be written.
 

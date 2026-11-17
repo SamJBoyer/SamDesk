@@ -378,6 +378,18 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
         raise
 
 
+def write_empty_graph(path: Any) -> Path:
+    """Create ``path`` as a graph with no members. Refuses to replace a file."""
+    target = Path(path)
+    if target.exists():
+        raise GraphError(f"{target.name}: already exists")
+    try:
+        _atomic_write_json(target, {"members": {}, "connections": []})
+    except OSError as exc:
+        raise GraphError(f"{target.name}: cannot write ({exc})") from exc
+    return target
+
+
 def is_graph_file(path: Any) -> bool:
     """Whether ``path`` reads as a graph. For filtering, not for reporting."""
     try:
@@ -570,6 +582,7 @@ class GraphModel:
         position: tuple[float, float],
         data: Optional[dict[str, Any]] = None,
         parameters: Optional[Mapping[str, str]] = None,
+        nickname: Optional[str] = None,
     ) -> SamDeskMember:
         spec = get_fe_spec(name, parameters=parameters)
         if spec is None:
@@ -577,6 +590,7 @@ class GraphModel:
         member = SamDeskMember(
             spec, position=position, data=data, parameters=parameters
         )
+        member.set_nickname(nickname)
         self.members[member.member_id] = member
         self.save()
         return member
