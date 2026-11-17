@@ -83,6 +83,27 @@ def topological_order(nodes: Sequence[str], edges: Iterable[Edge]) -> list[str]:
     return sorted(nodes, key=lambda n: (depth[n], index[n]))
 
 
+def pull_sources_right(
+    nodes: Sequence[str], edges: Iterable[Edge], depth: Mapping[str, int]
+) -> dict[str, int]:
+    """Move each source (a node nothing feeds) to the column just left of its
+    nearest target, so a Model feeding a late stage sits beside that stage
+    instead of sending its cable behind the nodes in between. Empty columns
+    are then closed up."""
+    out = dict(depth)
+    fed = {dst for _src, dst in edges}
+    targets: dict[str, list[str]] = {n: [] for n in nodes}
+    for src, dst in edges:
+        if src in targets and dst in out:
+            targets[src].append(dst)
+    for node in nodes:
+        if node not in fed and targets[node]:
+            out[node] = max(out[node], min(out[t] for t in targets[node]) - 1)
+    used = sorted(set(out.values()))
+    index = {col: i for i, col in enumerate(used)}
+    return {node: index[col] for node, col in out.items()}
+
+
 def arrange(
     sizes: Mapping[str, Size],
     edges: Iterable[Edge],
@@ -107,7 +128,7 @@ def arrange(
     placed: dict[str, Point] = {}
     bottom = origin[1]
     if flow:
-        depth = layers(flow, edge_list)
+        depth = pull_sources_right(flow, edge_list, layers(flow, edge_list))
         columns: dict[int, list[str]] = {}
         for node in flow:
             columns.setdefault(depth[node], []).append(node)
