@@ -23,7 +23,7 @@ canvas = [
 CursorRemoteFactory = "cloud_remote_node"
 
 [tool.setuptools]
-py-modules = ["cloud_remote_node"]
+py-modules = ["cloud_remote_node", "cloud_remote_actions"]
 
 [tool.setuptools.packages.find]
 include = ["CloudRemoteManager*", "cloud_remote_frontend*"]

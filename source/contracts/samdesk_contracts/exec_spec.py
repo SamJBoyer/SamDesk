@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
+from samdesk_contracts.actions import NodeAction, PinSpec
+
 KIND_MACHINE = "machine"
 KIND_CLOUD = "cloud"
 NODE_KINDS = (KIND_MACHINE, KIND_CLOUD)
@@ -44,6 +46,14 @@ class FeSpec:
     ``parameters.yaml``). ``read_parameters`` reads current values back out of a
     live instance, given the ``tag_prefix`` the host built it with, so the graph
     bar can capture what the operator typed.
+
+    ``actions`` are the node's public calls as data (``samdesk_contracts.actions``):
+    exactly the calls its ``API.md`` documents, so a host such as the MCP
+    server can list and invoke them. ``summary`` is one plain sentence saying
+    what the node does, used when a graph is described in English. ``pins``
+    declares the pins ``build`` adds, so a catalog can show them before the
+    node is hosted. A node declares all three in one module beside its entry
+    point (``actions.py``).
     """
 
     name: str
@@ -58,6 +68,9 @@ class FeSpec:
     read_parameters: Callable[[str], Mapping[str, str]] | None = None
     kind: str = KIND_MACHINE
     native_graph: bool = False
+    actions: tuple[NodeAction, ...] = ()
+    summary: str = ""
+    pins: tuple[PinSpec, ...] = ()
 
 
 @dataclass(frozen=True)

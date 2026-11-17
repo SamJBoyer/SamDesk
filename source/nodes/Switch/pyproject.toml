@@ -18,4 +18,4 @@ dependencies = [
 Switch = "switch_node"
 
 [tool.setuptools]
-py-modules = ["switch_app", "switch_node"]
+py-modules = ["switch_app", "switch_node", "switch_actions"]

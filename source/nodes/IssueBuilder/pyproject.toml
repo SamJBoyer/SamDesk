@@ -18,4 +18,4 @@ dependencies = [
 IssueBuilder = "issue_builder_node"
 
 [tool.setuptools]
-py-modules = ["issue_builder_app", "issue_builder_node"]
+py-modules = ["issue_builder_app", "issue_builder_node", "issue_builder_actions"]

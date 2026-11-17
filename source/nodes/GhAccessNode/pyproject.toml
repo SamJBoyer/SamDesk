@@ -17,4 +17,4 @@ dependencies = [
 GhAccessNode = "gh_access_node"
 
 [tool.setuptools]
-py-modules = ["gh_access_app", "gh_access_node"]
+py-modules = ["gh_access_app", "gh_access_node", "gh_access_actions"]

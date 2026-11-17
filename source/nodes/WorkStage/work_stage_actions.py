@@ -1,0 +1,28 @@
+"""WorkStage: its public calls, pins, and one-line summary, declared as data.
+
+The actions here are exactly the calls ``API.md`` documents
+(``tests/test_action_parity.py`` holds the two together). Adding a call is an
+API change: document it in ``API.md`` first. See ``source/contracts/actions.md``.
+"""
+
+from __future__ import annotations
+
+from samdesk_contracts.actions import NodeAction, PinSpec
+
+SUMMARY = "Combines a ticket with the chosen model into a work order and hands it to the factory cabled to its output."
+
+PINS: tuple[PinSpec, ...] = (
+    PinSpec("when", "when", "in", required=False, description="A pulse here calls STAMP."),
+    PinSpec("model", "model", "in", required=True, description="The model that will do the work."),
+    PinSpec("whatwhy", "whatwhy", "in", required=True, description="Tickets from a dispatcher."),
+    PinSpec("where", "where", "out", required=True, description="The factory (or switch) that receives the work order."),
+)
+
+ACTIONS: tuple[NodeAction, ...] = (
+    NodeAction(
+        name="STAMP",
+        fn="work_stage_app.stamp",
+        summary="Record a WHEN arrival: the trigger row flashes. The package's when stays 'now'.",
+        returns="nothing",
+    ),
+)

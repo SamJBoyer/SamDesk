@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names
 
+from work_stage_actions import ACTIONS, PINS, SUMMARY
+
 from work_stage_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, stamp
 
 PARAMETERS = load_parameter_names(__file__)
@@ -21,6 +23,9 @@ def get_fe_spec(parameters=None) -> FeSpec | None:
         build=build_ui,
         parameters=PARAMETERS,
         native_graph=True,
+        actions=ACTIONS,
+        summary=SUMMARY,
+        pins=PINS,
     )
 
 

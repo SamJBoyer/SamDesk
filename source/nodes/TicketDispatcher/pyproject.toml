@@ -18,4 +18,4 @@ dependencies = [
 TicketDispatcher = "ticket_dispatcher_node"
 
 [tool.setuptools]
-py-modules = ["ticket_dispatcher_app", "ticket_dispatcher_node"]
+py-modules = ["ticket_dispatcher_app", "ticket_dispatcher_node", "ticket_dispatcher_actions"]

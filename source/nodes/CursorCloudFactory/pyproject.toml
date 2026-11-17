@@ -25,7 +25,7 @@ canvas = [
 CursorCloudFactory = "cloud_factory_node"
 
 [tool.setuptools]
-py-modules = ["cloud_factory_node"]
+py-modules = ["cloud_factory_node", "cloud_factory_actions"]
 
 [tool.setuptools.packages.find]
 include = ["CloudFactoryManager*", "cloud_factory_frontend*"]

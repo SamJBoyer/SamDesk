@@ -17,4 +17,4 @@ dependencies = [
 Folder = "folder_node"
 
 [tool.setuptools]
-py-modules = ["folder_app", "folder_node"]
+py-modules = ["folder_app", "folder_node", "folder_actions"]

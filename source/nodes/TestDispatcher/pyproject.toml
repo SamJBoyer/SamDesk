@@ -18,4 +18,4 @@ dependencies = [
 TestDispatcher = "test_dispatcher_node"
 
 [tool.setuptools]
-py-modules = ["test_dispatcher_app", "test_dispatcher_node"]
+py-modules = ["test_dispatcher_app", "test_dispatcher_node", "test_dispatcher_actions"]

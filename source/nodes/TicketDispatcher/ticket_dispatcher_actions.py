@@ -1,0 +1,53 @@
+"""TicketDispatcher: its public calls, pins, and one-line summary, declared as data.
+
+The actions here are exactly the calls ``API.md`` documents
+(``tests/test_action_parity.py`` holds the two together). Adding a call is an
+API change: document it in ``API.md`` first. See ``source/contracts/actions.md``.
+"""
+
+from __future__ import annotations
+
+from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
+
+SUMMARY = "Lists open GitHub issues carrying a label and dispatches the chosen one as a work order."
+
+PINS: tuple[PinSpec, ...] = (
+    PinSpec("when", "when", "in", required=False, description="A pulse here calls POLL_REMOTE."),
+    PinSpec("gh", "gh", "in", required=True, description="The repo this board reads."),
+    PinSpec("whatwhy", "whatwhy", "out", required=True, description="Where chosen tickets are sent: a work stage."),
+)
+
+ACTIONS: tuple[NodeAction, ...] = (
+    NodeAction(
+        name="LIST_TICKETS",
+        fn="ticket_dispatcher_app.list_tickets",
+        summary="Tickets on the board. Call this for ids to pass to SEND_TICKET.",
+        returns="[{id, title, url, failed, reason}]; failed is '1' when the newest order errored.",
+        read_only=True,
+    ),
+    NodeAction(
+        name="SEND_TICKET",
+        fn="ticket_dispatcher_app.send_ticket",
+        summary="Dispatch one ticket as a work order to the cabled work stage, as the row button does. Downstream, a factory launches a coding agent for it.",
+        params=(
+            ActionParam("ticket_id", "str", "An id from LIST_TICKETS, as the string it returned."),
+        ),
+        returns="bool: false when the id is absent or the dispatch did not land.",
+        external=True,
+    ),
+    NodeAction(
+        name="CHANGE_TARGET_LABEL",
+        fn="ticket_dispatcher_app.change_target_label",
+        summary="Track another issue label. Clears the board; the next POLL_REMOTE fetches that queue.",
+        params=(
+            ActionParam("label", "str", "The GitHub issue label to list. Blank means agent-ready."),
+        ),
+        returns="bool",
+    ),
+    NodeAction(
+        name="POLL_REMOTE",
+        fn="ticket_dispatcher_app.poll_remote",
+        summary="Fetch the labeled issues from GitHub once, on a worker; the board fills a moment later.",
+        returns="nothing; use wait or LIST_TICKETS to see the result.",
+    ),
+)

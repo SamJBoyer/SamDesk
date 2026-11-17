@@ -17,4 +17,4 @@ dependencies = [
 PRNumber = "pr_number_node"
 
 [tool.setuptools]
-py-modules = ["pr_number_app", "pr_number_node"]
+py-modules = ["pr_number_app", "pr_number_node", "pr_number_actions"]

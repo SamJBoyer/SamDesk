@@ -18,6 +18,8 @@ from samdesk_contracts import (
     normalize_parameters,
 )
 
+from cloud_remote_actions import ACTIONS, PINS, SUMMARY
+
 from cloud_remote_frontend.app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
@@ -53,6 +55,9 @@ def get_fe_spec(
         },
         read_parameters=read_parameters,
         native_graph=True,
+        actions=ACTIONS,
+        summary=SUMMARY,
+        pins=PINS,
     )
 
 

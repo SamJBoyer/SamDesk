@@ -17,7 +17,7 @@ dependencies = [
 VisionBoard = "vision_board_node"
 
 [tool.setuptools]
-py-modules = ["vision_board_node"]
+py-modules = ["vision_board_node", "vision_board_actions"]
 
 [tool.setuptools.packages.find]
 include = ["vision_board_frontend*"]

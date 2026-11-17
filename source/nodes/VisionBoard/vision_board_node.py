@@ -6,6 +6,8 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
+from vision_board_actions import ACTIONS, PINS, SUMMARY
+
 from vision_board_frontend.app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
@@ -37,6 +39,9 @@ def get_fe_spec(
         parameters=PARAMETERS,
         read_parameters=read_parameters,
         native_graph=True,
+        actions=ACTIONS,
+        summary=SUMMARY,
+        pins=PINS,
     )
 
 

@@ -18,6 +18,8 @@ from samdesk_contracts import (
     normalize_parameters,
 )
 
+from cloud_factory_actions import ACTIONS, PINS, SUMMARY
+
 _CLOUD_FACTORY_ROOT = Path(__file__).resolve().parent
 NODE_NAME = "CursorCloudFactory"
 _ICON = str(_CLOUD_FACTORY_ROOT / "Etc" / "Artwork" / "icon.png")
@@ -51,6 +53,9 @@ def get_fe_spec(
         parameters=PARAMETERS,
         read_parameters=read_parameters,
         native_graph=True,
+        actions=ACTIONS,
+        summary=SUMMARY,
+        pins=PINS,
     )
 
 

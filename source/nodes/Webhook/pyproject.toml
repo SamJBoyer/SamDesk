@@ -17,4 +17,4 @@ dependencies = [
 Webhook = "webhook_node"
 
 [tool.setuptools]
-py-modules = ["webhook_app", "webhook_node"]
+py-modules = ["webhook_app", "webhook_node", "webhook_actions"]

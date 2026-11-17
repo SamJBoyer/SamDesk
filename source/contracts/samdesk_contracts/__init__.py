@@ -5,6 +5,7 @@ from samdesk_contracts.agent_errors import (
     AgentRunError,
     AgentStartupError,
 )
+from samdesk_contracts.actions import ActionError, ActionParam, NodeAction, PinSpec
 from samdesk_contracts.factory import AgentFactory, RunHandle, RunStatus
 from samdesk_contracts.discovery import (
     ENTRY_POINT_GROUP,

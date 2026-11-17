@@ -18,4 +18,4 @@ dependencies = [
 WorkStage = "work_stage_node"
 
 [tool.setuptools]
-py-modules = ["work_stage_app", "work_stage_node"]
+py-modules = ["work_stage_app", "work_stage_node", "work_stage_actions"]

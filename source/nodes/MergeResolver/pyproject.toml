@@ -18,4 +18,4 @@ dependencies = [
 MergeResolver = "merge_resolver_node"
 
 [tool.setuptools]
-py-modules = ["merge_resolver_app", "merge_resolver_node"]
+py-modules = ["merge_resolver_app", "merge_resolver_node", "merge_resolver_actions"]
