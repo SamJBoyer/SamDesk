@@ -885,47 +885,91 @@ class Workspace:
     def open_graph(self, name: str, discard_changes: bool) -> dict[str, Any]:
         stem = self._graph_name(name)
         self._refuse_if_dirty(discard_changes)
-        return self._switch(lambda board: board.load_graph(board.graph_path_for(stem)))
+        return self._switch(lambda board: board.load_graph(self._path_for(board, stem)))
 
     def new_graph(self, name: str, discard_changes: bool) -> dict[str, Any]:
         stem = self._graph_name(name)
         self._refuse_if_dirty(discard_changes)
-        return self._switch(lambda board: board.new_graph(board.graph_path_for(stem)))
+        return self._switch(lambda board: board.new_graph(self._path_for(board, stem)))
 
     def save_graph(self, name: Optional[str], overwrite: bool) -> dict[str, Any]:
         if not name:
-            return self._switch(lambda board: board.save_graph())
+
+            def save_open(board: Any) -> None:
+                if board.model.saves_blocked:
+                    raise ToolError(
+                        f"Saving this graph is blocked ({board.model.saves_blocked}), so nothing "
+                        "was written. Call save_graph with a name to save a copy instead."
+                    )
+                board.save_graph()
+
+            return self._switch(save_open)
         stem = self._graph_name(name)
 
         def save_as(board: Any) -> None:
-            target = board.graph_path_for(stem)
-            if target.exists() and target.resolve() != Path(board.graph_path()).resolve() and not overwrite:
+            target = self._path_for(board, stem)
+            replaces = target.exists() and target.resolve() != Path(board.graph_path()).resolve()
+            if replaces and not overwrite:
                 raise ToolError(
                     f"{target.name} already exists. Pick another name, or pass "
                     "overwrite=true to replace it."
                 )
+            if replaces:
+                # Another graph's file is about to be replaced: keep what it held.
+                self.backup_file(target)
             board.save_graph_as(target)
 
         return self._switch(save_as)
+
+    @staticmethod
+    def _path_for(board: Any, stem: str) -> Path:
+        """``<graphs home>/<stem>.json``. The name is used as given: the board's
+        own helper drops everything after a dot, so ``v1.2`` would become ``v1``."""
+        return Path(board.graphs_home()) / f"{stem}.json"
 
     # --- backup ---
 
     def backup_open_graph(self) -> Optional[str]:
         """Copy the open graph's file aside before the first change of this
-        Engine session. Returns the backup path the first time, else None."""
+        Engine session. Returns the backup path the first time, else None.
+
+        The path counts as backed up only once the copy exists, and the lock
+        is held while copying, so a failed copy is retried by the next call
+        and a second call cannot change the graph before the first copy ends.
+        """
         path = Path(self.frame(lambda: str(self._board().graph_path())))
         key = str(path)
         with self._lock:
             if key in self._backed_up:
                 return None
+            if not path.is_file():
+                self._backed_up.add(key)
+                return None
+            target = self._copy_aside(path)
             self._backed_up.add(key)
-        if not path.is_file():
-            return None
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        target = path.parent / BACKUP_DIR / f"{stamp}-{path.name}"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
         return str(target)
+
+    def backup_file(self, path: Path) -> Optional[str]:
+        """Copy ``path`` aside before something replaces it. None when absent."""
+        path = Path(path)
+        with self._lock:
+            if not path.is_file():
+                return None
+            return str(self._copy_aside(path))
+
+    @staticmethod
+    def _copy_aside(path: Path) -> Path:
+        """``graphs/.mcp-backup/<UTC timestamp>-<name>``; never replaces a backup."""
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        folder = path.parent / BACKUP_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{stamp}-{path.name}"
+        number = 1
+        while target.exists():
+            target = folder / f"{stamp}-{number}-{path.name}"
+            number += 1
+        shutil.copy2(path, target)
+        return target
 
 
 def _parameter_notes(directory: Optional[Path]) -> dict[str, str]:
