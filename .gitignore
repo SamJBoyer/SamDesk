@@ -65,6 +65,8 @@ Logs/*
 
 # Last-open graph pointer (local preference; graphs/*.json stay tracked)
 graphs/CURRENT
+# Copies the MCP server takes before an agent's first change to a graph
+graphs/.mcp-backup/
 
 # Local clone of the public smoke-test repo (not part of SamDesk)
 SMOKETESTREPO/

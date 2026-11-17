@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import TYPE_CHECKING, Optional
 
 from samdesk_contracts import dev_flush_mode_enabled, flush_live_redis
 from samdesk_contracts.log_session import begin_log_session, session_log_path
 from samdesk_contracts.secrets import RedactingFormatter
 
 from samdesk_engine.supervisor import Supervisor
+
+if TYPE_CHECKING:
+    from samdesk_engine.engine import Engine
+    from samdesk_engine.mcp import McpService
 
 log = logging.getLogger("samdesk.engine")
 
@@ -96,3 +101,22 @@ def start_supervisor() -> Supervisor:
     supervisor = Supervisor()
     supervisor.start()
     return supervisor
+
+
+def start_mcp(engine: "Engine", port: Optional[int] = None) -> Optional["McpService"]:
+    """Start the MCP server for ``engine``, or None when it is off or cannot bind.
+
+    ``SAMDESK_MCP=0`` disables it. A taken port (a second Engine on this
+    machine) is one log line; the UI runs without MCP. Never raises.
+    """
+    try:
+        from samdesk_engine.mcp import McpService, mcp_enabled
+
+        if not mcp_enabled():
+            log.info("MCP server disabled (SAMDESK_MCP=0)")
+            return None
+        service = McpService(engine, port=port)
+        return service if service.start() else None
+    except Exception:
+        log.exception("MCP server failed to start; continuing without it")
+        return None

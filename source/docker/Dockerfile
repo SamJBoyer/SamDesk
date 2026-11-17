@@ -192,6 +192,6 @@ COPY docker/brand_tab.py docker/samdesk.ico /tmp/samdesk-tab/
 RUN python3 /tmp/samdesk-tab/brand_tab.py /opt/selkies_web \
     && rm -rf /tmp/samdesk-tab
 
-EXPOSE 8080 15900
+EXPOSE 8080 15900 8765
 
 ENTRYPOINT ["tini", "--", "/opt/samdesk/bin/python", "/usr/local/bin/samdesk-entrypoint.py"]

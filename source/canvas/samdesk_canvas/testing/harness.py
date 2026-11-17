@@ -90,6 +90,7 @@ class CanvasHarness:
         graph_bar: bool = True,
         artifacts_dir: Optional[Path] = None,
         warmup_frames: int = 5,
+        mcp: bool = False,
     ) -> None:
         self.graph_path = Path(graph_path)
         self.width = width
@@ -99,6 +100,8 @@ class CanvasHarness:
         self.graph_bar = graph_bar
         self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else None
         self.warmup_frames = warmup_frames
+        # Start the Engine's MCP server on a free port (``engine.mcp.url``).
+        self.mcp = bool(mcp)
 
         self.model: Any = None
         self.engine: Any = None
@@ -131,6 +134,8 @@ class CanvasHarness:
             viewport_pos=self.viewport_pos,
             supervisor_panel=self.supervisor_panel,
             graph_bar=self.graph_bar,
+            start_mcp=self.mcp,
+            mcp_port=0 if self.mcp else None,
         )
         self.board = self.engine.panel("canvas").board
         self._booted = True

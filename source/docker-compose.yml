@@ -40,8 +40,19 @@ services:
       # it, so the container stayed Created and never started.
       - "127.0.0.1:15900:15900/udp"
       - "127.0.0.1:15900:15900/tcp"
+      # The Engine's MCP server (samdesk_engine.mcp): an agent on this
+      # computer connects to http://127.0.0.1:8765/mcp. Loopback only, like
+      # Selkies and Redis; there is no remote access.
+      - "127.0.0.1:8765:8765"
     environment:
       REDIS_URL: redis://127.0.0.1:6379/0
+      # Listen on every container interface so the loopback publish above can
+      # reach it. The server still answers only requests addressed to
+      # 127.0.0.1 / localhost (Host and Origin are checked).
+      SAMDESK_MCP_BIND: "0.0.0.0"
+      SAMDESK_MCP_PORT: "8765"
+      SAMDESK_MCP: ${SAMDESK_MCP:-1}
+      SAMDESK_MCP_READONLY: ${SAMDESK_MCP_READONLY:-0}
       DISPLAY: ":99"
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1920}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-1080}

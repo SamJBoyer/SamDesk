@@ -22,6 +22,9 @@ One engine per process — Dear PyGui allows one context. The engine owns:
   without reaching ``shutdown()``. SIGTERM (``docker compose down``) only
   sets a flag (``request_stop``); the frame loop sees it, leaves, and runs
   ``shutdown()`` on the frame thread;
+* the MCP server (``samdesk_engine.mcp``, its own thread and asyncio loop),
+  started and stopped with the other services. It reaches Dear PyGui only
+  through ``call_on_frame``, which runs a callable at the top of ``step()``;
 * panel identity: ids, slots, and the pub/sub bus bound while it runs.
 
 It never imports a panel implementation. Whoever builds the engine hands it
@@ -31,6 +34,7 @@ the panels (``canvas/main.py`` for the operator app).
 from __future__ import annotations
 
 import atexit
+import collections
 import logging
 import os
 import signal
@@ -73,6 +77,7 @@ from samdesk_engine.fps import FPS_TAG, FpsMonitor, target_hz
 from samdesk_engine.trace_sync import TraceSync
 
 if TYPE_CHECKING:
+    from samdesk_engine.mcp import McpService
     from samdesk_engine.supervisor import Supervisor
 
 log = logging.getLogger("samdesk.engine")
@@ -82,6 +87,26 @@ FRAME_PACE_ENV = "SAMDESK_FRAME_PACE_MS"
 MAX_FRAME_DT = 0.05
 DEFAULT_SIDE_WIDTH = 200
 _DISPLAY_POLL_S = 0.5
+FRAME_CALL_TIMEOUT = 10.0
+
+
+class EngineStopped(RuntimeError):
+    """``call_on_frame`` was used after ``stop_services()``."""
+
+
+class _FrameCall:
+    """One callable waiting for the frame thread, and where its outcome goes."""
+
+    __slots__ = ("fn", "args", "done", "result", "error", "abandoned")
+
+    def __init__(self, fn: Callable, args: tuple) -> None:
+        self.fn = fn
+        self.args = args
+        self.done = threading.Event()
+        self.result: object = None
+        self.error: Optional[BaseException] = None
+        # Set when the caller gave up waiting; the frame thread then skips it.
+        self.abandoned = False
 
 
 class Engine:
@@ -105,11 +130,17 @@ class Engine:
         setup_theme: Optional[Callable[[], None]] = None,
         start_supervisor: bool = False,
         frame_pace_ms: Optional[int] = None,
+        start_mcp: Optional[bool] = None,
+        mcp_port: Optional[int] = None,
     ) -> None:
         """``menus`` fixes the menu bar's left-to-right order; ``View`` is
         always present and lists the collapsible panels. ``fill_display=None``
         fills the X display when there is one and no ``viewport_pos`` is pinned.
         ``frame_pace_ms=None`` reads ``SAMDESK_FRAME_PACE_MS``.
+        ``start_mcp=None`` starts the MCP server whenever ``start_supervisor``
+        is set (the operator app); ``SAMDESK_MCP=0`` turns it off either way.
+        ``mcp_port=None`` reads ``SAMDESK_MCP_PORT`` (default 8765); 0 asks the
+        OS for a free port (tests).
         """
         self.title = title
         self.width = int(width)
@@ -118,6 +149,9 @@ class Engine:
         self.fill_display = fill_display
         self.display_size: Optional[tuple[int, int]] = None
         self.start_supervisor = bool(start_supervisor)
+        self.start_mcp = self.start_supervisor if start_mcp is None else bool(start_mcp)
+        self.mcp_port = mcp_port
+        self.mcp: Optional["McpService"] = None
         self.pubsub = LocalPubSub()
         self.frames = 0
 
@@ -157,6 +191,11 @@ class Engine:
         self._stop_requested = threading.Event()
         self._signals_installed = False
         self._previous_sigterm = None
+        # ``call_on_frame``: work other threads hand to the frame thread.
+        self._frame_thread: Optional[int] = None
+        self._frame_calls: collections.deque[_FrameCall] = collections.deque()
+        self._frame_calls_lock = threading.Lock()
+        self._frame_calls_closed = False
 
     def _add(self, panel: Panel) -> None:
         pid = str(panel.panel_id or "")
@@ -313,20 +352,28 @@ class Engine:
     def start_services(self) -> None:
         """When ``start_supervisor`` is set: begin this Engine's log session
         (``canvas.md``, ``supervisor.md``), start the Supervisor, and start
-        trace sync. ``boot()`` calls this; call it earlier so graph-load errors
-        land in the session log. Quick (nothing waits on a child). Runs once."""
-        if self._services_started or not self.start_supervisor:
+        trace sync. When ``start_mcp`` is set: start the MCP server
+        (``mcp.md``). ``boot()`` calls this; call it earlier so graph-load
+        errors land in the session log. Quick (nothing waits on a child).
+        Runs once."""
+        if self._services_started or not (self.start_supervisor or self.start_mcp):
             return
         self._services_started = True
         with self._services_lock:
             self._closing = False
+        with self._frame_calls_lock:
+            self._frame_calls_closed = False
         self._register_atexit()
-        self._session_logs = services.begin_session()
-        supervisor = services.start_supervisor()
-        with self._services_lock:
-            self.supervisor = supervisor
-        self.trace_sync = TraceSync()
-        self.trace_sync.start()
+        if self.start_supervisor:
+            self._session_logs = services.begin_session()
+            supervisor = services.start_supervisor()
+            with self._services_lock:
+                self.supervisor = supervisor
+            self.trace_sync = TraceSync()
+            self.trace_sync.start()
+        if self.start_mcp:
+            # Last: its audit log lives in the session the lines above began.
+            self.mcp = services.start_mcp(self, self.mcp_port)
 
     def _register_atexit(self) -> None:
         """Backstop: stop the Supervisor (and its back-ends) at interpreter exit
@@ -385,6 +432,15 @@ class Engine:
             self._services_gen += 1
             supervisor = self.supervisor
         self._unregister_atexit()
+        # First: an MCP client must not start new work while the rest stops,
+        # and every caller still waiting on the frame thread is released.
+        self._close_frame_calls()
+        mcp, self.mcp = self.mcp, None
+        if mcp is not None:
+            try:
+                mcp.stop()
+            except Exception:
+                log.exception("MCP server stop failed")
         if supervisor is not None:
             try:
                 supervisor.stop()
@@ -397,16 +453,94 @@ class Engine:
             self._session_logs = []
         self._services_started = False
 
+    # --- frame thread hand-off ---
+
+    def on_frame_thread(self) -> bool:
+        """True when the caller is the thread that runs ``step()``."""
+        return self._frame_thread == threading.get_ident()
+
+    def call_on_frame(self, fn: Callable, *args, timeout: float = FRAME_CALL_TIMEOUT):
+        """Run ``fn(*args)`` on the frame thread and return its result.
+
+        Callable from any thread: ``fn`` runs at the top of the next
+        ``step()``, and its return value comes back here; an exception it
+        raises is re-raised in the caller. ``TimeoutError`` when the frame loop
+        does not run it within ``timeout`` seconds (it is then skipped, not run
+        late). Called from the frame thread itself, ``fn`` runs inline. After
+        ``stop_services()`` it raises ``EngineStopped`` at once.
+
+        This is the only way a thread other than the frame thread may touch
+        Dear PyGui, the graph model, or the board.
+        """
+        with self._frame_calls_lock:
+            if self._frame_calls_closed:
+                raise EngineStopped("the Engine's services are stopped")
+            if self.on_frame_thread():
+                call = None
+            else:
+                call = _FrameCall(fn, args)
+                self._frame_calls.append(call)
+        if call is None:
+            return fn(*args)
+        if not call.done.wait(max(0.0, float(timeout))):
+            with self._frame_calls_lock:
+                # Still queued: it never ran, so drop it. Otherwise the frame
+                # thread has it in hand; wait that one call out.
+                if call in self._frame_calls:
+                    call.abandoned = True
+                    self._frame_calls.remove(call)
+                    raise TimeoutError(
+                        f"the frame loop did not run the call within {float(timeout):.1f}s"
+                    )
+            call.done.wait()
+        if call.error is not None:
+            raise call.error
+        return call.result
+
+    def _run_frame_calls(self) -> int:
+        """Run what other threads queued with ``call_on_frame``. Frame thread only."""
+        ran = 0
+        while True:
+            with self._frame_calls_lock:
+                if not self._frame_calls:
+                    return ran
+                call = self._frame_calls.popleft()
+            if call.abandoned:
+                continue
+            try:
+                call.result = call.fn(*call.args)
+            except BaseException as exc:  # noqa: BLE001 - handed to the caller
+                call.error = exc
+            finally:
+                call.done.set()
+            ran += 1
+
+    def _close_frame_calls(self) -> None:
+        """Refuse new ``call_on_frame`` work and release every waiting caller."""
+        with self._frame_calls_lock:
+            self._frame_calls_closed = True
+            pending = list(self._frame_calls)
+            self._frame_calls.clear()
+        for call in pending:
+            call.error = EngineStopped("the Engine's services are stopped")
+            call.done.set()
+
     def boot(self) -> "Engine":
         """Start services, build the dock and every panel, show the viewport."""
         if self._booted:
             return self
+        self._frame_thread = threading.get_ident()
+        with self._frame_calls_lock:
+            self._frame_calls_closed = False
         self.start_services()
         if self.fill_display is None:
             self.fill_display = display.should_fill_display() and self.viewport_pos is None
 
         self.pubsub.reset()
         bind_pubsub(self.pubsub)
+        if self.mcp is not None:
+            # After the reset above, which drops every earlier subscription.
+            self.mcp.attach_bus(self.pubsub)
         frame_pump.reset()
         frame_pump.claim()
         self._menus = {}
@@ -459,6 +593,7 @@ class Engine:
             raise RuntimeError("Engine.boot() must run before step()")
         if self._stop_requested.is_set() or not dpg.is_dearpygui_running():
             return False
+        self._frame_thread = threading.get_ident()
         now = time.perf_counter()
         # Panels see a clamped dt so a hitch does not jump the graph. The FPS
         # monitor sees the real interval, so the same hitch is a dropped frame.
@@ -467,6 +602,7 @@ class Engine:
         self._last_tick = now
         self._fps.sample(elapsed)
         self._paint_fps()
+        self._run_frame_calls()
         self.pubsub.drain()
         self.run_callbacks()
         frame_pump.tick()

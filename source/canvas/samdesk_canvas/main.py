@@ -64,6 +64,8 @@ def make_engine(
     fill_display: bool | None = None,
     start_supervisor: bool = False,
     save_on_shutdown: bool = False,
+    start_mcp: bool | None = None,
+    mcp_port: int | None = None,
 ) -> Engine:
     """The operator app's engine, not yet booted."""
     return Engine(
@@ -81,6 +83,8 @@ def make_engine(
         menus=(GRAPH_MENU, VIEW_MENU),
         setup_theme=setup_theme,
         start_supervisor=start_supervisor,
+        start_mcp=start_mcp,
+        mcp_port=mcp_port,
     )
 
 
