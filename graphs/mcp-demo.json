@@ -1,0 +1,181 @@
+{
+  "members": {
+    "afae33ad-a4ea-442e-88c2-31280a22df9f": {
+      "member_id": "afae33ad-a4ea-442e-88c2-31280a22df9f",
+      "type": "samdesk",
+      "nickname": "Repo",
+      "node_name": "GhAccessNode",
+      "position": [
+        56.0,
+        140.0
+      ],
+      "parameters": {
+        "GIT_URL": ""
+      },
+      "data": {
+        "width": 340.0,
+        "height": 120.0,
+        "node_name": "GhAccessNode"
+      }
+    },
+    "1bd3112f-799d-4d72-b43c-6809c9aeb356": {
+      "member_id": "1bd3112f-799d-4d72-b43c-6809c9aeb356",
+      "type": "samdesk",
+      "nickname": "Every minute",
+      "node_name": "Pulse",
+      "position": [
+        56.0,
+        308.0
+      ],
+      "parameters": {
+        "TIMER_SEC": "60.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
+    },
+    "65b9bcae-212a-4844-8b72-7f591f9be33b": {
+      "member_id": "65b9bcae-212a-4844-8b72-7f591f9be33b",
+      "type": "samdesk",
+      "nickname": "Bug intake",
+      "node_name": "TicketDispatcher",
+      "position": [
+        560.0,
+        308.0
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "TicketDispatcher"
+      }
+    },
+    "1d4f78e2-910b-4dbb-9ee6-690a1c8d197c": {
+      "member_id": "1d4f78e2-910b-4dbb-9ee6-690a1c8d197c",
+      "type": "samdesk",
+      "nickname": "Coder",
+      "node_name": "Model",
+      "position": [
+        560.0,
+        84.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "",
+        "CHOSEN": ""
+      },
+      "data": {
+        "width": 668.0,
+        "height": 120.0,
+        "node_name": "Model"
+      }
+    },
+    "cd9b2e73-973e-4f5b-838e-86853d653efd": {
+      "member_id": "cd9b2e73-973e-4f5b-838e-86853d653efd",
+      "type": "samdesk",
+      "nickname": "Stage",
+      "node_name": "WorkStage",
+      "position": [
+        1344.0,
+        196.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 160.0,
+        "height": 120.0,
+        "node_name": "WorkStage"
+      }
+    },
+    "494c2c93-f06d-41c5-b21c-21b42bbdc8b0": {
+      "member_id": "494c2c93-f06d-41c5-b21c-21b42bbdc8b0",
+      "type": "samdesk",
+      "nickname": "Cloud agents",
+      "node_name": "CursorCloudFactory",
+      "position": [
+        1624.0,
+        196.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 684.0,
+        "height": 152.0,
+        "node_name": "CursorCloudFactory"
+      }
+    }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "1bd3112f-799d-4d72-b43c-6809c9aeb356",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "65b9bcae-212a-4844-8b72-7f591f9be33b",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "1d4f78e2-910b-4dbb-9ee6-690a1c8d197c",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd9b2e73-973e-4f5b-838e-86853d653efd",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
+    {
+      "src": {
+        "member_id": "65b9bcae-212a-4844-8b72-7f591f9be33b",
+        "name": "whatwhy",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd9b2e73-973e-4f5b-838e-86853d653efd",
+        "name": "whatwhy",
+        "role": "in"
+      },
+      "kind": "whatwhy"
+    },
+    {
+      "src": {
+        "member_id": "afae33ad-a4ea-442e-88c2-31280a22df9f",
+        "name": "gh",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "65b9bcae-212a-4844-8b72-7f591f9be33b",
+        "name": "gh",
+        "role": "in"
+      },
+      "kind": "gh"
+    },
+    {
+      "src": {
+        "member_id": "cd9b2e73-973e-4f5b-838e-86853d653efd",
+        "name": "where",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "494c2c93-f06d-41c5-b21c-21b42bbdc8b0",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    }
+  ]
+}
