@@ -42,8 +42,9 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes]:
 
 
 def test_handshake_icon_is_the_desktop_mark() -> None:
-    desktop = ROOT / "tools" / "scripts" / "samdesk.ico"
-    assert mark_path().read_bytes() == desktop.read_bytes()
+    # The committed mark. test_brand_tab checks it matches install_desktop_icon's
+    # output; tools/scripts/samdesk.ico is git-ignored and absent on CI.
+    assert mark_path() == ROOT / "source" / "docker" / "samdesk.ico"
     parsed = desktop_rgba()
     assert parsed is not None
     width, height, rgba = parsed

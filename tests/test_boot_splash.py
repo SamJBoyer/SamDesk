@@ -181,7 +181,10 @@ def _find(rgb: bytes, width: int, color: tuple[int, int, int]) -> tuple[int, int
     raise AssertionError(color)
 
 
-@pytest.mark.skipif(shutil.which("Xvfb") is None, reason="Xvfb is not installed")
+@pytest.mark.skipif(
+    shutil.which("Xvfb") is None or shutil.which("xwininfo") is None,
+    reason="needs Xvfb and xwininfo (x11-utils)",
+)
 def test_paint_splash_covers_the_root_until_a_window_maps() -> None:
     display = ":96"
     proc = subprocess.Popen(
