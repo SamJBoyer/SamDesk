@@ -20,7 +20,7 @@ browser using selkies.
 
 Obey the doc's rules: 
 
-`docs/robots/ROBOTS.md` is the agent-curated list of notes for this repo. Read it. Never edit it unless specifically asked. Special agents consolidate board notes into `ROBOTS.md`.
+`docs/robots/ROBOTS.md` is the agent-curated list of notes for this repo to reference at your discretion. Never edit it unless specifically asked. Special agents consolidate board notes into `ROBOTS.md`.
 When you finish a task, write a new card under `docs/robots/board/`. Do not edit an existing card.
 A bug note or checklist that says "update `ROBOTS.md`" means "write a board card" unless that issue is a synthesis issue.
 Every file in `docs/humans/` is human-curated. Read those files. Do not modify them beyond spelling and grammar.
@@ -38,6 +38,9 @@ Overview of code implementation:
 - contracts: `source/contracts/` contains shared contracts between modules. If a contract is modified or added, reflect it in contracts.
 - tests: `tests/` contains the tests.
 - scripts: `tools/scripts/` contains helper scripts.
+- Developer intent: `docs/design.md`
+- feature list: `docs/features.md`
+
 </files>
 
 <logging>
