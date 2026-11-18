@@ -194,7 +194,10 @@
         215.0,
         34.0
       ],
-      "parameters": {},
+      "parameters": {
+        "SKILL": "a-lock",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 340.0,
         "height": 141.0,
@@ -210,7 +213,9 @@
         1590.0,
         -242.0
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 684.0,
         "height": 152.0,

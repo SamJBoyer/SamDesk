@@ -6,8 +6,8 @@
       "nickname": "TicketDispatcher",
       "node_name": "TicketDispatcher",
       "position": [
-        540.0,
-        -204.0
+        456.0,
+        -308.65879312879747
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
@@ -25,8 +25,8 @@
       "nickname": "GhAccessNode",
       "node_name": "GhAccessNode",
       "position": [
-        96.71254999999958,
-        -302.5009900000001
+        96.62302205463168,
+        -316.0
       ],
       "parameters": {
         "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
@@ -43,8 +43,8 @@
       "nickname": "Pulse",
       "node_name": "Pulse",
       "position": [
-        102.62302205463166,
-        -138.87961859841897
+        56.0,
+        -196.0
       ],
       "parameters": {
         "TIMER_SEC": "1.0",
@@ -62,8 +62,8 @@
       "nickname": "Switch",
       "node_name": "Switch",
       "position": [
-        1232.0721650000003,
-        -202.3641800000001
+        956.0,
+        -308.65879312879747
       ],
       "parameters": {
         "ROUTE": "upper"
@@ -80,8 +80,8 @@
       "nickname": "WorkStage",
       "node_name": "WorkStage",
       "position": [
-        966.0,
-        -196.0
+        814.0,
+        -308.65879312879747
       ],
       "parameters": {},
       "data": {
@@ -96,8 +96,8 @@
       "nickname": "CursorCloudFactory",
       "node_name": "CursorCloudFactory",
       "position": [
-        1553.0854894199483,
-        -148.65879312879744
+        1104.0,
+        -212.0
       ],
       "parameters": {
         "MAX_DEPTH": "2"
@@ -114,8 +114,8 @@
       "nickname": "Pulse",
       "node_name": "Pulse",
       "position": [
-        492.43546500000053,
-        37.38884999999982
+        56.0,
+        -62.0
       ],
       "parameters": {
         "TIMER_SEC": "1.0",
@@ -133,8 +133,8 @@
       "nickname": "Model",
       "node_name": "Model",
       "position": [
-        370.65752044242697,
-        -535.8774567405205
+        96.71254999999958,
+        -489.77755471019503
       ],
       "parameters": {
         "MAX_DEPTH": "2",
@@ -153,10 +153,13 @@
       "nickname": "CursorRemoteFactory",
       "node_name": "CursorRemoteFactory",
       "position": [
-        1555.3216404986395,
-        -385.77755471019503
+        1104.0,
+        -460.65879312879747
       ],
-      "parameters": {},
+      "parameters": {
+        "MACHINE": "",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 684.0,
         "height": 152.0,

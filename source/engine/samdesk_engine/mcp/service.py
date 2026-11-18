@@ -33,7 +33,7 @@ from samdesk_contracts import pubsub
 from samdesk_contracts.log_session import attach_log_session, session_log_path
 from samdesk_contracts.secrets import RedactingFormatter, redact, redact_json
 
-from samdesk_engine.mcp import settings
+from samdesk_engine.mcp import icon, settings
 from samdesk_engine.mcp.prompts import PROMPTS, render_prompt
 from samdesk_engine.mcp.tools import BY_NAME, TOOLS, Tool, ToolResult, read_log
 from samdesk_engine.mcp.workspace import ToolError, Workspace
@@ -288,11 +288,14 @@ class McpService:
     # --- protocol handlers ---
 
     def _build_server(self) -> Server:
+        mark = icon.icon_fields()
+        icons = [types.Icon(**mark)] if mark else None
         return Server(
             SERVER_NAME,
             version=SERVER_VERSION,
             title="SamDesk",
             instructions=INSTRUCTIONS,
+            icons=icons,
             on_list_tools=self._list_tools,
             on_call_tool=self._call_tool,
             on_list_resources=self._list_resources,

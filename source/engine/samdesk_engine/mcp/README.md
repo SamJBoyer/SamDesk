@@ -24,6 +24,8 @@ Claude Desktop: add an HTTP-capable MCP entry that points at the same URL. If yo
 
 The Docker stack publishes the port as `127.0.0.1:8765:8765` (`source/docker-compose.yml`), so the host reaches it and nothing else does. Inside the container the server binds `0.0.0.0` (`SAMDESK_MCP_BIND`) so that publish can reach it.
 
+The handshake advertises the desktop mark (`source/docker/samdesk.ico`, the same bytes as `tools/scripts/samdesk.ico`) as a PNG data URI on `serverInfo.icons`, so a client that draws MCP server icons can show it beside the name.
+
 Try it: `python tools/scripts/up.py`, then `.venv/Scripts/python tools/scripts/mcp_demo.py`. The demo builds a small labelled graph named `mcp-demo`, prints its description, saves `output/mcp/demo.png`, and calls no node action.
 
 ## Threading model
@@ -105,6 +107,7 @@ Prompt: `build_workflow(goal)` returns a short guide to composing, checking, and
 
 - `__init__.py`: lazy exports; importing the package does not import the MCP SDK.
 - `settings.py`: the environment switches and the loopback Host and Origin lists.
+- `icon.py`: the desktop mark as the PNG data URI on `serverInfo.icons`.
 - `service.py`: `McpService`: thread and loop, port binding, protocol handlers, argument validation, read-only guard, audit log, narration, resource notifications.
 - `tools.py`: the 22 tool definitions (schemas, hints, handlers) plus log and trace readers.
 - `workspace.py`: the server's hands on the canvas; every `_f_*` function runs on the frame thread via `call_on_frame`. Also graph files and backups.
@@ -115,6 +118,7 @@ Prompt: `build_workflow(goal)` returns a short guide to composing, checking, and
 
 ## Tests
 
+- `tests/test_mcp_icon.py`: the handshake icon is the desktop mark, as a PNG.
 - `tests/test_mcp_server.py`: start, connect, loopback-only, audit log, frame-thread guard.
 - `tests/test_mcp_tools.py`: every tool, resource, and the prompt through the SDK client.
 - `tests/test_mcp_nodes.py`: every catalog node through `call_action`, with fakes.
