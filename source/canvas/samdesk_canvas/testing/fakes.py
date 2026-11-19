@@ -75,6 +75,7 @@ class FakeGh:
         close_error: str = "",
         branches: Optional[Sequence[str]] = None,
         branch_error: str = "",
+        default_branch: str = "main",
     ) -> None:
         self.issues: list[Issue] = list(issues or [])
         self.labels: list[str] = list(
@@ -86,6 +87,7 @@ class FakeGh:
         self.issue_error = issue_error
         self.close_error = close_error
         self.branch_error = branch_error
+        self.default_branch = str(default_branch or "")
         self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
         self.comments: dict[int, list[str]] = {}
@@ -282,7 +284,14 @@ class FakeGh:
         if method == "GET" and rest == []:
             if self.repo_error:
                 return False, None, self.repo_error
-            return True, {"nameWithOwner": "acme/widgets"}, ""
+            return (
+                True,
+                {
+                    "nameWithOwner": "acme/widgets",
+                    "default_branch": self.default_branch,
+                },
+                "",
+            )
         if rest == ["branches"] and method == "GET":
             return self._list_branches(query)
         if rest == ["labels"]:

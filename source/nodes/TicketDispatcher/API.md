@@ -6,8 +6,13 @@ Tickets on the board. Call this to get ids; pass id to SEND_TICKET.
 Empty when that tag is not hosted.
 
 SEND_TICKET(tag_prefix, ticket_id) → bool
-Dispatch one id from LIST_TICKETS. Same path as the row button: publish a WORK
-hash and drop the row. False when the id is absent or the dispatch does not land.
+Act on one id from LIST_TICKETS. Same path as the row button, in the live
+output mode. WORK_ORDER publishes a work hash (the issue is the instructions,
+the cabled TARGET is `ref`, and a missing TARGET uses the repo's default
+branch) and drops the row. COMMAND broadcasts the title and body. TARGET
+broadcasts `#<number>`. Those two leave the row and do not claim it.
+False when the id is absent, a required input is missing, or the action
+does not land.
 
 CHANGE_TARGET_LABEL(tag_prefix, label) → bool
 Point the target-label combo at `label`. A blank label becomes `agent-ready`.
@@ -22,7 +27,10 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 <connections>
 
 Sink for REPO
+Sink for TARGET
 Sink for WHEN
 Source for WORK_ORDER
+Source for COMMAND
+Source for TARGET
 
 </connections>

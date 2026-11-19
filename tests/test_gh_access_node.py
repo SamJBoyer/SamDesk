@@ -77,7 +77,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> N
 
     def _fed() -> bool:
         return (
-            dispatcher.get("status_text").startswith("Connected")
+            "Connected" in dispatcher.get("status_text")
             and splice.get("status_text").startswith("Connected")
         )
 
@@ -216,7 +216,11 @@ def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_cli
     poll_tests(tests.tag_prefix)
 
     def _fed() -> bool:
-        return all(node.get("status_text").startswith("Connected") for node in (dispatcher, splice, tests))
+        return (
+            "Connected" in dispatcher.get("status_text")
+            and splice.get("status_text").startswith("Connected")
+            and tests.get("status_text").startswith("Connected")
+        )
 
     harness.wait_until(_fed, message="each former gh sink to read the repo url")
 

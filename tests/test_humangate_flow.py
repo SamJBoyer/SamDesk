@@ -347,16 +347,16 @@ def test_h4c_native_mergeable_failure_reaches_merge_resolver(
     assert not gate.exists("issue_btn_13")
 
 
-# --- H5: the dispatcher leaves the ref empty --------------------------------
+# --- H5: no TARGET cable uses the repo's default branch ---------------------
 
 
-def test_h5_ticket_dispatcher_leaves_the_ref_empty(
+def test_h5_ticket_dispatcher_uses_the_repo_default_branch(
     fake_gh, harness, workorders
 ) -> None:
-    """An empty ``ref`` lets CursorCloudFactory choose the base. The dispatcher does not stamp one."""
-    from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
+    """No TARGET cable: ``ref`` is the repo's default branch, not a hard-coded ``dev``."""
     from samdesk_contracts.wire.work import cloud_order_from_work
 
+    fake_gh.default_branch = "trunk"
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
 
     gate = connect_gate(harness, "TicketDispatcher", factory=True)
@@ -365,5 +365,4 @@ def test_h5_ticket_dispatcher_leaves_the_ref_empty(
 
     entries = workorders()
     assert len(entries) == 1
-    assert cloud_order_from_work(entries[0][1])["ref"] == ""
-    assert DEFAULT_STARTING_REF == "dev"
+    assert cloud_order_from_work(entries[0][1])["ref"] == "trunk"

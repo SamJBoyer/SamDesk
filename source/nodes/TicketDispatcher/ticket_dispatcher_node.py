@@ -34,7 +34,10 @@ def get_fe_spec(
 
     return FeSpec(
         name="TicketDispatcher",
-        description="Dispatch labeled GitHub issues. A WHEN cable refreshes the remote.",
+        description=(
+            "Dispatch labeled GitHub issues. The output ring picks a work order, "
+            "the issue text, or the issue reference. A WHEN cable refreshes the remote."
+        ),
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

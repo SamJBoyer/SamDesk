@@ -9,12 +9,39 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 
-SUMMARY = "Lists open GitHub issues carrying a label and dispatches the chosen one as a work order."
+SUMMARY = "Lists open GitHub issues carrying a label and sends the chosen one on the live output."
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec("when", "when", "in", required=False, description="A pulse here calls POLL_REMOTE."),
     PinSpec("repo", "repo", "in", required=True, description="The repo this board reads."),
-    PinSpec("work_order", "work_order", "out", required=True, description="The work stage that receives the work order."),
+    PinSpec(
+        "target",
+        "target",
+        "in",
+        required=False,
+        description="Branch a WORK_ORDER acts on. Absent, the order uses the repo's default branch.",
+    ),
+    PinSpec(
+        "work_order",
+        "work_order",
+        "out",
+        required=False,
+        description="Live in WORK_ORDER mode. The work stage that receives the order.",
+    ),
+    PinSpec(
+        "command",
+        "command",
+        "out",
+        required=False,
+        description="Live in COMMAND mode. The issue title and body.",
+    ),
+    PinSpec(
+        "target",
+        "target",
+        "out",
+        required=False,
+        description="Live in TARGET mode. The issue reference, #N.",
+    ),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (
@@ -28,7 +55,7 @@ ACTIONS: tuple[NodeAction, ...] = (
     NodeAction(
         name="SEND_TICKET",
         fn="ticket_dispatcher_app.send_ticket",
-        summary="Dispatch one ticket as a work order to the cabled work stage, as the row button does. Downstream, a factory launches a coding agent for it.",
+        summary="Act on one ticket the way the row button does for the live output: a work order, the issue text, or the issue reference.",
         params=(
             ActionParam("ticket_id", "str", "An id from LIST_TICKETS, as the string it returned."),
         ),

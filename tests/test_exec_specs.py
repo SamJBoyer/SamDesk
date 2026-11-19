@@ -38,7 +38,7 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from ticket_dispatcher_node import get_fe_spec as wd_fe
 
     assert wd_fe().backends == ()
-    assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH")
+    assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH", "MUX")
     assert wd_fe().read_parameters is not None
     assert wd_fe().default_width == DEFAULT_WIDTH
     assert wd_fe().default_height == DEFAULT_HEIGHT

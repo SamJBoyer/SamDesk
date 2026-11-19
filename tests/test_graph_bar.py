@@ -78,7 +78,7 @@ def test_ticket_dispatcher_boots_label_and_repo_from_the_git_cable(
         assert harness.driver_for("GhAccessNode").get("git_url") == GIT_URL
         signal_poll(driver)
         harness.wait_until(
-            lambda: driver.get("status_text").startswith("Connected"),
+            lambda: "Connected" in driver.get("status_text"),
             message="Ticket Dispatcher to take the cabled Git URL",
         )
 

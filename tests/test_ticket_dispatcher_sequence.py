@@ -193,13 +193,17 @@ def test_the_board_refuses_to_guess_when_redis_is_unreachable(monkeypatch) -> No
 
 
 @pytest.mark.canvas
-def test_layout_is_one_list_with_three_pins(harness) -> None:
+def test_layout_is_one_list_with_the_mux_pins(harness) -> None:
     gate = harness.drop("TicketDispatcher")
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
+    assert gate.exists("mux")
     assert gate.exists("repo.in")
+    assert gate.exists("target.in")
     assert gate.exists("when.in")
     assert gate.exists("work_order.out")
+    assert gate.exists("command.out")
+    assert gate.exists("target.out")
     assert not gate.exists("why.out")
     assert not gate.exists("sequence_scroll")
     assert gate.exists("max_depth")
@@ -217,7 +221,8 @@ def test_when_cable_fetches_the_remote(
     gate = harness.drop("TicketDispatcher")
     attach_git(harness, gate, REPO_URL)
     harness.pump(2)
-    assert gate.get("status_text") == "Idle"
+    assert "Connected" not in gate.get("status_text")
+    assert "default branch" in gate.get("status_text")
 
     source = harness.drop("Pulse")
     src = pin_tag(source.tag_prefix, "when", "out")
@@ -249,7 +254,8 @@ def test_when_cable_fetches_the_remote(
         time.sleep(0.05)
 
     assert gate.exists("ticket_btn_41")
-    assert gate.get("status_text").startswith("Connected")
+    assert "Connected" in gate.get("status_text")
+    assert "WORK_ORDER mode" in gate.get("status_text")
     harness.board.cables.clear_links()
 
 
@@ -271,10 +277,10 @@ def test_when_cable_fires_the_when_sink(harness) -> None:
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         node._on_frame()
-        if gate.get("status_text") == "No Git connection":
+        if "needs REPO" in gate.get("status_text"):
             break
         time.sleep(0.02)
-    assert gate.get("status_text") == "No Git connection"
+    assert gate.get("status_text") == "WORK_ORDER mode · needs REPO"
     harness.board.cables.clear_links()
 
 
@@ -323,7 +329,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._sync_url_from_connection()
         assert node._current_repo_url == other
         assert node._rows == {}
-        assert statuses == ["Idle"]
+        assert statuses == ["WORK_ORDER mode · default branch"]
 
         node._ui_queue.put(
             ("sync", [IssueTicket(41, "old", "body", REPO_URL)], REPO_URL)
@@ -335,7 +341,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._drain_ui_queue()
         assert node._rows == {}
         assert labels == []
-        assert statuses == ["Idle"]
+        assert statuses == ["WORK_ORDER mode · default branch"]
 
         fresh = IssueTicket(7, "new", "body", other)
         node._ui_queue.put(("sync", [fresh], other))
@@ -359,7 +365,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._sync_url_from_connection()
         assert node._current_repo_url == ""
         assert node._rows == {}
-        assert statuses[-1] == "No Git connection"
+        assert statuses[-1] == "WORK_ORDER mode · needs REPO"
     finally:
         dpg.destroy_context()
 
@@ -387,4 +393,5 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
 
     assert inst._current_repo_url == other
     assert not gate.exists("ticket_btn_41")
-    assert gate.get("status_text") == "Idle"
+    assert "default branch" in gate.get("status_text")
+    assert "Connected" not in gate.get("status_text")
