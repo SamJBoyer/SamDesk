@@ -1,3 +1,4 @@
+import pytest
 from samdesk_ui.cables import (
     kinds_compatible,
     member_id_from_node,
@@ -191,6 +192,43 @@ def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> N
     finally:
         cables.bind_graph(None)
 
+
+
+@pytest.mark.canvas
+def test_a_worker_sees_an_addressing_cable_before_the_next_frame(harness) -> None:
+    """A TASK cable seated after the last tick is already in the worker copy.
+
+    TaskStage reads sinks off the frame thread. The copy used to update only
+    at the end of ``tick``, so an order that arrived in that gap was consumed
+    and dropped (``no TASK sink``).
+    """
+    import threading
+
+    from conftest import wire_pins
+
+    stage = harness.drop("TaskStage")
+    factory = harness.drop("CursorCloudFactory")
+    wire_pins(harness, stage, "task", factory, "task")
+    pin = pin_tag(stage.tag_prefix, "task", "out")
+    seen: list[list[dict[str, str]]] = []
+
+    def read() -> None:
+        seen.append(harness.board.cables.addressed_sinks(pin))
+
+    worker = threading.Thread(target=read, name="listener")
+    worker.start()
+    worker.join(5)
+    assert seen == [
+        [{"sink_id": factory.member_id, "graphtype": "CursorCloudFactory"}]
+    ]
+
+    item = next(iter(harness.board.cables.links))
+    harness.board.cables.on_delink(None, item)
+    seen.clear()
+    worker = threading.Thread(target=read, name="listener")
+    worker.start()
+    worker.join(5)
+    assert seen == [[]]
 
 
 def test_forgetting_a_node_drops_its_json_and_pulse_handlers_too() -> None:

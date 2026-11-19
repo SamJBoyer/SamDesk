@@ -96,6 +96,84 @@ def factory_inbox(redis_client):
         inbox.close()
 
 
+class _Drain:
+    """One ``drain`` result, then a clean stop so ``_pump`` can return."""
+
+    def __init__(self, node, exc: BaseException | None) -> None:
+        self._node = node
+        self._exc = exc
+        self.calls = 0
+
+    def drain(self, timeout: float = 0.0) -> list[dict[str, str]]:
+        self.calls += 1
+        if self.calls == 1 and self._exc is not None:
+            raise self._exc
+        self._node._stop.set()
+        return []
+
+
+class _CloseOnRead:
+    """The read itself is what notices shutdown, then the socket errors."""
+
+    def __init__(self, node, exc: BaseException) -> None:
+        self._node = node
+        self._exc = exc
+
+    def drain(self, timeout: float = 0.0) -> list[dict[str, str]]:
+        self._node._stop.set()
+        raise self._exc
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ValueError("I/O operation on closed file."),
+        OSError(9, "Bad file descriptor"),
+    ],
+)
+def test_a_closed_pubsub_during_shutdown_is_not_logged(monkeypatch, exc) -> None:
+    """Closing the socket after stop is the pump leaving, not a bad order."""
+    import task_stage_app as app
+
+    logged: list[str] = []
+    monkeypatch.setattr(
+        app, "log_fe_error", lambda _node, message, *_a, **_k: logged.append(message)
+    )
+    node = app.TaskStage()
+    node._pump(_CloseOnRead(node, exc))  # type: ignore[arg-type]
+    assert logged == []
+
+
+def test_an_unreadable_work_signal_is_still_logged(monkeypatch) -> None:
+    import task_stage_app as app
+
+    logged: list[str] = []
+    monkeypatch.setattr(
+        app, "log_fe_error", lambda _node, message, *_a, **_k: logged.append(message)
+    )
+    node = app.TaskStage()
+    node._pump(_Drain(node, ValueError("order signal must be a JSON object")))  # type: ignore[arg-type]
+    assert logged == ["unreadable WORK signal — order signal must be a JSON object"]
+
+
+def test_a_closed_pubsub_while_running_is_a_lost_link(monkeypatch) -> None:
+    import task_stage_app as app
+
+    logged: list[str] = []
+    monkeypatch.setattr(
+        app, "log_fe_error", lambda _node, message, *_a, **_k: logged.append(message)
+    )
+    node = app.TaskStage()
+
+    class _Closed:
+        def drain(self, timeout: float = 0.0) -> list[dict[str, str]]:
+            raise ValueError("I/O operation on closed file.")
+
+    with pytest.raises(ValueError, match="closed file"):
+        node._pump(_Closed())  # type: ignore[arg-type]
+    assert logged == []
+
+
 def test_the_release_window_is_about_two_seconds() -> None:
     import task_stage_app as app
 
@@ -199,3 +277,38 @@ def test_a_when_with_nothing_held_sends_nothing_and_a_late_order_waits(
     assert stage._note == ""
     assert _factory_orders(redis_client) == []
     assert factory_inbox.drain(timeout=0.2) == []
+
+
+@pytest.mark.redis
+def test_shutdown_closes_the_inbox_after_the_listener_exits(
+    redis_client, monkeypatch
+) -> None:
+    """The pump must not be blocked in ``get_message`` when the socket closes."""
+    import task_stage_app as app
+
+    logged: list[str] = []
+    monkeypatch.setattr(
+        app, "log_fe_error", lambda _node, message, *_a, **_k: logged.append(message)
+    )
+    monkeypatch.setattr(app, "clear_fe_error", lambda *_a, **_k: None)
+    node = app.TaskStage()
+    node._member_id = "task-stage-shutdown"
+    node._when_cabled = False
+    node._start()
+    assert node.ensure_listen(5.0)
+    thread = node._thread
+    assert thread is not None
+    inbox = node._inbox
+    assert inbox is not None
+    real_close = inbox.close
+    alive_at_close: list[bool] = []
+
+    def close() -> None:
+        alive_at_close.append(thread.is_alive())
+        real_close()
+
+    inbox.close = close  # type: ignore[method-assign]
+    node.shutdown()
+    assert alive_at_close == [False]
+    assert logged == []
+    assert node._redis is None and node._inbox is None

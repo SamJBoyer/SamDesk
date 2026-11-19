@@ -86,6 +86,14 @@ def _is_connection_error(exc: BaseException) -> bool:
     )
 
 
+def _is_closed_io(exc: BaseException) -> bool:
+    """A pubsub read that failed because its socket was already closed."""
+    if isinstance(exc, OSError) and exc.errno == 9:  # EBADF
+        return True
+    text = str(exc).lower()
+    return "closed file" in text or "bad file descriptor" in text
+
+
 def _close_quietly(client: Any) -> None:
     closer = getattr(client, "close", None)
     if callable(closer):
@@ -481,17 +489,32 @@ class TaskStage:
                 wait = min(wait * 2, LISTEN_RETRY_MAX_SEC)
 
     def _pump(self, inbox: FieldInbox) -> None:
-        """Forward each published reference. One bad message does not end the loop."""
+        """Forward each published reference. One bad message does not end the loop.
+
+        ``shutdown`` sets the stop flag and joins this thread before it closes
+        the pubsub. A read that still finds the socket closed is the pump
+        leaving, not a bad order.
+        """
         while not self._stop.is_set():
             try:
                 self._release_if_open()
             except Exception as exc:  # noqa: BLE001
+                if self._stop.is_set():
+                    return
                 self._set_fault(f"could not forward held order — {exc}", exc)
                 if _is_connection_error(exc):
                     raise
             try:
                 batch = inbox.drain(timeout=0.2)
-            except ValueError as exc:  # an undecodable payload, not a lost link
+            except (ValueError, OSError) as exc:
+                # ``FieldInbox.drain`` already drops a bad payload. What
+                # reaches here is the socket. Shutdown closes it after the
+                # listener is asked to stop; that read is not a fault. A
+                # closed socket while the stage is still up is a lost link.
+                if self._stop.is_set():
+                    return
+                if isinstance(exc, OSError) or _is_closed_io(exc):
+                    raise
                 self._set_fault(f"unreadable WORK signal — {exc}", exc)
                 continue
             for fields in batch:
@@ -501,6 +524,8 @@ class TaskStage:
                 try:
                     self._forward(key)
                 except Exception as exc:  # noqa: BLE001
+                    if self._stop.is_set():
+                        return
                     self._set_fault(f"could not forward {key} — {exc}", exc)
                     if _is_connection_error(exc):
                         raise
@@ -612,13 +637,13 @@ class TaskStage:
 
     def shutdown(self) -> None:
         self._stop.set()
-        inbox = self._inbox
-        self._inbox = None
-        if inbox is not None:
-            inbox.close()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+        # Leave the pubsub open until the listener has exited. Closing it
+        # first makes ``get_message`` raise on a closed file, and that used
+        # to be logged as an unreadable WORK signal.
+        thread = self._thread
+        self._thread = None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
         self._drop_connection()
         for theme in (self._idle_theme, self._hot_theme, self._fault_theme):
             if theme is not None and dpg.does_item_exist(theme):
