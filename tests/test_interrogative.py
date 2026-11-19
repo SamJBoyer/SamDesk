@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from model_app import catalog_entries
 from samdesk_contracts.wire.factory import format_model, model_selection
-from work_stage_app import WHEN_NOW, assemble_package
+from task_stage_app import WHEN_NOW, assemble_package
 
 
 def _model(model_id: str, *, variants=(), parameters=()):

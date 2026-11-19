@@ -1,17 +1,22 @@
-"""Work stage — who, what, when, and why leave as a task for a factory.
+"""Task stage — a work order and a model leave as a task for a factory.
 
-The rows read when, model, and ticket. Each row keeps the card's measure
-and a hover tooltip, with no button face, no hover highlight, and no click.
-Who arrives on MODEL. The WHEN cable is the clock; the package field stays ``now``.
-The work order arrives on WORK_ORDER: the repo and the request Ticket
-Dispatcher, Merge Resolver, and Test Dispatcher publish. The stage has no gh
-sink. TASK names the factory, which is the computer the files are edited on.
-That factory receives the whole package.
+The rows read when, model, and the held order. Each row keeps the card's
+measure and a hover tooltip, with no button face, no hover highlight, and no
+click. Who arrives on MODEL. The work order arrives on WORK_ORDER: the repo
+and the request Ticket Dispatcher, Merge Resolver, and Test Dispatcher
+publish. The stage has no gh sink. TASK names the factory.
+
+WHEN is the release. With no cable on WHEN, an order is sent on arrival, the
+way saved graphs already work. With a cable, the stage holds the newest
+unsent order and sends it when WHEN fires. A WHEN that finds nothing held
+arms a short window and says so; the next order inside that window is the one
+TASK. One WHEN releases one order. The package field ``when`` stays ``now``.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
@@ -32,6 +37,7 @@ from samdesk_ui.cables import (
     connected_model,
     current_graph,
     member_id_from_node,
+    pin_tag,
 )
 from samdesk_contracts.chrome import GATE, PAPER, STATUS_FAIL, costume_for
 from samdesk_contracts.wire import work as work_wire
@@ -39,13 +45,26 @@ from samdesk_contracts.wire.signal import FieldInbox
 
 WHEN_NOW = "now"
 
+# One WHEN, one TASK. A pulse that beats the order stays armed this long.
+ARM_SEC = 2.0
+
 # Face words. The package fields stay who / what / when / where / why.
+WHEN_WORD = "when"
+WAITING_WORD = "waiting"
+NOTHING_WORD = "nothing"
+MODEL_WORD = "model"
+ORDER_WORD = "order"
+HELD_WORD = "held"
+WHEN_TIP = "a pulse releases the held order"
+WAITING_TIP = "waiting for WHEN"
+EMPTY_NOTE = "nothing held"
+MODEL_TIP = "model on the cable"
+ORDER_TIP = "work order title or ref"
 FACE_ROWS = (
-    ("when", "when", "a pulse starts the stage"),
-    ("model", "model", "model on the cable"),
-    ("ticket", "ticket", "request and repo"),
+    ("when", WHEN_WORD, WHEN_TIP),
+    ("model", MODEL_WORD, MODEL_TIP),
+    ("order", ORDER_WORD, ORDER_TIP),
 )
-TICKET_TIP = "request and repo"
 
 # The listener reconnects until shutdown. The wait doubles up to the cap.
 LISTEN_RETRY_SEC = 0.5
@@ -55,7 +74,7 @@ LISTEN_RETRY_MAX_SEC = 8.0
 DEFAULT_WIDTH = layout.label_control_width(11 * 9) + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 3 * layout.ROW_H + 2 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
 
-_LIVE: dict[str, "WorkStage"] = {}
+_LIVE: dict[str, "TaskStage"] = {}
 _CLEAR = (0, 0, 0, 0)
 
 
@@ -77,13 +96,44 @@ def _close_quietly(client: Any) -> None:
 
 
 def face_width() -> int:
-    """Row width. The longest whole line, not the 160px token."""
-    costume = costume_for("WorkStage")
+    """Row width. The face words, including the state words, and the title."""
+    costume = costume_for("TaskStage")
+    labels = [label for _suffix, label, _tip in FACE_ROWS]
+    labels.extend((WAITING_WORD, NOTHING_WORD, HELD_WORD))
     return layout.snug_face_width(
-        [label for _suffix, label, _tip in FACE_ROWS],
+        labels,
         title=costume.title,
         caption=costume.caption,
     )
+
+
+def held_caption(fields: Mapping[str, Any] | None, *, width: int) -> str:
+    """The face word for a held order: its title, else its ref, else ``held``.
+
+    A string that does not fit the row stays in the tooltip. The row never
+    clips it.
+    """
+    if not fields:
+        return ORDER_WORD
+    title = str(fields.get("title") or "").strip()
+    ref = str(fields.get("ref") or "").strip()
+    limit = max(1, int(width))
+    for candidate in (title, ref):
+        if candidate and layout.measure_label_width(candidate) <= limit:
+            return candidate
+    if title or ref:
+        return HELD_WORD
+    return ORDER_WORD
+
+
+def held_detail(fields: Mapping[str, Any] | None) -> str:
+    """Tooltip text: the whole title and ref, which the row may not fit."""
+    if not fields:
+        return ORDER_TIP
+    title = str(fields.get("title") or "").strip()
+    ref = str(fields.get("ref") or "").strip()
+    parts = [part for part in (title, ref) if part]
+    return " · ".join(parts) if parts else ORDER_TIP
 
 
 def assemble_package(
@@ -119,7 +169,7 @@ def assemble_package(
     return payload
 
 
-class WorkStage:
+class TaskStage:
     def __init__(self) -> None:
         self._root_tag = "primary"
         self._member_id = ""
@@ -134,12 +184,27 @@ class WorkStage:
         self._hot_theme = None
         self._fault_theme = None
         # What the listener thread last failed at. Empty is healthy. The UI
-        # thread paints it on the ticket row.
+        # thread paints it on the order row.
         self._fault = ""
+        self._lock = threading.Lock()
+        # Newest unsent order, while WHEN is cabled. None when the stage is
+        # clear. A newer arrival replaces one that has not been sent.
+        self._held: dict[str, Any] | None = None
+        # Monotonic deadline. A WHEN with nothing held stays armed until then
+        # and releases the next order that arrives inside the window.
+        self._armed_until = 0.0
+        # Shown on the when row after a WHEN found nothing to send.
+        self._note = ""
+        # None reads the live WHEN cable. Tests set True or False.
+        self._when_cabled: bool | None = None
+        self._face_w = 0
         self.redis_url = resolve_redis_url()
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
+
+    def _now(self) -> float:
+        return time.monotonic()
 
     def build_ui(
         self,
@@ -160,24 +225,24 @@ class WorkStage:
             add_when_pin(
                 tag_prefix,
                 role="in",
-                node="WorkStage",
+                node="TaskStage",
                 on_pulse=self.stamp,
                 caption="",
             ),
-            add_model_pin(tag_prefix, role="in", node="WorkStage", caption=""),
-            add_work_order_pin(tag_prefix, role="in", node="WorkStage", caption=""),
+            add_model_pin(tag_prefix, role="in", node="TaskStage", caption=""),
+            add_work_order_pin(tag_prefix, role="in", node="TaskStage", caption=""),
         )
-        task_pin = add_task_pin(tag_prefix, role="out", node="WorkStage", caption="")
+        task_pin = add_task_pin(tag_prefix, role="out", node="TaskStage", caption="")
         for pin in (*pins, task_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         layout.tooltip(task_pin, "task")
 
-        face_w = face_width()
+        self._face_w = face_width()
         with self._layout:
             for pin, (suffix, label, tip) in zip(pins, FACE_ROWS, strict=True):
                 tag = self._tag(suffix)
-                layout.button(pin, tag, label, face_w, scope=self._layout)
+                layout.button(pin, tag, label, self._face_w, scope=self._layout)
                 layout.mark_label_width(tag)
                 with dpg.tooltip(parent=tag, tag=f"{tag}::tip"):
                     dpg.add_text(tip, wrap=layout.W_XL, tag=f"{tag}::tip_text")
@@ -226,26 +291,122 @@ class WorkStage:
 
     def evaluate(self, dt: float) -> None:
         self._flash = max(0.0, self._flash - dt / 0.16)
-        self._paint()
+        self._refresh_face()
         who = connected_model(self._root_tag)
-        self._set_tip("model", who or "model on the cable")
+        self._set_tip("model", who or MODEL_TIP)
+
+    def _holds_for_when(self) -> bool:
+        """True when a WHEN cable is seated, so orders wait for the pulse.
+
+        ``_when_cabled`` overrides the live cable. Tests set it. Production
+        leaves it ``None`` and reads the pin.
+        """
+        if self._when_cabled is not None:
+            return self._when_cabled
+        bus = current_graph()
+        if bus is None:
+            return False
+        try:
+            return bool(bus.connected(pin_tag(self._root_tag, "when", "in")))
+        except Exception:  # noqa: BLE001 — a missing bus must not drop the order
+            return False
+
+    def _arm_open(self) -> bool:
+        return self._armed_until > self._now()
+
+    def _clear_hold(self) -> None:
+        """Caller holds ``_lock``."""
+        self._held = None
+        self._armed_until = 0.0
+        self._note = ""
+
+    def _label_limit(self) -> int:
+        """Pixels the order row can show without clipping, at the current zoom."""
+        tag = self._tag("order")
+        try:
+            size = (dpg.get_item_state(tag) or {}).get("rect_size")
+        except Exception:  # noqa: BLE001
+            size = None
+        if size and float(size[0]) > 1.0:
+            return int(size[0])
+        return self._face_w or face_width()
+
+    def _refresh_face(self) -> None:
+        with self._lock:
+            held = dict(self._held) if self._held else None
+            note = self._note
+            waiting = held is not None and self._holds_for_when()
+        if not self._widgets_live():
+            return
+        if note and held is None:
+            when_label, when_tip = NOTHING_WORD, EMPTY_NOTE
+        elif waiting:
+            when_label, when_tip = WAITING_WORD, WAITING_TIP
+        else:
+            when_label, when_tip = WHEN_WORD, WHEN_TIP
+        self._set_label("when", when_label)
+        self._set_tip("when", when_tip)
+        if held is not None:
+            self._set_label("order", held_caption(held, width=self._label_limit()))
+            detail = held_detail(held)
+            if waiting:
+                detail = f"{detail} · {WAITING_TIP}"
+        else:
+            self._set_label("order", ORDER_WORD)
+            detail = ORDER_TIP
+        self._set_tip("order", detail)
+        self._paint()
         self._paint_fault()
 
+    def _widgets_live(self) -> bool:
+        # No build yet: do not touch Dear PyGui. A call with no context segfaults.
+        if self._idle_theme is None:
+            return False
+        try:
+            return bool(dpg.does_item_exist(self._tag("when")))
+        except Exception:  # noqa: BLE001 — the viewport is already gone
+            return False
+
     def _paint_fault(self) -> None:
-        """Red ticket row and the reason on its tooltip while the stage is failing."""
+        """Red order row and the reason on its tooltip while the stage is failing."""
         fault = self._fault
-        tag = self._tag("ticket")
+        tag = self._tag("order")
         if not dpg.does_item_exist(tag):
             return
         theme = self._fault_theme if fault else self._idle_theme
         if theme is not None:
             dpg.bind_item_theme(tag, theme)
-        self._set_tip("ticket", fault or TICKET_TIP)
+        if fault:
+            self._set_tip("order", fault)
 
     def stamp(self) -> None:
-        """WHEN arrival. The package field stays now."""
+        """WHEN arrival. Release one held order, or arm the window and say so."""
         self._flash = 1.0
-        self._paint()
+        with self._lock:
+            if self._held is not None:
+                release = self._held
+                self._clear_hold()
+            else:
+                self._armed_until = self._now() + ARM_SEC
+                self._note = EMPTY_NOTE
+                release = None
+        if release is not None:
+            try:
+                self._emit(release)
+            except Exception as exc:  # noqa: BLE001 — the pulse must not escape the frame
+                self._set_fault(
+                    f"could not forward {release.get('order_id') or 'order'} — {exc}",
+                    exc,
+                )
+        self._refresh_face()
+
+    def _set_label(self, suffix: str, text: str) -> None:
+        tag = self._tag(suffix)
+        if not dpg.does_item_exist(tag):
+            return
+        current = str(dpg.get_item_configuration(tag).get("label") or "")
+        if current != text:
+            dpg.configure_item(tag, label=text)
 
     def _set_tip(self, suffix: str, text: str) -> None:
         tip_tag = f"{self._tag(suffix)}::tip_text"
@@ -262,7 +423,7 @@ class WorkStage:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._listen, name="work-stage", daemon=True)
+        self._thread = threading.Thread(target=self._listen, name="task-stage", daemon=True)
         self._thread.start()
 
     def _connect(self) -> None:
@@ -323,6 +484,12 @@ class WorkStage:
         """Forward each published reference. One bad message does not end the loop."""
         while not self._stop.is_set():
             try:
+                self._release_if_open()
+            except Exception as exc:  # noqa: BLE001
+                self._set_fault(f"could not forward held order — {exc}", exc)
+                if _is_connection_error(exc):
+                    raise
+            try:
                 batch = inbox.drain(timeout=0.2)
             except ValueError as exc:  # an undecodable payload, not a lost link
                 self._set_fault(f"unreadable WORK signal — {exc}", exc)
@@ -342,12 +509,26 @@ class WorkStage:
         """Show (or clear, with empty text) what is wrong. Safe from any thread."""
         self._fault = text
         if text:
-            log_fe_error("WorkStage", text, exc, instance=self._root_tag)
+            log_fe_error("TaskStage", text, exc, instance=self._root_tag)
         else:
-            clear_fe_error("WorkStage", instance=self._root_tag)
+            clear_fe_error("TaskStage", instance=self._root_tag)
 
     def ensure_listen(self, timeout: float = 3.0) -> bool:
         return self._listening.wait(timeout)
+
+    def _release_if_open(self) -> None:
+        """Send a held order once WHEN is no longer cabled.
+
+        The order arrived while the stage was holding for a pulse. Cutting
+        that cable leaves nothing to fire, so the order goes out on the
+        listener thread the way an uncabled stage sends on arrival.
+        """
+        with self._lock:
+            if self._held is None or self._holds_for_when():
+                return
+            fields = self._held
+            self._clear_hold()
+        self._emit(fields)
 
     def _forward(self, key: str) -> None:
         if self._redis is None:
@@ -358,12 +539,39 @@ class WorkStage:
             return
         if str(fields.get("sink_id") or "") != self._member_id:
             return
+        self._consider(fields)
+
+    def _consider(self, fields: Mapping[str, Any]) -> None:
+        """Hold, release, or pass through. One WHEN yields at most one TASK."""
+        with self._lock:
+            if not self._holds_for_when():
+                pending = self._held
+                self._clear_hold()
+                batch: list[Mapping[str, Any]] = []
+                if pending is not None:
+                    batch.append(pending)
+                batch.append(fields)
+            elif self._arm_open():
+                self._clear_hold()
+                batch = [fields]
+            else:
+                # A newer order replaces one that has not been sent.
+                self._held = dict(fields)
+                self._note = ""
+                batch = []
+        for item in batch:
+            self._emit(item)
+
+    def _emit(self, fields: Mapping[str, Any]) -> None:
+        """Assemble the TASK from this order and the model cabled right now."""
+        if self._redis is None:
+            return
         sinks = connected_addressed_sinks(self._root_tag, "task")
         if not sinks:
             # The order was consumed from the channel; say so instead of
             # dropping it quietly. The hash stays for inspection.
             self._set_fault(
-                f"no TASK sink — order {fields.get('order_id') or key} not forwarded"
+                f"no TASK sink — order {fields.get('order_id') or 'order'} not forwarded"
             )
             return
         who = connected_model(self._root_tag)
@@ -395,7 +603,7 @@ class WorkStage:
             # must not look like a delivery.
             raise work_wire.WorkUndelivered(
                 f"factory not listening — {', '.join(m.sink_id for m in missed)} "
-                f"missed order {fields.get('order_id') or key}",
+                f"missed order {fields.get('order_id') or 'order'}",
                 order_id=missed[0].order_id,
                 sink_id=missed[0].sink_id,
             )
@@ -430,11 +638,11 @@ def build_ui(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     _ = parameters
-    WorkStage().build_ui(parent, tag_prefix=tag_prefix, width=width, height=height)
+    TaskStage().build_ui(parent, tag_prefix=tag_prefix, width=width, height=height)
 
 
 def stamp(tag_prefix: str) -> None:
-    """STAMP. A when cable arrived. The package field stays now."""
+    """STAMP. A WHEN cable arrived. Release the held order, or arm and say so."""
     node = _LIVE.get(tag_prefix)
     if node is not None:
         node.stamp()
@@ -444,3 +652,28 @@ def ensure_listen(tag_prefix: str, timeout: float = 3.0) -> bool:
     """Block until this stage is subscribed to its WORK channel."""
     node = _LIVE.get(tag_prefix)
     return False if node is None else node.ensure_listen(timeout)
+
+
+def preview_fixtures(state: str) -> dict | None:
+    """Held-order faces for layout preview. ``empty`` is the idle stage."""
+
+    def feed(tag: str, fields: dict[str, str]) -> None:
+        node = _LIVE[tag]
+        node._when_cabled = True
+        with node._lock:
+            node._held = dict(fields)
+            node._note = ""
+
+    if state == "one":
+        return {"feed": lambda tag: feed(tag, {"title": "Fix the lamp", "ref": "dev"})}
+    if state == "long":
+        return {
+            "feed": lambda tag: feed(
+                tag,
+                {
+                    "title": "Crash when the list is empty and the header wraps past the row",
+                    "ref": "feature/a-very-long-branch-name",
+                },
+            )
+        }
+    return None

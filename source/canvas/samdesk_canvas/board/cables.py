@@ -148,7 +148,7 @@ class CableGraph:
     host_delink: Optional[Callable[..., Any]] = None
     graph_path: Optional[Callable[[], Any]] = None
     _emitting: set = field(default_factory=set)
-    # Worker threads (Redis listeners in WorkStage and Switch) must not walk the
+    # Worker threads (Redis listeners in TaskStage and Switch) must not walk the
     # live link dicts or call Dear PyGui. ``tick`` publishes an immutable copy
     # of every addressing pin's sinks here; off-thread readers get that copy.
     _frame_thread: Optional[int] = None

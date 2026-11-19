@@ -33,7 +33,7 @@ CATALOG = {
     "TicketDispatcher",
     "VisionBoard",
     "Webhook",
-    "WorkStage",
+    "TaskStage",
 }
 
 

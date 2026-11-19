@@ -133,7 +133,7 @@ def test_one_dead_sink_does_not_strand_the_others(redis_client, monkeypatch) -> 
         inbox.close()
 
 
-# --- 1a, 1b, 9. WorkStage and Switch listeners ---------------------------------
+# --- 1a, 1b, 9. TaskStage and Switch listeners ---------------------------------
 
 
 class _Errors:
@@ -148,7 +148,7 @@ class _Errors:
 
 @pytest.fixture
 def stage(redis_client, monkeypatch):
-    import work_stage_app as app
+    import task_stage_app as app
 
     monkeypatch.setattr(app, "LISTEN_RETRY_SEC", 0.05)
     monkeypatch.setattr(app, "LISTEN_RETRY_MAX_SEC", 0.1)
@@ -158,8 +158,10 @@ def stage(redis_client, monkeypatch):
     sinks = [{"sink_id": FACTORY, "graphtype": "cloud"}]
     monkeypatch.setattr(app, "connected_addressed_sinks", lambda _tag, _pin: list(sinks))
     monkeypatch.setattr(app, "connected_model", lambda _tag: "grok")
-    node = app.WorkStage()
+    node = app.TaskStage()
     node._member_id = STAGE
+    # These lock-in checks are the uncabled stage: an order goes out on arrival.
+    node._when_cabled = False
     node._start()
     assert node.ensure_listen(5.0)
     node.errors = errors
@@ -227,7 +229,7 @@ def test_the_work_stage_listener_reconnects_after_the_link_drops(
 def test_one_bad_order_does_not_end_the_work_stage_listener(
     stage, redis_client, factory_inbox, monkeypatch
 ) -> None:
-    import work_stage_app as app
+    import task_stage_app as app
 
     real = app.assemble_package
     calls: list[int] = []
@@ -271,9 +273,9 @@ def test_a_work_stage_flags_a_factory_nobody_is_listening_on(
 
 @pytest.mark.redis
 def test_a_work_stage_closes_its_redis_client_on_shutdown(redis_client, monkeypatch) -> None:
-    import work_stage_app as app
+    import task_stage_app as app
 
-    node = app.WorkStage()
+    node = app.TaskStage()
     node._member_id = STAGE
     node._start()
     assert node.ensure_listen(5.0)
@@ -865,7 +867,7 @@ def test_a_failed_cancel_of_a_finished_fix_is_retried_then_recorded(
 
 def test_fixes_pr_rides_through_the_stage_and_the_switch() -> None:
     from switch_app import payloads_for
-    from work_stage_app import assemble_package
+    from task_stage_app import assemble_package
 
     fields = _contract(order_id="o-1", sink_id=STAGE, **{work_wire.FIXES_PR_FIELD: "31"})
     package = assemble_package(fields, who="grok", where="cloud", graphtype="cloud")

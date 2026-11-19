@@ -43,7 +43,7 @@ NODE_SOURCE_DIRS = (
     "nodes/GhAccessNode",
     "nodes/IssueBuilder",
     "nodes/Model",
-    "nodes/WorkStage",
+    "nodes/TaskStage",
     "nodes/Switch",
     "nodes/Webhook",
 )

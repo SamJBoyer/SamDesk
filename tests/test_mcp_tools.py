@@ -71,7 +71,7 @@ def test_add_node_takes_parameters_and_a_position(mcp) -> None:
 def test_auto_placement_never_overlaps_and_follows_the_flow(mcp_harness, mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
     dispatcher = add(mcp, "TicketDispatcher", "Bug intake")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     other = add(mcp, "Pulse", "Tick")
     again = add(mcp, "Pulse", "Tock")
     mcp_harness.pump(3)
@@ -87,7 +87,7 @@ def test_auto_placement_never_overlaps_and_follows_the_flow(mcp_harness, mcp) ->
 
 def test_remove_node_takes_the_delete_key_path(mcp_harness, mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
     result = mcp.call_raw("remove_node", {"member_id": pulse})
     assert text_of(result) == "removed Pulse ‘Tick’"
@@ -96,7 +96,7 @@ def test_remove_node_takes_the_delete_key_path(mcp_harness, mcp) -> None:
     assert graph["cables"] == []
     assert pulse not in mcp_harness.model.members
     message = mcp.error("remove_node", {"member_id": pulse})
-    assert "No member with id" in message and "‘Stage’ (WorkStage)" in message
+    assert "No member with id" in message and "‘Stage’ (TaskStage)" in message
 
 
 def test_rename_node_changes_the_label_and_survives_a_save(mcp_harness, mcp) -> None:
@@ -116,7 +116,7 @@ def test_rename_node_changes_the_label_and_survives_a_save(mcp_harness, mcp) -> 
 def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
     dispatcher = add(mcp, "TicketDispatcher", "Bug intake")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     result = mcp.call_raw(
         "connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": dispatcher, "dst_pin": "repo"}
     )
@@ -143,7 +143,7 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
 
 def test_disconnect_cuts_one_cable(mcp_harness, mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     ends = {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"}
     mcp.call("connect", ends)
     assert text_of(mcp.call_raw("disconnect", ends)).startswith("cut ")
@@ -156,7 +156,7 @@ def test_disconnect_cuts_one_cable(mcp_harness, mcp) -> None:
 
 def test_set_parameters_merges_rebuilds_and_keeps_cables(mcp_harness, mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
     result = mcp.call("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": "12"}})
     assert result["changed"] == ["TIMER_SEC"]
@@ -166,10 +166,10 @@ def test_set_parameters_merges_rebuilds_and_keeps_cables(mcp_harness, mcp) -> No
     assert m["nickname"] == "Tick" and m["hosted"] is True
     assert len(mcp.call("get_graph")["cables"]) == 1
     # The rebuilt node still fires its cable.
-    import work_stage_app
+    import task_stage_app
 
     stamps: list[str] = []
-    stage_fe = work_stage_app._LIVE[f"samdesk::{stage}"]
+    stage_fe = task_stage_app._LIVE[f"samdesk::{stage}"]
     original = stage_fe.stamp
     stage_fe.stamp = lambda: (stamps.append("x"), original())[1]  # type: ignore[method-assign]
     mcp.action(pulse, "PULSE")
@@ -231,7 +231,7 @@ def test_wait_times_out_and_says_so(mcp) -> None:
 
 
 def test_arrange_orders_by_flow_without_overlap(mcp_harness, mcp) -> None:
-    stage = add(mcp, "WorkStage", "Stage", position=[40, 40])
+    stage = add(mcp, "TaskStage", "Stage", position=[40, 40])
     dispatcher = add(mcp, "TicketDispatcher", "Bug intake", position=[60, 60])
     gh = add(mcp, "GhAccessNode", "Repo", position=[900, 500])
     model = add(mcp, "Model", "Coder", position=[80, 80])
@@ -260,7 +260,7 @@ def test_screenshot_returns_a_png_of_the_right_size(mcp_harness, mcp) -> None:
     from samdesk_ui.capture import png_size
 
     pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     mcp.call("arrange")
     whole = mcp.call_raw("screenshot", {"target": "viewport"})
     (png,) = images_of(whole)
@@ -301,7 +301,7 @@ def test_graph_files_round_trip(mcp_harness, mcp, tmp_path) -> None:
     assert "not a graph name" in mcp.error("new_graph", {"name": "../escape"})
 
     pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
     graph = mcp.call("get_graph")
     assert graph["dirty"] is True and any("cables changed" in r for r in graph["unsaved_changes"])
@@ -335,7 +335,7 @@ def test_first_change_backs_up_the_graph_file(mcp_harness, mcp, tmp_path) -> Non
     mcp.call("get_graph")
     backups = tmp_path / "graphs" / ".mcp-backup"
     assert not backups.exists()
-    add(mcp, "WorkStage", "Stage")
+    add(mcp, "TaskStage", "Stage")
     (backup,) = list(backups.iterdir())
     assert backup.name.endswith("-graph.json") and backup.read_text(encoding="utf-8") == before
     add(mcp, "Pulse", "Tick")
@@ -477,7 +477,7 @@ def test_resources_list_and_read(mcp_harness, mcp) -> None:
     def read(uri: str) -> str:
         return mcp.run(lambda c: c.read_resource(uri)).contents[0].text
 
-    assert {n["name"] for n in json.loads(read("samdesk://catalog"))["nodes"]} >= {"Pulse", "WorkStage"}
+    assert {n["name"] for n in json.loads(read("samdesk://catalog"))["nodes"]} >= {"Pulse", "TaskStage"}
     assert json.loads(read("samdesk://graph"))["members"][0]["nickname"] == "Tick"
     assert "‘Tick’ (Pulse)" in read("samdesk://graph/description")
     assert "LIST_TICKETS(tag_prefix)" in read("samdesk://nodes/TicketDispatcher/api")
