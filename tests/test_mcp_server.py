@@ -35,6 +35,7 @@ CATALOG = {
     "VisionBoard",
     "Webhook",
     "TaskStage",
+    "WorkOrderStage",
 }
 
 

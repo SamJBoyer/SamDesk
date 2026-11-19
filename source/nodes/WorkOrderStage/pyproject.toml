@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "work-order-stage"
+version = "0.1.0"
+description = "SamDesk work stage: a repo, a target, and a command become one work order"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+WorkOrderStage = "work_order_stage_node"
+
+[tool.setuptools]
+py-modules = ["work_order_stage_app", "work_order_stage_node", "work_order_stage_actions"]
