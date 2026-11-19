@@ -32,6 +32,7 @@ sys.path[:0] = [
         "nodes/TestDispatcher",
         "nodes/CursorCloudFactory",
         "nodes/CursorRemoteFactory",
+        "nodes/CursorSkill",
         "nodes/Pulse",
         "nodes/VisionBoard",
         "nodes/GhAccessNode",

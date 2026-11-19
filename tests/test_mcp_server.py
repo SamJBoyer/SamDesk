@@ -21,6 +21,7 @@ pytestmark = pytest.mark.canvas
 CATALOG = {
     "CursorCloudFactory",
     "CursorRemoteFactory",
+    "CursorSkill",
     "Folder",
     "GhAccessNode",
     "IssueBuilder",

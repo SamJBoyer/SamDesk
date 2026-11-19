@@ -9,6 +9,7 @@ including both failure modes a factory must separate. It implements
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import re
 from dataclasses import dataclass
@@ -54,7 +55,7 @@ class FakeGh:
     """Canned GitHub REST stand-in for the human gates.
 
     Answers the REST paths ``github_request`` uses: repo GET, branches, labels,
-    issues, issue label add/remove, and pulls. ``PATCH /pulls/{n}`` with ``state``
+    issues, issue label add/remove, pulls, and contents. ``PATCH /pulls/{n}`` with ``state``
     updates that pull (``pr_closes`` counts ``closed``). Fails loudly on
     anything else so a changed path surfaces as a test failure rather than a
     hang. Issue lists
@@ -88,6 +89,8 @@ class FakeGh:
         self.close_error = close_error
         self.branch_error = branch_error
         self.default_branch = str(default_branch or "")
+        # ``(ref, path) -> text``. An empty ref is the default branch.
+        self.files: dict[tuple[str, str], str] = {}
         self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
         self.comments: dict[int, list[str]] = {}
@@ -176,6 +179,10 @@ class FakeGh:
         self.pull_requests = [p for p in self.pull_requests if p.number != pr.number]
         self.pull_requests.append(pr)
         return pr
+
+    def add_file(self, path: str, text: str, *, ref: str = "") -> None:
+        """Store a contents-API file. An empty ``ref`` is the default branch."""
+        self.files[(str(ref or ""), str(path or "").lstrip("/"))] = str(text)
 
     @property
     def repo_views(self) -> int:
@@ -294,6 +301,8 @@ class FakeGh:
             )
         if rest == ["branches"] and method == "GET":
             return self._list_branches(query)
+        if rest and rest[0] == "contents" and method == "GET":
+            return self._contents(rest[1:], query)
         if rest == ["labels"]:
             return self._labels(method, body)
         if rest == ["issues"]:
@@ -309,6 +318,63 @@ class FakeGh:
             None,
             f"FakeGh received an unexpected invocation: {method} /{'/'.join(['repos', '...'] + rest)}",
         )
+
+    def _files_at(self, ref: str) -> dict[str, str]:
+        wanted = ref or self.default_branch
+        found: dict[str, str] = {}
+        for (stored, path), text in self.files.items():
+            branch = stored or self.default_branch
+            if branch == wanted:
+                found[path] = text
+        return found
+
+    def _contents(self, segments: list[str], query: dict[str, Any]) -> tuple[bool, Any, str]:
+        """Directory listing or one file, the way ``GET /repos/.../contents`` does."""
+        if self.repo_error:
+            return False, None, self.repo_error
+        path = "/".join(unquote(segment) for segment in segments if segment)
+        files = self._files_at(str(query.get("ref") or ""))
+        if path in files:
+            text = files[path]
+            encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+            return (
+                True,
+                {
+                    "type": "file",
+                    "name": path.rsplit("/", 1)[-1],
+                    "path": path,
+                    "encoding": "base64",
+                    "content": encoded,
+                    "size": len(text.encode("utf-8")),
+                },
+                "",
+            )
+        prefix = f"{path}/" if path else ""
+        children: dict[str, str] = {}
+        for file_path in files:
+            if path and not file_path.startswith(prefix):
+                continue
+            if not path and "/" not in file_path and file_path:
+                children.setdefault(file_path, "file")
+                continue
+            rest = file_path[len(prefix) :] if path else file_path
+            if not rest:
+                continue
+            head, _slash, tail = rest.partition("/")
+            if not head:
+                continue
+            children[head] = "dir" if tail else children.get(head, "file")
+        if not children:
+            return False, None, "HTTP 404: Not Found"
+        payload = [
+            {
+                "type": kind,
+                "name": name,
+                "path": f"{path}/{name}" if path else name,
+            }
+            for name, kind in sorted(children.items())
+        ]
+        return True, payload, ""
 
     def _list_branches(self, query: dict[str, Any]) -> tuple[bool, Any, str]:
         if self.branch_error:

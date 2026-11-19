@@ -177,6 +177,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
+    "CursorSkill": NodeCostume(
+        "  CURSOR SKILL",
+        "17   skill",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
     "Folder": NodeCostume(
         "  FOLDER",
         "11   local",
