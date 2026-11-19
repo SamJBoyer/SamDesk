@@ -96,7 +96,7 @@ The first PR URL cancels the VM and deletes that hash. Handoff is recorded on
 An order whose `ref` is not `dev`, `agents`, `master`, or `main` is a fix on an
 existing branch: the URL is stored on that hash only once Cursor reports
 finished, and a missing URL is filled from the order's issue number.
-An order that carries `fixes_pr` (Merge Resolver and Test Dispatcher set it to
+An order that carries `fixes_pr` (Merge Resolver sets it to
 the pull's number) is that kind of fix whatever its `ref` is called, so a pull
 whose head is `dev` or `main` does not open a second pull request or write
 `Closes #N`. Without the field the `ref` rule above still applies. The number is

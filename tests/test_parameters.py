@@ -32,7 +32,7 @@ def test_load_parameter_names_is_empty_when_the_file_is_missing(tmp_path: Path) 
 def test_human_gates_declare_their_parameters() -> None:
     import gh_access_node
     import merge_resolver_node
-    import test_dispatcher_node
+    import branch_selector_node
     import issue_selector_node
 
     assert load_parameter_names(issue_selector_node.__file__) == (
@@ -41,7 +41,12 @@ def test_human_gates_declare_their_parameters() -> None:
         "MUX",
     )
     assert load_parameter_names(merge_resolver_node.__file__) == ("MAX_DEPTH",)
-    assert load_parameter_names(test_dispatcher_node.__file__) == ("SKILL", "MAX_DEPTH")
+    assert load_parameter_names(branch_selector_node.__file__) == (
+        "PR",
+        "GREEN",
+        "RED",
+        "MAX_DEPTH",
+    )
     assert load_parameter_names(gh_access_node.__file__) == ("GIT_URL", "BRANCH")
 
 

@@ -168,9 +168,9 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    "TestDispatcher": NodeCostume(
-        "  TEST DISPATCHER",
-        "15   skill",
+    "BranchSelector": NodeCostume(
+        "  BRANCH SELECTOR",
+        "15   branch",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
@@ -290,6 +290,9 @@ _NODE_ALIASES = {
     # keep meaning TaskStage.
     "work_stage": "TaskStage",
     "WorkStage": "TaskStage",
+    # TestDispatcher sent a local skill at an open pull. That job is now
+    # Branch Selector (TARGET) plus a command node. Saved graphs keep the name.
+    "TestDispatcher": "BranchSelector",
     "switch": "Switch",
     "git_webhook": "Webhook",
     "pull_number": "PRNumber",

@@ -612,9 +612,9 @@ class CloudFactoryManager:
     def _fixes_existing_branch(self, run: Mapping[str, Any]) -> bool:
         """True when this order was sent to fix a branch that already has a PR.
 
-        An order that names the pull (``fixes_pr``, set by Merge Resolver and
-        Test Dispatcher) is a fix whatever its head branch is called, so a pull
-        whose head is ``dev`` or ``main`` does not open a second pull. Without
+        An order that names the pull (``fixes_pr``, set by Merge Resolver) is a
+        fix whatever its head branch is called, so a pull whose head is ``dev``
+        or ``main`` does not open a second pull. Without
         that field the branch decides: Merge Resolver sets ``ref`` to the pull's
         head, and an empty ref, or one of the base heads the runtime clones
         from, still opens a new pull request, and the first URL is the handoff.

@@ -8,8 +8,10 @@ WORK_ORDER, WHY, TASK, and WORK pins are addressing, not a live value. Cabling
 a source to a sink tells the source to publish on that sink's member id. The
 sink accepts every cabled source. Each cable is a source that can publish a
 contract there. Dragging that same pair again does not add a second cable.
-WORK_ORDER is what IssueSelector, MergeResolver, and TestDispatcher send
-to TaskStage: a REPO, a TARGET in that repo, and a COMMAND. WHY remains so
+WORK_ORDER is what IssueSelector and MergeResolver send
+to TaskStage: a REPO, a TARGET in that repo, and a COMMAND. Branch Selector
+broadcasts the branch on TARGET and fires WHEN; it does not publish a work
+order. WHY remains so
 older graphs still load; a saved WHY end, and a saved WHATWHY end, seat on
 WORK_ORDER. TASK is the package TaskStage sends to a factory and that Switch
 routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.

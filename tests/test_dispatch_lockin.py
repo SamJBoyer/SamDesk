@@ -881,16 +881,11 @@ def test_fixes_pr_rides_through_the_stage_and_the_switch() -> None:
 
 
 @pytest.mark.canvas
-def test_merge_resolver_and_test_dispatcher_set_fixes_pr(
-    dpg_context, tmp_path, monkeypatch
-) -> None:
+def test_merge_resolver_sets_fixes_pr(dpg_context, monkeypatch) -> None:
     import merge_resolver_app as mr
-    import test_dispatcher_app as td
     from merge_resolver_app import GateRow, MergeResolver
-    from test_dispatcher_app import PullTicket, TestDispatcher
 
     monkeypatch.setattr(MergeResolver, "_connect_redis", lambda self: None)
-    monkeypatch.setattr(TestDispatcher, "_connect_redis", lambda self: None)
     sent: list[dict[str, Any]] = []
 
     def capture(_client, _root, contract, **_kw):
@@ -898,7 +893,6 @@ def test_merge_resolver_and_test_dispatcher_set_fixes_pr(
         return [f"order-{len(sent)}"]
 
     monkeypatch.setattr(mr, "dispatch_to_connected_sinks", capture)
-    monkeypatch.setattr(td, "dispatch_to_connected_sinks", capture)
 
     resolver = MergeResolver()
     resolver._redis = object()
@@ -906,125 +900,12 @@ def test_merge_resolver_and_test_dispatcher_set_fixes_pr(
     resolver._root_tag = "merge"
     resolver._rows[12] = GateRow(12, "conflict", f"{REPO_URL}/pull/12", "dev", "main")
     mr._LIVE["merge"] = resolver
-
-    skill = tmp_path / "setup-node"
-    skill.mkdir()
-    (skill / "SKILL.md").write_text("Act.\n", encoding="utf-8")
-    tester = TestDispatcher()
-    tester._redis = object()
-    tester._root_tag = "test"
-    tester._skills_root = tmp_path
-    tester._index_skills(prefer="setup-node")
-    tester._current_repo_url = REPO_URL
-    tester._rows[7] = PullTicket(7, "tests", f"{REPO_URL}/pull/7", "main", "dev")
-    td._LIVE["test"] = tester
     try:
         assert mr.send_ticket("merge", 12) is True
-        assert td.send_ticket("test", 7) is True
     finally:
         mr._LIVE.pop("merge", None)
-        td._LIVE.pop("test", None)
     assert sent[0][work_wire.FIXES_PR_FIELD] == "12" and sent[0]["ref"] == "dev"
-    assert sent[1][work_wire.FIXES_PR_FIELD] == "7" and sent[1]["ref"] == "main"
 
-
-# --- 4. Test Dispatcher does not launch the same pull and skill twice ------------------
-
-
-def _hand_node(redis_client, monkeypatch):
-    import test_dispatcher_app as app
-
-    monkeypatch.setattr(app.TestDispatcher, "_connect_redis", lambda self: None)
-    node = app.TestDispatcher()
-    node._redis = redis_client
-    node._skill = "setup-node"
-    node._current_repo_url = REPO_URL
-    return app, node
-
-
-@pytest.mark.redis
-def test_a_live_run_or_queued_order_holds_its_pull_for_that_skill(
-    redis_client, monkeypatch
-) -> None:
-    app, _node = _hand_node(redis_client, monkeypatch)
-    live_order = work_wire.new_order_id()
-    redis_client.hset(
-        work_wire.work_key(live_order),
-        mapping=work_wire.stringify_work(
-            _contract(order_id=live_order, issue="5", skill="setup-node")
-        ),
-    )
-    redis_client.hset(
-        cloud_wire.cloudrun_key("bc-held01"),
-        mapping=cloud_wire.cloudrun_fields(
-            order_id=live_order,
-            repo_url=REPO_URL,
-            title="t",
-            status=cloud_wire.STATUS_RUNNING,
-            issue="5",
-        ),
-    )
-    queued_order = work_wire.new_order_id()
-    redis_client.hset(
-        work_wire.work_key(queued_order),
-        mapping=work_wire.stringify_work(
-            _contract(order_id=queued_order, issue="6", skill="setup-node")
-        ),
-    )
-    redis_client.rpush(remote_wire.cloudqueue_key(SINK), queued_order)
-    ended_order = work_wire.new_order_id()
-    redis_client.hset(
-        cloud_wire.cloudrun_key("bc-done01"),
-        mapping=cloud_wire.cloudrun_fields(
-            order_id=ended_order,
-            repo_url=REPO_URL,
-            title="t",
-            status=cloud_wire.STATUS_RUNNING,
-            pr_url=f"{REPO_URL}/pull/8",
-            issue="8",
-        ),
-    )
-
-    hand = app.pulls_in_hand(redis_client, "acme", "widgets")
-    assert hand.holds(5, "setup-node") and not hand.holds(5, "other-skill")
-    assert hand.holds(6, "setup-node")
-    assert not hand.holds(8, "setup-node")  # a finished run may be sent again
-    assert ended_order in hand.ended
-    assert not hand.holds(5, "setup-node") or live_order in hand.live
-
-
-@pytest.mark.redis
-def test_a_poll_does_not_offer_a_pull_that_is_in_hand(
-    redis_client, monkeypatch
-) -> None:
-    from samdesk_contracts.human_gate import GatePullRequest
-
-    app, node = _hand_node(redis_client, monkeypatch)
-    monkeypatch.setattr(app, "check_repo", lambda *_a, **_k: (True, ""))
-    monkeypatch.setattr(
-        app,
-        "list_open_prs",
-        lambda *_a, **_k: (
-            True,
-            [
-                GatePullRequest(7, "held", f"{REPO_URL}/pull/7", "main", "dev"),
-                GatePullRequest(8, "free", f"{REPO_URL}/pull/8", "topic", "dev"),
-            ],
-            "",
-        ),
-    )
-    order_id = work_wire.new_order_id()
-    redis_client.hset(
-        work_wire.work_key(order_id),
-        mapping=work_wire.stringify_work(
-            _contract(order_id=order_id, issue="7", skill="setup-node")
-        ),
-    )
-    redis_client.rpush(remote_wire.cloudqueue_key(SINK), order_id)  # held, no session memory
-
-    node._fetch_once()
-    rows = [item for item in _drain(node) if item[0] == "sync"]
-    assert [row.id for row in rows[0][1]] == [8]
 
 
 def _drain(node) -> list[tuple]:
@@ -1036,83 +917,6 @@ def _drain(node) -> list[tuple]:
             out.append(node._ui_queue.get_nowait())
         except queue.Empty:
             return out
-
-
-@pytest.mark.redis
-def test_a_sent_order_holds_its_pull_until_its_run_ends(redis_client, monkeypatch) -> None:
-    app, node = _hand_node(redis_client, monkeypatch)
-    node._remember_sent(7, "setup-node", ["o-7"])
-    assert node._is_inflight(7)
-    assert not node._is_inflight(8)
-
-    redis_client.hset(
-        cloud_wire.cloudrun_key("bc-live7"),
-        mapping=cloud_wire.cloudrun_fields(
-            order_id="o-7",
-            repo_url=REPO_URL,
-            title="t",
-            status=cloud_wire.STATUS_RUNNING,
-            issue="7",
-        ),
-    )
-    node._settle_inflight("acme", "widgets")
-    assert node._is_inflight(7)  # live run
-
-    redis_client.hset(cloud_wire.cloudrun_key("bc-live7"), mapping={"status": "error"})
-    node._settle_inflight("acme", "widgets")
-    assert not node._is_inflight(7)  # ended: it may be sent again
-
-
-def test_a_sent_order_that_never_shows_up_is_released_after_the_window(monkeypatch) -> None:
-    import test_dispatcher_app as app
-
-    monkeypatch.setattr(app.TestDispatcher, "_connect_redis", lambda self: None)
-    node = app.TestDispatcher()
-    node._skill = "setup-node"
-    node._inflight[(7, "setup-node")] = (
-        ("o-7",),
-        time.monotonic() - app.INFLIGHT_TTL_SEC - 1,
-    )
-    node._inflight[(8, "setup-node")] = (("o-8",), time.monotonic())
-    node._settle_inflight("acme", "widgets")  # no Redis: only the window can release
-    assert not node._is_inflight(7)
-    assert node._is_inflight(8)
-
-
-@pytest.mark.canvas
-def test_a_second_press_on_a_pull_in_hand_launches_nothing(
-    dpg_context, tmp_path, monkeypatch
-) -> None:
-    import test_dispatcher_app as app
-    from test_dispatcher_app import PullTicket, TestDispatcher
-
-    skill = tmp_path / "setup-node"
-    skill.mkdir()
-    (skill / "SKILL.md").write_text("Act.\n", encoding="utf-8")
-    monkeypatch.setattr(TestDispatcher, "_connect_redis", lambda self: None)
-    node = TestDispatcher()
-    node._redis = object()
-    node._root_tag = "test"
-    node._skills_root = tmp_path
-    node._index_skills(prefer="setup-node")
-    node._current_repo_url = REPO_URL
-    app._LIVE["test"] = node
-    sent: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        app,
-        "dispatch_to_connected_sinks",
-        lambda _c, _r, contract, **_k: sent.append(contract) or ["o-1"],
-    )
-    try:
-        node._rows[7] = PullTicket(7, "tests", f"{REPO_URL}/pull/7", "topic", "dev")
-        assert app.send_ticket("test", 7) is True
-        # The next poll shows the still-open pull again.
-        node._rows[7] = PullTicket(7, "tests", f"{REPO_URL}/pull/7", "topic", "dev")
-        assert app.send_ticket("test", 7) is False
-        assert len(sent) == 1
-        assert 7 not in node._rows  # and the row goes away again
-    finally:
-        app._LIVE.pop("test", None)
 
 
 # --- 6, 7. The SDK runtime -------------------------------------------------------------
@@ -1272,11 +1076,11 @@ def test_the_issue_selector_poll_loop_survives_a_failed_fetch() -> None:
     )
 
 
-def test_the_test_dispatcher_poll_loop_survives_a_failed_fetch(monkeypatch) -> None:
-    import test_dispatcher_app as app
+def test_the_branch_selector_poll_loop_survives_a_failed_fetch(monkeypatch) -> None:
+    import branch_selector_app as app
 
-    monkeypatch.setattr(app.TestDispatcher, "_connect_redis", lambda self: None)
-    node = app.TestDispatcher()
+    monkeypatch.setattr(app.BranchSelector, "_connect_redis", lambda self: None)
+    node = app.BranchSelector()
     _loop_survives(
         node,
         lambda items: any(
@@ -1301,14 +1105,14 @@ def test_the_merge_resolver_poll_loop_survives_a_failed_fetch(monkeypatch) -> No
 # --- 9. Shutdown closes Redis -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("module_name", ["issue_selector_app", "test_dispatcher_app", "merge_resolver_app"])
+@pytest.mark.parametrize("module_name", ["issue_selector_app", "branch_selector_app", "merge_resolver_app"])
 def test_a_dispatcher_closes_its_redis_client_on_shutdown(module_name, monkeypatch) -> None:
     import importlib
 
     module = importlib.import_module(module_name)
     cls = {
         "issue_selector_app": "IssueSelector",
-        "test_dispatcher_app": "TestDispatcher",
+        "branch_selector_app": "BranchSelector",
         "merge_resolver_app": "MergeResolver",
     }[module_name]
     monkeypatch.setattr(getattr(module, cls), "_connect_redis", lambda self: None)

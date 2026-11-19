@@ -94,6 +94,11 @@ class FakeGh:
         self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
         self.comments: dict[int, list[str]] = {}
+        # When set, responses carry this ETag. A repeat with the same
+        # If-None-Match is a 304. ``rate_limited`` fails branch and pull lists.
+        self.etag = ""
+        self.rate_limited = False
+        self.matches: list[tuple[str, str]] = []
 
     def add_issue(
         self,
@@ -270,7 +275,25 @@ class FakeGh:
     ) -> tuple[bool, Any, str]:
         method = (method or "GET").upper()
         query = dict(query or {})
+        match = str(_extra.get("if_none_match") or "")
         self.calls.append((method, path, query, body))
+        if match:
+            self.matches.append((path, match))
+        if (
+            self.rate_limited
+            and method == "GET"
+            and (path.endswith("/branches") or path.endswith("/pulls"))
+        ):
+            from samdesk_contracts.human_gate import GitHubResult
+
+            return GitHubResult(
+                (False, None, "HTTP 403: Rate limit exceeded"),
+                rate_limited=True,
+            )
+        if self.etag and match == self.etag:
+            from samdesk_contracts.human_gate import GitHubResult
+
+            return GitHubResult((True, None, ""), etag=self.etag, not_modified=True)
         parts = [p for p in path.split("/") if p]
         if len(parts) < 3 or parts[0] != "repos":
             return (
@@ -279,7 +302,13 @@ class FakeGh:
                 f"FakeGh received an unexpected invocation: {method} {path}",
             )
         rest = parts[3:]
-        return self._dispatch(method, rest, query, body)
+        result = self._dispatch(method, rest, query, body)
+        if not self.etag:
+            return result
+        from samdesk_contracts.human_gate import GitHubResult
+
+        ok, payload, err = result
+        return GitHubResult((ok, payload, err), etag=self.etag if ok else "")
 
     def _dispatch(
         self,

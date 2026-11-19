@@ -36,6 +36,7 @@ def specs():
 
 def test_the_catalog_is_the_installed_nodes() -> None:
     assert NODES == [
+        "BranchSelector",
         "CursorCloudFactory",
         "CursorRemoteFactory",
         "CursorSkill",
@@ -50,7 +51,6 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "Pulse",
         "Switch",
         "TaskStage",
-        "TestDispatcher",
         "VisionBoard",
         "Webhook",
         "WorkOrderStage",

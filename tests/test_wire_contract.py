@@ -113,14 +113,13 @@ def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
 
 
 def test_every_writer_shares_one_definition() -> None:
-    import merge_resolver_app
-    import test_dispatcher_app
     import issue_selector_app
+    import merge_resolver_app
     from samdesk_ui import cables as ui_cables
 
     # Every gate that publishes WORK. Modules come from the node folders that
-    # conftest puts on sys.path.
-    for gate in (issue_selector_app, merge_resolver_app, test_dispatcher_app):
+    # conftest puts on sys.path. Branch Selector broadcasts TARGET; it does not.
+    for gate in (issue_selector_app, merge_resolver_app):
         assert gate.dispatch_to_connected_sinks is ui_cables.dispatch_to_connected_sinks, gate.__name__
 
 
