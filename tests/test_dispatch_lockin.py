@@ -369,13 +369,13 @@ def test_a_switch_closes_its_redis_client_on_shutdown(redis_client) -> None:
     assert node._redis is None and node._inbox is None
 
 
-# --- 1d. TicketDispatcher claim window ------------------------------------------
+# --- 1d. IssueSelector claim window ------------------------------------------
 
 
 def test_a_session_claim_expires_after_its_window() -> None:
-    import ticket_dispatcher_app as app
+    import issue_selector_app as app
 
-    node = app.TicketDispatcher()
+    node = app.IssueSelector()
     now = time.monotonic()
     node._session_orders = {
         "stale": now - app.SESSION_CLAIM_TTL_SEC - 1,
@@ -391,7 +391,7 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
     redis_client, fake_gh
 ) -> None:
     import samdesk_contracts.human_gate as human_gate
-    import ticket_dispatcher_app as app
+    import issue_selector_app as app
     from samdesk_contracts.human_gate import LABEL_AGENT_READY
 
     fake_gh.add_issue(42, "lost", "Nothing ever started.")
@@ -402,7 +402,7 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
             _contract(order_id=order_id, issue="42", sink_id=TEST_SINK_ID)
         ),
     )
-    node = app.TicketDispatcher()
+    node = app.IssueSelector()
     node._redis = redis_client
     node._session_orders[order_id] = time.monotonic()
     with fake_gh.install(human_gate):
@@ -418,12 +418,12 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
 
 
 @pytest.mark.canvas
-def test_ticket_dispatcher_reports_an_undelivered_order(dpg_context, monkeypatch) -> None:
-    import ticket_dispatcher_app as app
-    from ticket_dispatcher_app import IssueTicket, TicketDispatcher
+def test_issue_selector_reports_an_undelivered_order(dpg_context, monkeypatch) -> None:
+    import issue_selector_app as app
+    from issue_selector_app import IssueTicket, IssueSelector
 
-    monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
-    node = TicketDispatcher()
+    monkeypatch.setattr(IssueSelector, "_connect_redis", lambda self: None)
+    node = IssueSelector()
     node._redis = object()
     node._root_tag = "gate"
     app._LIVE["gate"] = node
@@ -434,7 +434,7 @@ def test_ticket_dispatcher_reports_an_undelivered_order(dpg_context, monkeypatch
             raise work_wire.WorkUndelivered("nobody listens", order_id="o-9", sink_id="x")
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", undelivered)
-        assert app.send_ticket("gate", 9) is False
+        assert app.send_tickets("gate", 9) is False
         assert 9 in node._rows  # nothing was delivered, so the ticket stays
         assert "o-9" not in node._session_orders
 
@@ -444,7 +444,7 @@ def test_ticket_dispatcher_reports_an_undelivered_order(dpg_context, monkeypatch
             raise work_wire.WorkUndelivered("one missed", delivered=["o-10"])
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", half)
-        app.send_ticket("gate", 10)
+        app.send_tickets("gate", 10)
         assert "o-10" in node._session_orders  # the one that landed is claimed
         assert 10 not in node._rows
     finally:
@@ -1260,10 +1260,10 @@ def _loop_survives(node, expect_status) -> None:
         thread.join(timeout=2.0)
 
 
-def test_the_ticket_dispatcher_poll_loop_survives_a_failed_fetch() -> None:
-    import ticket_dispatcher_app as app
+def test_the_issue_selector_poll_loop_survives_a_failed_fetch() -> None:
+    import issue_selector_app as app
 
-    node = app.TicketDispatcher()
+    node = app.IssueSelector()
     _loop_survives(
         node,
         lambda items: any(
@@ -1301,13 +1301,13 @@ def test_the_merge_resolver_poll_loop_survives_a_failed_fetch(monkeypatch) -> No
 # --- 9. Shutdown closes Redis -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("module_name", ["ticket_dispatcher_app", "test_dispatcher_app", "merge_resolver_app"])
+@pytest.mark.parametrize("module_name", ["issue_selector_app", "test_dispatcher_app", "merge_resolver_app"])
 def test_a_dispatcher_closes_its_redis_client_on_shutdown(module_name, monkeypatch) -> None:
     import importlib
 
     module = importlib.import_module(module_name)
     cls = {
-        "ticket_dispatcher_app": "TicketDispatcher",
+        "issue_selector_app": "IssueSelector",
         "test_dispatcher_app": "TestDispatcher",
         "merge_resolver_app": "MergeResolver",
     }[module_name]

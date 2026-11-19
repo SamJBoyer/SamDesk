@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Ticket Dispatcher (FE-only)."""
+"""SamDesk.nodes entry point for Issue Selector (FE-only)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from ticket_dispatcher_actions import ACTIONS, PINS, SUMMARY
+from issue_selector_actions import ACTIONS, PINS, SUMMARY
 
-from ticket_dispatcher_app import (
+from issue_selector_app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     build_ui,
@@ -16,7 +16,7 @@ from ticket_dispatcher_app import (
     list_tickets,
     poll_remote,
     read_parameters,
-    send_ticket,
+    send_tickets,
 )
 
 # Names this node recognizes, declared in parameters.yaml.
@@ -33,10 +33,11 @@ def get_fe_spec(
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="TicketDispatcher",
+        name="IssueSelector",
         description=(
             "Dispatch labeled GitHub issues. The output ring picks a work order, "
-            "the issue text, or the issue reference. A WHEN cable refreshes the remote."
+            "the issue text, or the issue reference. A WHEN cable in refreshes the "
+            "remote. A ticket that sends fires WHEN out once, after that output."
         ),
         icon=None,
         default_width=DEFAULT_WIDTH,
@@ -61,5 +62,5 @@ __all__ = [
     "get_fe_spec",
     "list_tickets",
     "poll_remote",
-    "send_ticket",
+    "send_tickets",
 ]

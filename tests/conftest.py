@@ -27,7 +27,7 @@ sys.path[:0] = [
         "ui",
         "engine",
         "canvas",
-        "nodes/TicketDispatcher",
+        "nodes/IssueSelector",
         "nodes/MergeResolver",
         "nodes/TestDispatcher",
         "nodes/CursorCloudFactory",
@@ -201,10 +201,10 @@ FAST_POLL_SEC = 0.1
 
 
 @pytest.fixture(scope="session")
-def ticket_dispatcher_module() -> ModuleType:
-    import ticket_dispatcher_app
+def issue_selector_module() -> ModuleType:
+    import issue_selector_app
 
-    return ticket_dispatcher_app
+    return issue_selector_app
 
 
 @pytest.fixture(scope="session")
@@ -475,7 +475,7 @@ def signal_poll(driver) -> None:
     if name == "MergeResolver":
         from merge_resolver_app import poll_remote
     else:
-        from ticket_dispatcher_app import poll_remote
+        from issue_selector_app import poll_remote
 
     poll_remote(driver.tag_prefix)
 

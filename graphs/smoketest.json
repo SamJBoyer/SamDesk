@@ -3,8 +3,8 @@
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
         456.0,
         -308.65879312879747
@@ -16,7 +16,7 @@
       "data": {
         "width": 780.0,
         "height": 160.0,
-        "node_name": "TicketDispatcher"
+        "node_name": "IssueSelector"
       }
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {

@@ -151,7 +151,7 @@ def test_dark_costumes_still_read_on_ink() -> None:
 
 
 def test_ticket_arrow_stays_distinct_on_paper() -> None:
-    colors = {pixel for pixel in _bytes("TicketDispatcher")} - {NODE_BG, PAPER}
+    colors = {pixel for pixel in _bytes("IssueSelector")} - {NODE_BG, PAPER}
     assert colors
     for color in colors:
         assert icons._contrast(color, PAPER) >= 3.0

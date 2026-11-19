@@ -274,13 +274,13 @@ def test_row_on_its_own_scope_refits_into_the_well(dpg_context) -> None:
 
 
 @pytest.mark.canvas
-def test_ticket_dispatcher_well_uses_the_fitted_height(dpg_context) -> None:
+def test_issue_selector_well_uses_the_fitted_height(dpg_context) -> None:
     """The ticket board's visible row count is applied by hand, after zoom snapping."""
     dpg = dpg_context
     from samdesk_ui.zoom import scaled_size, zoom_after_wheel
-    from ticket_dispatcher_app import IssueTicket, TicketDispatcher
+    from issue_selector_app import IssueTicket, IssueSelector
 
-    node = TicketDispatcher.__new__(TicketDispatcher)
+    node = IssueSelector.__new__(IssueSelector)
     node._root_tag = "board"
     node._zoom = zoom_after_wheel(1.0, -1)
     node._max_depth = 5

@@ -1,4 +1,4 @@
-"""Ticket Dispatcher layout and the POLL cable that refreshes the git remote."""
+"""Issue Selector layout and the POLL cable that refreshes the git remote."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from samdesk_contracts.human_gate import LABEL_AGENT_READY
 from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
-from ticket_dispatcher_app import (
-    TicketDispatcher,
+from issue_selector_app import (
+    IssueSelector,
     poll_remote,
 )
 
@@ -21,7 +21,7 @@ REPO_URL = "https://github.com/acme/widgets"
 
 
 def test_saved_depth_and_label_come_from_parameters() -> None:
-    node = TicketDispatcher({"ISSUE_LABEL": "docs", "MAX_DEPTH": "5"})
+    node = IssueSelector({"ISSUE_LABEL": "docs", "MAX_DEPTH": "5"})
     assert node._label == "docs"
     assert node._max_depth == 5
 
@@ -36,11 +36,11 @@ def _open_context():
 @pytest.mark.canvas
 def test_below_capacity_submission_seats_every_ticket() -> None:
     """Fewer tickets than MAX_DEPTH all land, and the well keeps the reserved depth."""
-    from ticket_dispatcher_app import IssueTicket
+    from issue_selector_app import IssueTicket
 
     dpg = _open_context()
     try:
-        node = TicketDispatcher({"MAX_DEPTH": "5"})
+        node = IssueSelector({"MAX_DEPTH": "5"})
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
         )
@@ -57,13 +57,13 @@ def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
     Merge Resolver does not drop, block, or reject the overflow. The visible
     queue cannot grow past the cap, and the extra rows scroll.
     """
-    from ticket_dispatcher_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
+    from issue_selector_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
 
     assert DEFAULT_DEPTH == 2
     assert MAX_DEPTH_LIMIT == 20
     dpg = _open_context()
     try:
-        node = TicketDispatcher({"MAX_DEPTH": "5"})
+        node = IssueSelector({"MAX_DEPTH": "5"})
         node._sync_tickets(
             [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
         )
@@ -74,7 +74,7 @@ def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
 
 
 def test_poll_remote_wakes_the_fetch() -> None:
-    node = TicketDispatcher()
+    node = IssueSelector()
     assert not node._wake.is_set()
     node.poll_remote()
     assert node._wake.is_set()
@@ -112,7 +112,7 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     fake_gh.add_issue(9, "broke", "Did not.")
     _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
 
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     attach_git(harness, gate, REPO_URL)
     signal_poll(gate)
 
@@ -122,8 +122,8 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     assert not gate.exists("ticket_fail_41")
 
 
-def _node_on(redis_client) -> TicketDispatcher:
-    node = TicketDispatcher()
+def _node_on(redis_client) -> IssueSelector:
+    node = IssueSelector()
     node._redis = redis_client
     return node
 
@@ -184,7 +184,7 @@ def test_the_board_refuses_to_guess_when_redis_is_unreachable(monkeypatch) -> No
     gh.add_issue(41, "free", "Do it.")
     # Port 1 never listens, whatever Redis the test run has fenced.
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
-    node = TicketDispatcher()
+    node = IssueSelector()
     assert node._redis is None
     with gh.install(human_gate):
         ok, tickets, err = node._fetch_labeled("acme", "widgets", LABEL_AGENT_READY)
@@ -194,7 +194,7 @@ def test_the_board_refuses_to_guess_when_redis_is_unreachable(monkeypatch) -> No
 
 @pytest.mark.canvas
 def test_layout_is_one_list_with_the_mux_pins(harness) -> None:
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
     assert gate.exists("mux")
@@ -214,11 +214,11 @@ def test_when_cable_fetches_the_remote(
     fake_gh, harness, redis_client
 ) -> None:
     """A parked fetch stays idle until a WHEN cable fires."""
-    from ticket_dispatcher_app import _LIVE
+    from issue_selector_app import _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
 
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     attach_git(harness, gate, REPO_URL)
     harness.pump(2)
     assert "Connected" not in gate.get("status_text")
@@ -261,10 +261,10 @@ def test_when_cable_fetches_the_remote(
 
 @pytest.mark.canvas
 def test_when_cable_fires_the_when_sink(harness) -> None:
-    """A when cable fires Ticket Dispatcher's when sink, which calls poll_remote."""
-    from ticket_dispatcher_app import _LIVE
+    """A when cable fires Issue Selector's when sink, which calls poll_remote."""
+    from issue_selector_app import _LIVE
 
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     source = harness.drop("Pulse")
     src = pin_tag(source.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
@@ -287,11 +287,11 @@ def test_when_cable_fires_the_when_sink(harness) -> None:
 @pytest.mark.canvas
 def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
     """Cabling git records the URL. It does not wipe rows or fetch."""
-    from ticket_dispatcher_app import IssueTicket
+    from issue_selector_app import IssueTicket
 
     dpg = _open_context()
     try:
-        node = TicketDispatcher()
+        node = IssueSelector()
         node._rows[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
             "samdesk_ui.board.connected_repo", lambda _tag: REPO_URL
@@ -310,11 +310,11 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
     A message with no URL still applies. Previews feed the board that way.
     """
     from samdesk_contracts.chrome import STATUS_OK
-    from ticket_dispatcher_app import IssueTicket
+    from issue_selector_app import IssueTicket
 
     dpg = _open_context()
     try:
-        node = TicketDispatcher()
+        node = IssueSelector()
         other = "https://github.com/acme/other"
         node._current_repo_url = REPO_URL
         node._rows[41] = IssueTicket(41, "old", "body", REPO_URL)
@@ -375,10 +375,10 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
     fake_gh, harness, redis_client
 ) -> None:
     """The old repo's tickets leave when the cable moves, not on the next poll."""
-    from ticket_dispatcher_app import IssueTicket, _LIVE
+    from issue_selector_app import IssueTicket, _LIVE
 
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     git = attach_git(harness, gate, REPO_URL)
     signal_poll(gate)
     harness.wait_for_widget(gate, "ticket_btn_41")

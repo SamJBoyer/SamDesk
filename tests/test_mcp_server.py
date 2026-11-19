@@ -32,7 +32,7 @@ CATALOG = {
     "Pulse",
     "Switch",
     "TestDispatcher",
-    "TicketDispatcher",
+    "IssueSelector",
     "VisionBoard",
     "Webhook",
     "TaskStage",
@@ -83,12 +83,12 @@ def test_list_catalog_names_every_node(mcp) -> None:
     factory = nodes["CursorCloudFactory"]
     assert factory["has_backend"] is True
     assert nodes["Pulse"]["has_backend"] is False
-    assert {p["name"] for p in nodes["TicketDispatcher"]["parameters"]} == {
+    assert {p["name"] for p in nodes["IssueSelector"]["parameters"]} == {
         "ISSUE_LABEL",
         "MAX_DEPTH",
         "MUX",
     }
-    assert nodes["TicketDispatcher"]["parameters"][0]["description"]
+    assert nodes["IssueSelector"]["parameters"][0]["description"]
 
 
 def test_get_graph_reads_the_open_graph(mcp_harness, mcp) -> None:
@@ -130,7 +130,7 @@ def test_every_call_lands_in_the_audit_log(mcp_harness, mcp) -> None:
 
 def test_tools_touch_dear_pygui_on_the_frame_thread_only(mcp_harness, mcp, monkeypatch) -> None:
     violations = guard_frame_thread(monkeypatch)
-    mcp_harness.drop("TicketDispatcher")
+    mcp_harness.drop("IssueSelector")
     mcp.call("list_catalog")
     graph = mcp.call("get_graph")
     mcp.call("describe_graph")

@@ -331,7 +331,7 @@ def test_a_failed_boot_does_not_wipe_the_cables_from_the_graph_file(
     path = _write(
         tmp_path / "board.json",
         {"type": "samdesk", "node_name": "GhAccessNode", "member_id": "git-1", "position": [10, 10]},
-        {"type": "samdesk", "node_name": "TicketDispatcher", "member_id": "td-1", "position": [400, 10]},
+        {"type": "samdesk", "node_name": "IssueSelector", "member_id": "td-1", "position": [400, 10]},
         connections=[cable],
     )
     model = GraphModel(path)

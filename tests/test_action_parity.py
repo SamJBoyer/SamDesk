@@ -43,6 +43,7 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "FreehandCommand",
         "GhAccessNode",
         "IssueBuilder",
+        "IssueSelector",
         "MergeResolver",
         "Model",
         "PRNumber",
@@ -50,7 +51,6 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "Switch",
         "TaskStage",
         "TestDispatcher",
-        "TicketDispatcher",
         "VisionBoard",
         "Webhook",
     ]

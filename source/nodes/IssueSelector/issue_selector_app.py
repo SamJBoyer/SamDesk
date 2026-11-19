@@ -1,4 +1,4 @@
-"""Ticket Dispatcher — a human gate that hands labeled git issues onward.
+"""Issue Selector — a human gate that hands labeled git issues onward.
 
 The output multiplexer picks what a row press does. WORK_ORDER publishes a
 work hash (the issue is the command, and the cabled TARGET is the ref). A
@@ -54,6 +54,7 @@ from samdesk_ui.cables import (
     connected_target,
     current_graph,
     dispatch_to_connected_sinks,
+    emit_when,
     pin_tag,
 )
 from samdesk_ui.mux import MUX
@@ -108,7 +109,7 @@ DEFAULT_HEIGHT = (
 
 
 # Keep live instances alive while their embed windows exist.
-_LIVE: dict[str, "TicketDispatcher"] = {}
+_LIVE: dict[str, "IssueSelector"] = {}
 
 @dataclass
 class IssueTicket:
@@ -120,8 +121,8 @@ class IssueTicket:
     reason: str = ""
 
 
-class TicketDispatcher(PollBoard):
-    NODE = "TicketDispatcher"
+class IssueSelector(PollBoard):
+    NODE = "IssueSelector"
     WELL = "ticket_scroll"
     ROW_GROUP = "ticket_row_{}"
     ROW_BUTTON = "ticket_btn_{}"
@@ -168,15 +169,15 @@ class TicketDispatcher(PollBoard):
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
-            node="TicketDispatcher",
+            node="IssueSelector",
             on_pulse=self.poll_remote,
             caption="",
         )
         repo_pin = add_repo_pin(
-            tag_prefix, role="in", node="TicketDispatcher", caption=""
+            tag_prefix, role="in", node="IssueSelector", caption=""
         )
         target_pin = add_target_pin(
-            tag_prefix, role="in", node="TicketDispatcher", caption=""
+            tag_prefix, role="in", node="IssueSelector", caption=""
         )
         for pin in (when_pin, repo_pin, target_pin):
             hide_pin_spacers(pin)
@@ -255,13 +256,23 @@ class TicketDispatcher(PollBoard):
                 self._tag("mux"),
                 _OUTPUTS,
                 role="out",
-                node="TicketDispatcher",
+                node="IssueSelector",
                 selected=self._saved_mode(),
                 parameter=PARAM_MUX,
                 node_tag=parent,
                 scope=self._layout,
             )
             self._seat_mux(mux)
+
+        # Below the ring. The three mode pins are the ring; this one fires
+        # after a press that actually sent.
+        when_out = add_when_pin(
+            tag_prefix,
+            role="out",
+            node="IssueSelector",
+            caption="",
+        )
+        self._seat_when_out(when_out)
 
         dpg.set_item_user_data(parent, self._attach())
         self._cable_signature = (
@@ -299,6 +310,15 @@ class TicketDispatcher(PollBoard):
                 dpg.configure_item(label, show=False)
             if dpg.does_item_exist(pin):
                 layout.tooltip(pin, tips[name])
+
+    def _seat_when_out(self, pin: str) -> None:
+        """WHEN out sits under the ring. A label would land on the left."""
+        hide_pin_spacers(pin)
+        label = f"{pin}::label"
+        if dpg.does_item_exist(label):
+            dpg.configure_item(label, show=False)
+        if dpg.does_item_exist(pin):
+            layout.tooltip(pin, "fires after a ticket is sent")
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Remember the label. The next poll input fetches that queue."""
@@ -386,7 +406,7 @@ class TicketDispatcher(PollBoard):
             self._set_status(self._resting_line(), MUTED)
 
     def list_tickets(self) -> list[dict[str, str]]:
-        """Tickets on the board. ``id`` is what SEND_TICKET takes."""
+        """Tickets on the board. ``id`` is what SEND_TICKETS takes."""
         return [
             {
                 "id": str(ticket.id),
@@ -398,7 +418,7 @@ class TicketDispatcher(PollBoard):
             for ticket in self._rows.values()
         ]
 
-    def send_ticket(self, ticket_id: object) -> bool:
+    def send_tickets(self, ticket_id: object) -> bool:
         """Act on one id from LIST_TICKETS. Same path as the row button."""
         issue_id = row_id(ticket_id)
         if issue_id is None or issue_id not in self._rows:
@@ -632,7 +652,7 @@ class TicketDispatcher(PollBoard):
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
-        dpg.bind_item_theme(btn, row_theme("TicketDispatcher"))
+        dpg.bind_item_theme(btn, row_theme("IssueSelector"))
         self._add_tip(btn, ticket.name)
         # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
         if ticket.failed:
@@ -724,10 +744,16 @@ class TicketDispatcher(PollBoard):
             return False
         mode = self._mode_name()
         if mode == "command":
-            return self._broadcast_issue_command(ticket)
-        if mode == "target":
-            return self._broadcast_issue_target(ticket)
-        return self._dispatch_work(ticket, issue_id)
+            landed = self._broadcast_issue_command(ticket)
+        elif mode == "target":
+            landed = self._broadcast_issue_target(ticket)
+        else:
+            landed = self._dispatch_work(ticket, issue_id)
+        # After the mode's output. A downstream stage then already holds the
+        # order, or receives it inside the window a WHEN opens.
+        if landed:
+            emit_when(self._root_tag)
+        return landed
 
     def _broadcast_issue_command(self, ticket: IssueTicket) -> bool:
         """COMMAND mode. The issue text leaves on the command pin. No claim."""
@@ -768,7 +794,7 @@ class TicketDispatcher(PollBoard):
 
         if self._redis is None:
             log_fe_error(
-                "TicketDispatcher",
+                "IssueSelector",
                 "Redis unavailable — could not dispatch",
                 instance=self._root_tag,
             )
@@ -784,7 +810,7 @@ class TicketDispatcher(PollBoard):
             # Orders that did reach a listener still hold the ticket.
             self._remember_orders(exc.delivered)
             message = f"Not delivered #{issue_id}: {exc}"
-            log_fe_error("TicketDispatcher", message, exc, instance=self._root_tag)
+            log_fe_error("IssueSelector", message, exc, instance=self._root_tag)
             self._set_status(message, STATUS_FAIL)
             if exc.delivered:
                 self._drop_row(issue_id)
@@ -792,12 +818,12 @@ class TicketDispatcher(PollBoard):
                 return True
             return False
         except WorkUnrouted:
-            log_fe_error("TicketDispatcher", "no WORK_ORDER sink", instance=self._root_tag)
+            log_fe_error("IssueSelector", "no WORK_ORDER sink", instance=self._root_tag)
             self._set_status("no WORK_ORDER sink", STATUS_FAIL)
             return False
         except ValueError as exc:
             log_fe_error(
-                "TicketDispatcher",
+                "IssueSelector",
                 f"Cannot dispatch #{issue_id}: {exc}",
                 exc,
                 instance=self._root_tag,
@@ -806,7 +832,7 @@ class TicketDispatcher(PollBoard):
             return False
         except redis.RedisError as exc:
             log_fe_error(
-                "TicketDispatcher",
+                "IssueSelector",
                 f"Redis publish failed: {exc}",
                 exc,
                 instance=self._root_tag,
@@ -831,7 +857,7 @@ def build_ui(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> None:
     """Module-level builder for FeSpec / SamDesk graph hosting."""
-    TicketDispatcher(parameters).build_ui(
+    IssueSelector(parameters).build_ui(
         parent,
         tag_prefix=tag_prefix,
         width=width,
@@ -853,10 +879,10 @@ def list_tickets(tag_prefix: str) -> list[dict[str, str]]:
     return [] if node is None else node.list_tickets()
 
 
-def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
-    """SEND_TICKET. Act on ``ticket_id`` the way the row button does."""
+def send_tickets(tag_prefix: str, ticket_id: object) -> bool:
+    """SEND_TICKETS. Act on ``ticket_id`` the way the row button does."""
     node = _LIVE.get(tag_prefix)
-    return False if node is None else node.send_ticket(ticket_id)
+    return False if node is None else node.send_tickets(ticket_id)
 
 
 def change_target_label(tag_prefix: str, label: str) -> bool:
@@ -931,7 +957,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
 
 def main() -> None:
     raise SystemExit(
-        "Ticket Dispatcher FE is graph-hosted. Drop it from the SamDesk Catalog."
+        "Issue Selector FE is graph-hosted. Drop it from the SamDesk Catalog."
     )
 
 
