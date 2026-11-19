@@ -17,6 +17,7 @@ from samdesk_ui.cables import (
     Zoomable,
     kinds_compatible,
     orient_ends,
+    pin_is_live,
     pin_tag,
     split_pin_tag,
 )
@@ -141,6 +142,9 @@ class CableGraph:
     json_handlers: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
+    # DisplayEngine.on_delink: widget delete plus the graph model. Unset
+    # falls back to ``on_delink`` (the widget half only).
+    host_delink: Optional[Callable[..., Any]] = None
     graph_path: Optional[Callable[[], Any]] = None
     _emitting: set = field(default_factory=set)
     # Worker threads (Redis listeners in WorkStage and Switch) must not walk the
@@ -383,7 +387,12 @@ class CableGraph:
             self.last_note = note
             return note
         src, dst, src_meta, dst_meta = oriented
-        if not kinds_compatible(src_meta, dst_meta):
+        # A dark multiplexer position uses the same refusal as a kind mismatch.
+        if (
+            not pin_is_live(src_meta)
+            or not pin_is_live(dst_meta)
+            or not kinds_compatible(src_meta, dst_meta)
+        ):
             note = (
                 f"blocked — {src_meta.get('kind')} cannot feed a "
                 f"{dst_meta.get('kind')} pin"
@@ -415,6 +424,23 @@ class CableGraph:
             dpg.delete_item(app_data)
         self.last_note = "cable cut"
         return self.last_note
+
+    def cut_cables_on(self, pins) -> int:
+        """Delete every cable on ``pins``, through the canvas delete path.
+
+        ``host_delink`` is ``DisplayEngine.on_delink`` (widget, model, status).
+        Without it, this is the widget half only.
+        """
+        wanted = {str(pin) for pin in pins}
+        items = [
+            item
+            for item, link in list(self.links.items())
+            if str(link.src) in wanted or str(link.dst) in wanted
+        ]
+        cutter = self.host_delink if self.host_delink is not None else self.on_delink
+        for item in items:
+            cutter(self.editor, item)
+        return len(items)
 
     def _make_link(self, src, dst, kind: str) -> None:
         item = dpg.add_node_link(src, dst, parent=self.editor)

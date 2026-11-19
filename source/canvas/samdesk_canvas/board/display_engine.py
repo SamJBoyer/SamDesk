@@ -212,6 +212,9 @@ class DisplayEngine:
         self.pan = [0.0, 0.0]
         self._pointer: Optional[list[float]] = None
         self.cables = CableGraph(graph_path=lambda: self.model.path)
+        # Switching a multiplexer cuts cables through the same delete as a
+        # ctrl-click: widget, graph model, status line.
+        self.cables.host_delink = self.on_delink
         # True while the pointer is over another panel, or a surface one hangs
         # over the board. The canvas panel wires this to the engine.
         self.pointer_elsewhere: Optional[Callable[[list[float]], bool]] = None

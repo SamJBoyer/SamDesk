@@ -268,9 +268,56 @@ def _add_kind_pin(
         dpg.bind_item_theme(tag, bus.pin_theme(kind))
     text = name if caption is None else caption
     if text:
-        dpg.add_text(text, parent=tag, color=pin_label_color(kind))
+        dpg.add_text(
+            text, parent=tag, tag=f"{tag}::label", color=pin_label_color(kind)
+        )
     else:
         dpg.add_spacer(width=1, height=1, parent=tag)
+    return tag
+
+
+def pin_is_live(meta: Mapping[str, Any] | None) -> bool:
+    """False when a multiplexer has parked this pin.
+
+    Pins with no ``live`` flag are live. Only the cable multiplexer sets it.
+    """
+    if not isinstance(meta, Mapping) or "live" not in meta:
+        return True
+    return bool(meta["live"])
+
+
+def add_pin(
+    node_tag: str,
+    *,
+    name: str,
+    role: str,
+    kind: str,
+    node: str,
+    caption: str | None = None,
+    live: bool = True,
+) -> str:
+    """Attach one typed pin. ``kind`` is any name in :data:`PIN_KINDS`.
+
+    ``live`` is stored on the pin. A dead pin is still drawn; the canvas
+    refuses a cable to it the same way it refuses a mismatched kind.
+    """
+    if role not in {"in", "out"}:
+        raise ValueError(f"pin role must be 'in' or 'out', got {role!r}")
+    if kind not in PIN_KINDS:
+        raise ValueError(f"unknown cable kind {kind!r}")
+    tag = _add_kind_pin(
+        node_tag,
+        name=name,
+        role=role,
+        kind=kind,
+        node=node,
+        caption=caption,
+    )
+    import dearpygui.dearpygui as dpg
+
+    meta = dict(dpg.get_item_user_data(tag) or pin_meta(node=node, name=name, role=role, kind=kind))
+    meta["live"] = bool(live)
+    dpg.set_item_user_data(tag, meta)
     return tag
 
 

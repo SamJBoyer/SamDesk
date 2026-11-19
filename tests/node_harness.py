@@ -178,6 +178,9 @@ class NodeStage:
         from samdesk_ui.cables import bind_graph
 
         discover_samdesk_frontends()
+        from samdesk_canvas.testing.mux_demo import install
+
+        install()
         self._patched = _stub_network()
         frame_pump.reset()
         dpg.create_context()

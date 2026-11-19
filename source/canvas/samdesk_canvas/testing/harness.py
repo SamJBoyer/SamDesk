@@ -125,6 +125,9 @@ class CanvasHarness:
         if self._booted:
             return self
         self._discover()
+        from samdesk_canvas.testing.mux_demo import install
+
+        install()
         self.model = self._GraphModel(self.graph_path)
         self.model.load()
         self.engine = self._build_canvas(
