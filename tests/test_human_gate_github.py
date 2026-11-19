@@ -736,6 +736,22 @@ def test_an_unmerged_pull_touches_nothing_and_a_merge_closes_the_issue() -> None
     assert not any("/labels" in path for _method, path, _query, _body in gh.calls)
 
 
+def test_update_issue_body_replaces_the_issue_text() -> None:
+    from samdesk_contracts.human_gate import update_issue_body
+
+    gh = FakeGh()
+    gh.add_issue(9, "greeting", "Hello how are you?")
+    ok, err = update_issue_body(
+        "acme",
+        "widgets",
+        9,
+        body="Hello how are you?\n\n**Answer:** Fine.\n",
+        api=gh,
+    )
+    assert ok and not err
+    assert gh.issues[0].body.endswith("**Answer:** Fine.\n")
+
+
 def test_link_pr_appends_closes_once() -> None:
     from samdesk_contracts.human_gate import link_pr_to_issue
 

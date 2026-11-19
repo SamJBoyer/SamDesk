@@ -1,0 +1,43 @@
+name: command-target
+
+# Command work orders answer a TARGET git issue on GitHub. The agent token
+# that opens the pull cannot write issues; this job uses GITHUB_TOKEN.
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [dev]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  answer:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read head commit message
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          msg=$(gh api \
+            "repos/${{ github.repository }}/commits/${{ github.event.pull_request.head.sha }}" \
+            --jq '.commit.message')
+          {
+            echo 'message<<EOF'
+            echo "$msg"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Answer TARGET issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          COMMIT_MESSAGE: ${{ steps.commit.outputs.message }}
+        run: python tools/scripts/command_target_answer.py

@@ -104,6 +104,7 @@ __all__ = [
     "closing_issue_numbers",
     "close_completed_issue",
     "extract_issue_pictures",
+    "update_issue_body",
     "github_issue_kind",
     "GitHubResult",
     "github_request",
@@ -758,6 +759,26 @@ def close_completed_issue(
     )
     if not ok:
         return False, err or "Failed to close issue"
+    return True, ""
+
+
+def update_issue_body(
+    owner: str,
+    repo: str,
+    number: int,
+    *,
+    body: str,
+    api: Optional[GitHubRequest] = None,
+) -> tuple[bool, str]:
+    """Replace an issue body. ``(ok, error)``."""
+    client = _client(api)
+    ok, _payload, err = client(
+        "PATCH",
+        _api_path("repos", owner, repo, "issues", str(int(number))),
+        body={"body": body},
+    )
+    if not ok:
+        return False, err or "Failed to update issue"
     return True, ""
 
 

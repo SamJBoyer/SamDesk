@@ -470,6 +470,8 @@ class FakeGh:
                     issue.state = str(body["state"])
                 if isinstance(body, dict) and body.get("state_reason"):
                     issue.state_reason = str(body["state_reason"])
+                if isinstance(body, dict) and "body" in body:
+                    issue.body = str(body["body"])
                 return True, {"number": number, "state": issue.state}, ""
             return False, None, f"Issue #{number} not found"
         if rest[2:] == ["labels"] and method == "POST":
