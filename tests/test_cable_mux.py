@@ -311,3 +311,16 @@ def test_the_mux_and_its_pins_scale_and_stay_hittable(harness) -> None:
 
     _click(body)
     assert layout.mux_selected(body) == ("gate", "gate")
+
+
+def test_every_pin_kind_has_a_mux_mark() -> None:
+    """A multiplexer draws each position with that kind's own mark.
+
+    The table was written before the WHATWHY/WHERE rename (#416); a kind
+    missing here falls back to a filled circle and reads as a signal pin.
+    """
+    from samdesk_ui import mux
+    from samdesk_ui.cables import PIN_KINDS
+
+    assert set(PIN_KINDS) <= set(mux._MARKS), sorted(set(PIN_KINDS) - set(mux._MARKS))
+    assert set(mux._MARKS) <= set(PIN_KINDS), sorted(set(mux._MARKS) - set(PIN_KINDS))
