@@ -43,6 +43,23 @@ Overview of code implementation:
 
 </files>
 
+<orchestrators>
+
+An orchestrating agent drives SamDesk from outside it, usually over the MCP server at `http://127.0.0.1:8765/mcp`, to dispatch work to coding agents. SamDesk exists to keep that orchestration in a toolset the human understands, and to leave every step recorded on GitHub.
+
+Allowed:
+- SamDesk's MCP tools: build and edit graphs, poll and dispatch tickets, watch factories, and read nodes, logs and traces.
+- `gh` for GitHub chores: read anything; create, edit, label and close issues; manage projects; review and merge PRs; check CI.
+- Operate the stack: `tools/scripts/up.py`, `down.py` and `launch.py`; restart the SamDesk containers; read container logs; read Redis to check what was dispatched.
+
+Rules:
+- Every fix and every spec correction goes through a ticket dispatched with SamDesk, including small fixes found while reviewing a PR. Do not commit code directly while orchestrating. The ticket is the record of the discovery.
+- Before an action that costs money or writes outside SamDesk (launching or aborting cloud agents, merging), know why you are doing it and say so.
+- Graphs with dispatchers get a Pulse on their WHEN inputs, so the graph shows how tickets arrive.
+- Do not bring in other orchestration tools or services. If the job needs a tool that is not listed here, stop and tell the human. It may become a SamDesk feature once the human understands it.
+
+</orchestrators>
+
 <logging>
 
 Session transcripts live under `output/logs/`. Read `output/logs/CURRENT` (JSON pointer), then that timestamp folder. One `{node}.md` per node per Supervisor generation. Opening the canvas does not rotate or move these files. See `docs/robots/ROBOTS.md` and `output/README.md`. FPS reports are `output/perf/fps.log`, not lines in the session log.
