@@ -35,7 +35,14 @@ SLOW_FRAME_TIMEOUT = 60.0
 BACKUP_DIR = ".mcp-backup"
 NODE_PREFIX = "samdesk::"
 # Saved pin names and kinds that seat on their replacement at load.
-_SEATS_ON = {"why": "whatwhy", "wildcard": "when", "poll": "when", "git": "gh"}
+_SEATS_ON = {
+    "why": "work_order",
+    "whatwhy": "work_order",
+    "where": "task",
+    "wildcard": "when",
+    "poll": "when",
+    "git": "gh",
+}
 
 
 class ToolError(Exception):

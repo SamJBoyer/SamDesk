@@ -127,11 +127,11 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     assert len(mcp_harness.board.cables.links) == 1
 
     bad_pin = mcp.error(
-        "connect", {"src_member_id": dispatcher, "src_pin": "ticket", "dst_member_id": stage, "dst_pin": "whatwhy"}
+        "connect", {"src_member_id": dispatcher, "src_pin": "ticket", "dst_member_id": stage, "dst_pin": "work_order"}
     )
-    assert "no output pin 'ticket'" in bad_pin and "whatwhy (whatwhy)" in bad_pin
+    assert "no output pin 'ticket'" in bad_pin and "work_order (work_order)" in bad_pin
     wrong_side = mcp.error(
-        "connect", {"src_member_id": dispatcher, "src_pin": "gh", "dst_member_id": stage, "dst_pin": "whatwhy"}
+        "connect", {"src_member_id": dispatcher, "src_pin": "gh", "dst_member_id": stage, "dst_pin": "work_order"}
     )
     assert "src must be an output and dst an input" in wrong_side
     wrong_kind = mcp.error(
@@ -237,7 +237,7 @@ def test_arrange_orders_by_flow_without_overlap(mcp_harness, mcp) -> None:
     model = add(mcp, "Model", "Coder", position=[80, 80])
     loose = add(mcp, "Pulse", "Unused", position=[50, 50])
     mcp.call("connect", {"src_member_id": gh, "src_pin": "gh", "dst_member_id": dispatcher, "dst_pin": "gh"})
-    mcp.call("connect", {"src_member_id": dispatcher, "src_pin": "whatwhy", "dst_member_id": stage, "dst_pin": "whatwhy"})
+    mcp.call("connect", {"src_member_id": dispatcher, "src_pin": "work_order", "dst_member_id": stage, "dst_pin": "work_order"})
     mcp.call("connect", {"src_member_id": model, "src_pin": "model", "dst_member_id": stage, "dst_pin": "model"})
     arranged = mcp.call("arrange")
     assert {p["member_id"] for p in arranged["positions"]} == {stage, dispatcher, gh, model, loose}

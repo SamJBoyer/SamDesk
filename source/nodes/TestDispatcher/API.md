@@ -5,8 +5,8 @@ Open pull requests on the board. Call this to get ids; pass id to SEND_TICKET.
 Empty when that tag is not hosted.
 
 SEND_TICKET(tag_prefix, ticket_id) → bool
-Dispatch one id from LIST_TICKETS. Same path as the row button. The whatwhy
-hash carries the cabled repo as what and the selected skill file as why.
+Dispatch one id from LIST_TICKETS. Same path as the row button. The work order
+carries the cabled repo as what and the selected skill file as why.
 False when the id is absent, the pull has no branch, no skill is selected,
 or the dispatch does not land.
 
@@ -24,6 +24,6 @@ schedule. A WHEN cable is the usual caller.
 
 Sink for GH
 Sink for WHEN
-Source for WHATWHY
+Source for WORK_ORDER
 
 </connections>

@@ -3,7 +3,7 @@
 One test or two per fix. Everything runs against a throwaway Redis and fakes;
 nothing here calls GitHub or Cursor.
 
-1. Silent order loss: ``WorkUndelivered``, listener reconnect, the no-WHERE
+1. Silent order loss: ``WorkUndelivered``, listener reconnect, the no-TASK
    fault, the claim window.
 2. Remote recovery reads ``CLOUDQUEUE`` only.
 3. A failed cancel keeps the run and is retried.
@@ -249,13 +249,13 @@ def test_one_bad_order_does_not_end_the_work_stage_listener(
 
 
 @pytest.mark.redis
-def test_a_work_stage_with_no_where_sink_says_so(stage, redis_client) -> None:
+def test_a_work_stage_with_no_task_sink_says_so(stage, redis_client) -> None:
     stage.sinks.clear()
     order_id = _deliver(redis_client, STAGE, order_id=work_wire.new_order_id())
     _wait(lambda: stage._fault, message="the fault")
-    assert "no WHERE sink" in stage._fault
+    assert "no TASK sink" in stage._fault
     assert order_id in stage._fault
-    assert any("no WHERE sink" in message for message in stage.errors.messages)
+    assert any("no TASK sink" in message for message in stage.errors.messages)
     assert redis_client.exists(work_wire.work_key(order_id))  # kept for inspection
 
 

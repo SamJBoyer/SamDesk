@@ -24,7 +24,8 @@ from samdesk_contracts.actions import (
 NODE_DIRS = {name: directory for name, _module, directory in iter_node_manifests()}
 NODES = sorted(NODE_DIRS)
 PIN_KINDS = {
-    "signal", "color", "gate", "work", "why", "whatwhy", "where", "model", "gh", "folder", "json", "when",
+    "signal", "color", "gate", "work", "why", "work_order", "task", "model", "gh",
+    "repo", "target", "command", "folder", "json", "when",
 }
 
 

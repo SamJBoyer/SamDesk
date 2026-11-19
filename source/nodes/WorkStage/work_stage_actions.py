@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import NodeAction, PinSpec
 
-SUMMARY = "Combines a ticket with the chosen model into a work order and hands it to the factory cabled to its output."
+SUMMARY = "Joins a work order with the chosen model and hands the task to the factory cabled to its output."
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec("when", "when", "in", required=False, description="A pulse here calls STAMP."),
     PinSpec("model", "model", "in", required=True, description="The model that will do the work."),
-    PinSpec("whatwhy", "whatwhy", "in", required=True, description="Tickets from a dispatcher."),
-    PinSpec("where", "where", "out", required=True, description="The factory (or switch) that receives the work order."),
+    PinSpec("work_order", "work_order", "in", required=True, description="A work order from a dispatcher: repo, target, and command."),
+    PinSpec("task", "task", "out", required=True, description="The factory (or switch) that receives the task."),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (

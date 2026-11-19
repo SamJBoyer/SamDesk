@@ -30,7 +30,7 @@ from samdesk_ui.board import PollBoard, clamp_depth, plural, row_id, row_theme
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
     add_gh_pin,
-    add_whatwhy_pin,
+    add_work_order_pin,
     add_when_pin,
 )
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
@@ -128,7 +128,7 @@ class MergeResolver(PollBoard):
         _ = width, height
 
         # The GH sink sits on the row whose lamp reports that cable, and the
-        # WHATWHY source on the row that picks what gets dispatched. The poll
+        # WORK_ORDER source on the row that picks what gets dispatched. The poll
         # jack shares the title row so it does not open a blank band.
         when_pin = add_when_pin(
             tag_prefix,
@@ -138,15 +138,15 @@ class MergeResolver(PollBoard):
             caption="",
         )
         gh_pin = add_gh_pin(tag_prefix, role="in", node="MergeResolver", caption="")
-        whatwhy_pin = add_whatwhy_pin(
+        work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="MergeResolver", caption=""
         )
-        for pin in (when_pin, gh_pin, whatwhy_pin):
+        for pin in (when_pin, gh_pin, work_order_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         self._seat_poll_pin(when_pin)
         layout.tooltip(when_pin, "poll the remote")
-        layout.tooltip(whatwhy_pin, "whatwhy")
+        layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
             head = dpg.add_group(parent=gh_pin)
@@ -161,7 +161,7 @@ class MergeResolver(PollBoard):
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
-            controls = dpg.add_group(parent=whatwhy_pin)
+            controls = dpg.add_group(parent=work_order_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -611,7 +611,7 @@ class MergeResolver(PollBoard):
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract, pin="whatwhy"
+                self._redis, self._root_tag, contract, pin="work_order"
             )
         except WorkUndelivered as exc:
             log_fe_error(
@@ -632,12 +632,12 @@ class MergeResolver(PollBoard):
             return
         except WorkUnrouted:
             log_fe_error(
-                "MergeResolver", "no WHATWHY sink", instance=self._root_tag
+                "MergeResolver", "no WORK_ORDER sink", instance=self._root_tag
             )
             self._set_status(
-                "no WHATWHY sink",
+                "no WORK_ORDER sink",
                 COLOR_CONFLICT,
-                "cable WHATWHY out to a work stage",
+                "cable work_order out to a work stage",
             )
             return
         except ValueError as exc:

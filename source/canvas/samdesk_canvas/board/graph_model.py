@@ -335,6 +335,12 @@ def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
     # The repo cable used to be kind git. The live link is GH.
     if kind_text == "git":
         kind_text = "gh"
+    # The request cable used to be kind whatwhy. The live link is WORK_ORDER.
+    if kind_text == "whatwhy":
+        kind_text = "work_order"
+    # The factory cable used to be kind where. The live link is TASK.
+    if kind_text == "where":
+        kind_text = "task"
     if kind_text not in PIN_KINDS:
         raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
     return {"src": src, "dst": dst, "kind": kind_text}

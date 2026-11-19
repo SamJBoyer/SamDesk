@@ -165,8 +165,8 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
 
     dispatcher = harness.drop("TicketDispatcher")
     stage = harness.drop("WorkStage")
-    src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
-    dst = pin_tag(stage.tag_prefix, "whatwhy", "in")
+    src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
+    dst = pin_tag(stage.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
     callback = dpg.get_item_callback(SAVE_TAG)
@@ -176,9 +176,9 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     assert saved["connections"] == [
         {
-            "src": {"member_id": dispatcher.member_id, "name": "whatwhy", "role": "out"},
-            "dst": {"member_id": stage.member_id, "name": "whatwhy", "role": "in"},
-            "kind": "whatwhy",
+            "src": {"member_id": dispatcher.member_id, "name": "work_order", "role": "out"},
+            "dst": {"member_id": stage.member_id, "name": "work_order", "role": "in"},
+            "kind": "work_order",
         }
     ]
     assert "cable" in _status(harness)
@@ -240,12 +240,16 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
     harness.load_graph(other)
 
     factory = harness.driver_for("WorkStage")
-    dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
+    dst = pin_tag(factory.tag_prefix, "work_order", "in")
     assert harness.board.cables.connected(dst)
     assert len(harness.board.cables.links) == 1
+    saved = harness.board.cables.export_connections()
+    assert saved[0]["kind"] == "work_order"
+    assert saved[0]["src"]["name"] == "work_order"
+    assert saved[0]["dst"]["name"] == "work_order"
 
 
-def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
+def test_loading_a_graph_seats_a_saved_why_cable_on_work_order(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     """Graphs saved before the pins merged still connect."""
@@ -296,8 +300,80 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_whatwhy(
     harness.load_graph(other)
 
     stage = harness.driver_for("WorkStage")
-    assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "whatwhy", "in"))
+    assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "work_order", "in"))
     assert len(harness.board.cables.links) == 1
+
+
+def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
+    harness, tmp_path: Path, fake_gh
+) -> None:
+    """A cable saved as whatwhy or where seats on work_order or task."""
+    from samdesk_ui.cables import pin_tag
+
+    other = tmp_path / "legacy-cables.json"
+    other.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "td-1": {
+                        "member_id": "td-1",
+                        "type": "samdesk",
+                        "node_name": "TicketDispatcher",
+                        "position": [40.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "TicketDispatcher"},
+                    },
+                    "stage-1": {
+                        "member_id": "stage-1",
+                        "type": "samdesk",
+                        "node_name": "WorkStage",
+                        "position": [360.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "WorkStage"},
+                    },
+                    "factory-1": {
+                        "member_id": "factory-1",
+                        "type": "samdesk",
+                        "node_name": "CursorCloudFactory",
+                        "position": [680.0, 40.0],
+                        "parameters": {},
+                        "data": {"node_name": "CursorCloudFactory"},
+                    },
+                },
+                "connections": [
+                    {
+                        "src": {"member_id": "td-1", "name": "whatwhy", "role": "out"},
+                        "dst": {"member_id": "stage-1", "name": "whatwhy", "role": "in"},
+                        "kind": "whatwhy",
+                    },
+                    {
+                        "src": {"member_id": "stage-1", "name": "where", "role": "out"},
+                        "dst": {"member_id": "factory-1", "name": "where", "role": "in"},
+                        "kind": "where",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    harness.load_graph(other)
+
+    dispatcher = harness.driver_for("TicketDispatcher")
+    stage = harness.driver_for("WorkStage")
+    factory = harness.driver_for("CursorCloudFactory")
+    assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "work_order", "in"))
+    assert harness.board.cables.connected(pin_tag(factory.tag_prefix, "task", "in"))
+    saved = harness.board.cables.export_connections()
+    assert {rec["kind"] for rec in saved} == {"work_order", "task"}
+    assert {rec["src"]["name"] for rec in saved} == {"work_order", "task"}
+    assert {rec["dst"]["name"] for rec in saved} == {"work_order", "task"}
+    work_order = next(rec for rec in saved if rec["kind"] == "work_order")
+    task = next(rec for rec in saved if rec["kind"] == "task")
+    assert work_order["src"]["member_id"] == dispatcher.member_id
+    assert work_order["dst"]["member_id"] == stage.member_id
+    assert task["src"]["member_id"] == stage.member_id
+    assert task["dst"]["member_id"] == factory.member_id
 
 
 def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
@@ -378,8 +454,8 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 
     dispatcher = harness.drop("TicketDispatcher")
     factory = harness.drop("WorkStage")
-    src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
-    dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
+    src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
+    dst = pin_tag(factory.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert len(harness.board.cables.links) == 1
 
@@ -404,8 +480,8 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
     dispatcher = harness.drop("TicketDispatcher")
     factory = harness.drop("WorkStage")
     member_id = dispatcher.member_id
-    src = pin_tag(dispatcher.tag_prefix, "whatwhy", "out")
-    dst = pin_tag(factory.tag_prefix, "whatwhy", "in")
+    src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
+    dst = pin_tag(factory.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert len(harness.board.cables.links) == 1
 

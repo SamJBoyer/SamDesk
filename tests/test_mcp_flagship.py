@@ -70,9 +70,9 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     coder = add("Model", "Coder")
     factory = add("CursorCloudFactory", "Cloud agents")
     cable(repo, "gh", intake, "gh")
-    cable(intake, "whatwhy", stage, "whatwhy")
+    cable(intake, "work_order", stage, "work_order")
     cable(coder, "model", stage, "model")
-    cable(stage, "where", factory, "where")
+    cable(stage, "task", factory, "task")
     _fake_running_backend(redis_client, "CursorCloudFactory", factory)
 
     # --- arrange and explain ---
@@ -92,8 +92,8 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert described["order"].index(repo) < described["order"].index(intake) < described["order"].index(stage)
     assert described["order"][-1] == factory
     assert "works on the repo from ‘Repo’ (GhAccessNode)" in text
-    assert "sends the chosen ticket to ‘Stage’ (WorkStage)" in text
-    assert "hands the work order to ‘Cloud agents’ (CursorCloudFactory)" in text
+    assert "sends the work order to ‘Stage’ (WorkStage)" in text
+    assert "hands the task to ‘Cloud agents’ (CursorCloudFactory)" in text
     assert f"GIT_URL={REPO}" in text
 
     # --- run, against fakes ---

@@ -30,6 +30,6 @@ Choose the remote the next launch uses. The id must come from list_available_rem
 </API>
 <connections>
 
-Sink for WORK
+Sink for TASK
 
 </connections>

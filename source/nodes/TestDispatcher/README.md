@@ -9,7 +9,7 @@ WHEN cable fires and refreshes that list. There is no timer. Changing the gh
 cable clears the board. A poll result is applied only for the URL it was
 fetched for.
 
-Pressing a row publishes a WHATWHY hash. `what` / `repo_url` is the cabled
+Pressing a row publishes a WORK hash on the work_order cable. `what` / `repo_url` is the cabled
 repo. `why` / `instructions` is the text of the selected `SKILL.md`. `ref` is
 that pull request's branch, `issue` is its number, and `fixes_pr` is the same
 number, so a pull whose head is `dev` or `main` is not mistaken for a new-pull

@@ -19,6 +19,6 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 
 Sink for GH
 Sink for WHEN
-Source for WHATWHY 
+Source for WORK_ORDER
 
 </connections>

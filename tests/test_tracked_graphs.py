@@ -65,16 +65,16 @@ def installed() -> dict:
 def _pin_kind(name: str, cable_kind: str) -> str:
     """Kind of the pin a saved end names.
 
-    A saved pin called ``git``, ``wildcard``, ``poll`` or ``why`` seats on the
-    pin that replaced it. A pin named for a kind has that kind. WHERE is the
-    one kind a node may give several pins, each with its own name (``upper``,
-    ``lower``), so any other name is only allowed there.
+    A saved pin called ``git``, ``wildcard``, ``poll``, ``why``, ``whatwhy``,
+    or ``where`` seats on the pin that replaced it. A pin named for a kind has
+    that kind. TASK is the one kind a node may give several pins, each with
+    its own name (``upper``, ``lower``), so any other name is only allowed there.
     """
     seated = _SEAT_ON.get(name, name)
     if seated in PIN_KINDS:
         return seated
-    assert cable_kind == "where", f"pin {name!r} is not a pin name, and is not a WHERE cable"
-    return "where"
+    assert cable_kind == "task", f"pin {name!r} is not a pin name, and is not a TASK cable"
+    return "task"
 
 
 def test_there_are_tracked_graphs() -> None:

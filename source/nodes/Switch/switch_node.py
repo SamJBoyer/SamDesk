@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Switch (FE-only WHERE router)."""
+"""SamDesk.nodes entry point for Switch (FE-only TASK router)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="Switch",
-        description="Switch. Sends a work order to the upper or the lower output.",
+        description="Switch. Sends a task to the upper or the lower output.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

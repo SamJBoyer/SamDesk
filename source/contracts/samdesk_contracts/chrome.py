@@ -29,10 +29,17 @@ COLOR = (232, 92, 196, 255)
 GATE = (255, 186, 72, 255)
 # WORK is the addressing accent: purple, so a WORK cable is not a cyan SIGNAL link.
 # Git reuses SIGNAL. WHEN reuses GATE; it is a trigger, not a new accent.
+# WORK_ORDER and TASK are addressing cables and use WORK.
 WORK = (176, 96, 255, 255)
+# Value cables for the three strings a work order names. Each is its own
+# accent, so a repo thread is not a gh thread and a command is not a target.
+REPO = (48, 196, 176, 255)  # #30C4B0 mint — a repository URL
+TARGET = (196, 214, 72, 255)  # #C4D648 lime — a branch or a git issue
+COMMAND = (132, 156, 255, 255)  # #849CFF periwinkle — the prompt and context
 
 # Semantic status. The only mapping for success, failure, pending, and
-# warning. Cable accents (SIGNAL, COLOR, GATE, WORK) stay on pins and links.
+# warning. Cable accents (SIGNAL, COLOR, GATE, WORK, REPO, TARGET, COMMAND)
+# stay on pins and links.
 # Same night-studio family: moderate saturation, high value, hues parked so
 # they stay readable on ink navy. Do not restate these RGB values elsewhere.
 CHERRY = (248, 92, 112, 255)  # #F85C70 failure — red
@@ -123,7 +130,7 @@ class NodeCostume:
 # instrument headers, bright enough that paper text still sits on them.
 # Hover is the bright half: a purple or orange ring, or a blue or red icon
 # fill. Orange is the amber header. Blue is the steel-blue header.
-# Full SIGNAL/COLOR/GATE/WORK stay off title bars.
+# Full cable accents stay off title bars.
 _PURPLE_TITLE = (112, 46, 164, 255)
 _PURPLE_HOVER = (148, 70, 214, 255)
 _ORANGE_TITLE = (110, 72, 28, 255)

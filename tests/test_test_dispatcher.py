@@ -1,4 +1,4 @@
-"""Test Dispatcher: local skills, open pulls, and the whatwhy request."""
+"""Test Dispatcher: local skills, open pulls, and the work_order request."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def test_send_ticket_puts_the_skill_file_on_why(dpg_context, tmp_path: Path, mon
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
         assert app.send_ticket("gate", "12") is True
         contract = sent["contract"]
-        assert sent["pin"] == "whatwhy"
+        assert sent["pin"] == "work_order"
         assert contract["what"] == "https://github.com/acme/widgets"
         assert contract["repo_url"] == contract["what"]
         assert contract["why"] == SKILL

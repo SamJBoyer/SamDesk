@@ -40,7 +40,7 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     factory = harness.drop("CursorCloudFactory")
     src = pin_tag(git.tag_prefix, "gh", "out")
     git_in = pin_tag(dispatcher.tag_prefix, "gh", "in")
-    work_in = pin_tag(factory.tag_prefix, "where", "in")
+    work_in = pin_tag(factory.tag_prefix, "task", "in")
 
     assert dispatcher.exists("gh.in")
     assert harness.drop("MergeResolver").exists("gh.in")

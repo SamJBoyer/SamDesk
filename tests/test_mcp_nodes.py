@@ -106,8 +106,8 @@ def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, f
     stage = add(mcp, "WorkStage", "Stage")
     factory = add(mcp, "CursorCloudFactory", "Cloud agents")
     cable(mcp, repo, "gh", resolver, "gh")
-    cable(mcp, resolver, "whatwhy", stage, "whatwhy")
-    cable(mcp, stage, "where", factory, "where")
+    cable(mcp, resolver, "work_order", stage, "work_order")
+    cable(mcp, stage, "task", factory, "task")
     assert work_stage_app.ensure_listen(f"samdesk::{stage}")
     heard = listen(redis_client, factory)
     assert mcp.action(resolver, "POLL_REMOTE") is None
@@ -145,7 +145,7 @@ def test_test_dispatcher_selects_a_skill_and_lists_pulls(mcp_harness, mcp, fake_
         lambda: [t["id"] for t in mcp.action(tests, "LIST_TICKETS")] == ["31"],
         message="the open pull to be listed",
     )
-    # Nothing is cabled to whatwhy, so the dispatch does not land.
+    # Nothing is cabled to work_order, so the dispatch does not land.
     assert mcp.action(tests, "SEND_TICKET", {"ticket_id": "31"}) is False
 
 

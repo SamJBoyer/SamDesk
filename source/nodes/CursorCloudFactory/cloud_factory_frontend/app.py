@@ -16,7 +16,7 @@ from samdesk_contracts import (
     resolve_redis_url,
 )
 from samdesk_ui import frame_pump, layout
-from samdesk_ui.cables import add_where_pin, current_graph, member_id_from_node
+from samdesk_ui.cables import add_task_pin, current_graph, member_id_from_node
 from samdesk_contracts.chrome import (
     BUTTON,
     FRAME,
@@ -275,9 +275,9 @@ class CursorCloudFactoryFE:
         self._measure(width, height)
         self._ensure_theme()
 
-        # The WHERE sink shares the top control row. An unlabeled pin avoids a
-        # spare line that only says "where" between the caption and the board.
-        pin = add_where_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
+        # The TASK sink shares the top control row. An unlabeled pin avoids a
+        # spare line that only says "task" between the caption and the board.
+        pin = add_task_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         self._top_parent = pin

@@ -7,7 +7,7 @@ The repo URL comes from a GH sink. A WHEN sink (`poll_remote`) fetches the
 remote when a WHEN cable fires. There is no timer. A connection
 lamp and a depth field size the list. The list reserves that many rows
 whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a
-WHATWHY hash (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the
+WORK hash on the work_order cable (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the
 board (it also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`
 or `main` is still treated as a fix) as *fixing* (pulsing, disarmed) so the next poll cannot send a second
 agent. Each poll rebuilds *fixing* from the factory registry in Redis

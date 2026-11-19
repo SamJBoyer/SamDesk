@@ -1,16 +1,24 @@
-"""Typed graph cables: signal / color / gate / work / why / whatwhy / where / model / gh / folder / json / when.
+"""Typed graph cables: signal / color / gate / work / why / work_order / task / model / gh / repo / target / command / folder / json / when.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
-WHATWHY, WHY, WHERE, and WORK pins are addressing, not a live value. Cabling
+WORK_ORDER, WHY, TASK, and WORK pins are addressing, not a live value. Cabling
 a source to a sink tells the source to publish on that sink's member id. The
 sink accepts every cabled source. Each cable is a source that can publish a
 contract there. Dragging that same pair again does not add a second cable.
-WHATWHY carries the request and the target repo together. WHY remains so
-older graphs still load; a saved WHY end seats on WHATWHY. WHERE names the
-factory that will edit the files. WORK remains so older graphs still load.
+WORK_ORDER is what TicketDispatcher, MergeResolver, and TestDispatcher send
+to WorkStage: a REPO, a TARGET in that repo, and a COMMAND. WHY remains so
+older graphs still load; a saved WHY end, and a saved WHATWHY end, seat on
+WORK_ORDER. TASK is the package WorkStage sends to a factory and that Switch
+routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.
+
+REPO, TARGET, and COMMAND pins carry one string, the same way MODEL and GH do.
+A source broadcasts the latest value; every cabled sink reads it. REPO is a
+repository URL. TARGET is a branch name, or a git issue (``#123`` or the issue
+URL). COMMAND is the prompt and context that transforms the target. GH stays;
+replacing it with REPO is a later change.
 
 MODEL pins carry a model string (the who), including parameter text such as
 ``effort=xhigh``. A MODEL source writes it; a MODEL sink reads it.
@@ -56,17 +64,20 @@ PIN_KINDS = (
     "gate",
     "work",
     "why",
-    "whatwhy",
-    "where",
+    "work_order",
+    "task",
     "model",
     "gh",
+    "repo",
+    "target",
+    "command",
     "folder",
     "json",
     "when",
 )
 
 # Addressing cables name a sink. They do not carry a live value.
-ADDRESSING_KINDS = frozenset({"work", "why", "whatwhy", "where"})
+ADDRESSING_KINDS = frozenset({"work", "why", "work_order", "task"})
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
@@ -74,10 +85,13 @@ _PIN_SHAPES: dict[str, Any] = {
     "gate": None,
     "work": None,
     "why": None,
-    "whatwhy": None,
-    "where": None,
+    "work_order": None,
+    "task": None,
     "model": None,
     "gh": None,
+    "repo": None,
+    "target": None,
+    "command": None,
     "folder": None,
     "json": None,
     "when": None,
@@ -107,10 +121,13 @@ def pin_shape(kind: str):
         _PIN_SHAPES["gate"] = dpg.mvNode_PinShape_QuadFilled
         _PIN_SHAPES["work"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["why"] = dpg.mvNode_PinShape_Circle
-        _PIN_SHAPES["whatwhy"] = dpg.mvNode_PinShape_Circle
-        _PIN_SHAPES["where"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["work_order"] = dpg.mvNode_PinShape_Circle
+        _PIN_SHAPES["task"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["gh"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["repo"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["target"] = dpg.mvNode_PinShape_Quad
+        _PIN_SHAPES["command"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["folder"] = dpg.mvNode_PinShape_Triangle
         _PIN_SHAPES["json"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["when"] = dpg.mvNode_PinShape_Triangle
@@ -120,10 +137,19 @@ def pin_shape(kind: str):
 def pin_label_color(kind: str):
     """Label color for a pin kind.
 
-    WORK is the addressing accent (work, why, whatwhy, and where). MODEL and JSON
-    reuse COLOR. GH and folder reuse SIGNAL. WHEN reuses GATE.
+    WORK is the addressing accent (work, why, work_order, and task). MODEL and
+    JSON reuse COLOR. GH and folder reuse SIGNAL. WHEN reuses GATE. REPO,
+    TARGET, and COMMAND each have their own accent.
     """
-    from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WORK
+    from samdesk_contracts.chrome import (
+        COLOR,
+        COMMAND,
+        GATE,
+        REPO,
+        SIGNAL,
+        TARGET,
+        WORK,
+    )
 
     return {
         "signal": SIGNAL,
@@ -131,10 +157,13 @@ def pin_label_color(kind: str):
         "gate": GATE,
         "work": WORK,
         "why": WORK,
-        "whatwhy": WORK,
-        "where": WORK,
+        "work_order": WORK,
+        "task": WORK,
         "model": COLOR,
         "gh": SIGNAL,
+        "repo": REPO,
+        "target": TARGET,
+        "command": COMMAND,
         "folder": SIGNAL,
         "json": COLOR,
         "when": GATE,
@@ -263,42 +292,80 @@ def add_why_pin(
     )
 
 
-def add_whatwhy_pin(
+def add_work_order_pin(
     node_tag: str, *, role: str, node: str, caption: str | None = None
 ) -> str:
-    """Attach a WHATWHY source (out) or sink (in).
+    """Attach a WORK_ORDER source (out) or sink (in).
 
-    The request and the target repo travel on this one cable. The source
+    The cable names a REPO, a TARGET in that repo, and a COMMAND. The source
     already knows the repo from its own GH sink.
     """
     return _add_kind_pin(
         node_tag,
-        name="whatwhy",
+        name="work_order",
         role=role,
-        kind="whatwhy",
+        kind="work_order",
         node=node,
         caption=caption,
     )
 
 
-def add_where_pin(
+def add_task_pin(
     node_tag: str,
     *,
     role: str,
     node: str,
     caption: str | None = None,
-    name: str = "where",
+    name: str = "task",
 ) -> str:
-    """Attach a WHERE source (out) or sink (in). The factory is the computer.
+    """Attach a TASK source (out) or sink (in). The factory is the computer.
 
-    ``name`` stays ``where`` for the usual single pin. A node with two WHERE
-    outputs passes a different name for each; the kind is still ``where``.
+    ``name`` stays ``task`` for the usual single pin. A node with two TASK
+    outputs passes a different name for each; the kind is still ``task``.
     """
     return _add_kind_pin(
         node_tag,
-        name=name or "where",
+        name=name or "task",
         role=role,
-        kind="where",
+        kind="task",
+        node=node,
+        caption=caption,
+    )
+
+
+def add_repo_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a REPO source (out) or sink (in). The value is a repository URL."""
+    return _add_kind_pin(
+        node_tag, name="repo", role=role, kind="repo", node=node, caption=caption
+    )
+
+
+def add_target_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a TARGET source (out) or sink (in).
+
+    The value is a branch name, or a git issue (``#123`` or the issue URL).
+    """
+    return _add_kind_pin(
+        node_tag, name="target", role=role, kind="target", node=node, caption=caption
+    )
+
+
+def add_command_pin(
+    node_tag: str, *, role: str, node: str, caption: str | None = None
+) -> str:
+    """Attach a COMMAND source (out) or sink (in).
+
+    The value is the prompt and context that transforms the target.
+    """
+    return _add_kind_pin(
+        node_tag,
+        name="command",
+        role=role,
+        kind="command",
         node=node,
         caption=caption,
     )
@@ -422,7 +489,7 @@ def connected_work_sinks(source_node_tag: str) -> list[dict[str, str]]:
 def connected_addressed_sinks(
     source_node_tag: str, pin_name: str
 ) -> list[dict[str, str]]:
-    """Sink member ids cabled to this node's addressing out pin (``whatwhy``, ``where``, ``work``)."""
+    """Sink member ids cabled to this node's addressing out pin (``work_order``, ``task``, ``work``)."""
     bus = current_graph()
     if bus is None:
         return []
@@ -451,6 +518,53 @@ def connected_gh_url(sink_node_tag: str) -> str | None:
     if bus is None or not bus.connected(pin):
         return None
     return str(bus.read(pin, "") or "").strip()
+
+
+def _connected_string(sink_node_tag: str, name: str) -> str | None:
+    """Latest string on ``name.in``, or ``None`` when that pin is unconnected."""
+    bus = current_graph()
+    pin = pin_tag(sink_node_tag, name, "in")
+    if bus is None or not bus.connected(pin):
+        return None
+    return str(bus.read(pin, "") or "").strip()
+
+
+def _broadcast_string(source_node_tag: str, name: str, value: str) -> None:
+    """Write ``value`` on ``name.out``. Every cabled sink reads the latest string."""
+    bus = current_graph()
+    if bus is None:
+        return
+    bus.write(pin_tag(source_node_tag, name, "out"), str(value or ""))
+
+
+def connected_repo(sink_node_tag: str) -> str | None:
+    """Cabled REPO string into this node's ``repo.in``, or ``None`` when unconnected."""
+    return _connected_string(sink_node_tag, "repo")
+
+
+def broadcast_repo(source_node_tag: str, value: str) -> None:
+    """Broadcast a repository URL on this node's ``repo.out``."""
+    _broadcast_string(source_node_tag, "repo", value)
+
+
+def connected_target(sink_node_tag: str) -> str | None:
+    """Cabled TARGET string into this node's ``target.in``, or ``None`` when unconnected."""
+    return _connected_string(sink_node_tag, "target")
+
+
+def broadcast_target(source_node_tag: str, value: str) -> None:
+    """Broadcast a branch or git-issue reference on this node's ``target.out``."""
+    _broadcast_string(source_node_tag, "target", value)
+
+
+def connected_command(sink_node_tag: str) -> str | None:
+    """Cabled COMMAND string into this node's ``command.in``, or ``None`` when unconnected."""
+    return _connected_string(sink_node_tag, "command")
+
+
+def broadcast_command(source_node_tag: str, value: str) -> None:
+    """Broadcast the prompt and context on this node's ``command.out``."""
+    _broadcast_string(source_node_tag, "command", value)
 
 
 def connected_folder(sink_node_tag: str) -> FolderGrant | None:
@@ -530,7 +644,7 @@ def dispatch_to_connected_sinks(
     source_node_tag: str,
     contract: Mapping[str, Any],
     *,
-    pin: str = "whatwhy",
+    pin: str = "work_order",
 ) -> list[str]:
     """Post one WORK hash per cabled sink and publish each Redis reference.
 
