@@ -50,7 +50,8 @@ _SEAT_ON = {
     "where": "task",
     "wildcard": "when",
     "poll": "when",
-    "git": "gh",
+    "git": "repo",
+    "gh": "repo",
 }
 
 
@@ -59,7 +60,7 @@ def _saved_pin(end: dict, default_role: str) -> str:
 
     A WHY end, and a WHATWHY end, seat on WORK_ORDER. A WHERE end seats on
     TASK. A pin named wildcard, and a clock pin named poll, seat on WHEN.
-    A pin named git seats on GH.
+    A pin named git, and a pin named gh, seat on REPO.
     """
     host = hosted_node_tag(str(end.get("member_id") or ""))
     name = str(end.get("name") or "")
@@ -85,7 +86,6 @@ _KIND_COLOR = {
     "work_order": WORK,
     "task": WORK,
     "model": COLOR,
-    "gh": SIGNAL,
     "repo": REPO,
     "target": TARGET,
     "command": COMMAND,
@@ -104,8 +104,9 @@ _STRING_KINDS = {
 
 # Discrete cables: emitting on the source calls the sink's bound method.
 _PULSE_KINDS = frozenset({"when"})
-# Cables that carry a name (a repo URL, a folder grant): lit while it is set.
-_NAME_KINDS = frozenset({"gh", "folder"})
+# Cables that carry a name (a folder grant): lit while it is set.
+# A repo URL is a string cable (``_STRING_KINDS``).
+_NAME_KINDS = frozenset({"folder"})
 
 
 @dataclass
@@ -170,7 +171,6 @@ class CableGraph:
         self.pin_themes["work_order"] = self._pin_theme(WORK)
         self.pin_themes["task"] = self._pin_theme(WORK)
         self.pin_themes["model"] = self._pin_theme(COLOR)
-        self.pin_themes["gh"] = self._pin_theme(SIGNAL)
         self.pin_themes["repo"] = self._pin_theme(REPO)
         self.pin_themes["target"] = self._pin_theme(TARGET)
         self.pin_themes["command"] = self._pin_theme(COMMAND)

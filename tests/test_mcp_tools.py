@@ -118,11 +118,11 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     dispatcher = add(mcp, "TicketDispatcher", "Bug intake")
     stage = add(mcp, "WorkStage", "Stage")
     result = mcp.call_raw(
-        "connect", {"src_member_id": gh, "src_pin": "gh", "dst_member_id": dispatcher, "dst_pin": "gh"}
+        "connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": dispatcher, "dst_pin": "repo"}
     )
-    assert "‘Repo’ (GhAccessNode).gh → ‘Bug intake’ (TicketDispatcher).gh (gh)" in text_of(result)
+    assert "‘Repo’ (GhAccessNode).repo → ‘Bug intake’ (TicketDispatcher).repo (repo)" in text_of(result)
     assert mcp.call("get_graph")["cables"] == [
-        {"src": {"member": gh, "pin": "gh"}, "dst": {"member": dispatcher, "pin": "gh"}, "kind": "gh"}
+        {"src": {"member": gh, "pin": "repo"}, "dst": {"member": dispatcher, "pin": "repo"}, "kind": "repo"}
     ]
     assert len(mcp_harness.board.cables.links) == 1
 
@@ -131,13 +131,13 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     )
     assert "no output pin 'ticket'" in bad_pin and "work_order (work_order)" in bad_pin
     wrong_side = mcp.error(
-        "connect", {"src_member_id": dispatcher, "src_pin": "gh", "dst_member_id": stage, "dst_pin": "work_order"}
+        "connect", {"src_member_id": dispatcher, "src_pin": "repo", "dst_member_id": stage, "dst_pin": "work_order"}
     )
     assert "src must be an output and dst an input" in wrong_side
     wrong_kind = mcp.error(
-        "connect", {"src_member_id": gh, "src_pin": "gh", "dst_member_id": stage, "dst_pin": "model"}
+        "connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": stage, "dst_pin": "model"}
     )
-    assert "gh cannot feed a model pin" in wrong_kind and "has no gh input" in wrong_kind
+    assert "repo cannot feed a model pin" in wrong_kind and "has no repo input" in wrong_kind
     assert len(mcp_harness.board.cables.links) == 1
 
 
@@ -236,7 +236,7 @@ def test_arrange_orders_by_flow_without_overlap(mcp_harness, mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo", position=[900, 500])
     model = add(mcp, "Model", "Coder", position=[80, 80])
     loose = add(mcp, "Pulse", "Unused", position=[50, 50])
-    mcp.call("connect", {"src_member_id": gh, "src_pin": "gh", "dst_member_id": dispatcher, "dst_pin": "gh"})
+    mcp.call("connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": dispatcher, "dst_pin": "repo"})
     mcp.call("connect", {"src_member_id": dispatcher, "src_pin": "work_order", "dst_member_id": stage, "dst_pin": "work_order"})
     mcp.call("connect", {"src_member_id": model, "src_pin": "model", "dst_member_id": stage, "dst_pin": "model"})
     arranged = mcp.call("arrange")

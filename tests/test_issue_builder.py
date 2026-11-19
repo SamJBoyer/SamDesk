@@ -344,8 +344,8 @@ def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
     harness.board.on_link(
         "graph_editor",
         (
-            pin_tag(git.tag_prefix, "gh", "out"),
-            pin_tag(node.tag_prefix, "gh", "in"),
+            pin_tag(git.tag_prefix, "repo", "out"),
+            pin_tag(node.tag_prefix, "repo", "in"),
         ),
     )
     harness.pump(3)

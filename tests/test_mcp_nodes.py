@@ -86,7 +86,7 @@ def test_ticket_dispatcher_changes_its_label_and_polls(mcp_harness, mcp, fake_gh
     fake_gh.labels.append("triage")
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     intake = add(mcp, "TicketDispatcher", "Triage")
-    cable(mcp, repo, "gh", intake, "gh")
+    cable(mcp, repo, "repo", intake, "repo")
     assert mcp.action(intake, "CHANGE_TARGET_LABEL", {"label": "triage"}) is True
     assert mcp.action(intake, "POLL_REMOTE") is None
     assert mcp.call("wait", {"member_id": intake, "status_contains": "1 triage issue", "seconds": 10})["met"]
@@ -105,7 +105,7 @@ def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, f
     resolver = add(mcp, "MergeResolver", "Conflicts")
     stage = add(mcp, "WorkStage", "Stage")
     factory = add(mcp, "CursorCloudFactory", "Cloud agents")
-    cable(mcp, repo, "gh", resolver, "gh")
+    cable(mcp, repo, "repo", resolver, "repo")
     cable(mcp, resolver, "work_order", stage, "work_order")
     cable(mcp, stage, "task", factory, "task")
     assert work_stage_app.ensure_listen(f"samdesk::{stage}")
@@ -136,7 +136,7 @@ def test_test_dispatcher_selects_a_skill_and_lists_pulls(mcp_harness, mcp, fake_
     fake_gh.add_pull_request(31, title="Add the exporter")
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     tests = add(mcp, "TestDispatcher", "Test pulls")
-    cable(mcp, repo, "gh", tests, "gh")
+    cable(mcp, repo, "repo", tests, "repo")
     assert mcp.action(tests, "SELECT_SKILL", {"name": "no-such-skill"}) is False
     assert mcp.action(tests, "SELECT_SKILL", {"name": "test-pr"}) is True
     assert member(mcp, tests)["parameters"]["SKILL"] == "test-pr"
@@ -233,7 +233,7 @@ def test_issue_builder_file_issue_without_a_repo_files_nothing(mcp_harness, mcp,
     assert node["last_error"] == "unplugged"
     assert not [call for call in fake_gh.calls if call[0] == "POST"]
     described = mcp.call("describe_graph")
-    assert any("required gh input 'gh' is not connected" in line for line in described["needs_attention"])
+    assert any("required repo input 'repo' is not connected" in line for line in described["needs_attention"])
     assert any("reports an error: unplugged" in line for line in described["needs_attention"])
 
 
@@ -251,7 +251,7 @@ def test_pulse_fires_the_node_cabled_to_it(mcp_harness, mcp, fake_gh, redis_clie
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     tick = add(mcp, "Pulse", "Poll now")
     intake = add(mcp, "TicketDispatcher", "Bug intake")
-    cable(mcp, repo, "gh", intake, "gh")
+    cable(mcp, repo, "repo", intake, "repo")
     cable(mcp, tick, "when", intake, "when")
     assert mcp.action(intake, "LIST_TICKETS") == []
     assert mcp.action(tick, "PULSE") is None

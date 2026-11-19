@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Git Issue Builder (FE-only GH sink)."""
+"""SamDesk.nodes entry point for Git Issue Builder (FE-only REPO sink)."""
 
 from __future__ import annotations
 

@@ -53,8 +53,8 @@ class PullRequest:
 class FakeGh:
     """Canned GitHub REST stand-in for the human gates.
 
-    Answers the REST paths ``github_request`` uses: repo GET, labels, issues,
-    issue label add/remove, and pulls. ``PATCH /pulls/{n}`` with ``state``
+    Answers the REST paths ``github_request`` uses: repo GET, branches, labels,
+    issues, issue label add/remove, and pulls. ``PATCH /pulls/{n}`` with ``state``
     updates that pull (``pr_closes`` counts ``closed``). Fails loudly on
     anything else so a changed path surfaces as a test failure rather than a
     hang. Issue lists
@@ -73,15 +73,19 @@ class FakeGh:
         repo_error: str = "",
         issue_error: str = "",
         close_error: str = "",
+        branches: Optional[Sequence[str]] = None,
+        branch_error: str = "",
     ) -> None:
         self.issues: list[Issue] = list(issues or [])
         self.labels: list[str] = list(
             labels if labels is not None else DEFAULT_REPO_LABELS
         )
         self.pull_requests: list[PullRequest] = list(pull_requests or [])
+        self.branches: list[str] = list(branches or [])
         self.repo_error = repo_error
         self.issue_error = issue_error
         self.close_error = close_error
+        self.branch_error = branch_error
         self.pull_view_errors: dict[int, str] = {}
         self.calls: list[tuple[str, str, dict[str, Any], Any]] = []
         self.comments: dict[int, list[str]] = {}
@@ -210,6 +214,14 @@ class FakeGh:
         )
 
     @property
+    def branch_lists(self) -> int:
+        return sum(
+            1
+            for method, path, _query, _body in self.calls
+            if method == "GET" and path.endswith("/branches")
+        )
+
+    @property
     def label_lists(self) -> int:
         return sum(
             1
@@ -271,6 +283,8 @@ class FakeGh:
             if self.repo_error:
                 return False, None, self.repo_error
             return True, {"nameWithOwner": "acme/widgets"}, ""
+        if rest == ["branches"] and method == "GET":
+            return self._list_branches(query)
         if rest == ["labels"]:
             return self._labels(method, body)
         if rest == ["issues"]:
@@ -286,6 +300,22 @@ class FakeGh:
             None,
             f"FakeGh received an unexpected invocation: {method} /{'/'.join(['repos', '...'] + rest)}",
         )
+
+    def _list_branches(self, query: dict[str, Any]) -> tuple[bool, Any, str]:
+        if self.branch_error:
+            return False, None, self.branch_error
+        if self.repo_error:
+            return False, None, self.repo_error
+        try:
+            per_page = int(query.get("per_page") or len(self.branches) or 1)
+            page = int(query.get("page") or 1)
+        except (TypeError, ValueError):
+            per_page, page = 100, 1
+        per_page = max(1, per_page)
+        page = max(1, page)
+        start = (page - 1) * per_page
+        chunk = self.branches[start : start + per_page]
+        return True, [{"name": name} for name in chunk], ""
 
     def _labels(self, method: str, body: Any) -> tuple[bool, Any, str]:
         if method == "GET":

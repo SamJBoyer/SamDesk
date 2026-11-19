@@ -52,21 +52,24 @@ def test_work_order_pins_only_patch_work_order() -> None:
 def test_model_pins_only_patch_model() -> None:
     src = pin_meta(node="Model", name="model", role="out", kind="model")
     dst = pin_meta(node="WorkStage", name="model", role="in", kind="model")
-    git = pin_meta(node="GhAccessNode", name="gh", role="in", kind="gh")
+    git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, git) is False
 
 
-def test_gh_pins_only_patch_gh() -> None:
+def test_gh_is_retired_and_repo_pins_only_patch_repo() -> None:
     from samdesk_ui.cables import PIN_KINDS
 
-    src = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
-    dst = pin_meta(node="TicketDispatcher", name="gh", role="in", kind="gh")
+    src = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
+    dst = pin_meta(node="TicketDispatcher", name="repo", role="in", kind="repo")
     work = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
-    assert "gh" in PIN_KINDS
+    retired = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
+    assert "repo" in PIN_KINDS
+    assert "gh" not in PIN_KINDS
     assert "git" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, work) is False
+    assert kinds_compatible(retired, dst) is False
 
 
 def test_member_id_parses_from_hosted_tags() -> None:
@@ -87,7 +90,7 @@ def test_when_pins_only_patch_when() -> None:
     src = pin_meta(node="Pulse", name="when", role="out", kind="when")
     dst = pin_meta(node="TicketDispatcher", name="when", role="in", kind="when")
     stage = pin_meta(node="WorkStage", name="when", role="in", kind="when")
-    git = pin_meta(node="GhAccessNode", name="gh", role="in", kind="gh")
+    git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     work = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
     wildcard = pin_meta(node="Pulse", name="wildcard", role="out", kind="wildcard")
@@ -115,7 +118,6 @@ def test_work_labels_are_purple_and_git_stays_cyan() -> None:
     assert pin_label_color("work_order") == WORK
     assert pin_label_color("task") == WORK
     assert pin_label_color("model") == COLOR
-    assert pin_label_color("gh") == SIGNAL
     assert pin_label_color("repo") == REPO
     assert pin_label_color("target") == TARGET
     assert pin_label_color("command") == COMMAND

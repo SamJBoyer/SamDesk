@@ -29,7 +29,7 @@ from samdesk_ui import layout
 from samdesk_ui.board import PollBoard, clamp_depth, plural, row_id, row_theme
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
-    add_gh_pin,
+    add_repo_pin,
     add_work_order_pin,
     add_when_pin,
 )
@@ -127,7 +127,7 @@ class MergeResolver(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # The GH sink sits on the row whose lamp reports that cable, and the
+        # The REPO sink sits on the row whose lamp reports that cable, and the
         # WORK_ORDER source on the row that picks what gets dispatched. The poll
         # jack shares the title row so it does not open a blank band.
         when_pin = add_when_pin(
@@ -137,11 +137,11 @@ class MergeResolver(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
-        gh_pin = add_gh_pin(tag_prefix, role="in", node="MergeResolver", caption="")
+        repo_pin = add_repo_pin(tag_prefix, role="in", node="MergeResolver", caption="")
         work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="MergeResolver", caption=""
         )
-        for pin in (when_pin, gh_pin, work_order_pin):
+        for pin in (when_pin, repo_pin, work_order_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         self._seat_poll_pin(when_pin)
@@ -149,7 +149,7 @@ class MergeResolver(PollBoard):
         layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
-            head = dpg.add_group(parent=gh_pin)
+            head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -157,7 +157,7 @@ class MergeResolver(PollBoard):
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · red: GitHub error · grey: no gh cable",
+                    tooltip="green: repo read · red: GitHub error · grey: no repo cable",
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
@@ -709,7 +709,7 @@ def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current parameter values of the instance hosted under ``tag_prefix``.
 
-    The repo URL is not a parameter; it arrives on the GH sink.
+    The repo URL is not a parameter; it arrives on the REPO sink.
     """
     depth_tag = f"{tag_prefix}::max_depth"
     if not dpg.does_item_exist(depth_tag):

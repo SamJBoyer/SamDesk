@@ -165,8 +165,8 @@ def test_a_graph_naming_legacy_ids_loads_and_resolves_every_member(
     assert model.members["m-work_dispatcher"].parameters["ISSUE_LABEL"] == "needs-a-human"
 
     # The cables between hosted members seat, with the repo cable rewritten
-    # from kind git to kind gh. The cable to the deleted node is kept aside.
-    assert sorted(conn["kind"] for conn in model.connections) == ["gh", "work_order"]
+    # from kind git to kind repo. The cable to the deleted node is kept aside.
+    assert sorted(conn["kind"] for conn in model.connections) == ["repo", "work_order"]
     assert all(
         conn["src"]["member_id"] in model.members and conn["dst"]["member_id"] in model.members
         for conn in model.connections
@@ -190,4 +190,4 @@ def test_saving_a_legacy_graph_writes_the_current_names(tmp_path: Path, registry
     # ...and the deleted node's record is preserved exactly as it was written.
     assert by_id["m-pr_manager"] == "pr_manager"
     assert len(saved["connections"]) == 3
-    assert {conn["kind"] for conn in saved["connections"]} == {"gh", "work_order"}
+    assert {conn["kind"] for conn in saved["connections"]} == {"repo", "work_order"}

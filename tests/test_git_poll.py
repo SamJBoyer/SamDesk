@@ -64,19 +64,34 @@ def test_stale_poll_does_not_repaint_a_new_url() -> None:
 def test_git_poll_sends_if_none_match_and_accepts_a_304(monkeypatch) -> None:
     monkeypatch.setenv("GH_TOKEN", "s3cret")
     monkeypatch.setattr("gh_access_app.POLL_INTERVAL_SEC", 0.05)
-    seen: list[str] = []
+    seen: list[tuple[str, str]] = []
     done = threading.Event()
 
     def fake_urlopen(request, timeout=None):
         _ = timeout
         headers = {key.lower(): value for key, value in request.header_items()}
         match = headers.get("if-none-match", "")
-        seen.append(match)
-        assert request.full_url == "https://api.github.com/repos/acme/widgets"
+        url = request.full_url
+        seen.append((url, match))
+        repo = "https://api.github.com/repos/acme/widgets"
+        if url.split("?", 1)[0] == f"{repo}/branches":
+            if match:
+                raise urllib.error.HTTPError(
+                    url,
+                    304,
+                    "Not Modified",
+                    hdrs=_message({"ETag": 'W/"branches"', "X-RateLimit-Remaining": "4998"}),
+                    fp=BytesIO(b""),
+                )
+            return _Response(
+                b'[{"name": "dev"}, {"name": "main"}]',
+                _message({"ETag": 'W/"branches"', "X-RateLimit-Remaining": "4998"}),
+            )
+        assert url == repo
         if match:
             done.set()
             raise urllib.error.HTTPError(
-                request.full_url,
+                url,
                 304,
                 "Not Modified",
                 hdrs=_message({"ETag": 'W/"abc"', "X-RateLimit-Remaining": "4999"}),
@@ -94,8 +109,10 @@ def test_git_poll_sends_if_none_match_and_accepts_a_304(monkeypatch) -> None:
         assert done.wait(2)
     finally:
         node.shutdown()
-    assert seen[0] == ""
-    assert seen[1] == 'W/"abc"'
+    repo_matches = [match for url, match in seen if url.endswith("/acme/widgets")]
+    assert repo_matches[0] == ""
+    assert repo_matches[1] == 'W/"abc"'
+    assert any("/branches" in url for url, _match in seen)
     colors = _colors(node)
     assert COLOR_OK in colors
 
@@ -146,6 +163,10 @@ def test_git_poll_wakes_when_the_url_changes(monkeypatch) -> None:
         return GitHubResult((True, ""), etag='W/"z"', remaining=4000)
 
     monkeypatch.setattr("gh_access_app.check_repo", fake)
+    monkeypatch.setattr(
+        "gh_access_app.list_branches",
+        lambda *args, **kwargs: GitHubResult((True, ["main"], ""), etag='W/"b"', remaining=4000),
+    )
     node = GhAccessNode({PARAM_GIT_URL: URL})
     node._start_services()
     try:

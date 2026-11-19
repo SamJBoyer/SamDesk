@@ -197,7 +197,7 @@ def test_layout_is_one_list_with_three_pins(harness) -> None:
     gate = harness.drop("TicketDispatcher")
     assert gate.exists("label_combo")
     assert gate.exists("ticket_scroll")
-    assert gate.exists("gh.in")
+    assert gate.exists("repo.in")
     assert gate.exists("when.in")
     assert gate.exists("work_order.out")
     assert not gate.exists("why.out")
@@ -231,7 +231,7 @@ def test_when_cable_fetches_the_remote(
     git = harness.drop("GhAccessNode")
     before = len(harness.board.cables.links)
     harness.board.on_link(
-        "graph_editor", (pin_tag(git.tag_prefix, "gh", "out"), dst)
+        "graph_editor", (pin_tag(git.tag_prefix, "repo", "out"), dst)
     )
     assert len(harness.board.cables.links) == before
     assert "blocked" in harness.board.cables.last_note
@@ -288,7 +288,7 @@ def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
         node = TicketDispatcher()
         node._rows[41] = IssueTicket(41, "queued", "body", "")
         monkeypatch.setattr(
-            "samdesk_ui.board.connected_gh_url", lambda _tag: REPO_URL
+            "samdesk_ui.board.connected_repo", lambda _tag: REPO_URL
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == REPO_URL
@@ -317,7 +317,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._set_label_items = labels.append
         node._set_status = lambda text, color: statuses.append(text)
         monkeypatch.setattr(
-            "samdesk_ui.board.connected_gh_url", lambda _tag: other
+            "samdesk_ui.board.connected_repo", lambda _tag: other
         )
 
         node._sync_url_from_connection()
@@ -354,7 +354,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         assert statuses[-1] == "Idle"
 
         monkeypatch.setattr(
-            "samdesk_ui.board.connected_gh_url", lambda _tag: ""
+            "samdesk_ui.board.connected_repo", lambda _tag: ""
         )
         node._sync_url_from_connection()
         assert node._current_repo_url == ""

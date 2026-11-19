@@ -581,6 +581,21 @@ def int_input(
     return tag
 
 
+def spacer(
+    parent: Any,
+    tag: str,
+    width: int = LAMP,
+    *,
+    scope: Optional[LayoutScope] = None,
+) -> str:
+    """Empty width. Lines a flex field up with the row above it."""
+    import dearpygui.dearpygui as dpg
+
+    dpg.add_spacer(parent=parent, tag=tag, width=width, height=ROW_H)
+    _record(scope, tag, width, ROW_H)
+    return tag
+
+
 def lamp(
     parent: Any,
     tag: str,
@@ -638,7 +653,7 @@ def list_well(
     return tag
 
 
-_CELL_KINDS = frozenset({"button", "input", "int", "combo", "lamp"})
+_CELL_KINDS = frozenset({"button", "input", "int", "combo", "lamp", "spacer"})
 
 
 def list_row(
@@ -651,7 +666,7 @@ def list_row(
 ) -> str:
     """Fixed-height row of ``(kind, width, tag, options)`` cells.
 
-    ``kind`` is one of button / input / int / combo / lamp. At most one cell
+    ``kind`` is one of button / input / int / combo / lamp / spacer. At most one cell
     may use ``FLEX`` as its width; it gets :func:`fit_width` of the others
     within ``total``. Inside a :func:`list_well`, the default total is that
     well's inner width so the row does not scroll sideways. ``apply_zoom``
@@ -717,6 +732,8 @@ def _build_cell(
         text_input(parent, tag, width, tooltip=tip, scope=scope, **opts)
     elif kind == "int":
         int_input(parent, tag, width, tooltip=tip, scope=scope, **opts)
+    elif kind == "spacer":
+        spacer(parent, tag, width, scope=scope)
     else:
         dot = opts.pop("dot", f"{tag}::dot")
         lamp(parent, tag, dot, opts.pop("color", MUTED), tooltip=tip, scope=scope)

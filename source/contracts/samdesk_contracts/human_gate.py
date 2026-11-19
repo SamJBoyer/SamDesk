@@ -108,6 +108,7 @@ __all__ = [
     "GitHubResult",
     "github_request",
     "link_pr_to_issue",
+    "list_branches",
     "list_labeled_issues",
     "list_merge_prs",
     "list_open_prs",
@@ -510,6 +511,67 @@ def check_repo(
     ok, _payload, err = result
     text = "" if ok else (err or "Connection failed")
     return GitHubResult((bool(ok), text), **_meta_from(result))
+
+
+def list_branches(
+    owner: str,
+    repo: str,
+    *,
+    api: Optional[GitHubRequest] = None,
+    if_none_match: str = "",
+    limit: int = ISSUE_LIST_LIMIT,
+) -> GitHubResult:
+    """Branch names on the repo, in GitHub's order. ``(ok, names, error)``.
+
+    ``names`` is ``None`` on a conditional 304 (``not_modified``): the list is
+    unchanged and the caller keeps what it has. ``if_none_match`` is sent on
+    the first page. A short page is the whole list. A full page walks the rest
+    through :func:`_get_pages`. More than ``limit`` names is an error, the same
+    rule as the other GitHub lists. Budget fields from the call that decided
+    the outcome are copied onto the result.
+    """
+    client = _client(api)
+    path = _api_path("repos", owner, repo, "branches")
+    cap = max(0, int(limit))
+    if cap == 0:
+        return GitHubResult((True, [], ""))
+    per_page = min(GITHUB_PER_PAGE, cap)
+    kwargs: dict[str, Any] = {"query": {"per_page": per_page, "page": 1}}
+    match = (if_none_match or "").strip()
+    if match:
+        kwargs["if_none_match"] = match
+    result = client("GET", path, **kwargs)
+    try:
+        ok, payload, err = result
+    except (TypeError, ValueError):
+        return GitHubResult((False, None, "Invalid GitHub response"), **_meta_from(result))
+    meta = _meta_from(result)
+    if not ok:
+        return GitHubResult((False, None, err or "Failed to list branches"), **meta)
+    if meta["not_modified"]:
+        return GitHubResult((True, None, ""), **meta)
+    if not isinstance(payload, list):
+        return GitHubResult((False, None, "Invalid GitHub JSON"), **meta)
+    if len(payload) < per_page:
+        return GitHubResult((True, _branch_names(payload), ""), **meta)
+    ok, rows, err = _get_pages(client, path, {}, cap)
+    if not ok:
+        return GitHubResult((False, None, err or "Failed to list branches"), **meta)
+    return GitHubResult((True, _branch_names(rows), ""), **meta)
+
+
+def _branch_names(payload: list[Any]) -> list[str]:
+    names: list[str] = []
+    seen: set[str] = set()
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    return names
 
 
 def list_repo_labels(

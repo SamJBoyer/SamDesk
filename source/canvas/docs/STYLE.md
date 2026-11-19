@@ -41,7 +41,7 @@ Text: `PAPER` `#E4E8F0`, `MUTED` `#8C96A8`, hint `#5A6272`. Hairline `#242A3A`.
 
 | Kind | Token | Hex | Used for |
 |---|---|---|---|
-| live / factory | `SIGNAL` | `#40DCFF` | factory identity, gh cables |
+| live / factory | `SIGNAL` | `#40DCFF` | factory identity, folder cables |
 | color | `COLOR` | `#E85CC4` | color cables |
 | gate | `GATE` | `#FFBA48` | human-gate costume, when cables |
 | work | `WORK` | `#B060FF` | WORK pins and cables |
