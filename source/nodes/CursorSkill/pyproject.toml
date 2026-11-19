@@ -3,19 +3,18 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ticket-dispatcher"
+name = "cursor-skill"
 version = "0.1.0"
-description = "SamDesk human gate: dispatch labeled GitHub issues to CursorCloudFactory"
+description = "SamDesk Cursor Skill: a repo skill at the target branch, broadcast as a command"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
-    "redis>=5.0.0",
     "samdesk-contracts",
     "samdesk-ui",
 ]
 
 [project.entry-points."SamDesk.nodes"]
-TicketDispatcher = "ticket_dispatcher_node"
+CursorSkill = "cursor_skill_node"
 
 [tool.setuptools]
-py-modules = ["ticket_dispatcher_app", "ticket_dispatcher_node", "ticket_dispatcher_actions"]
+py-modules = ["cursor_skill_app", "cursor_skill_node", "cursor_skill_actions"]

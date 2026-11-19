@@ -83,7 +83,7 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     assert not dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
     git = harness.drop("GhAccessNode", position=(40, 40))
-    sink = harness.drop("TicketDispatcher", position=(460, 40))
+    sink = harness.drop("IssueSelector", position=(460, 40))
     git.set("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
@@ -104,7 +104,7 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
 
     [path] = available_modules()
     document = read_module(path)
-    assert {r["node_name"] for r in document.members.values()} == {"GhAccessNode", "TicketDispatcher"}
+    assert {r["node_name"] for r in document.members.values()} == {"GhAccessNode", "IssueSelector"}
     saved_git = next(r for r in document.members.values() if r["node_name"] == "GhAccessNode")
     assert saved_git["parameters"]["GIT_URL"] == GIT_URL
     assert len(document.connections) == 1
@@ -114,7 +114,7 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     harness.board.on_graph_drop(NODE_EDITOR, module_key(path), None)
     harness.pump(3)
     added = [harness.model.members[mid] for mid in set(harness.model.members) - before]
-    assert sorted(m.name for m in added) == ["GhAccessNode", "TicketDispatcher"]
+    assert sorted(m.name for m in added) == ["GhAccessNode", "IssueSelector"]
     new_git = next(m for m in added if m.name == "GhAccessNode")
     assert new_git.parameters["GIT_URL"] == GIT_URL
     added_ids = {m.member_id for m in added}

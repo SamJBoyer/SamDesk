@@ -47,7 +47,7 @@ _VALUE_LIMIT = 80
 
 
 def quoted(member: Mapping[str, Any]) -> str:
-    """``‘Bug intake’ (TicketDispatcher)``, or just the node name when unlabeled."""
+    """``‘Bug intake’ (IssueSelector)``, or just the node name when unlabeled."""
     node = str(member.get("node") or "")
     nickname = str(member.get("nickname") or "")
     if nickname and nickname != node:

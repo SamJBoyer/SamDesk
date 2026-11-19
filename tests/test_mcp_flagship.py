@@ -63,9 +63,9 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     # --- build ---
     assert call("new_graph", {"name": "bug-intake"})["name"] == "bug-intake"
     catalog = {n["name"]: n for n in call("list_catalog")["nodes"]}
-    assert catalog["TicketDispatcher"]["summary"].startswith("Lists open GitHub issues")
+    assert catalog["IssueSelector"]["summary"].startswith("Lists open GitHub issues")
     repo = add("GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
-    intake = add("TicketDispatcher", "Bug intake")
+    intake = add("IssueSelector", "Bug intake")
     stage = add("TaskStage", "Stage")
     coder = add("Model", "Coder")
     factory = add("CursorCloudFactory", "Cloud agents")
@@ -118,7 +118,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
         ("42", "Typo on the settings page"),
     ]
     calls.append("call_action")
-    assert mcp.action(intake, "SEND_TICKET", {"ticket_id": "41"}) is True
+    assert mcp.action(intake, "SEND_TICKETS", {"ticket_id": "41"}) is True
 
     def delivered() -> bool:
         rows = [f for _id, f in workorders() if f.get("sink_id") == factory]

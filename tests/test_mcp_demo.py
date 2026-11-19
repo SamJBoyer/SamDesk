@@ -55,7 +55,7 @@ def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, caps
     assert mcp_harness.model.path.name == "graph.json"
 
     printed = capsys.readouterr().out
-    assert "‘Bug intake’ (TicketDispatcher)" in printed
+    assert "‘Bug intake’ (IssueSelector)" in printed
     assert "runs whenever ‘Every minute’ (Pulse) fires" in printed
     audit = session_log_path("mcp").read_text(encoding="utf-8")
     assert " call arrange " in audit and " call screenshot " in audit

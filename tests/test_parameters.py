@@ -33,9 +33,9 @@ def test_human_gates_declare_their_parameters() -> None:
     import gh_access_node
     import merge_resolver_node
     import test_dispatcher_node
-    import ticket_dispatcher_node
+    import issue_selector_node
 
-    assert load_parameter_names(ticket_dispatcher_node.__file__) == (
+    assert load_parameter_names(issue_selector_node.__file__) == (
         "ISSUE_LABEL",
         "MAX_DEPTH",
         "MUX",

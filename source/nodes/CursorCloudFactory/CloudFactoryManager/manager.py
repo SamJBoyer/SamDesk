@@ -26,7 +26,7 @@ through: ``startup_error`` may be retried, ``error`` may not, because a blind
 retry of a launch that actually succeeded would open a second pull request.
 
 GitHub issues are not told where a run stands. The ticket number rides on the
-run so Ticket Dispatcher can tell from Redis which tickets are taken; the only
+run so Issue Selector can tell from Redis which tickets are taken; the only
 write this process makes to GitHub is ``Closes #N`` on the pull request it
 hands off, so the merge workflow knows which issue to close.
 """

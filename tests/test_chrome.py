@@ -27,9 +27,9 @@ from samdesk_contracts.chrome import (
 
 
 def test_known_nodes_have_caps_titles_and_captions() -> None:
-    pulse = costume_for("TicketDispatcher")
+    pulse = costume_for("IssueSelector")
     assert pulse.title.startswith("  ")
-    assert pulse.title.strip() == "TICKET DISPATCHER"
+    assert pulse.title.strip() == "ISSUE SELECTOR"
     assert "gate" in pulse.caption
     factory = costume_for("CursorCloudFactory")
     assert factory.title.strip() == "CURSOR CLOUD FACTORY"
@@ -53,8 +53,8 @@ def test_node_classes_share_one_hue() -> None:
     """Cloud is purple, dispatch and merge are orange, git is blue, pulse is red."""
     pairs = (
         ("CursorCloudFactory", "CursorRemoteFactory"),
-        ("TicketDispatcher", "MergeResolver"),
-        ("TicketDispatcher", "TestDispatcher"),
+        ("IssueSelector", "MergeResolver"),
+        ("IssueSelector", "TestDispatcher"),
         ("GhAccessNode", "IssueBuilder"),
     )
     for left_name, right_name in pairs:
@@ -62,14 +62,14 @@ def test_node_classes_share_one_hue() -> None:
         assert left.title_color == right.title_color
         assert left.hover_color == right.hover_color
     cloud = costume_for("CursorCloudFactory").hover_color
-    gate = costume_for("TicketDispatcher").hover_color
+    gate = costume_for("IssueSelector").hover_color
     git = costume_for("GhAccessNode").hover_color
     pulse = costume_for("Pulse").hover_color
     assert cloud[2] > cloud[0] > cloud[1]
     assert gate[0] > gate[1] > gate[2]
     assert git[2] > git[0] and git[2] > git[1]
     assert pulse[0] > pulse[1] and pulse[0] > pulse[2]
-    assert costume_for("Pulse").title_color != costume_for("TicketDispatcher").title_color
+    assert costume_for("Pulse").title_color != costume_for("IssueSelector").title_color
     assert costume_for("Folder").hover_color != git
 
 

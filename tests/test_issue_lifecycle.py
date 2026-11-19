@@ -2,7 +2,7 @@
 
 ``FakeGh`` stands in for GitHub and ``FakeCloudFactory`` for the VM. Two things
 are pinned here: the factory never writes a label or a comment on an issue,
-and Ticket Dispatcher's view of which tickets are taken follows from the
+and Issue Selector's view of which tickets are taken follows from the
 registry the factory keeps (``WORK``, ``CLOUDRUN``, ``CLOUDFINISHED``).
 """
 
@@ -166,7 +166,7 @@ def test_a_ticket_with_no_token_is_a_warning_not_a_silent_skip(
     assert any("#41 not linked" in record.getMessage() for record in caplog.records)
 
 
-# --- what Ticket Dispatcher reads back ------------------------------------------
+# --- what Issue Selector reads back ------------------------------------------
 
 
 def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
@@ -345,7 +345,7 @@ def test_a_handed_off_fix_frees_the_pull_when_handoff_does_not_hold(
     assert CursorCloudFactory.poll_runs(force=True) == 0
     assert CursorCloudFactory.poll_runs(force=True) == 1
     assert issue_claims(redis_client, "acme", "widgets", set(), handoff_holds=False) == {}
-    # TicketDispatcher's default still holds the ticket after handoff.
+    # IssueSelector's default still holds the ticket after handoff.
     assert claims(redis_client) == {41: (CLAIMED, "")}
 
 

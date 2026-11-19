@@ -3,7 +3,7 @@
 Run inside the container (Xvfb):
 
     docker compose exec canvas python scripts/node_preview.py GhAccessNode
-    docker compose exec canvas python scripts/node_preview.py TicketDispatcher --state many --zoom 1 2
+    docker compose exec canvas python scripts/node_preview.py IssueSelector --state many --zoom 1 2
 
 On a host with a display (or ``xvfb-run -a``):
 
@@ -35,7 +35,7 @@ DEFAULT_OUT = TOOLS / "preview" / "nodes"
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("name", help="catalog name, e.g. GhAccessNode or TicketDispatcher")
+    parser.add_argument("name", help="catalog name, e.g. GhAccessNode or IssueSelector")
     parser.add_argument(
         "--state",
         nargs="+",

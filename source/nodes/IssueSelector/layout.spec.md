@@ -1,4 +1,4 @@
-# Ticket Dispatcher layout spec
+# Issue Selector layout spec
 
 Tokens from `samdesk_ui.layout`. The REPO sink holds the status row. The TARGET sink holds a band: the label and the ticket well stacked on the left, the output ring on the right. WHEN shares the title so the empty pin does not open a band.
 
@@ -19,7 +19,8 @@ Tokens from `samdesk_ui.layout`. The REPO sink holds the status row. The TARGET 
 | WORK_ORDER out | `work_order.out` | pin | pin |
 | COMMAND out | `command.out` | pin | pin |
 | TARGET out | `target.out` | pin | pin |
+| WHEN out | `when.out` | pin | pin |
 
-The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name.
+The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name. WHEN out is the pin under the ring. It fires after a press that sent.
 
 Preview states: `empty` (no tickets), `one`, `many`, `long`.

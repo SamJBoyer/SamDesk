@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "issue-selector"
+version = "0.1.0"
+description = "SamDesk human gate: dispatch labeled GitHub issues to CursorCloudFactory"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+IssueSelector = "issue_selector_node"
+
+[tool.setuptools]
+py-modules = ["issue_selector_app", "issue_selector_node", "issue_selector_actions"]

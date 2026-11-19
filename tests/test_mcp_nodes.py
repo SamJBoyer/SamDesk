@@ -81,11 +81,11 @@ def test_read_only_actions_run_through_call_action(name: str, mcp, redis_client)
 # --- one mutating action per node, against fakes ---
 
 
-def test_ticket_dispatcher_changes_its_label_and_polls(mcp_harness, mcp, fake_gh, redis_client) -> None:
+def test_issue_selector_changes_its_label_and_polls(mcp_harness, mcp, fake_gh, redis_client) -> None:
     fake_gh.add_issue(7, "Needs triage", labels=("triage",))
     fake_gh.labels.append("triage")
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
-    intake = add(mcp, "TicketDispatcher", "Triage")
+    intake = add(mcp, "IssueSelector", "Triage")
     cable(mcp, repo, "repo", intake, "repo")
     assert mcp.action(intake, "CHANGE_TARGET_LABEL", {"label": "triage"}) is True
     assert mcp.action(intake, "POLL_REMOTE") is None
@@ -93,8 +93,8 @@ def test_ticket_dispatcher_changes_its_label_and_polls(mcp_harness, mcp, fake_gh
     assert [t["id"] for t in mcp.action(intake, "LIST_TICKETS")] == ["7"]
     assert member(mcp, intake)["parameters"]["ISSUE_LABEL"] == "triage"
     # A dispatch with no work stage cabled does not land, and says so.
-    assert mcp.action(intake, "SEND_TICKET", {"ticket_id": "7"}) is False
-    assert mcp.action(intake, "SEND_TICKET", {"ticket_id": "999"}) is False
+    assert mcp.action(intake, "SEND_TICKETS", {"ticket_id": "7"}) is False
+    assert mcp.action(intake, "SEND_TICKETS", {"ticket_id": "999"}) is False
 
 
 def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, fake_gh, redis_client, workorders) -> None:
@@ -214,6 +214,25 @@ def test_folder_broadcasts_a_grant_by_name(mcp_harness, mcp, monkeypatch, tmp_pa
     assert str(notes) not in json.dumps(mcp.call("read_node", {"member_id": folder}))
 
 
+def test_cursor_skill_lists_and_selects_through_call_action(mcp_harness, mcp, fake_gh) -> None:
+    from cursor_skill_app import command_for
+    from samdesk_ui.cables import pin_tag
+
+    body = "Follow the policy.\n"
+    fake_gh.add_file(".cursor/skills/setup-node/SKILL.md", body)
+    repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
+    skill = add(mcp, "CursorSkill", "Skill")
+    cable(mcp, repo, "repo", skill, "repo")
+    assert mcp.call("wait", {"member_id": skill, "status_contains": "connected", "seconds": 10})["met"]
+    assert mcp.action(skill, "LIST_SKILLS") == ["setup-node"]
+    assert mcp.action(skill, "SELECT_SKILL", {"skill": "no-such"}) is False
+    assert mcp.action(skill, "SELECT_SKILL", {"skill": "setup-node"}) is True
+    assert member(mcp, skill)["parameters"]["SKILL"] == "setup-node"
+    assert mcp_harness.board.cables.values.get(pin_tag(f"samdesk::{skill}", "command", "out")) == command_for(
+        "setup-node", body
+    )
+
+
 def test_gh_access_node_sets_its_url_and_reports_the_lamp(mcp_harness, mcp, fake_gh) -> None:
     repo = add(mcp, "GhAccessNode", "Repo")
     assert mcp.action(repo, "get_remote_status") == "idle"
@@ -250,7 +269,7 @@ def test_pulse_fires_the_node_cabled_to_it(mcp_harness, mcp, fake_gh, redis_clie
     fake_gh.add_issue(5, "Fix the flaky test")
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     tick = add(mcp, "Pulse", "Poll now")
-    intake = add(mcp, "TicketDispatcher", "Bug intake")
+    intake = add(mcp, "IssueSelector", "Bug intake")
     cable(mcp, repo, "repo", intake, "repo")
     cable(mcp, tick, "when", intake, "when")
     assert mcp.action(intake, "LIST_TICKETS") == []

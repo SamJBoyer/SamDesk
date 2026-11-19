@@ -801,7 +801,7 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
 ) -> None:
     """Cursor prints nameWithOwner; SamDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
-    from ticket_dispatcher_app import normalize_repo_url, parse_github_repo
+    from issue_selector_app import normalize_repo_url, parse_github_repo
 
     git_url = "https://github.com/SamJBoyer/SMOKETESTREPO.git"
     owner, repo = parse_github_repo(git_url)
@@ -1678,11 +1678,11 @@ def shows_ticket(fe, column: str, title: str) -> bool:
 
 
 @pytest.mark.canvas
-def test_ticket_dispatcher_publishes_a_work_hash(
+def test_issue_selector_publishes_a_work_hash(
     harness, redis_client, fake_gh, workorders, CursorCloudFactory, fake_cloud_factory
 ) -> None:
     fake_gh.add_issue(41, TITLE, INSTRUCTIONS)
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     factory = attach_factory(harness, dispatcher, manager=CursorCloudFactory)
     attach_git(harness, dispatcher, REPO_URL)
     signal_poll(dispatcher)

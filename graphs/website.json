@@ -3,8 +3,8 @@
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
         540.0,
         -204.0
@@ -16,7 +16,7 @@
       "data": {
         "width": 780.0,
         "height": 160.0,
-        "node_name": "TicketDispatcher"
+        "node_name": "IssueSelector"
       }
     },
     "5762be21-2a99-4402-b43d-fdb0956b7a69": {
@@ -152,8 +152,8 @@
     "41efc2d9-5309-4824-8c02-757c15020864": {
       "member_id": "41efc2d9-5309-4824-8c02-757c15020864",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
         542.9478,
         163.63120000000006
@@ -165,7 +165,7 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "TicketDispatcher"
+        "node_name": "IssueSelector"
       }
     },
     "b2ca132f-1acb-4c43-b24f-d91ed87bc578": {
