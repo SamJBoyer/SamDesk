@@ -1,6 +1,6 @@
 """Shared skeleton for list-board nodes: a REPO sink, a WHEN poll jack, a well of rows.
 
-TicketDispatcher, MergeResolver, and TestDispatcher are the same instrument
+TicketDispatcher, MergeResolver, and BranchSelector are the same instrument
 with different rows: a repo arrives on the REPO cable, a WHEN pulse fetches once
 on a worker thread, results come back through a UI queue drained on the frame,
 and a ``MAX_DEPTH``-row well holds the rows without resizing the node.

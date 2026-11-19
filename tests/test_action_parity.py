@@ -36,6 +36,7 @@ def specs():
 
 def test_the_catalog_is_the_sixteen_nodes() -> None:
     assert NODES == [
+        "BranchSelector",
         "CursorCloudFactory",
         "CursorRemoteFactory",
         "Folder",
@@ -48,7 +49,6 @@ def test_the_catalog_is_the_sixteen_nodes() -> None:
         "Pulse",
         "Switch",
         "TaskStage",
-        "TestDispatcher",
         "TicketDispatcher",
         "VisionBoard",
         "Webhook",

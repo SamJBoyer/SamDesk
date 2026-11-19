@@ -29,7 +29,7 @@ sys.path[:0] = [
         "canvas",
         "nodes/TicketDispatcher",
         "nodes/MergeResolver",
-        "nodes/TestDispatcher",
+        "nodes/BranchSelector",
         "nodes/CursorCloudFactory",
         "nodes/CursorRemoteFactory",
         "nodes/Pulse",

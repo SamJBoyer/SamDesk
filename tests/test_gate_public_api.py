@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NODES = {
     "TicketDispatcher": "ticket_dispatcher_app",
     "MergeResolver": "merge_resolver_app",
-    "TestDispatcher": "test_dispatcher_app",
+    "BranchSelector": "branch_selector_app",
 }
 REPO = "https://github.com/acme/widgets"
 
@@ -47,8 +47,8 @@ def test_api_md_names_are_module_functions() -> None:
 def test_node_entry_reexports_the_api() -> None:
     import merge_resolver_app
     import merge_resolver_node
-    import test_dispatcher_app
-    import test_dispatcher_node
+    import branch_selector_app
+    import branch_selector_node
     import ticket_dispatcher_app
     import ticket_dispatcher_node
 
@@ -58,15 +58,17 @@ def test_node_entry_reexports_the_api() -> None:
     assert ticket_dispatcher_node.poll_remote is ticket_dispatcher_app.poll_remote
     assert merge_resolver_node.list_tickets is merge_resolver_app.list_tickets
     assert merge_resolver_node.send_ticket is merge_resolver_app.send_ticket
-    assert test_dispatcher_node.list_tickets is test_dispatcher_app.list_tickets
-    assert test_dispatcher_node.send_ticket is test_dispatcher_app.send_ticket
-    assert test_dispatcher_node.select_skill is test_dispatcher_app.select_skill
-    assert test_dispatcher_node.poll_remote is test_dispatcher_app.poll_remote
+    assert branch_selector_node.list_tickets is branch_selector_app.list_tickets
+    assert branch_selector_node.send_tickets is branch_selector_app.send_tickets
+    assert branch_selector_node.set_pr_box is branch_selector_app.set_pr_box
+    assert branch_selector_node.set_green_box is branch_selector_app.set_green_box
+    assert branch_selector_node.set_red_box is branch_selector_app.set_red_box
+    assert branch_selector_node.poll_remote is branch_selector_app.poll_remote
 
 
 def test_missing_host_does_not_call() -> None:
     import merge_resolver_app
-    import test_dispatcher_app
+    import branch_selector_app
     import ticket_dispatcher_app
 
     assert ticket_dispatcher_app.list_tickets("missing") == []
@@ -78,10 +80,12 @@ def test_missing_host_does_not_call() -> None:
     assert merge_resolver_app.send_ticket("missing", 1) is False
     merge_resolver_app.poll_remote("missing")
 
-    assert test_dispatcher_app.list_tickets("missing") == []
-    assert test_dispatcher_app.send_ticket("missing", 1) is False
-    assert test_dispatcher_app.select_skill("missing", "setup-node") is False
-    test_dispatcher_app.poll_remote("missing")
+    assert branch_selector_app.list_tickets("missing") == []
+    assert branch_selector_app.send_tickets("missing", "main") is False
+    assert branch_selector_app.set_pr_box("missing", True) is False
+    assert branch_selector_app.set_green_box("missing", True) is False
+    assert branch_selector_app.set_red_box("missing", True) is False
+    branch_selector_app.poll_remote("missing")
 
 
 def _host(module, node, tag: str = "gate") -> str:

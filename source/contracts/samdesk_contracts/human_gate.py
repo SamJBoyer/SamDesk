@@ -2,11 +2,11 @@
 
 A **human gate** is a node where a person decides that a step may proceed:
 Ticket Dispatcher hands an agent-ready ticket to a factory, and Merge Resolver sends an
-agent at a pull request that stopped merging. Test Dispatcher lists every open
-pull through ``list_open_prs`` and does not read ``mergeable``. What pressing the
+agent at a pull request that stopped merging. Branch Selector lists branches
+(``list_branches``) and open pulls (``list_open_prs``). What pressing the
 button means is different enough that these are separate nodes with separate
 wiring — see ``nodes/TicketDispatcher``, ``nodes/MergeResolver``, and
-``nodes/TestDispatcher``. Ticket Dispatcher still reads issue labels.
+``nodes/BranchSelector``. Ticket Dispatcher still reads issue labels.
 Merge Resolver reads GitHub's own ``mergeable`` field on
 each open pull request and keeps the ones GitHub marks ``false``. GitHub calculates
 that field whenever the head or the base moves, so this repo does not post a
@@ -144,13 +144,18 @@ class GateIssue:
 
 @dataclass
 class GatePullRequest:
-    """One open pull request: number, title, url, head branch, and base."""
+    """One open pull request: number, title, url, head branch, and base.
+
+    ``mergeable`` is GitHub's flag when the payload carried it: True, False,
+    or None while GitHub is still scoring or the field was absent.
+    """
 
     number: int
     title: str
     url: str
     branch: str
     base: str
+    mergeable: Optional[bool] = None
 
 
 def resolve_github_token() -> str:
@@ -784,54 +789,155 @@ def apply_pull_lifecycle(
     return closed
 
 
+def _mergeable_value(item: Any) -> Optional[bool]:
+    """GitHub's ``mergeable`` flag, or None when it is missing or still null."""
+    if not isinstance(item, Mapping) or "mergeable" not in item:
+        return None
+    flag = item.get("mergeable")
+    if flag is True:
+        return True
+    if flag is False:
+        return False
+    return None
+
+
+def _open_pull(owner: str, repo: str, item: Any) -> Optional[GatePullRequest]:
+    """One pull from a list payload, or None when the item has no number."""
+    if not isinstance(item, dict):
+        return None
+    number = item.get("number")
+    if number is None:
+        return None
+    head = item.get("head") if isinstance(item.get("head"), dict) else {}
+    base_info = item.get("base") if isinstance(item.get("base"), dict) else {}
+    n = int(number)
+    return GatePullRequest(
+        number=n,
+        title=str(item.get("title") or f"PR #{n}"),
+        url=str(item.get("html_url") or item.get("url") or "")
+        or f"https://github.com/{owner}/{repo}/pull/{n}",
+        branch=str(head.get("ref") or item.get("headRefName") or ""),
+        base=str(base_info.get("ref") or item.get("baseRefName") or ""),
+        mergeable=_mergeable_value(item),
+    )
+
+
+def _score_mergeable(
+    client: GitHubRequest,
+    owner: str,
+    repo: str,
+    prs: list[GatePullRequest],
+) -> Optional[GitHubResult]:
+    """Fill ``mergeable`` from ``GET /pulls/{n}``. None means the list stands.
+
+    A returned result is a failure (including rate limit) and replaces the
+    list. A 404 drops that pull. Null stays null: GitHub is still scoring.
+    """
+    kept: list[GatePullRequest] = []
+    for pr in prs:
+        result = client(
+            "GET",
+            _api_path("repos", owner, repo, "pulls", str(int(pr.number))),
+        )
+        meta = _meta_from(result)
+        try:
+            ok, payload, err = result
+        except (TypeError, ValueError):
+            return GitHubResult((False, [], "Invalid GitHub response"), **meta)
+        err = "" if not err else str(err)
+        if meta["rate_limited"] or "rate limit" in err.lower():
+            meta["rate_limited"] = True
+            return GitHubResult(
+                (False, [], err or "HTTP 429: Rate limit exceeded"), **meta
+            )
+        if not ok:
+            if _is_http_not_found(err):
+                continue
+            return GitHubResult(
+                (
+                    False,
+                    [],
+                    err or f"Failed to read mergeable for PR #{int(pr.number)}",
+                ),
+                **meta,
+            )
+        if not isinstance(payload, dict):
+            return GitHubResult((False, [], "Invalid GitHub JSON"), **meta)
+        pr.mergeable = _mergeable_value(payload)
+        kept.append(pr)
+    prs[:] = kept
+    return None
+
+
 def list_open_prs(
     owner: str,
     repo: str,
     *,
     api: Optional[GitHubRequest] = None,
     limit: int = ISSUE_LIST_LIMIT,
-) -> tuple[bool, list[GatePullRequest], str]:
-    """Every open pull request. Mergeability is not consulted.
+    if_none_match: str = "",
+    resolve_mergeable: bool = False,
+) -> GitHubResult:
+    """Every open pull request. ``(ok, pulls, error)``.
 
-    The list endpoint already carries the head branch, the base, and the
-    title, so this does not read each pull again. A pull with no number is
-    skipped. A failed read is an error, not an empty queue.
+    ``pulls`` is ``None`` on a conditional 304 (``not_modified``): the list is
+    unchanged. ``if_none_match`` is sent on the first page. A pull with no
+    number is skipped. ``mergeable`` is copied from the list payload when the
+    field is present.
+
+    ``resolve_mergeable`` reads ``GET /pulls/{number}`` afterwards. The list
+    endpoint leaves ``mergeable`` null, so that is how a caller tells a
+    mergeable pull, a conflict, and a pull GitHub is still scoring. A 404
+    drops that pull. A failed read or a rate limit aborts the whole list. The
+    list call's ``ETag`` is the one kept when scoring succeeds. A failed read
+    is an error, not an empty queue.
     """
     client = _client(api)
-    ok, payload, err = _get_pages(
-        client,
-        _api_path("repos", owner, repo, "pulls"),
-        {
-            "state": "open",
-            "sort": "created",
-            "direction": "desc",
-        },
-        limit,
-    )
+    path = _api_path("repos", owner, repo, "pulls")
+    query = {
+        "state": "open",
+        "sort": "created",
+        "direction": "desc",
+    }
+    cap = max(0, int(limit))
+    if cap == 0:
+        return GitHubResult((True, [], ""))
+    per_page = min(GITHUB_PER_PAGE, cap)
+    kwargs: dict[str, Any] = {"query": {**query, "per_page": per_page, "page": 1}}
+    match = (if_none_match or "").strip()
+    if match:
+        kwargs["if_none_match"] = match
+    result = client("GET", path, **kwargs)
+    try:
+        ok, payload, err = result
+    except (TypeError, ValueError):
+        return GitHubResult((False, [], "Invalid GitHub response"), **_meta_from(result))
+    meta = _meta_from(result)
     if not ok:
-        return False, [], err or "Failed to list pull requests"
-
-    prs: list[GatePullRequest] = []
-    for item in payload:
-        if not isinstance(item, dict):
-            continue
-        number = item.get("number")
-        if number is None:
-            continue
-        head = item.get("head") if isinstance(item.get("head"), dict) else {}
-        base_info = item.get("base") if isinstance(item.get("base"), dict) else {}
-        n = int(number)
-        prs.append(
-            GatePullRequest(
-                number=n,
-                title=str(item.get("title") or f"PR #{n}"),
-                url=str(item.get("html_url") or item.get("url") or "")
-                or f"https://github.com/{owner}/{repo}/pull/{n}",
-                branch=str(head.get("ref") or item.get("headRefName") or ""),
-                base=str(base_info.get("ref") or item.get("baseRefName") or ""),
-            )
+        return GitHubResult(
+            (False, [], err or "Failed to list pull requests"), **meta
         )
-    return True, prs, ""
+    if meta["not_modified"]:
+        return GitHubResult((True, None, ""), **meta)
+    if not isinstance(payload, list):
+        return GitHubResult((False, [], "Invalid GitHub JSON"), **meta)
+    if len(payload) < per_page:
+        items = payload
+    else:
+        ok, items, err = _get_pages(client, path, query, cap)
+        if not ok:
+            failed = dict(meta)
+            if err and "rate limit" in str(err).lower():
+                failed["rate_limited"] = True
+            return GitHubResult(
+                (False, [], err or "Failed to list pull requests"), **failed
+            )
+    prs = [pr for item in items if (pr := _open_pull(owner, repo, item)) is not None]
+    if resolve_mergeable:
+        failed = _score_mergeable(client, owner, repo, prs)
+        if failed is not None:
+            return failed
+    return GitHubResult((True, prs, ""), **meta)
 
 
 def list_merge_prs(

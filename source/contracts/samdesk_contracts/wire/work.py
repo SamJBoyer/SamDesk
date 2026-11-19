@@ -44,8 +44,8 @@ WORK_CONTRACT_FIELDS = (
     "sink_id",
 )
 
-# Optional. The pull request number a fix order is for. TestDispatcher and
-# MergeResolver set it. A factory that sees it treats the order as a fix on
+# Optional. The pull request number a fix order is for. MergeResolver sets it.
+# A factory that sees it treats the order as a fix on
 # that pull's branch whatever the branch is called; absent, the factory still
 # infers a fix from ``ref`` (anything but dev / agents / master / main).
 FIXES_PR_FIELD = "fixes_pr"

@@ -1,0 +1,4 @@
+- PR # 1 lists only branches with an open pull request
+- GREEN # with PR, mergeable pulls; ignored and disabled while PR is off
+- RED # with PR, conflicting pulls; ignored and disabled while PR is off
+- MAX_DEPTH # rows the list reserves; extra branches scroll (default 2, limit 20)

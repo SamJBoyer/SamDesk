@@ -438,6 +438,57 @@ def test_list_open_prs_keeps_every_open_pull() -> None:
         (14, "PR #14", "wip", "dev"),
     ]
     assert prs[2].url == "https://github.com/acme/widgets/pull/14"
+    assert [pr.mergeable for pr in prs] == [True, False, None]
+
+
+def test_list_open_prs_resolves_mergeable_and_honors_a_304() -> None:
+    """Scoring reads each pull. A 304 keeps the caller's list and does not score."""
+    gh = FakeGh()
+    gh.add_pull_request(1, head="green-b", mergeable=True)
+    gh.add_pull_request(2, head="red-b", mergeable=False)
+    gh.add_pull_request(3, head="pending-b", mergeable=None)
+    ok, prs, err = list_open_prs("acme", "widgets", api=gh, resolve_mergeable=True)
+    assert ok and not err
+    assert [(pr.branch, pr.mergeable) for pr in prs] == [
+        ("green-b", True),
+        ("red-b", False),
+        ("pending-b", None),
+    ]
+    assert any(path.endswith("/pulls/1") for _method, path, _query, _body in gh.calls)
+
+    def api(method, path, *, query=None, body=None, if_none_match=""):
+        _ = method, query, body
+        if path.endswith("/pulls"):
+            if if_none_match:
+                return GitHubResult((True, None, ""), not_modified=True, etag=if_none_match)
+            return GitHubResult(
+                (
+                    True,
+                    [
+                        {
+                            "number": 9,
+                            "title": "scored",
+                            "head": {"ref": "topic"},
+                            "base": {"ref": "dev"},
+                        }
+                    ],
+                    "",
+                ),
+                etag='W/"p"',
+            )
+        return GitHubResult((True, {"number": 9, "mergeable": True}, ""))
+
+    ok, scored, err = list_open_prs(
+        "acme", "widgets", api=api, resolve_mergeable=True
+    )
+    assert ok and not err
+    assert scored is not None and [(pr.branch, pr.mergeable) for pr in scored] == [
+        ("topic", True)
+    ]
+    ok, fresh, err = list_open_prs(
+        "acme", "widgets", api=api, if_none_match='W/"p"', resolve_mergeable=True
+    )
+    assert ok and fresh is None and not err
 
 
 def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:

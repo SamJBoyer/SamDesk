@@ -169,39 +169,37 @@
     "9da69ba7-4647-418b-be72-d6e64292c2ae": {
       "member_id": "9da69ba7-4647-418b-be72-d6e64292c2ae",
       "type": "samdesk",
-      "nickname": "TestDispatcher",
-      "node_name": "TestDispatcher",
+      "nickname": "BranchSelector",
+      "node_name": "BranchSelector",
       "position": [
         613.8735867768596,
         19.51372727272718
       ],
       "parameters": {
-        "SKILL": "test",
         "MAX_DEPTH": "6"
       },
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "TestDispatcher"
+        "node_name": "BranchSelector"
       }
     },
     "739b88d8-1236-4892-ab20-6bafc0f8697e": {
       "member_id": "739b88d8-1236-4892-ab20-6bafc0f8697e",
       "type": "samdesk",
-      "nickname": "TestDispatcher",
-      "node_name": "TestDispatcher",
+      "nickname": "BranchSelector",
+      "node_name": "BranchSelector",
       "position": [
         215.0,
         34.0
       ],
       "parameters": {
-        "SKILL": "a-lock",
         "MAX_DEPTH": "2"
       },
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "TestDispatcher"
+        "node_name": "BranchSelector"
       }
     },
     "6fc768bb-bdea-4405-ba29-3e41a6624984": {
@@ -357,19 +355,6 @@
     {
       "src": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "whatwhy",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "whatwhy",
-        "role": "in"
-      },
-      "kind": "whatwhy"
-    },
-    {
-      "src": {
-        "member_id": "9da69ba7-4647-418b-be72-d6e64292c2ae",
         "name": "whatwhy",
         "role": "out"
       },

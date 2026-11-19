@@ -38,6 +38,7 @@ LEGACY_IDS = {
     "merge_manager": "MergeResolver",
     "pull_number": "PRNumber",
     "work_stage": "TaskStage",
+    "TestDispatcher": "BranchSelector",
     "switch": "Switch",
 }
 DELETED_IDS = ("pr_manager",)
@@ -191,6 +192,49 @@ def test_saving_a_legacy_graph_writes_the_current_names(tmp_path: Path, registry
     assert by_id["m-pr_manager"] == "pr_manager"
     assert len(saved["connections"]) == 3
     assert {conn["kind"] for conn in saved["connections"]} == {"repo", "work_order"}
+
+
+def test_a_graph_saved_as_test_dispatcher_loads_as_branch_selector(
+    tmp_path: Path, installed, registry
+) -> None:
+    """The old node name seats as BranchSelector, and SKILL is not a parameter.
+
+    Test Dispatcher sent a local skill as a work order. That parameter is
+    dropped on load; MAX_DEPTH still belongs to the board.
+    """
+    assert canonical_node_name("TestDispatcher") == "BranchSelector"
+    assert costume_for("TestDispatcher") == costume_for("BranchSelector")
+    assert costume_for("TestDispatcher").title == "  BRANCH SELECTOR"
+
+    path = tmp_path / "old-dispatcher.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "old": _member(
+                        "old",
+                        "TestDispatcher",
+                        SKILL="test",
+                        MAX_DEPTH="6",
+                        PR="1",
+                    ),
+                },
+                "connections": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    model = GraphModel(path)
+    model.load()
+
+    assert model.opaque_members == {}
+    member = model.members["old"]
+    assert member.name == "BranchSelector"
+    assert member.name in installed
+    assert "SKILL" not in member.parameters
+    assert member.parameters["MAX_DEPTH"] == "6"
+    assert member.parameters["PR"] == "1"
+    assert "GREEN" not in member.parameters
 
 
 def test_a_graph_saved_as_work_stage_loads_as_task_stage(

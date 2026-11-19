@@ -48,7 +48,7 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     assert dispatcher.exists("repo.in")
     assert not dispatcher.exists("gh.in")
     assert harness.drop("MergeResolver").exists("repo.in")
-    assert harness.drop("TestDispatcher").exists("repo.in")
+    assert harness.drop("BranchSelector").exists("repo.in")
     assert harness.drop("IssueBuilder").exists("repo.in")
     harness.board.on_link("graph_editor", (src, git_in))
     assert harness.board.cables.connected(git_in)
@@ -197,12 +197,12 @@ def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -
 
 def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_client) -> None:
     from samdesk_ui.cables import connected_repo
-    from test_dispatcher_app import poll_remote as poll_tests
+    from branch_selector_app import poll_remote as poll_tests
 
     git = harness.drop("GhAccessNode")
     dispatcher = harness.drop("TicketDispatcher")
     splice = harness.drop("MergeResolver")
-    tests = harness.drop("TestDispatcher")
+    tests = harness.drop("BranchSelector")
     builder = harness.drop("IssueBuilder")
     git.type_into("git_url", GIT_URL)
     for sink in (dispatcher, splice, tests, builder):

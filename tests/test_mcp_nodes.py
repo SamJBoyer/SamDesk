@@ -126,27 +126,35 @@ def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, f
     assert mcp.action(resolver, "SEND_TICKET", {"ticket_id": "12"}) is False
 
 
-def test_test_dispatcher_selects_a_skill_and_lists_pulls(mcp_harness, mcp, fake_gh, redis_client, tmp_path, monkeypatch) -> None:
-    import test_dispatcher_app
+def test_branch_selector_filters_pulls_and_broadcasts_the_branch(
+    mcp_harness, mcp, fake_gh, redis_client
+) -> None:
+    from samdesk_canvas.board.samdesk_member import hosted_node_tag
+    from samdesk_ui.cables import pin_tag
 
-    skills = tmp_path / "skills"
-    (skills / "test-pr").mkdir(parents=True)
-    (skills / "test-pr" / "SKILL.md").write_text("Run the suite against this pull.", encoding="utf-8")
-    monkeypatch.setattr(test_dispatcher_app, "skills_root", lambda: skills)
-    fake_gh.add_pull_request(31, title="Add the exporter")
+    fake_gh.branches = ["main", "feature/exporter"]
+    fake_gh.add_pull_request(31, title="Add the exporter", head="feature/exporter", mergeable=True)
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
-    tests = add(mcp, "TestDispatcher", "Test pulls")
-    cable(mcp, repo, "repo", tests, "repo")
-    assert mcp.action(tests, "SELECT_SKILL", {"name": "no-such-skill"}) is False
-    assert mcp.action(tests, "SELECT_SKILL", {"name": "test-pr"}) is True
-    assert member(mcp, tests)["parameters"]["SKILL"] == "test-pr"
-    assert mcp.action(tests, "POLL_REMOTE") is None
+    board = add(mcp, "BranchSelector", "Branches")
+    cable(mcp, repo, "repo", board, "repo")
+    assert mcp.action(board, "SET_GREEN_BOX", {"value": True}) is False
+    assert mcp.action(board, "SET_PR_BOX", {"value": True}) is True
+    assert mcp.action(board, "SET_GREEN_BOX", {"value": True}) is True
+    assert member(mcp, board)["parameters"]["PR"] == "1"
+    assert member(mcp, board)["parameters"]["GREEN"] == "1"
+    assert mcp.action(board, "POLL_REMOTE") is None
     mcp_harness.wait_until(
-        lambda: [t["id"] for t in mcp.action(tests, "LIST_TICKETS")] == ["31"],
-        message="the open pull to be listed",
+        lambda: [t["id"] for t in mcp.action(board, "LIST_TICKETS")] == ["feature/exporter"],
+        message="the mergeable branch to be listed",
     )
-    # Nothing is cabled to work_order, so the dispatch does not land.
-    assert mcp.action(tests, "SEND_TICKET", {"ticket_id": "31"}) is False
+    listed = mcp.action(board, "LIST_TICKETS")[0]
+    assert listed["branch"] == "feature/exporter"
+    assert listed["pr"] == 31 and listed["mergeable"] is True
+    assert mcp.action(board, "SEND_TICKETS", {"ticket_id": "main"}) is False
+    assert mcp.action(board, "SEND_TICKETS", {"ticket_id": "feature/exporter"}) is True
+    tag = hosted_node_tag(board)
+    assert mcp_harness.board.cables.values.get(pin_tag(tag, "target", "out")) == "feature/exporter"
+    # WHEN is a pulse. Frames after the send fade it, so the value is not still 1.
 
 
 def test_cloud_factory_refuses_a_queued_order_and_dismisses_it(mcp_harness, mcp, redis_client) -> None:

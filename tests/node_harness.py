@@ -35,7 +35,7 @@ NODE_SOURCE_DIRS = (
     "canvas",
     "nodes/TicketDispatcher",
     "nodes/MergeResolver",
-    "nodes/TestDispatcher",
+    "nodes/BranchSelector",
     "nodes/CursorCloudFactory",
     "nodes/CursorRemoteFactory",
     "nodes/Pulse",
