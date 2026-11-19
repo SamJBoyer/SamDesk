@@ -57,7 +57,7 @@ GRAPH_URIS = (URI_GRAPH, URI_DESCRIPTION)
 
 INSTRUCTIONS = (
     "SamDesk is a live canvas of typed nodes and cables that form agentic workflows "
-    "(tickets, a work stage, coding-agent factories). These tools build, wire, run, and "
+    "(issues, task stages, coding-agent factories). These tools build, wire, run, and "
     "explain the graph the operator is watching. Start with list_catalog and get_graph. "
     "Give every node a nickname. After building: arrange, describe_graph (fix its 'Needs "
     "attention' list), screenshot, save_graph. Tell the user before calling an action "

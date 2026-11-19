@@ -3,7 +3,7 @@
 The three strings arrive on cables. COMMAND sources commit their text, so
 this does not see keystrokes. When all three are non-empty, and that trio is
 not the one already published, the node posts one WORK hash on each cabled
-task stage. The hash is the contract Ticket Dispatcher publishes: ``what``
+task stage. The hash is the contract Issue Selector publishes: ``what``
 and ``repo_url`` are the repo, a branch target is ``ref``, and the command
 is ``instructions``. An issue reference on TARGET (``#123`` or the issue
 URL) is the issue to act on, not the branch.
@@ -179,7 +179,7 @@ def needs_line(missing: tuple[str, ...] | list[str]) -> str:
 
 
 def build_contract(repo: str, target: str, command: str) -> dict[str, Any]:
-    """The WORK hash Ticket Dispatcher would post for this trio.
+    """The WORK hash Issue Selector would post for this trio.
 
     ``what`` and ``repo_url`` are the repo. A branch is ``ref``. An issue
     reference is ``issue``, and the instructions name it before the command.

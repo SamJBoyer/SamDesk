@@ -637,7 +637,7 @@ class MergeResolver(PollBoard):
             self._set_status(
                 "no WORK_ORDER sink",
                 COLOR_CONFLICT,
-                "cable work_order out to a work stage",
+                "cable work_order into Task Stage",
             )
             return
         except ValueError as exc:

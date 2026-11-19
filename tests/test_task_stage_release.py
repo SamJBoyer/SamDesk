@@ -7,6 +7,7 @@ unsent order until WHEN. A WHEN that arrives first stays armed for
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -277,6 +278,50 @@ def test_a_when_with_nothing_held_sends_nothing_and_a_late_order_waits(
     assert stage._note == ""
     assert _factory_orders(redis_client) == []
     assert factory_inbox.drain(timeout=0.2) == []
+
+
+def _stamp_from_the_frame_thread(stage) -> None:
+    """A WHEN arrives off the listener thread, the way a widget callback does."""
+    worker = threading.Thread(target=stage.stamp)
+    worker.start()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+
+
+@pytest.mark.redis
+def test_either_arrival_order_from_the_frame_thread_sends_one_task(
+    stage, redis_client, factory_inbox
+) -> None:
+    """WHEN and the work order share no Redis call, so either order sends one.
+
+    The listener is blocked in the subscription read. A WHEN on another thread
+    used to send on that same client. Each pulse still releases one task, and
+    the next order waits.
+    """
+    stage._when_cabled = True
+    sent: list[str] = []
+    for index in range(8):
+        title = f"order-{index}"
+        if index % 2 == 0:
+            _deliver(redis_client, title=title, order_id=work_wire.new_order_id())
+            _wait(lambda title=title: _held_title(stage) == title, message=title)
+            _stamp_from_the_frame_thread(stage)
+        else:
+            _stamp_from_the_frame_thread(stage)
+            assert stage._note == "nothing held"
+            _deliver(redis_client, title=title, order_id=work_wire.new_order_id())
+        sent.append(title)
+        _wait(
+            lambda count=index + 1: len(_factory_orders(redis_client)) == count,
+            message=f"{index + 1} tasks",
+        )
+        assert _held_title(stage) is None
+    assert sorted(fields["title"] for fields in _factory_orders(redis_client)) == sorted(sent)
+    assert len(factory_inbox.drain(timeout=0.5)) == 8
+
+    _deliver(redis_client, title="waiting", order_id=work_wire.new_order_id())
+    _wait(lambda: _held_title(stage) == "waiting", message="the extra order to wait")
+    assert sorted(fields["title"] for fields in _factory_orders(redis_client)) == sorted(sent)
 
 
 @pytest.mark.redis

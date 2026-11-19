@@ -24,6 +24,6 @@ A ticket whose pull request is closed without merging stays hidden: the run hold
 
 `MAX_DEPTH` is the same setting Merge Resolver uses (default 2, limit 20). The ticket well reserves that many rows, so the node keeps its height as issues arrive and leave, then scrolls. A poll that returns more issues than the cap still seats every issue; nothing is dropped, blocked, or rejected. The depth field on the label row is what Capture writes back.
 
-If nothing is listening on a cabled work-order sink (the work stage or factory is not running), the dispatch is refused with `WorkUndelivered`: the status line says *Not delivered*, the ticket stays, and nothing is claimed. When only some sinks were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll shows as `Poll failed: …` on the status line and in the canvas log; the next poll still runs.
+If nothing is listening on a cabled work-order sink (Task Stage or the factory is not running), the dispatch is refused with `WorkUndelivered`: the status line says *Not delivered*, the ticket stays, and nothing is claimed. When only some sinks were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll shows as `Poll failed: …` on the status line and in the canvas log; the next poll still runs.
 
 GitHub reads live in `samdesk_contracts.human_gate`.

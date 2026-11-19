@@ -2,15 +2,19 @@
 
 The rows read when, model, and the held order. Each row keeps the card's
 measure and a hover tooltip, with no button face, no hover highlight, and no
-click. Who arrives on MODEL. The work order arrives on WORK_ORDER: the repo
-and the request Issue Selector, Merge Resolver, and Test Dispatcher
-publish. The stage has no gh sink. TASK names the factory.
+click. Who arrives on MODEL. The work order arrives on WORK_ORDER. Issue
+Selector, Merge Resolver, and Work Stage publish it. The stage has no repo
+sink. TASK names the factory.
 
 WHEN is the release. With no cable on WHEN, an order is sent on arrival, the
 way saved graphs already work. With a cable, the stage holds the newest
 unsent order and sends it when WHEN fires. A WHEN that finds nothing held
 arms a short window and says so; the next order inside that window is the one
 TASK. One WHEN releases one order. The package field ``when`` stays ``now``.
+
+The listener thread owns the Redis connection. A WHEN on the frame thread
+only records the release. The listener sends it, so that send cannot run
+while the subscription read is in progress.
 """
 
 from __future__ import annotations
@@ -203,6 +207,10 @@ class TaskStage:
         self._armed_until = 0.0
         # Shown on the when row after a WHEN found nothing to send.
         self._note = ""
+        # Orders a WHEN released on the frame thread. The listener sends them.
+        # The frame thread must not touch Redis: the listener is blocked in
+        # the subscription read on this same client.
+        self._pending: list[dict[str, Any]] = []
         # None reads the live WHEN cable. Tests set True or False.
         self._when_cabled: bool | None = None
         self._face_w = 0
@@ -388,25 +396,41 @@ class TaskStage:
             self._set_tip("order", fault)
 
     def stamp(self) -> None:
-        """WHEN arrival. Release one held order, or arm the window and say so."""
+        """WHEN arrival. Queue one held order, or arm the window and say so.
+
+        The listener thread sends the queued order. Sending here would use the
+        Redis client while that thread is blocked in the subscription read.
+        """
         self._flash = 1.0
         with self._lock:
             if self._held is not None:
-                release = self._held
+                self._pending.append(dict(self._held))
                 self._clear_hold()
             else:
                 self._armed_until = self._now() + ARM_SEC
                 self._note = EMPTY_NOTE
-                release = None
-        if release is not None:
+        self._refresh_face()
+
+    def _take_pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            pending = self._pending
+            self._pending = []
+            return pending
+
+    def _flush_pending(self) -> None:
+        """Send orders a WHEN released. Caller is the listener thread."""
+        for fields in self._take_pending():
+            if self._stop.is_set():
+                return
             try:
-                self._emit(release)
-            except Exception as exc:  # noqa: BLE001 — the pulse must not escape the frame
+                self._emit(fields)
+            except Exception as exc:  # noqa: BLE001 — one bad order must not drop the next
                 self._set_fault(
-                    f"could not forward {release.get('order_id') or 'order'} — {exc}",
+                    f"could not forward {fields.get('order_id') or 'order'} — {exc}",
                     exc,
                 )
-        self._refresh_face()
+                if _is_connection_error(exc):
+                    raise
 
     def _set_label(self, suffix: str, text: str) -> None:
         tag = self._tag(suffix)
@@ -496,6 +520,8 @@ class TaskStage:
         leaving, not a bad order.
         """
         while not self._stop.is_set():
+            # A WHEN during the previous read is sent before this one blocks.
+            self._flush_pending()
             try:
                 self._release_if_open()
             except Exception as exc:  # noqa: BLE001
@@ -529,6 +555,7 @@ class TaskStage:
                     self._set_fault(f"could not forward {key} — {exc}", exc)
                     if _is_connection_error(exc):
                         raise
+            self._flush_pending()
 
     def _set_fault(self, text: str, exc: BaseException | None = None) -> None:
         """Show (or clear, with empty text) what is wrong. Safe from any thread."""

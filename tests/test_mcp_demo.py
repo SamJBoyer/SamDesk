@@ -48,15 +48,20 @@ def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, caps
     assert width > 600 and height > 150
     saved = json.loads((tmp_path / "graphs" / "mcp-demo.json").read_text(encoding="utf-8"))
     assert sorted(m["nickname"] for m in saved["members"].values()) == [
-        "Bug intake", "Cloud agents", "Coder", "Every minute", "Repo", "Stage",
+        "Branch", "Cloud agents", "Coder", "Order", "Repo", "Skill", "Stage",
     ]
-    assert len(saved["connections"]) == 5
+    assert len(saved["connections"]) == 10
     # It put the canvas back on the graph that was open.
     assert mcp_harness.model.path.name == "graph.json"
 
     printed = capsys.readouterr().out
-    assert "‘Bug intake’ (IssueSelector)" in printed
-    assert "runs whenever ‘Every minute’ (Pulse) fires" in printed
+    assert "‘Branch’ (BranchSelector)" in printed
+    assert "‘Skill’ (CursorSkill)" in printed
+    assert "‘Order’ (WorkOrderStage)" in printed
+    assert "‘Stage’ (TaskStage)" in printed
+    assert "Task Stage" in printed
+    for old in ("TicketDispatcher", "TestDispatcher", "WorkStage"):
+        assert old not in printed
     audit = session_log_path("mcp").read_text(encoding="utf-8")
     assert " call arrange " in audit and " call screenshot " in audit
     assert "call_action" not in audit

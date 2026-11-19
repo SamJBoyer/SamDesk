@@ -4,16 +4,24 @@
     .venv/Scripts/python tools/scripts/mcp_demo.py
 
 Connects with the official SDK client to http://127.0.0.1:8765/mcp, creates
-the graph ``mcp-demo``, and builds:
+the graph ``mcp-demo``, and builds the composed path:
 
-    Pulse ─when→ IssueSelector ─work_order→ TaskStage ─task→ CursorCloudFactory
-    GhAccessNode ─repo→ IssueSelector      Model ─model→ TaskStage
+    GhAccessNode ─repo→ BranchSelector ─target→ CursorSkill ─command→ WorkOrderStage
+    GhAccessNode ─repo→ CursorSkill
+    GhAccessNode ─repo→ WorkOrderStage
+    BranchSelector ─target→ WorkOrderStage
+    BranchSelector ─when→ TaskStage
+    WorkOrderStage ─work_order→ TaskStage ←model─ Model
+    TaskStage ─task→ CursorCloudFactory
 
-then runs ``arrange``, prints ``describe_graph``, saves ``screenshot`` to
+Issue Selector in WORK_ORDER mode can still cable straight into Task Stage
+with WHEN left open. That direct path is not this graph.
+
+Then it runs ``arrange``, prints ``describe_graph``, saves ``screenshot`` to
 ``output/mcp/demo.png``, saves the graph, and reopens the graph that was open
-before. It is a dry graph: the timer is not armed, no repo is set unless
-``--repo`` is given, and no action is called at all, so nothing reaches GitHub
-or Cursor. Watch http://127.0.0.1:8082 while it runs.
+before. It is a dry graph: no repo is set unless ``--repo`` is given, and no
+action is called at all, so nothing reaches GitHub or Cursor. Watch
+http://127.0.0.1:8082 while it runs.
 """
 
 from __future__ import annotations
@@ -72,7 +80,15 @@ async def run(url: str, out: Path, repo: str, pause: float, keep_open: bool) -> 
             await call("new_graph", name=GRAPH)
 
         catalog = {node["name"] for node in (await call("list_catalog"))["nodes"]}
-        wanted = {"Pulse", "GhAccessNode", "IssueSelector", "Model", "TaskStage", "CursorCloudFactory"}
+        wanted = {
+            "GhAccessNode",
+            "BranchSelector",
+            "CursorSkill",
+            "WorkOrderStage",
+            "Model",
+            "TaskStage",
+            "CursorCloudFactory",
+        }
         if not wanted <= catalog:
             raise DemoError(f"the catalog is missing {sorted(wanted - catalog)}")
 
@@ -87,14 +103,20 @@ async def run(url: str, out: Path, repo: str, pause: float, keep_open: bool) -> 
 
         repo_parameters = {"GIT_URL": repo} if repo else {}
         source = await add("GhAccessNode", "Repo", **repo_parameters)
-        tick = await add("Pulse", "Every minute", TIMER_SEC="60", TIMER_ON="0")
-        intake = await add("IssueSelector", "Bug intake", ISSUE_LABEL="agent-ready")
+        branch = await add("BranchSelector", "Branch")
+        skill = await add("CursorSkill", "Skill")
+        order = await add("WorkOrderStage", "Order")
         coder = await add("Model", "Coder")
         stage = await add("TaskStage", "Stage")
         factory = await add("CursorCloudFactory", "Cloud agents")
-        await cable(tick, "when", intake, "when")
-        await cable(source, "repo", intake, "repo")
-        await cable(intake, "work_order", stage, "work_order")
+        await cable(source, "repo", branch, "repo")
+        await cable(source, "repo", skill, "repo")
+        await cable(source, "repo", order, "repo")
+        await cable(branch, "target", skill, "target")
+        await cable(branch, "target", order, "target")
+        await cable(skill, "command", order, "command")
+        await cable(order, "work_order", stage, "work_order")
+        await cable(branch, "when", stage, "when")
         await cable(coder, "model", stage, "model")
         await cable(stage, "task", factory, "task")
 
