@@ -19,7 +19,7 @@ def test_save_graph_overwrite_keeps_a_backup_of_the_replaced_file(mcp_harness, m
     kept = (graphs / "keep.json").read_bytes()
 
     mcp.call("new_graph", {"name": "work"})
-    add(mcp, "WorkStage", "Stage")
+    add(mcp, "TaskStage", "Stage")
     mcp.call("save_graph", {"name": "keep", "overwrite": True})
 
     assert (graphs / "keep.json").read_bytes() != kept

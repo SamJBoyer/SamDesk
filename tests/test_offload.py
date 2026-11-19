@@ -86,7 +86,7 @@ def test_worker_threads_read_the_cable_snapshot_not_the_live_dicts() -> None:
 
     def live(src_pin: str) -> list[dict[str, str]]:
         live_calls.append(threading.current_thread().name)
-        return [{"sink_id": "m2", "graphtype": "WorkStage"}]
+        return [{"sink_id": "m2", "graphtype": "TaskStage"}]
 
     graph._live_addressed_sinks = live  # type: ignore[method-assign]
     graph._frame_thread = threading.get_ident()
@@ -101,7 +101,7 @@ def test_worker_threads_read_the_cable_snapshot_not_the_live_dicts() -> None:
     assert out == [[{"sink_id": "m1", "graphtype": "X"}]]
     assert live_calls == []
 
-    assert graph.addressed_sinks("a::work_order.out") == [{"sink_id": "m2", "graphtype": "WorkStage"}]
+    assert graph.addressed_sinks("a::work_order.out") == [{"sink_id": "m2", "graphtype": "TaskStage"}]
     assert live_calls == ["MainThread"]
 
 

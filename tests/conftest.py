@@ -38,7 +38,7 @@ sys.path[:0] = [
         "nodes/Folder",
         "nodes/IssueBuilder",
         "nodes/Model",
-        "nodes/WorkStage",
+        "nodes/TaskStage",
         "nodes/Switch",
         "nodes/Webhook",
         "nodes/PRNumber",
@@ -454,9 +454,9 @@ def attach_factory(harness, source, manager=None):
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
-    from work_stage_app import ensure_listen
+    from task_stage_app import ensure_listen
 
-    stage = harness.drop("WorkStage")
+    stage = harness.drop("TaskStage")
     wire_pins(harness, source, "work_order", stage, "work_order")
     factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "task", factory, "task")

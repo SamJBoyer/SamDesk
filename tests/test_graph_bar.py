@@ -164,7 +164,7 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
     from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
     dispatcher = harness.drop("TicketDispatcher")
-    stage = harness.drop("WorkStage")
+    stage = harness.drop("TaskStage")
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(stage.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -207,13 +207,13 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     "cf-1": {
                         "member_id": "cf-1",
                         "type": "samdesk",
-                        "node_name": "WorkStage",
+                        "node_name": "TaskStage",
                         "position": [360.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "WorkStage",
+                            "node_name": "TaskStage",
                         },
                     },
                 },
@@ -239,7 +239,7 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
 
     harness.load_graph(other)
 
-    factory = harness.driver_for("WorkStage")
+    factory = harness.driver_for("TaskStage")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")
     assert harness.board.cables.connected(dst)
     assert len(harness.board.cables.links) == 1
@@ -275,13 +275,13 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_work_order(
                     "cf-1": {
                         "member_id": "cf-1",
                         "type": "samdesk",
-                        "node_name": "WorkStage",
+                        "node_name": "TaskStage",
                         "position": [360.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 440.0,
                             "height": 140.0,
-                            "node_name": "WorkStage",
+                            "node_name": "TaskStage",
                         },
                     },
                 },
@@ -299,7 +299,7 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_work_order(
 
     harness.load_graph(other)
 
-    stage = harness.driver_for("WorkStage")
+    stage = harness.driver_for("TaskStage")
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "work_order", "in"))
     assert len(harness.board.cables.links) == 1
 
@@ -326,10 +326,10 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
                     "stage-1": {
                         "member_id": "stage-1",
                         "type": "samdesk",
-                        "node_name": "WorkStage",
+                        "node_name": "TaskStage",
                         "position": [360.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "WorkStage"},
+                        "data": {"node_name": "TaskStage"},
                     },
                     "factory-1": {
                         "member_id": "factory-1",
@@ -360,7 +360,7 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
     harness.load_graph(other)
 
     dispatcher = harness.driver_for("TicketDispatcher")
-    stage = harness.driver_for("WorkStage")
+    stage = harness.driver_for("TaskStage")
     factory = harness.driver_for("CursorCloudFactory")
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "work_order", "in"))
     assert harness.board.cables.connected(pin_tag(factory.tag_prefix, "task", "in"))
@@ -406,10 +406,10 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
                     "stage-1": {
                         "member_id": "stage-1",
                         "type": "samdesk",
-                        "node_name": "WorkStage",
+                        "node_name": "TaskStage",
                         "position": [520.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "WorkStage"},
+                        "data": {"node_name": "TaskStage"},
                     },
                 },
                 "connections": [
@@ -433,7 +433,7 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
 
     pulse = harness.driver_for("Pulse")
     board = harness.driver_for("TicketDispatcher")
-    stage = harness.driver_for("WorkStage")
+    stage = harness.driver_for("TaskStage")
     assert harness.board.cables.connected(pin_tag(board.tag_prefix, "when", "in"))
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "when", "in"))
     assert not harness.board.cables.connected(pin_tag(board.tag_prefix, "poll", "in"))
@@ -453,7 +453,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     from samdesk_ui.cables import pin_tag
 
     dispatcher = harness.drop("TicketDispatcher")
-    factory = harness.drop("WorkStage")
+    factory = harness.drop("TaskStage")
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
@@ -478,7 +478,7 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
     from samdesk_ui.cables import pin_tag
 
     dispatcher = harness.drop("TicketDispatcher")
-    factory = harness.drop("WorkStage")
+    factory = harness.drop("TaskStage")
     member_id = dispatcher.member_id
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")

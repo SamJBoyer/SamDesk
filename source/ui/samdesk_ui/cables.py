@@ -9,9 +9,9 @@ a source to a sink tells the source to publish on that sink's member id. The
 sink accepts every cabled source. Each cable is a source that can publish a
 contract there. Dragging that same pair again does not add a second cable.
 WORK_ORDER is what TicketDispatcher, MergeResolver, and TestDispatcher send
-to WorkStage: a REPO, a TARGET in that repo, and a COMMAND. WHY remains so
+to TaskStage: a REPO, a TARGET in that repo, and a COMMAND. WHY remains so
 older graphs still load; a saved WHY end, and a saved WHATWHY end, seat on
-WORK_ORDER. TASK is the package WorkStage sends to a factory and that Switch
+WORK_ORDER. TASK is the package TaskStage sends to a factory and that Switch
 routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.
 
 REPO, TARGET, and COMMAND pins carry one string, the same way MODEL does.

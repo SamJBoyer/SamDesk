@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "work-stage"
+name = "task-stage"
 version = "0.1.0"
-description = "SamDesk work stage: who, what, when, and why become a package for a factory"
+description = "SamDesk task stage: a work order and a model become a task for a factory"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-WorkStage = "work_stage_node"
+TaskStage = "task_stage_node"
 
 [tool.setuptools]
-py-modules = ["work_stage_app", "work_stage_node", "work_stage_actions"]
+py-modules = ["task_stage_app", "task_stage_node", "task_stage_actions"]

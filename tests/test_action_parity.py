@@ -46,11 +46,11 @@ def test_the_catalog_is_the_fifteen_nodes() -> None:
         "PRNumber",
         "Pulse",
         "Switch",
+        "TaskStage",
         "TestDispatcher",
         "TicketDispatcher",
         "VisionBoard",
         "Webhook",
-        "WorkStage",
     ]
 
 

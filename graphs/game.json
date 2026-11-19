@@ -75,8 +75,8 @@
     "a89d4650-5901-4ff5-94ea-5f9223638f29": {
       "member_id": "a89d4650-5901-4ff5-94ea-5f9223638f29",
       "type": "samdesk",
-      "nickname": "WorkStage",
-      "node_name": "WorkStage",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
       "position": [
         1023.780405098685,
         -217.0162959781425
@@ -85,7 +85,7 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "WorkStage"
+        "node_name": "TaskStage"
       }
     },
     "ef4c409b-4bc8-41df-ad38-d347551a7325": {

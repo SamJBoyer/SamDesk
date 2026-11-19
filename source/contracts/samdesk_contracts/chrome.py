@@ -201,8 +201,8 @@ _COSTUMES: dict[str, NodeCostume] = {
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "WorkStage": NodeCostume(
-        "  WORKSTAGE",
+    "TaskStage": NodeCostume(
+        "  TASK STAGE",
         "08   stage",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
@@ -260,7 +260,11 @@ _NODE_ALIASES = {
     "git_issue_builder": "IssueBuilder",
     "pulse": "Pulse",
     "model": "Model",
-    "work_stage": "WorkStage",
+    # WorkStage was this node. Saved graphs keep that name, and the catalog
+    # id work_stage. Wave 2's new stage is WorkOrderStage, so WorkStage can
+    # keep meaning TaskStage.
+    "work_stage": "TaskStage",
+    "WorkStage": "TaskStage",
     "switch": "Switch",
     "git_webhook": "Webhook",
     "pull_number": "PRNumber",
