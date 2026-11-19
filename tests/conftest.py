@@ -479,13 +479,13 @@ def signal_poll(driver) -> None:
 
 
 def attach_git(harness, sink, url: str):
-    """Drop a GH Access Node, set its URL, and cable GH out into ``sink``."""
+    """Drop a GH Access Node, set its URL, and cable REPO out into ``sink``."""
     from samdesk_ui.cables import pin_tag
 
     git = harness.drop("GhAccessNode")
     git.type_into("git_url", url)
-    src = pin_tag(git.tag_prefix, "gh", "out")
-    dst = pin_tag(sink.tag_prefix, "gh", "in")
+    src = pin_tag(git.tag_prefix, "repo", "out")
+    dst = pin_tag(sink.tag_prefix, "repo", "in")
     harness.board.on_link("graph_editor", (src, dst))
     return git
 

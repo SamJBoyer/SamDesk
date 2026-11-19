@@ -2,11 +2,11 @@
 
 A person approves which labeled GitHub issue CursorCloudFactory should do.
 
-The repo URL comes from a GH sink cabled to GH Access Node. The target-label
+The repo URL comes from a REPO sink cabled to GH Access Node. The target-label
 dropdown is filled from labels on that repo and saved as `ISSUE_LABEL`. A
 WHEN sink (`poll_remote`) fetches the remote when a WHEN cable
 fires. There is no timer. Changing the target label does not fetch; the
-next poll does. Changing the gh cable clears the board. A poll result is
+next poll does. Changing the repo cable clears the board. A poll result is
 applied only for the URL it was fetched for, so a listing still in flight
 for the previous repo cannot repaint the new one. Clicking a ticket publishes a WORK
 hash on the work_order cable (the repo and the request together; no model, no `ref`; the work stage adds the model and CursorCloudFactory starts at `dev`).

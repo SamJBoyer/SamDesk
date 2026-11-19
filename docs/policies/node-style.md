@@ -191,13 +191,13 @@ The only saturated colors on pins, pin labels, and cables. Shape plus color is t
 | gate (binary trigger) | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
 | work, why, work_order, task (addressing) | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
 | model, json | `COLOR` | | | Hollow square (model), hollow circle (json) |
-| gh, folder | `SIGNAL` | | | Hollow square (gh), hollow triangle (folder) |
+| folder | `SIGNAL` | | | Hollow triangle |
 | when | `GATE` | | | Hollow triangle |
 | repo | `REPO` | `48, 196, 176` | `#30C4B0` | Hollow square |
 | target | `TARGET` | `196, 214, 72` | `#C4D648` | Hollow square |
 | command | `COMMAND` | `132, 156, 255` | `#849CFF` | Hollow square |
 
-Addressing cables share purple. REPO, TARGET, and COMMAND are string cables, hollow squares like model and gh, each with its own accent. Slider grabs, check marks, box-select, and the minimap outline also use `SIGNAL`. A new cable kind gets a token here and in `chrome.py`. Do not restate the RGB in a node.
+Addressing cables share purple. REPO, TARGET, and COMMAND are string cables, hollow squares like model, each with its own accent. A saved `gh` or `git` cable seats on REPO; no node offers `gh`. Slider grabs, check marks, box-select, and the minimap outline also use `SIGNAL`. A new cable kind gets a token here and in `chrome.py`. Do not restate the RGB in a node.
 
 ### Status
 

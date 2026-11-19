@@ -9,17 +9,18 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 
-SUMMARY = "Holds one GitHub repo URL, checks it is reachable, and broadcasts it to the nodes cabled to it."
+SUMMARY = "Holds one GitHub repo URL, checks it is reachable, lists its branches, and broadcasts the URL and the selected branch."
 
 PINS: tuple[PinSpec, ...] = (
-    PinSpec("gh", "gh", "out", required=False, description="The repo URL."),
+    PinSpec("repo", "repo", "out", required=False, description="The repo URL."),
+    PinSpec("target", "target", "out", required=False, description="The selected branch."),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (
     NodeAction(
         name="set_gh_url",
         fn="gh_access_app.set_gh_url",
-        summary="Write the GitHub repo URL and broadcast it. A blank URL clears it. The lamp then checks the repo.",
+        summary="Write the GitHub repo URL and broadcast it on the repo pin. A blank URL clears it. The lamp then checks the repo and refreshes the branch list.",
         params=(
             ActionParam("url", "str", "https://github.com/owner/repo or git@github.com:owner/repo."),
         ),

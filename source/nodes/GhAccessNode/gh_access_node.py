@@ -23,7 +23,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="GhAccessNode",
-        description="GH Access Node. Broadcasts a repo URL on a gh pin.",
+        description="GH Access Node. Broadcasts a repo URL on a repo pin and the selected branch on a target pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

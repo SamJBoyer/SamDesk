@@ -1,7 +1,7 @@
-"""Shared skeleton for list-board nodes: a GH sink, a WHEN poll jack, a well of rows.
+"""Shared skeleton for list-board nodes: a REPO sink, a WHEN poll jack, a well of rows.
 
 TicketDispatcher, MergeResolver, and TestDispatcher are the same instrument
-with different rows: a repo arrives on the GH cable, a WHEN pulse fetches once
+with different rows: a repo arrives on the REPO cable, a WHEN pulse fetches once
 on a worker thread, results come back through a UI queue drained on the frame,
 and a ``MAX_DEPTH``-row well holds the rows without resizing the node.
 
@@ -32,7 +32,7 @@ from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL
 from samdesk_contracts.supervisor_client import redis_connect, resolve_redis_url
 
 from samdesk_ui import layout
-from samdesk_ui.cables import connected_gh_url, current_graph
+from samdesk_ui.cables import connected_repo, current_graph
 from samdesk_ui.zoom import scaled_size, snap_style
 
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -127,7 +127,7 @@ class PollBoard:
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         self._values = coerce_parameters(parameters)
-        # The repo URL comes only from the GH sink, copied in on each frame.
+        # The repo URL comes only from the REPO sink, copied in on each frame.
         self._current_repo_url = ""
         self._max_depth = clamp_depth(self._values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._rows: dict[int, Any] = {}
@@ -180,7 +180,7 @@ class PollBoard:
         self._on_frame()
 
     def _on_frame(self) -> None:
-        """Per frame: follow the GH cable, then apply what the worker sent."""
+        """Per frame: follow the REPO cable, then apply what the worker sent."""
         if not dpg.does_item_exist(self._root_tag):
             return
         self._sync_url_from_connection()
@@ -220,10 +220,10 @@ class PollBoard:
         if dpg.does_item_exist(pin):
             dpg.move_item(pin, parent=node, before=children[0])
 
-    # --- the GH cable and the poll ---
+    # --- the REPO cable and the poll ---
 
     def _sync_url_from_connection(self) -> None:
-        url = connected_gh_url(self._root_tag) or ""
+        url = connected_repo(self._root_tag) or ""
         with self._state_lock:
             previous = self._current_repo_url
             self._current_repo_url = url
@@ -243,9 +243,9 @@ class PollBoard:
         return str(fetched_for) == self._current_repo_url
 
     def poll_remote(self) -> None:
-        """POLL_REMOTE: fetch once from the cabled gh remote.
+        """POLL_REMOTE: fetch once from the cabled repo.
 
-        A WHEN cable calls this. The gh URL is copied here, on the frame
+        A WHEN cable calls this. The repo URL is copied here, on the frame
         thread, and the fetch runs once on the worker. Nothing polls on a timer.
         """
         self._sync_url_from_connection()

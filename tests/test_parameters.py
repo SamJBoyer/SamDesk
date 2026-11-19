@@ -41,7 +41,7 @@ def test_human_gates_declare_their_parameters() -> None:
     )
     assert load_parameter_names(merge_resolver_node.__file__) == ("MAX_DEPTH",)
     assert load_parameter_names(test_dispatcher_node.__file__) == ("SKILL", "MAX_DEPTH")
-    assert load_parameter_names(gh_access_node.__file__) == ("GIT_URL",)
+    assert load_parameter_names(gh_access_node.__file__) == ("GIT_URL", "BRANCH")
 
 
 def test_normalize_parameters_keeps_declared_names_only() -> None:

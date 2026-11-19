@@ -9,10 +9,12 @@ from io import BytesIO
 
 from samdesk_contracts.human_gate import (
     GITHUB_API_URL,
+    GitHubResult,
     MERGE_CHECK_FAILURE,
     MERGE_CHECK_SUCCESS,
     check_repo,
     github_request,
+    list_branches,
     list_labeled_issues,
     list_merge_prs,
     list_open_prs,
@@ -338,6 +340,31 @@ def test_check_repo_and_labels_are_rest_gets() -> None:
     assert labels == ["agent-ready", "docs"]
     assert gh.repo_views == 1
     assert gh.label_lists == 1
+
+
+def test_list_branches_reads_names_and_honors_a_304() -> None:
+    gh = FakeGh()
+    gh.branches = ["dev", "main"]
+    ok, names, err = list_branches("acme", "widgets", api=gh)
+    assert (ok, names, err) == (True, ["dev", "main"], "")
+    assert gh.branch_lists == 1
+
+    def api(method, path, *, query=None, body=None, if_none_match=""):
+        _ = method, query, body
+        assert path == "/repos/acme/widgets/branches"
+        if if_none_match:
+            return GitHubResult((True, None, ""), not_modified=True, etag=if_none_match)
+        return GitHubResult((True, [{"name": "main"}], ""), etag='W/"b"')
+
+    ok, names, err = list_branches("acme", "widgets", api=api)
+    assert (ok, names, err) == (True, ["main"], "")
+    ok, names, err = list_branches("acme", "widgets", api=api, if_none_match='W/"b"')
+    assert ok and names is None and err == ""
+
+    wide = FakeGh()
+    wide.branches = [f"b{n}" for n in range(101)]
+    ok, names, err = list_branches("acme", "widgets", api=wide, limit=100)
+    assert not ok and names is None and "exceeded" in err
 
 
 def test_list_merge_prs_reads_github_mergeable() -> None:

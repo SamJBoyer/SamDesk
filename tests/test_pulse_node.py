@@ -36,13 +36,13 @@ def test_pulse_hosts_timer_pad_and_when_pins(harness) -> None:
 
 
 def test_when_pins_accept_a_match_and_refuse_gh(harness) -> None:
-    """A WHEN sink takes a WHEN source and refuses a GH source (kind ``gh``)."""
+    """A WHEN sink takes a WHEN source and refuses a REPO source."""
     node = harness.drop("Pulse")
     other = harness.drop("Pulse")
     gh = harness.drop("GhAccessNode")
     src = pin_tag(node.tag_prefix, "when", "out")
     other_in = pin_tag(other.tag_prefix, "when", "in")
-    gh_out = pin_tag(gh.tag_prefix, "gh", "out")
+    gh_out = pin_tag(gh.tag_prefix, "repo", "out")
     node_in = pin_tag(node.tag_prefix, "when", "in")
 
     harness.board.on_link("graph_editor", (src, other_in))

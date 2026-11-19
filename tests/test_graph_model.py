@@ -195,7 +195,7 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
         {
             "src": {"member_id": "git-1", "name": "git", "role": "out"},
             "dst": {"member_id": "td-1", "name": "git", "role": "in"},
-            "kind": "gh",
+            "kind": "repo",
         }
     ]
 
@@ -395,7 +395,7 @@ def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
     # Not hosted, and the board's cables are only the seated ones.
     assert set(model.members) == {"keep", "also"}
     loaded = dict(seated)
-    loaded["kind"] = "gh"
+    loaded["kind"] = "repo"
     assert model.connections == [loaded]
     assert "not installed" in caplog.text
     assert "dropped 1 cable" in caplog.text  # only the one with no member at all
@@ -405,7 +405,7 @@ def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
     assert list(saved["members"]) == ["keep", "gone", "also"]
     assert saved["members"]["gone"] == gone_record
     gone_cable = dict(touches_gone)
-    gone_cable["kind"] = "gh"
+    gone_cable["kind"] = "repo"
     assert saved["connections"] == [loaded, gone_cable]
 
 

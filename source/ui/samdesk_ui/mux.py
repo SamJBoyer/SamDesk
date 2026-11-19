@@ -37,7 +37,6 @@ _MARKS: dict[str, tuple[str, bool]] = {
     "whatwhy": ("circle", False),
     "where": ("circle", False),
     "model": ("square", False),
-    "gh": ("square", False),
     "folder": ("triangle", False),
     "json": ("circle", False),
     "when": ("triangle", False),

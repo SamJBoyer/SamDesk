@@ -65,8 +65,8 @@ def installed() -> dict:
 def _pin_kind(name: str, cable_kind: str) -> str:
     """Kind of the pin a saved end names.
 
-    A saved pin called ``git``, ``wildcard``, ``poll``, ``why``, ``whatwhy``,
-    or ``where`` seats on the pin that replaced it. A pin named for a kind has
+    A saved pin called ``git``, ``gh``, ``wildcard``, ``poll``, ``why``,
+    ``whatwhy``, or ``where`` seats on the pin that replaced it. A pin named for a kind has
     that kind. TASK is the one kind a node may give several pins, each with
     its own name (``upper``, ``lower``), so any other name is only allowed there.
     """

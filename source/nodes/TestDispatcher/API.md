@@ -22,7 +22,7 @@ schedule. A WHEN cable is the usual caller.
 </API>
 <connections>
 
-Sink for GH
+Sink for REPO
 Sink for WHEN
 Source for WORK_ORDER
 

@@ -2,10 +2,10 @@
 
 A person sends a local skill at an open pull request.
 
-The repo URL comes from a GH sink. The skill combo lists directories under
+The repo URL comes from a REPO sink. The skill combo lists directories under
 this checkout's `.cursor/skills` that contain `SKILL.md`. The choice is saved
 as `SKILL`. A WHEN sink (`poll_remote`) fetches open pull requests when a
-WHEN cable fires and refreshes that list. There is no timer. Changing the gh
+WHEN cable fires and refreshes that list. There is no timer. Changing the repo
 cable clears the board. A poll result is applied only for the URL it was
 fetched for.
 

@@ -332,9 +332,9 @@ def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
     # Clock cables that are no longer kinds. The live link is WHEN.
     if kind_text in {"wildcard", "poll"}:
         kind_text = "when"
-    # The repo cable used to be kind git. The live link is GH.
-    if kind_text == "git":
-        kind_text = "gh"
+    # The repo cable used to be kind git, then kind gh. The live link is REPO.
+    if kind_text in {"git", "gh"}:
+        kind_text = "repo"
     # The request cable used to be kind whatwhy. The live link is WORK_ORDER.
     if kind_text == "whatwhy":
         kind_text = "work_order"

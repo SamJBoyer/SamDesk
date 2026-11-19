@@ -7,7 +7,7 @@ Connects with the official SDK client to http://127.0.0.1:8765/mcp, creates
 the graph ``mcp-demo``, and builds:
 
     Pulse ─when→ TicketDispatcher ─work_order→ WorkStage ─task→ CursorCloudFactory
-    GhAccessNode ─gh→ TicketDispatcher        Model ─model→ WorkStage
+    GhAccessNode ─repo→ TicketDispatcher      Model ─model→ WorkStage
 
 then runs ``arrange``, prints ``describe_graph``, saves ``screenshot`` to
 ``output/mcp/demo.png``, saves the graph, and reopens the graph that was open
@@ -93,7 +93,7 @@ async def run(url: str, out: Path, repo: str, pause: float, keep_open: bool) -> 
         stage = await add("WorkStage", "Stage")
         factory = await add("CursorCloudFactory", "Cloud agents")
         await cable(tick, "when", intake, "when")
-        await cable(source, "gh", intake, "gh")
+        await cable(source, "repo", intake, "repo")
         await cable(intake, "work_order", stage, "work_order")
         await cable(coder, "model", stage, "model")
         await cable(stage, "task", factory, "task")

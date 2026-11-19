@@ -28,7 +28,7 @@ from samdesk_ui.board import (
 )
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
-    add_gh_pin,
+    add_repo_pin,
     add_work_order_pin,
     add_when_pin,
 )
@@ -227,7 +227,7 @@ class TestDispatcher(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # layout.png draws the GH sink above the When sink, with the skill
+        # layout.png draws the REPO sink above the When sink, with the skill
         # combo and max depth beside the WORK_ORDER source. The When sink shares
         # the title row so that empty pin does not open a blank band.
         when_pin = add_when_pin(
@@ -237,20 +237,20 @@ class TestDispatcher(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
-        gh_pin = add_gh_pin(tag_prefix, role="in", node="TestDispatcher", caption="")
+        repo_pin = add_repo_pin(tag_prefix, role="in", node="TestDispatcher", caption="")
         work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="TestDispatcher", caption=""
         )
-        for pin in (when_pin, gh_pin, work_order_pin):
+        for pin in (when_pin, repo_pin, work_order_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
-        layout.tooltip(gh_pin, "gh sink")
+        layout.tooltip(repo_pin, "repo sink")
         layout.tooltip(when_pin, "poll the remote")
         layout.tooltip(work_order_pin, "work order")
 
         names = list(self._skill_paths)
         with self._layout:
-            head = dpg.add_group(parent=gh_pin)
+            head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -756,7 +756,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GH sink.
+    it arrives on the REPO sink.
     """
     skill_tag = f"{tag_prefix}::skill_combo"
     depth_tag = f"{tag_prefix}::max_depth"

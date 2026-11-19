@@ -1,4 +1,4 @@
-"""Typed graph cables: signal / color / gate / work / why / work_order / task / model / gh / repo / target / command / folder / json / when.
+"""Typed graph cables: signal / color / gate / work / why / work_order / task / model / repo / target / command / folder / json / when.
 
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
@@ -14,19 +14,15 @@ older graphs still load; a saved WHY end, and a saved WHATWHY end, seat on
 WORK_ORDER. TASK is the package WorkStage sends to a factory and that Switch
 routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.
 
-REPO, TARGET, and COMMAND pins carry one string, the same way MODEL and GH do.
+REPO, TARGET, and COMMAND pins carry one string, the same way MODEL does.
 A source broadcasts the latest value; every cabled sink reads it. REPO is a
 repository URL. TARGET is a branch name, or a git issue (``#123`` or the issue
-URL). COMMAND is the prompt and context that transforms the target. GH stays;
-replacing it with REPO is a later change.
+URL). COMMAND is the prompt and context that transforms the target. A saved
+pin named ``git`` or ``gh``, and a saved kind ``git`` or ``gh``, seat on REPO.
+New links store kind ``repo``. No node offers ``gh``.
 
 MODEL pins carry a model string (the who), including parameter text such as
 ``effort=xhigh``. A MODEL source writes it; a MODEL sink reads it.
-
-GH pins carry a repo URL. A GH source writes the URL; a GH sink reads it
-and uses that string as its repository. Sinks do not keep a URL field.
-A saved pin named ``git``, and a saved kind ``git``, seat on GH. New links
-store kind ``gh``.
 
 FOLDER pins carry the name of a folder grant (``notes``), never a path. A
 FOLDER source writes the name; a sink resolves it on the computer it runs on
@@ -67,7 +63,6 @@ PIN_KINDS = (
     "work_order",
     "task",
     "model",
-    "gh",
     "repo",
     "target",
     "command",
@@ -88,7 +83,6 @@ _PIN_SHAPES: dict[str, Any] = {
     "work_order": None,
     "task": None,
     "model": None,
-    "gh": None,
     "repo": None,
     "target": None,
     "command": None,
@@ -124,7 +118,6 @@ def pin_shape(kind: str):
         _PIN_SHAPES["work_order"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["task"] = dpg.mvNode_PinShape_Circle
         _PIN_SHAPES["model"] = dpg.mvNode_PinShape_Quad
-        _PIN_SHAPES["gh"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["repo"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["target"] = dpg.mvNode_PinShape_Quad
         _PIN_SHAPES["command"] = dpg.mvNode_PinShape_Quad
@@ -138,8 +131,8 @@ def pin_label_color(kind: str):
     """Label color for a pin kind.
 
     WORK is the addressing accent (work, why, work_order, and task). MODEL and
-    JSON reuse COLOR. GH and folder reuse SIGNAL. WHEN reuses GATE. REPO,
-    TARGET, and COMMAND each have their own accent.
+    JSON reuse COLOR. Folder reuses SIGNAL. WHEN reuses GATE. REPO, TARGET,
+    and COMMAND each have their own accent.
     """
     from samdesk_contracts.chrome import (
         COLOR,
@@ -160,7 +153,6 @@ def pin_label_color(kind: str):
         "work_order": WORK,
         "task": WORK,
         "model": COLOR,
-        "gh": SIGNAL,
         "repo": REPO,
         "target": TARGET,
         "command": COMMAND,
@@ -345,7 +337,7 @@ def add_work_order_pin(
     """Attach a WORK_ORDER source (out) or sink (in).
 
     The cable names a REPO, a TARGET in that repo, and a COMMAND. The source
-    already knows the repo from its own GH sink.
+    already knows the repo from its own REPO sink.
     """
     return _add_kind_pin(
         node_tag,
@@ -424,15 +416,6 @@ def add_model_pin(
     """Attach a MODEL source (out) or sink (in). The value is the who string."""
     return _add_kind_pin(
         node_tag, name="model", role=role, kind="model", node=node, caption=caption
-    )
-
-
-def add_gh_pin(
-    node_tag: str, *, role: str, node: str, caption: str | None = None
-) -> str:
-    """Attach a GH source (out) or sink (in) to an already-built hosted node."""
-    return _add_kind_pin(
-        node_tag, name="gh", role=role, kind="gh", node=node, caption=caption
     )
 
 
@@ -555,15 +538,6 @@ def connected_model(sink_node_tag: str) -> str:
     pin = pin_tag(sink_node_tag, "model", "in")
     if bus is None or not bus.connected(pin):
         return ""
-    return str(bus.read(pin, "") or "").strip()
-
-
-def connected_gh_url(sink_node_tag: str) -> str | None:
-    """Cabled GH URL into this node's ``gh.in``, or ``None`` if unconnected."""
-    bus = current_graph()
-    pin = pin_tag(sink_node_tag, "gh", "in")
-    if bus is None or not bus.connected(pin):
-        return None
     return str(bus.read(pin, "") or "").strip()
 
 

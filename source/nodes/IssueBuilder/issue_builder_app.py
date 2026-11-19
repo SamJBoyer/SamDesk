@@ -21,7 +21,7 @@ from typing import Mapping, NamedTuple, Optional, Sequence
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import clear_fe_error, log_fe_error
 from samdesk_ui import layout
-from samdesk_ui.cables import add_gh_pin, connected_gh_url, current_graph
+from samdesk_ui.cables import add_repo_pin, connected_repo, current_graph
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
 from samdesk_contracts.human_gate import (
     github_request,
@@ -778,18 +778,18 @@ class IssueBuilder:
         self._root_tag = tag_prefix
         _ = width, height
 
-        gh_pin = add_gh_pin(tag_prefix, role="in", node="IssueBuilder", caption="")
-        for spacer in dpg.get_item_children(gh_pin, 1) or ():
+        repo_pin = add_repo_pin(tag_prefix, role="in", node="IssueBuilder", caption="")
+        for spacer in dpg.get_item_children(repo_pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         # Leave the sink where it was added: after the host caption, before the
         # chat attribute created below. Moving it to the front puts the model
         # row above the caption.
-        layout.tooltip(gh_pin, "gh sink")
+        layout.tooltip(repo_pin, "repo sink")
 
         with self._layout:
             # The sink is the left circle. The header sits in that attribute
             # so the cable, the model, and the status light share one row.
-            head = dpg.add_group(parent=gh_pin)
+            head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             layout.list_row(
                 head,
@@ -889,7 +889,7 @@ class IssueBuilder:
         request = _request_to_send(text, self._shown, self._pending, len(self._photos))
         if not request:
             return
-        url = (connected_gh_url(self._root_tag) or "").strip()
+        url = (connected_repo(self._root_tag) or "").strip()
         self._pending = request
         self._shown = _norm(text)
         if not url:

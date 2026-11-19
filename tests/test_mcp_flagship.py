@@ -69,7 +69,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     stage = add("WorkStage", "Stage")
     coder = add("Model", "Coder")
     factory = add("CursorCloudFactory", "Cloud agents")
-    cable(repo, "gh", intake, "gh")
+    cable(repo, "repo", intake, "repo")
     cable(intake, "work_order", stage, "work_order")
     cable(coder, "model", stage, "model")
     cable(stage, "task", factory, "task")
@@ -91,7 +91,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert text.index("‘Coder’ (Model):") < text.index("‘Stage’ (WorkStage):")
     assert described["order"].index(repo) < described["order"].index(intake) < described["order"].index(stage)
     assert described["order"][-1] == factory
-    assert "works on the repo from ‘Repo’ (GhAccessNode)" in text
+    assert "uses the repo from ‘Repo’ (GhAccessNode)" in text
     assert "sends the work order to ‘Stage’ (WorkStage)" in text
     assert "hands the task to ‘Cloud agents’ (CursorCloudFactory)" in text
     assert f"GIT_URL={REPO}" in text

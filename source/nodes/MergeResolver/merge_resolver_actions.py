@@ -13,7 +13,7 @@ SUMMARY = "Lists pull requests that no longer merge and dispatches a work order 
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec("when", "when", "in", required=False, description="A pulse here calls POLL_REMOTE."),
-    PinSpec("gh", "gh", "in", required=True, description="The repo this board reads."),
+    PinSpec("repo", "repo", "in", required=True, description="The repo this board reads."),
     PinSpec("work_order", "work_order", "out", required=True, description="The work stage that receives the work order."),
 )
 

@@ -1,6 +1,6 @@
 """Ticket Dispatcher — a human gate that hands labeled git issues to CursorCloudFactory.
 
-Changing the gh cable clears the board. A poll result is applied only for
+Changing the repo cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
 repo cannot repaint the new one.
 """
@@ -40,7 +40,7 @@ from samdesk_contracts.human_gate import (
 )
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
-    add_gh_pin,
+    add_repo_pin,
     add_work_order_pin,
     add_when_pin,
 )
@@ -122,8 +122,8 @@ class TicketDispatcher(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # layout.png draws the GH sink above the When sink, with target label
-        # and max depth beside the WORK_ORDER source. The lamp stays on the GH
+        # layout.png draws the REPO sink above the When sink, with target label
+        # and max depth beside the WORK_ORDER source. The lamp stays on the REPO
         # row. The When sink shares the title row so that empty pin does not
         # open a blank band. Content lives on the pin attributes.
         when_pin = add_when_pin(
@@ -133,21 +133,21 @@ class TicketDispatcher(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
-        gh_pin = add_gh_pin(
+        repo_pin = add_repo_pin(
             tag_prefix, role="in", node="TicketDispatcher", caption=""
         )
         work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="TicketDispatcher", caption=""
         )
-        for pin in (when_pin, gh_pin, work_order_pin):
+        for pin in (when_pin, repo_pin, work_order_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
-        layout.tooltip(gh_pin, "gh sink")
+        layout.tooltip(repo_pin, "repo sink")
         layout.tooltip(when_pin, "poll the remote")
         layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
-            head = dpg.add_group(parent=gh_pin)
+            head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
                 layout.lamp(
@@ -666,7 +666,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the GH sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
+    it arrives on the REPO sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
     rows the queue shows before it scrolls (default 2, limit 20).
     """
     label_tag = f"{tag_prefix}::label_combo"

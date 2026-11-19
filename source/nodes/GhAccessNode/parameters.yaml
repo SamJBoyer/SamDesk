@@ -1,1 +1,2 @@
 - GIT_URL # the http of the git repo this node will broadcast
+- BRANCH # the branch name broadcast on the target pin

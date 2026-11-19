@@ -41,7 +41,8 @@ _SEATS_ON = {
     "where": "task",
     "wildcard": "when",
     "poll": "when",
-    "git": "gh",
+    "git": "repo",
+    "gh": "repo",
 }
 
 

@@ -24,7 +24,7 @@ from samdesk_contracts.actions import (
 NODE_DIRS = {name: directory for name, _module, directory in iter_node_manifests()}
 NODES = sorted(NODE_DIRS)
 PIN_KINDS = {
-    "signal", "color", "gate", "work", "why", "work_order", "task", "model", "gh",
+    "signal", "color", "gate", "work", "why", "work_order", "task", "model",
     "repo", "target", "command", "folder", "json", "when",
 }
 
@@ -89,6 +89,7 @@ def test_every_node_has_a_summary_and_well_formed_pins(name: str, specs) -> None
     seen = set()
     for pin in spec.pins:
         assert pin.kind in PIN_KINDS, f"{name}: pin {pin.name} has unknown kind {pin.kind}"
+        assert pin.kind != "gh" and pin.name != "gh", f"{name} still offers a gh pin"
         assert (pin.name, pin.role) not in seen, f"{name}: pin {pin.name}.{pin.role} declared twice"
         seen.add((pin.name, pin.role))
 

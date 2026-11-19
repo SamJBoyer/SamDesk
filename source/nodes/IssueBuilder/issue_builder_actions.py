@@ -12,7 +12,7 @@ from samdesk_contracts.actions import NodeAction, PinSpec
 SUMMARY = "Turns the text typed on its face into a GitHub issue on the cabled repo, written up by the selected model."
 
 PINS: tuple[PinSpec, ...] = (
-    PinSpec("gh", "gh", "in", required=True, description="The repo the issue is opened on."),
+    PinSpec("repo", "repo", "in", required=True, description="The repo the issue is opened on."),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (

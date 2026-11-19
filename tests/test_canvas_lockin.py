@@ -336,7 +336,9 @@ def test_a_failed_boot_does_not_wipe_the_cables_from_the_graph_file(
     )
     model = GraphModel(path)
     model.load()
-    assert model.connections == [cable]
+    seated = dict(cable)
+    seated["kind"] = "repo"
+    assert model.connections == [seated]
     before = path.read_text(encoding="utf-8")
 
     engine = Engine(

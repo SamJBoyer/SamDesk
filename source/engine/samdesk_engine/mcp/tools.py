@@ -586,7 +586,7 @@ TOOLS: tuple[Tool, ...] = (
         "connect",
         "Cable two pins",
         "Run a cable from an output pin to an input pin, exactly as dragging between them does. "
-        "Pins connect only to the same cable kind (gh to gh, repo to repo, target to target, "
+        "Pins connect only to the same cable kind (repo to repo, target to target, "
         "command to command, when to when, work_order to work_order, model to model, task to task, "
         "json to json, folder to folder). An input holds one "
         "cable, so a new one replaces it (work-order inputs keep every source). On an error the "
