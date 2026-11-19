@@ -41,6 +41,7 @@ NODE_SOURCE_DIRS = (
     "nodes/Pulse",
     "nodes/VisionBoard",
     "nodes/GhAccessNode",
+    "nodes/FreehandCommand",
     "nodes/IssueBuilder",
     "nodes/Model",
     "nodes/TaskStage",

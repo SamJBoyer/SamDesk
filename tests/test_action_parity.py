@@ -34,11 +34,12 @@ def specs():
     return discover_frontends()
 
 
-def test_the_catalog_is_the_fifteen_nodes() -> None:
+def test_the_catalog_is_the_sixteen_nodes() -> None:
     assert NODES == [
         "CursorCloudFactory",
         "CursorRemoteFactory",
         "Folder",
+        "FreehandCommand",
         "GhAccessNode",
         "IssueBuilder",
         "MergeResolver",

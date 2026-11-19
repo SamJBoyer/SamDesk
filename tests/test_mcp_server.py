@@ -22,6 +22,7 @@ CATALOG = {
     "CursorCloudFactory",
     "CursorRemoteFactory",
     "Folder",
+    "FreehandCommand",
     "GhAccessNode",
     "IssueBuilder",
     "MergeResolver",
