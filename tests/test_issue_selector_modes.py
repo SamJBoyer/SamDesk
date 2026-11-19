@@ -273,6 +273,9 @@ def test_work_order_mode_fires_when_after_the_order(fake_gh, harness, workorders
         seen.append(bool(rows) and rows[0].get("instructions") == "Do the thing.")
 
     _cable_when(harness, gate, on_pulse)
+    # The stage's listener reads the task cable from the last frame's snapshot.
+    # A click before that frame leaves the order with no TASK sink.
+    harness.pump(2)
     gate.click("ticket_btn_41")
 
     assert seen == [True]
