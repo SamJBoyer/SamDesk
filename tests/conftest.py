@@ -450,16 +450,16 @@ def wait_delivered(harness, workorders, factory):
 
 
 def attach_factory(harness, source, manager=None):
-    """Drop a work stage and CursorCloudFactory, and cable whatwhy → where.
+    """Drop a work stage and CursorCloudFactory, and cable work_order → task.
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
     from work_stage_app import ensure_listen
 
     stage = harness.drop("WorkStage")
-    wire_pins(harness, source, "whatwhy", stage, "whatwhy")
+    wire_pins(harness, source, "work_order", stage, "work_order")
     factory = harness.drop("CursorCloudFactory")
-    wire_pins(harness, stage, "where", factory, "where")
+    wire_pins(harness, stage, "task", factory, "task")
     assert ensure_listen(stage.tag_prefix)
     if manager is not None:
         manager.set_sink_id(factory.member_id)

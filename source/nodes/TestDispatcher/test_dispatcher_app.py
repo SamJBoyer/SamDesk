@@ -1,7 +1,7 @@
 """Test Dispatcher — open pull requests, and a local skill to run on one.
 
 The board lists every open pull on the cabled repo. The skill combo lists
-``.cursor/skills`` in this checkout. Pressing a row publishes WHATWHY: the
+``.cursor/skills`` in this checkout. Pressing a row publishes a work order: the
 repo is what, and the selected ``SKILL.md`` is why. The row leaves until the
 next poll, which shows the pull again while GitHub still has it open.
 """
@@ -29,7 +29,7 @@ from samdesk_ui.board import (
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
     add_gh_pin,
-    add_whatwhy_pin,
+    add_work_order_pin,
     add_when_pin,
 )
 from samdesk_contracts.chrome import (
@@ -228,7 +228,7 @@ class TestDispatcher(PollBoard):
         _ = width, height
 
         # layout.png draws the GH sink above the When sink, with the skill
-        # combo and max depth beside the WHATWHY source. The When sink shares
+        # combo and max depth beside the WORK_ORDER source. The When sink shares
         # the title row so that empty pin does not open a blank band.
         when_pin = add_when_pin(
             tag_prefix,
@@ -238,15 +238,15 @@ class TestDispatcher(PollBoard):
             caption="",
         )
         gh_pin = add_gh_pin(tag_prefix, role="in", node="TestDispatcher", caption="")
-        whatwhy_pin = add_whatwhy_pin(
+        work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="TestDispatcher", caption=""
         )
-        for pin in (when_pin, gh_pin, whatwhy_pin):
+        for pin in (when_pin, gh_pin, work_order_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
         layout.tooltip(gh_pin, "gh sink")
         layout.tooltip(when_pin, "poll the remote")
-        layout.tooltip(whatwhy_pin, "whatwhy")
+        layout.tooltip(work_order_pin, "work order")
 
         names = list(self._skill_paths)
         with self._layout:
@@ -268,7 +268,7 @@ class TestDispatcher(PollBoard):
                     tooltip="open pull requests on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=whatwhy_pin)
+            controls = dpg.add_group(parent=work_order_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -677,7 +677,7 @@ class TestDispatcher(PollBoard):
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract, pin="whatwhy"
+                self._redis, self._root_tag, contract, pin="work_order"
             )
         except WorkUndelivered as exc:
             self._set_status(f"Not delivered #{ticket.id}: {exc}", STATUS_FAIL)
@@ -688,7 +688,7 @@ class TestDispatcher(PollBoard):
                 self._apply_layout()
             return False
         except WorkUnrouted:
-            self._set_status("no WHATWHY sink", STATUS_FAIL)
+            self._set_status("no WORK_ORDER sink", STATUS_FAIL)
             return False
         except ValueError as exc:
             self._set_status(f"Cannot dispatch #{ticket.id}: {exc}", STATUS_FAIL)

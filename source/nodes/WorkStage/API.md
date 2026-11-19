@@ -8,7 +8,7 @@ A WHEN arrival. The when field on the package stays "now".
 
 Sink for MODEL
 Sink for WHEN
-Sink for WHATWHY
-Source for WHERE
+Sink for WORK_ORDER
+Source for TASK
 
 </connections>

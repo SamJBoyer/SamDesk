@@ -1731,7 +1731,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
     assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
-    assert fe.exists("where.in")
+    assert fe.exists("task.in")
     assert not fe.exists("draft_list")
     assert not fe.exists("docker_list")
     assert not fe.exists("send_btn")

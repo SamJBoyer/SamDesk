@@ -1,12 +1,12 @@
-"""Work stage — who, what, when, and why leave as a package for a factory.
+"""Work stage — who, what, when, and why leave as a task for a factory.
 
 The rows read when, model, and ticket. Each row keeps the card's measure
 and a hover tooltip, with no button face, no hover highlight, and no click.
 Who arrives on MODEL. The WHEN cable is the clock; the package field stays ``now``.
-What and why arrive together on WHATWHY: the repo and the request
-Ticket Dispatcher and Merge Resolver publish. The stage has no gh sink. WHERE
-names the factory, which is the computer the files are edited on. That
-factory receives the whole package.
+The work order arrives on WORK_ORDER: the repo and the request Ticket
+Dispatcher, Merge Resolver, and Test Dispatcher publish. The stage has no gh
+sink. TASK names the factory, which is the computer the files are edited on.
+That factory receives the whole package.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ from samdesk_contracts import (
 from samdesk_ui import layout
 from samdesk_ui.cables import (
     add_model_pin,
-    add_whatwhy_pin,
-    add_where_pin,
+    add_task_pin,
+    add_work_order_pin,
     add_when_pin,
     connected_addressed_sinks,
     connected_model,
@@ -95,7 +95,7 @@ def assemble_package(
 ) -> dict[str, Any]:
     """The factory package: who, what, when, where, and why.
 
-    What and why arrive together on the whatwhy cable. The repo is the
+    The work order arrives on the work_order cable. The repo is the
     hash's ``what`` or ``repo_url``. ``model`` is copied from who so a
     factory launch reads the same string. An empty who does not invent a
     model.
@@ -165,13 +165,13 @@ class WorkStage:
                 caption="",
             ),
             add_model_pin(tag_prefix, role="in", node="WorkStage", caption=""),
-            add_whatwhy_pin(tag_prefix, role="in", node="WorkStage", caption=""),
+            add_work_order_pin(tag_prefix, role="in", node="WorkStage", caption=""),
         )
-        where_pin = add_where_pin(tag_prefix, role="out", node="WorkStage", caption="")
-        for pin in (*pins, where_pin):
+        task_pin = add_task_pin(tag_prefix, role="out", node="WorkStage", caption="")
+        for pin in (*pins, task_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
-        layout.tooltip(where_pin, "where")
+        layout.tooltip(task_pin, "task")
 
         face_w = face_width()
         with self._layout:
@@ -358,12 +358,12 @@ class WorkStage:
             return
         if str(fields.get("sink_id") or "") != self._member_id:
             return
-        sinks = connected_addressed_sinks(self._root_tag, "where")
+        sinks = connected_addressed_sinks(self._root_tag, "task")
         if not sinks:
             # The order was consumed from the channel; say so instead of
             # dropping it quietly. The hash stays for inspection.
             self._set_fault(
-                f"no WHERE sink — order {fields.get('order_id') or key} not forwarded"
+                f"no TASK sink — order {fields.get('order_id') or key} not forwarded"
             )
             return
         who = connected_model(self._root_tag)
@@ -441,6 +441,6 @@ def stamp(tag_prefix: str) -> None:
 
 
 def ensure_listen(tag_prefix: str, timeout: float = 3.0) -> bool:
-    """Block until this stage is subscribed to its WHATWHY channel."""
+    """Block until this stage is subscribed to its WORK channel."""
     node = _LIVE.get(tag_prefix)
     return False if node is None else node.ensure_listen(timeout)

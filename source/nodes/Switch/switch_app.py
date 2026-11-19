@@ -1,7 +1,7 @@
-"""Switch — one work order in, two ways out.
+"""Switch — one task in, two ways out.
 
-Work stage hands the package (who, what, when, why) to a factory on WHERE.
-This node is that WHERE sink. UPPER and LOWER are WHERE sources. Tap
+Work stage hands the package (who, what, when, why) to a factory on TASK.
+This node is that TASK sink. UPPER and LOWER are TASK sources. Tap
 points the input at one of them; the other stays cabled and quiet. The arm
 on the face is that choice.
 """
@@ -22,7 +22,7 @@ from samdesk_contracts import (
 from samdesk_ui import node_select
 from samdesk_ui import layout
 from samdesk_ui.cables import (
-    add_where_pin,
+    add_task_pin,
     connected_addressed_sinks,
     current_graph,
     member_id_from_node,
@@ -36,7 +36,7 @@ from samdesk_contracts.wire.signal import FieldInbox
 PARAM_ROUTE = "ROUTE"
 PIN_UPPER = "upper"
 PIN_LOWER = "lower"
-PIN_IN = "where"
+PIN_IN = "task"
 
 TAP = "tap"
 TAP_TIP = "switch the live output"
@@ -264,11 +264,11 @@ class Switch:
 
         pins = (
             (PIN_UPPER, "out", "upper output"),
-            (PIN_IN, "in", "work order in"),
+            (PIN_IN, "in", "task in"),
             (PIN_LOWER, "out", "lower output"),
         )
         for name, role, tip in pins:
-            pin = add_where_pin(
+            pin = add_task_pin(
                 tag_prefix, role=role, node="Switch", caption="", name=name
             )
             self._face(pin, name)
@@ -671,7 +671,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
 
 def ensure_listen(tag_prefix: str, timeout: float = 3.0) -> bool:
-    """Block until this switch is subscribed to its WHERE channel."""
+    """Block until this switch is subscribed to its WORK channel."""
     node = _LIVE.get(tag_prefix)
     return False if node is None else node.ensure_listen(timeout)
 

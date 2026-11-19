@@ -21,6 +21,6 @@ Remove one completed order from the column. The ticket leaves the board only. No
 </API>
 <connections>
 
-Sink for WORK
+Sink for TASK
 
 </connections>

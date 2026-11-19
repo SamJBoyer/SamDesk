@@ -131,7 +131,7 @@ def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> Non
     assert workorders() == []
     assert dispatcher.exists("ticket_btn_41")
     harness.wait_until(
-        lambda: "no WHATWHY sink" in dispatcher.get("status_text"),
+        lambda: "no WORK_ORDER sink" in dispatcher.get("status_text"),
         message="an unrouted dispatch to say so",
     )
 

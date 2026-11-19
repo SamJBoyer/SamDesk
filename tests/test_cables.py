@@ -35,16 +35,18 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
     assert pin_tag("samdesk::abc", "signal", "out") == "samdesk::abc::signal.out"
 
 
-def test_whatwhy_pins_only_patch_whatwhy() -> None:
-    src = pin_meta(node="TicketDispatcher", name="whatwhy", role="out", kind="whatwhy")
-    dst = pin_meta(node="WorkStage", name="whatwhy", role="in", kind="whatwhy")
+def test_work_order_pins_only_patch_work_order() -> None:
+    src = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
+    dst = pin_meta(node="WorkStage", name="work_order", role="in", kind="work_order")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    where = pin_meta(node="CursorCloudFactory", name="where", role="in", kind="where")
+    task = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
     why = pin_meta(node="WorkStage", name="why", role="in", kind="why")
+    repo = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
-    assert kinds_compatible(src, where) is False
+    assert kinds_compatible(src, task) is False
     assert kinds_compatible(src, why) is False
+    assert kinds_compatible(src, repo) is False
 
 
 def test_model_pins_only_patch_model() -> None:
@@ -60,7 +62,7 @@ def test_gh_pins_only_patch_gh() -> None:
 
     src = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
     dst = pin_meta(node="TicketDispatcher", name="gh", role="in", kind="gh")
-    work = pin_meta(node="CursorCloudFactory", name="where", role="in", kind="where")
+    work = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
     assert "gh" in PIN_KINDS
     assert "git" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
@@ -87,7 +89,7 @@ def test_when_pins_only_patch_when() -> None:
     stage = pin_meta(node="WorkStage", name="when", role="in", kind="when")
     git = pin_meta(node="GhAccessNode", name="gh", role="in", kind="gh")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    work = pin_meta(node="TicketDispatcher", name="whatwhy", role="out", kind="whatwhy")
+    work = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
     wildcard = pin_meta(node="Pulse", name="wildcard", role="out", kind="wildcard")
     poll = pin_meta(node="TicketDispatcher", name="poll", role="in", kind="poll")
     assert "when" in PIN_KINDS
@@ -104,20 +106,88 @@ def test_when_pins_only_patch_when() -> None:
 
 
 def test_work_labels_are_purple_and_git_stays_cyan() -> None:
-    from samdesk_contracts.chrome import COLOR, GATE, SIGNAL, WORK
+    from samdesk_contracts.chrome import COLOR, COMMAND, GATE, REPO, SIGNAL, TARGET, WORK
     from samdesk_ui.cables import pin_label_color
 
     assert WORK == (176, 96, 255, 255)
     assert pin_label_color("work") == WORK
     assert pin_label_color("why") == WORK
-    assert pin_label_color("whatwhy") == WORK
-    assert pin_label_color("where") == WORK
+    assert pin_label_color("work_order") == WORK
+    assert pin_label_color("task") == WORK
     assert pin_label_color("model") == COLOR
     assert pin_label_color("gh") == SIGNAL
+    assert pin_label_color("repo") == REPO
+    assert pin_label_color("target") == TARGET
+    assert pin_label_color("command") == COMMAND
+    assert len({REPO, TARGET, COMMAND, SIGNAL, COLOR, GATE, WORK}) == 7
     assert pin_label_color("json") == COLOR
     assert pin_label_color("signal") == SIGNAL
     assert pin_label_color("when") == GATE
     assert WORK != SIGNAL
+
+
+def test_repo_target_and_command_connect_only_to_themselves() -> None:
+    from samdesk_ui.cables import PIN_KINDS
+
+    kinds = ("repo", "target", "command", "work_order", "task")
+    for kind in kinds:
+        assert kind in PIN_KINDS
+    for kind in kinds:
+        own = pin_meta(node="n", name=kind, role="out", kind=kind)
+        for other in PIN_KINDS:
+            other_pin = pin_meta(node="m", name=other, role="in", kind=other)
+            assert kinds_compatible(own, other_pin) is (other == kind)
+
+
+def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> None:
+    from samdesk_ui import cables
+    from samdesk_ui.cables import (
+        broadcast_command,
+        broadcast_repo,
+        broadcast_target,
+        connected_command,
+        connected_repo,
+        connected_target,
+        pin_tag,
+    )
+
+    class _Bus:
+        zoom = 1.0
+
+        def __init__(self) -> None:
+            self.values: dict[str, object] = {}
+            self.links: dict[str, str] = {}
+
+        def write(self, pin: str, value: object) -> None:
+            self.values[pin] = value
+
+        def read(self, dst: str, default: object) -> object:
+            src = self.links.get(dst)
+            if src is None:
+                return default
+            return self.values.get(src, default)
+
+        def connected(self, dst: str) -> bool:
+            return dst in self.links
+
+    bus = _Bus()
+    cables.bind_graph(bus)
+    try:
+        assert connected_repo("sink") is None
+        assert connected_target("sink") is None
+        assert connected_command("sink") is None
+        broadcast_repo("source", " https://github.com/acme/widgets ")
+        broadcast_target("source", " #12 ")
+        broadcast_command("source", " fix the gate ")
+        assert bus.values[pin_tag("source", "repo", "out")] == " https://github.com/acme/widgets "
+        bus.links[pin_tag("sink", "repo", "in")] = pin_tag("source", "repo", "out")
+        bus.links[pin_tag("sink", "target", "in")] = pin_tag("source", "target", "out")
+        bus.links[pin_tag("sink", "command", "in")] = pin_tag("source", "command", "out")
+        assert connected_repo("sink") == "https://github.com/acme/widgets"
+        assert connected_target("sink") == "#12"
+        assert connected_command("sink") == "fix the gate"
+    finally:
+        cables.bind_graph(None)
 
 
 

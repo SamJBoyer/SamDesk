@@ -41,7 +41,7 @@ from samdesk_contracts.human_gate import (
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
     add_gh_pin,
-    add_whatwhy_pin,
+    add_work_order_pin,
     add_when_pin,
 )
 from samdesk_contracts.wire.claims import (
@@ -123,7 +123,7 @@ class TicketDispatcher(PollBoard):
         _ = width, height
 
         # layout.png draws the GH sink above the When sink, with target label
-        # and max depth beside the WHATWHY source. The lamp stays on the GH
+        # and max depth beside the WORK_ORDER source. The lamp stays on the GH
         # row. The When sink shares the title row so that empty pin does not
         # open a blank band. Content lives on the pin attributes.
         when_pin = add_when_pin(
@@ -136,15 +136,15 @@ class TicketDispatcher(PollBoard):
         gh_pin = add_gh_pin(
             tag_prefix, role="in", node="TicketDispatcher", caption=""
         )
-        whatwhy_pin = add_whatwhy_pin(
+        work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="TicketDispatcher", caption=""
         )
-        for pin in (when_pin, gh_pin, whatwhy_pin):
+        for pin in (when_pin, gh_pin, work_order_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
         layout.tooltip(gh_pin, "gh sink")
         layout.tooltip(when_pin, "poll the remote")
-        layout.tooltip(whatwhy_pin, "whatwhy")
+        layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
             head = dpg.add_group(parent=gh_pin)
@@ -165,7 +165,7 @@ class TicketDispatcher(PollBoard):
                     tooltip="labeled issues on the cabled repo",
                 )
 
-            controls = dpg.add_group(parent=whatwhy_pin)
+            controls = dpg.add_group(parent=work_order_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
                 controls,
@@ -570,7 +570,7 @@ class TicketDispatcher(PollBoard):
 
         try:
             order_ids = dispatch_to_connected_sinks(
-                self._redis, self._root_tag, contract, pin="whatwhy"
+                self._redis, self._root_tag, contract, pin="work_order"
             )
             self._remember_orders(order_ids)
         except WorkUndelivered as exc:
@@ -585,9 +585,9 @@ class TicketDispatcher(PollBoard):
                 self._apply_layout()
             return
         except WorkUnrouted:
-            log_fe_error("TicketDispatcher", "no WHATWHY sink", instance=self._root_tag)
+            log_fe_error("TicketDispatcher", "no WORK_ORDER sink", instance=self._root_tag)
             if dpg.does_item_exist(status):
-                self._set_status("no WHATWHY sink", STATUS_FAIL)
+                self._set_status("no WORK_ORDER sink", STATUS_FAIL)
             return
         except ValueError as exc:
             log_fe_error(

@@ -22,8 +22,11 @@ from samdesk_ui.cables import (
 )
 from samdesk_contracts.chrome import (
     COLOR,
+    COMMAND,
     GATE,
+    REPO,
     SIGNAL,
+    TARGET,
     WORK,
     as_rgb,
     mix_rgba,
@@ -41,7 +44,9 @@ NODE_EDITOR = "graph_editor"
 
 # A saved end whose pin is gone seats on the pin that replaced it.
 _SEAT_ON = {
-    "why": "whatwhy",
+    "why": "work_order",
+    "whatwhy": "work_order",
+    "where": "task",
     "wildcard": "when",
     "poll": "when",
     "git": "gh",
@@ -51,8 +56,9 @@ _SEAT_ON = {
 def _saved_pin(end: dict, default_role: str) -> str:
     """Pin tag for a saved cable end.
 
-    A WHY end seats on WHATWHY. A pin named wildcard, and a clock pin named
-    poll, seat on WHEN. A pin named git seats on GH.
+    A WHY end, and a WHATWHY end, seat on WORK_ORDER. A WHERE end seats on
+    TASK. A pin named wildcard, and a clock pin named poll, seat on WHEN.
+    A pin named git seats on GH.
     """
     host = hosted_node_tag(str(end.get("member_id") or ""))
     name = str(end.get("name") or "")
@@ -75,13 +81,24 @@ _KIND_COLOR = {
     "gate": GATE,
     "work": WORK,
     "why": WORK,
-    "whatwhy": WORK,
-    "where": WORK,
+    "work_order": WORK,
+    "task": WORK,
     "model": COLOR,
     "gh": SIGNAL,
+    "repo": REPO,
+    "target": TARGET,
+    "command": COMMAND,
     "folder": SIGNAL,
     "json": COLOR,
     "when": GATE,
+}
+
+# String cables: lit while the latest value is non-empty. Each keeps its accent.
+_STRING_KINDS = {
+    "model": COLOR,
+    "repo": REPO,
+    "target": TARGET,
+    "command": COMMAND,
 }
 
 # Discrete cables: emitting on the source calls the sink's bound method.
@@ -146,10 +163,13 @@ class CableGraph:
         self.pin_themes["gate"] = self._pin_theme(GATE)
         self.pin_themes["work"] = self._pin_theme(WORK)
         self.pin_themes["why"] = self._pin_theme(WORK)
-        self.pin_themes["whatwhy"] = self._pin_theme(WORK)
-        self.pin_themes["where"] = self._pin_theme(WORK)
+        self.pin_themes["work_order"] = self._pin_theme(WORK)
+        self.pin_themes["task"] = self._pin_theme(WORK)
         self.pin_themes["model"] = self._pin_theme(COLOR)
         self.pin_themes["gh"] = self._pin_theme(SIGNAL)
+        self.pin_themes["repo"] = self._pin_theme(REPO)
+        self.pin_themes["target"] = self._pin_theme(TARGET)
+        self.pin_themes["command"] = self._pin_theme(COMMAND)
         self.pin_themes["folder"] = self._pin_theme(SIGNAL)
         self.pin_themes["json"] = self._pin_theme(COLOR)
         self.pin_themes["when"] = self._pin_theme(GATE)
@@ -196,7 +216,7 @@ class CableGraph:
         return frame is None or frame == threading.get_ident()
 
     def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """WHATWHY / WHERE / WORK sinks cabled from ``src_pin``: member id + graphtype.
+        """WORK_ORDER / TASK / WORK sinks cabled from ``src_pin``: member id + graphtype.
 
         Off the frame thread this is the copy taken at the end of the last tick.
         """
@@ -609,9 +629,10 @@ class CableGraph:
                 color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
             elif link.kind in ADDRESSING_KINDS:
                 color = WORK
-            elif link.kind == "model":
+            elif link.kind in _STRING_KINDS:
                 live = 1.0 if str(value or "").strip() else 0.0
-                color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
+                accent = _STRING_KINDS[link.kind]
+                color = mix_rgba(scale_rgb(accent, 0.32), accent, live)
             elif link.kind == "json":
                 live = (
                     1.0

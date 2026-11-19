@@ -128,7 +128,7 @@ After any front-end change, run `python tools/scripts/node_preview.py <name>` fo
 
 ## Visual language
 
-A night studio instrument, not a dashboard: a dark navy workbench, nodes that read as instruments, cables in four typed colors, and copy that sounds like a technician talking to the machine. Squint and you should see **black field → colored title bars → colored threads → almost nothing else**.
+A night studio instrument, not a dashboard: a dark navy workbench, nodes that read as instruments, cables in typed colors, and copy that sounds like a technician talking to the machine. Squint and you should see **black field → colored title bars → colored threads → almost nothing else**.
 
 ### Principles
 
@@ -189,12 +189,15 @@ The only saturated colors on pins, pin labels, and cables. Shape plus color is t
 | signal (continuous) | `SIGNAL` | `64, 220, 255` | `#40DCFF` | Filled circle |
 | color (RGB payload) | `COLOR` | `232, 92, 196` | `#E85CC4` | Filled triangle |
 | gate (binary trigger) | `GATE` | `255, 186, 72` | `#FFBA48` | Filled square |
-| work (addressing) | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
-| gh | `SIGNAL` | | | Hollow square |
-| wildcard (method trigger) | `GATE` | | | Hollow triangle |
-| poll (polls a remote) | `GATE` | | | Hollow circle |
+| work, why, work_order, task (addressing) | `WORK` | `176, 96, 255` | `#B060FF` | Hollow circle |
+| model, json | `COLOR` | | | Hollow square (model), hollow circle (json) |
+| gh, folder | `SIGNAL` | | | Hollow square (gh), hollow triangle (folder) |
+| when | `GATE` | | | Hollow triangle |
+| repo | `REPO` | `48, 196, 176` | `#30C4B0` | Hollow square |
+| target | `TARGET` | `196, 214, 72` | `#C4D648` | Hollow square |
+| command | `COMMAND` | `132, 156, 255` | `#849CFF` | Hollow square |
 
-Work and poll share a shape; purple is work, amber is poll. Slider grabs, check marks, box-select, and the minimap outline also use `SIGNAL`. Do not invent another accent.
+Addressing cables share purple. REPO, TARGET, and COMMAND are string cables, hollow squares like model and gh, each with its own accent. Slider grabs, check marks, box-select, and the minimap outline also use `SIGNAL`. A new cable kind gets a token here and in `chrome.py`. Do not restate the RGB in a node.
 
 ### Status
 
@@ -280,9 +283,11 @@ Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:
 | signal | `SIGNAL × 0.35` → full, by `0.25 + 0.75 * \|v\|` (interpolates) |
 | gate | `GATE × 0.28` → full when value > 0.5 (snaps) |
 | color | The RGB on the wire, full alpha |
-| work | Always full `WORK` — addressing has no magnitude |
-| gh | `SIGNAL × 0.32` → full when the URL is non-empty |
-| wildcard / poll | `GATE × 0.32` → full, by pulse magnitude |
+| work, why, work_order, task | Always full `WORK` — addressing has no magnitude |
+| gh, folder | `SIGNAL × 0.32` → full when the name is non-empty |
+| model, repo, target, command | That kind's accent × 0.32 → full when the string is non-empty |
+| json | `COLOR × 0.32` → full when the packet has a delivery |
+| when | `GATE × 0.32` → full, by pulse magnitude |
 
 Hover a pin or cable by scaling RGB ×1.20–1.25. Selected cables are `#FFFFFF` — the only time a cable leaves its type color.
 

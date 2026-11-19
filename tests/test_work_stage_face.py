@@ -55,7 +55,7 @@ def test_a_failing_stage_shows_the_reason_on_the_ticket_row(
     node.evaluate(0.0)
     assert _tip(f"{prefix}::ticket") == TICKET_TIP
 
-    node._fault = "no WHERE sink — order o-1 not forwarded"
+    node._fault = "no TASK sink — order o-1 not forwarded"
     node.evaluate(0.0)
     assert _tip(f"{prefix}::ticket") == node._fault
 

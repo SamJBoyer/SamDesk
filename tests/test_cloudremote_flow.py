@@ -583,7 +583,7 @@ def test_the_dropdown_picks_a_machine_and_ignores_cursor_vms(
     assert fe.exists("live_list")
     assert fe.exists("abort_btn")
     assert fe.exists("reject_btn")
-    assert fe.exists("where.in")
+    assert fe.exists("task.in")
     assert fe.exists("error_lamp")
 
     fe.select("remote_combo", "laptop")

@@ -72,7 +72,7 @@ parametrized test, not an urgent change.
   fewer tickets than `MAX_DEPTH` all land, and that a poll past it stops the
   well from growing.
 - **Per-kind pin compatibility** is spread across `tests/test_cables.py`
-  (whatwhy, model, gh, when), `tests/test_folder_cable.py` (folder),
+  (work_order, model, gh, when), `tests/test_folder_cable.py` (folder),
   `tests/test_gh_access_node.py` (`test_git_pins_accept_a_match_and_refuse_work`),
   and `tests/test_pulse_node.py` (`test_when_pins_accept_a_match_and_refuse_gh`).
   One matrix over `PIN_KINDS` x `kinds_compatible` replaces them.

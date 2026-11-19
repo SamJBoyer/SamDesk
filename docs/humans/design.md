@@ -15,7 +15,12 @@ Current cables (read `interrogative model`)
 | git (what) | Sends the target repo as a string of the url to consumers | 
 | folder | grant name? never used it |
 | When | Pulse calls the method bound on the sink pin |
-| whatwhy | writes a work order hash in redis. sends the address to consumers. combines what and why | 
+| work_order | addressing cable into WorkStage. Names a REPO, a TARGET in that repo, and a COMMAND. The Redis record is still a `WORK:<id>` hash |
+| task | addressing cable out of WorkStage to a factory (and through Switch). The package the factory runs |
+| repo | a repository URL string |
+| target | a branch name, or a git issue (`#123` or the issue URL) |
+| command | the prompt and context that transforms the target |
+| gh | a repository URL string. Kept until REPO replaces it |
 
 # Secrets 
 
@@ -35,7 +40,7 @@ In order for a coding agent to work most effectively, it needs appropriate conte
 - **When** should the agent start? 
 - **Why** is the request: what does the user wants? Include pictures for context. 
 
-Some nodes may source or sink multiple interogatives combined on 1 cable. For example, a node might take tickets from a git repo and dispatch towards a factory. In this example, the node may produce a combination of "what, why, and when". We call these combinations "whatwhywhen" cables. The combination "who, what, when, why" is known as a WORK_ORDER. A WORK_ORDER is dispatched towards FACTORY_NODES, which intrsinicly answer the "where" question, completing the 5is. 
+Some nodes may source or sink multiple interogatives combined on 1 cable. A WORK_ORDER cable answers three things: a REPO, a TARGET in that repo (a branch or a git issue), and a COMMAND (the prompt and context that transforms the target). TicketDispatcher, MergeResolver, and TestDispatcher send that cable to WorkStage. WorkStage adds who and when and sends a TASK cable to a factory. The factory answers where the files are edited. The Redis hash is still `WORK:<id>`; its `where` field is the destination node, not the cable kind.
 
 ## FACTORY_NODES
 

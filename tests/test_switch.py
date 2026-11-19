@@ -1,4 +1,4 @@
-"""Switch routes one WHERE work order to the selected output."""
+"""Switch routes one TASK to the selected output."""
 
 from __future__ import annotations
 
