@@ -8,9 +8,10 @@ Empty when that tag is not hosted.
 SEND_TICKET(tag_prefix, ticket_id) → bool
 Act on one id from LIST_TICKETS. Same path as the row button, in the live
 output mode. WORK_ORDER publishes a work hash (the issue is the instructions,
-the cabled TARGET is `ref`, and a missing TARGET uses the repo's default
-branch) and drops the row. COMMAND broadcasts the title and body. TARGET
-broadcasts `#<number>`. Those two leave the row and do not claim it.
+and the cabled TARGET is `ref`). A missing TARGET, or a blank one, leaves
+the ref empty; the factory chooses the base branch. The row drops. COMMAND
+broadcasts the title and body. TARGET broadcasts `#<number>`. Those two
+leave the row and do not claim it.
 False when the id is absent, a required input is missing, or the action
 does not land.
 

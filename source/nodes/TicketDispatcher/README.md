@@ -8,11 +8,11 @@ The ring replaces the single work-order output. It has three positions, clockwis
 
 A row press follows the live position:
 
-1. **WORK_ORDER**, with REPO connected. The issue is the command. The work hash's `ref` is the TARGET cable's branch. With no TARGET cable, `ref` is the repository's default branch, the one GitHub reports on the repo, learned during the poll. The hash does not invent `dev`. The instructions are the issue body, or the title when the body is empty. This is the old dispatch, without a hard-coded branch.
+1. **WORK_ORDER**, with REPO connected. The issue is the command. The work hash's `ref` is the TARGET cable's branch when that cable names one. A missing TARGET leaves the ref empty; the factory chooses the base branch. A blank TARGET is the same. The instructions are the issue body, or the title when the body is empty.
 2. **COMMAND**, with REPO connected. The issue title and body are broadcast on the COMMAND output, for an externally defined TARGET. The ticket stays, and nothing is claimed.
 3. **TARGET**, with REPO connected. The issue is broadcast as `#<number>` on the TARGET output, for an externally defined COMMAND. The ticket stays, and nothing is claimed.
 
-The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · default branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order sink still says `no WORK_ORDER sink`.
+The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · factory picks the branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order sink still says `no WORK_ORDER sink`.
 
 Nothing writes to the issue. The label is the only thing GitHub holds, and a person applies it. Which tickets are taken comes from Redis, the registry the factories already keep: a ticket is hidden while it has a live `CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an order held in a `CLOUDQUEUE`, or an order this node sent since it started. That last claim lasts 15 minutes (`SESSION_CLAIM_TTL_SEC`): if no run, queue entry, or settled row has appeared by then, the order is taken to have been lost and the ticket comes back. Claims apply only in WORK_ORDER mode. COMMAND and TARGET presses are not dispatches, so they do not claim.
 
