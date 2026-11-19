@@ -1,12 +1,12 @@
 """What every human gate reads off GitHub, defined once.
 
 A **human gate** is a node where a person decides that a step may proceed:
-Ticket Dispatcher hands an agent-ready ticket to a factory, and Merge Resolver sends an
+Issue Selector hands an agent-ready ticket to a factory, and Merge Resolver sends an
 agent at a pull request that stopped merging. Test Dispatcher lists every open
 pull through ``list_open_prs`` and does not read ``mergeable``. What pressing the
 button means is different enough that these are separate nodes with separate
-wiring — see ``nodes/TicketDispatcher``, ``nodes/MergeResolver``, and
-``nodes/TestDispatcher``. Ticket Dispatcher still reads issue labels.
+wiring — see ``nodes/IssueSelector``, ``nodes/MergeResolver``, and
+``nodes/TestDispatcher``. Issue Selector still reads issue labels.
 Merge Resolver reads GitHub's own ``mergeable`` field on
 each open pull request and keeps the ones GitHub marks ``false``. GitHub calculates
 that field whenever the head or the base moves, so this repo does not post a
@@ -18,7 +18,7 @@ not an empty queue.
 
 Reads go through GitHub's REST API (``github_request``), not the ``gh`` CLI:
 one HTTP call lists a page of issues with bodies, which is what the
-Ticket Dispatcher poll needs. ``api`` is injected so a caller (or the integration
+Issue Selector poll needs. ``api`` is injected so a caller (or the integration
 suite) can swap ``github_request`` for a stand-in; looking it up at call time
 means patching ``samdesk_contracts.human_gate.github_request`` is enough.
 
@@ -313,7 +313,7 @@ def normalize_repo_url(git_url: str, owner: str, repo: str) -> str:
 def extract_issue_pictures(body: str) -> list[str]:
     """Image URLs embedded in a GitHub issue body, in document order.
 
-    Ticket Dispatcher puts these on the order so a factory can attach them as
+    Issue Selector puts these on the order so a factory can attach them as
     agent context. Markdown ``![alt](url)`` and HTML ``<img src>`` are the
     two forms GitHub actually writes when someone drops a screenshot on an
     issue; a bare URL in the text is not a picture.
@@ -677,7 +677,7 @@ def github_issue_kind(
     """``issue``, ``pull``, or ``""`` when the number cannot be read.
 
     Issue and pull numbers share one sequence. Merge Resolver stores a pull
-    number in the same ``issue`` field Ticket Dispatcher uses for a ticket, so
+    number in the same ``issue`` field Issue Selector uses for a ticket, so
     callers have to tell them apart before writing a label or ``Closes #N``.
     """
     ok, payload, _err = _client(api)(

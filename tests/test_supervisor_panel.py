@@ -152,11 +152,11 @@ def test_catalog_and_supervisor_collapse(panel_harness) -> None:
 def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> None:
     begin_log_session()
     marker = "canvas-click-log-marker"
-    session_log_path("TicketDispatcher").write_text(
+    session_log_path("IssueSelector").write_text(
         f"{marker}\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     hosted = f"samdesk::{driver.member_id}"
     # Dear PyGui reports the numeric item id, not the samdesk:: alias.
     node_id = dpg.get_alias_id(hosted)
@@ -178,11 +178,11 @@ def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) ->
 
     begin_log_session()
     marker = "dispatcher-not-factory"
-    session_log_path("TicketDispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
     factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
@@ -223,11 +223,11 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
     from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    session_log_path("TicketDispatcher").write_text("dispatcher-log\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text("dispatcher-log\n", encoding="utf-8")
     factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
@@ -269,7 +269,7 @@ def test_clicked_running_row_is_the_stop_target(panel_harness, monkeypatch) -> N
     factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    panel_harness.drop("TicketDispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
@@ -312,10 +312,10 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
     begin_log_session()
     factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
-    dispatcher_log = session_log_path("TicketDispatcher")
+    dispatcher_log = session_log_path("IssueSelector")
     dispatcher_log.write_text("dispatcher-log\n", encoding="utf-8")
 
-    panel_harness.drop("TicketDispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     factory = {
@@ -325,7 +325,7 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
         "log_path": str(factory_log),
     }
     dispatcher = {
-        "node_endpoint": "TicketDispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u2",
         "PID": "4",
         "log_path": str(dispatcher_log),
@@ -351,7 +351,7 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
 
     panel._on_stop()
     panel._on_stop()
-    assert killed == [("TicketDispatcher", "u2"), ("TicketDispatcher", "u2")]
+    assert killed == [("IssueSelector", "u2"), ("IssueSelector", "u2")]
 
     listed.remove(dispatcher)
     panel._poll_status(force=True)
@@ -370,15 +370,15 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
 
     begin_log_session()
     marker = "dispatcher-after-exit"
-    session_log_path("TicketDispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
     stale = session_log_path("CursorCloudFactory")
     stale.write_text("stale-running-file\n", encoding="utf-8")
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "TicketDispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(stale),
@@ -416,14 +416,14 @@ def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
 
     begin_log_session()
     marker = "session-not-missing-path"
-    session_log_path("TicketDispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
 
-    panel_harness.drop("TicketDispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
-    missing = session_log_path("TicketDispatcher").parent / "not-created.md"
+    missing = session_log_path("IssueSelector").parent / "not-created.md"
     running = {
-        "node_endpoint": "TicketDispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(missing),
@@ -443,7 +443,7 @@ def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
     from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    panel_harness.drop("TicketDispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     missing = session_log_path("CursorCloudFactory").parent / "not-created.md"
@@ -476,7 +476,7 @@ def test_log_text_that_looks_like_a_read_error_stays(panel_harness) -> None:
     factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text(f"{marker}\n", encoding="utf-8")
 
-    panel_harness.drop("TicketDispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
@@ -510,9 +510,9 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
         + " | "
         + stack
     )
-    session_log_path("TicketDispatcher").write_text(line + "\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(line + "\n", encoding="utf-8")
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
@@ -553,11 +553,11 @@ def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
         for i in range(80)
     ]
     lines.append(f"2026-09-27 20:43:00,000 [ERROR] CursorCloudFactory: {newest}")
-    session_log_path("TicketDispatcher").write_text(
+    session_log_path("IssueSelector").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
@@ -580,11 +580,11 @@ def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
 def test_notify_member_clicked_uses_the_same_log_path(panel_harness) -> None:
     begin_log_session()
     marker = "notify-click-log-marker"
-    session_log_path("TicketDispatcher").write_text(
+    session_log_path("IssueSelector").write_text(
         f"{marker}\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("TicketDispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel_harness.board.notify_member_clicked(driver.member_id)
     # Published now, so one frame fewer than a node_editor selection.
     panel_harness.pump(SELECT_FRAMES - 1)

@@ -42,6 +42,7 @@ def test_the_catalog_is_the_sixteen_nodes() -> None:
         "FreehandCommand",
         "GhAccessNode",
         "IssueBuilder",
+        "IssueSelector",
         "MergeResolver",
         "Model",
         "PRNumber",
@@ -49,7 +50,6 @@ def test_the_catalog_is_the_sixteen_nodes() -> None:
         "Switch",
         "TaskStage",
         "TestDispatcher",
-        "TicketDispatcher",
         "VisionBoard",
         "Webhook",
     ]

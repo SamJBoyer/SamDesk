@@ -34,9 +34,9 @@ def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, flo
 
 
 def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
-    """Merge Resolver, Ticket Dispatcher, Switch, and Pulse, 40 world px apart."""
+    """Merge Resolver, Issue Selector, Switch, and Pulse, 40 world px apart."""
     merge = harness.drop("MergeResolver", position=(80.0, 80.0))
-    wd = harness.drop("TicketDispatcher", position=(80.0, 520.0))
+    wd = harness.drop("IssueSelector", position=(80.0, 520.0))
     switch = harness.drop("Switch", position=(80.0, 900.0))
     pulse = harness.drop("Pulse", position=(80.0, 1200.0))
     side = harness.drop("Pulse", position=(640.0, 80.0))
@@ -48,7 +48,7 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
     wd.fire("max_depth", 8)
     harness.pump(SETTLE_FRAMES)
 
-    stack = (("MergeResolver", merge), ("TicketDispatcher", wd), ("switch", switch), ("pulse", pulse))
+    stack = (("MergeResolver", merge), ("IssueSelector", wd), ("switch", switch), ("pulse", pulse))
     sizes = {name: _border(node.tag_prefix) for name, node in stack}
 
     def span(rect: tuple[float, float, float, float]) -> tuple[float, float]:

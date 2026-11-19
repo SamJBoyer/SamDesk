@@ -229,7 +229,7 @@ def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     _cloud(icon, 24, 12, accent, 0.55)
 
 
-def _ticket_dispatcher(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+def _issue_selector(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
         icon.disc(14, y, 2.3, NODE_BG)
@@ -325,7 +325,7 @@ _MARKS: dict[str, _Mark] = {
     "Pulse": _pulse,
     "CursorCloudFactory": _cloud_factory,
     "CursorRemoteFactory": _cloud_remote,
-    "TicketDispatcher": _ticket_dispatcher,
+    "IssueSelector": _issue_selector,
     "MergeResolver": _merge_resolver,
     "IssueBuilder": _issue_builder,
     "VisionBoard": _vision_board,

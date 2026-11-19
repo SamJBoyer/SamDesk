@@ -1,4 +1,4 @@
-"""Human gates: Ticket Dispatcher still tracks issue labels; Merge Resolver tracks PRs.
+"""Human gates: Issue Selector still tracks issue labels; Merge Resolver tracks PRs.
 
 Merge Resolver is the reason CursorCloudFactory learned an optional ``ref``. A merge
 conflict lives on the pull request's branch, so an order that starts from ``dev``
@@ -29,7 +29,7 @@ def connect_gate(harness, node: str, url: str = REPO_URL, *, factory=False):
     attach_git(harness, driver, url)
     if factory:
         attach_factory(harness, driver)
-    if node in ("TicketDispatcher", "MergeResolver"):
+    if node in ("IssueSelector", "MergeResolver"):
         signal_poll(driver)
     return driver
 
@@ -52,7 +52,7 @@ def test_h1_the_gate_offers_the_labels_the_repo_actually_has(
     """A gate that only ever showed its default could not be retargeted."""
     fake_gh.labels = ["agent-ready", "docs", "needs-a-human"]
 
-    gate = connect_gate(harness, "TicketDispatcher")
+    gate = connect_gate(harness, "IssueSelector")
 
     harness.wait_until(
         lambda: "docs" in gate.items("label_combo"),
@@ -68,7 +68,7 @@ def test_h1b_retargeting_the_label_changes_which_issues_are_listed(
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
     fake_gh.add_issue(50, "stuck", "A docs ticket.", labels=("docs",))
 
-    gate = connect_gate(harness, "TicketDispatcher")
+    gate = connect_gate(harness, "IssueSelector")
     harness.wait_for_widget(gate, "ticket_btn_41")
 
     gate.select("label_combo", "docs")
@@ -87,7 +87,7 @@ def test_h1c_a_ticket_that_loses_the_label_leaves_the_board(
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
     fake_gh.add_issue(50, "already-claimed", "Someone else took this.")
 
-    gate = connect_gate(harness, "TicketDispatcher")
+    gate = connect_gate(harness, "IssueSelector")
     harness.wait_for_widget(gate, "ticket_btn_41")
     harness.wait_for_widget(gate, "ticket_btn_50")
 
@@ -350,7 +350,7 @@ def test_h4c_native_mergeable_failure_reaches_merge_resolver(
 # --- H5: no TARGET cable leaves ref empty -----------------------------------
 
 
-def test_h5_ticket_dispatcher_leaves_ref_empty_without_a_target(
+def test_h5_issue_selector_leaves_ref_empty_without_a_target(
     fake_gh, harness, workorders
 ) -> None:
     """No TARGET cable: ``ref`` stays empty so the factory picks the base branch.
@@ -363,7 +363,7 @@ def test_h5_ticket_dispatcher_leaves_ref_empty_without_a_target(
     fake_gh.default_branch = "trunk"
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module.")
 
-    gate = connect_gate(harness, "TicketDispatcher", factory=True)
+    gate = connect_gate(harness, "IssueSelector", factory=True)
     harness.wait_for_widget(gate, "ticket_btn_41")
     gate.click("ticket_btn_41")
 

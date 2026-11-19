@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ticket-dispatcher"
+name = "issue-selector"
 version = "0.1.0"
 description = "SamDesk human gate: dispatch labeled GitHub issues to CursorCloudFactory"
 requires-python = ">=3.10"
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.entry-points."SamDesk.nodes"]
-TicketDispatcher = "ticket_dispatcher_node"
+IssueSelector = "issue_selector_node"
 
 [tool.setuptools]
-py-modules = ["ticket_dispatcher_app", "ticket_dispatcher_node", "ticket_dispatcher_actions"]
+py-modules = ["issue_selector_app", "issue_selector_node", "issue_selector_actions"]

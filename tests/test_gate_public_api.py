@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = {
-    "TicketDispatcher": "ticket_dispatcher_app",
+    "IssueSelector": "issue_selector_app",
     "MergeResolver": "merge_resolver_app",
     "TestDispatcher": "test_dispatcher_app",
 }
@@ -49,13 +49,13 @@ def test_node_entry_reexports_the_api() -> None:
     import merge_resolver_node
     import test_dispatcher_app
     import test_dispatcher_node
-    import ticket_dispatcher_app
-    import ticket_dispatcher_node
+    import issue_selector_app
+    import issue_selector_node
 
-    assert ticket_dispatcher_node.list_tickets is ticket_dispatcher_app.list_tickets
-    assert ticket_dispatcher_node.send_ticket is ticket_dispatcher_app.send_ticket
-    assert ticket_dispatcher_node.change_target_label is ticket_dispatcher_app.change_target_label
-    assert ticket_dispatcher_node.poll_remote is ticket_dispatcher_app.poll_remote
+    assert issue_selector_node.list_tickets is issue_selector_app.list_tickets
+    assert issue_selector_node.send_tickets is issue_selector_app.send_tickets
+    assert issue_selector_node.change_target_label is issue_selector_app.change_target_label
+    assert issue_selector_node.poll_remote is issue_selector_app.poll_remote
     assert merge_resolver_node.list_tickets is merge_resolver_app.list_tickets
     assert merge_resolver_node.send_ticket is merge_resolver_app.send_ticket
     assert test_dispatcher_node.list_tickets is test_dispatcher_app.list_tickets
@@ -67,12 +67,12 @@ def test_node_entry_reexports_the_api() -> None:
 def test_missing_host_does_not_call() -> None:
     import merge_resolver_app
     import test_dispatcher_app
-    import ticket_dispatcher_app
+    import issue_selector_app
 
-    assert ticket_dispatcher_app.list_tickets("missing") == []
-    assert ticket_dispatcher_app.send_ticket("missing", 1) is False
-    assert ticket_dispatcher_app.change_target_label("missing", "docs") is False
-    ticket_dispatcher_app.poll_remote("missing")
+    assert issue_selector_app.list_tickets("missing") == []
+    assert issue_selector_app.send_tickets("missing", 1) is False
+    assert issue_selector_app.change_target_label("missing", "docs") is False
+    issue_selector_app.poll_remote("missing")
 
     assert merge_resolver_app.list_tickets("missing") == []
     assert merge_resolver_app.send_ticket("missing", 1) is False
@@ -91,13 +91,13 @@ def _host(module, node, tag: str = "gate") -> str:
 
 
 @pytest.mark.canvas
-def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
-    import ticket_dispatcher_app as app
+def test_issue_selector_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
+    import issue_selector_app as app
     from samdesk_contracts.wire.work import WorkUnrouted
-    from ticket_dispatcher_app import IssueTicket, TicketDispatcher
+    from issue_selector_app import IssueTicket, IssueSelector
 
-    monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
-    node = TicketDispatcher()
+    monkeypatch.setattr(IssueSelector, "_connect_redis", lambda self: None)
+    node = IssueSelector()
     node._redis = object()
     _host(app, node)
     try:
@@ -112,7 +112,7 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
                 "reason": "",
             }
         ]
-        assert app.send_ticket("gate", 99) is False
+        assert app.send_tickets("gate", 99) is False
 
         sent: dict[str, dict] = {}
 
@@ -121,7 +121,7 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
             return {"order-1"}
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
-        assert app.send_ticket("gate", "41") is True
+        assert app.send_tickets("gate", "41") is True
         assert sent["contract"]["issue"] == "41"
         assert sent["contract"]["title"] == "queued-ticket"
         assert app.list_tickets("gate") == []
@@ -132,7 +132,7 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
             raise WorkUnrouted("no sink")
 
         monkeypatch.setattr(app, "dispatch_to_connected_sinks", unrouted)
-        assert app.send_ticket("gate", 9) is False
+        assert app.send_tickets("gate", 9) is False
         assert 9 in node._rows
 
         assert app.change_target_label("gate", "docs") is True
@@ -145,13 +145,13 @@ def test_ticket_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) ->
 
 
 @pytest.mark.canvas
-def test_ticket_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
+def test_issue_selector_label_updates_the_combo(dpg_context, monkeypatch) -> None:
     import dearpygui.dearpygui as dpg
-    import ticket_dispatcher_app as app
-    from ticket_dispatcher_app import TicketDispatcher
+    import issue_selector_app as app
+    from issue_selector_app import IssueSelector
 
-    monkeypatch.setattr(TicketDispatcher, "_connect_redis", lambda self: None)
-    node = TicketDispatcher()
+    monkeypatch.setattr(IssueSelector, "_connect_redis", lambda self: None)
+    node = IssueSelector()
     _host(app, node)
     try:
         with dpg.window():

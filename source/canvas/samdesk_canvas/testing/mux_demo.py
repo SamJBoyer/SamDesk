@@ -2,7 +2,7 @@
 
 Not a catalog node: the operator palette does not list it. The test harness
 and ``tools/scripts/node_preview.py`` register it so a graph can save and
-load the live position. TicketDispatcher adopts the widget in a later issue.
+load the live position. IssueSelector uses it for the output ring.
 """
 
 from __future__ import annotations

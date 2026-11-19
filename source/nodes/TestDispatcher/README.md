@@ -20,7 +20,7 @@ until its run ends) and, when Redis is readable, also looks for a live
 finished run releases it, and another skill can still be sent. A dispatch with
 nothing listening (`WorkUndelivered`) leaves the row on the board.
 
-`MAX_DEPTH` matches Ticket Dispatcher and Merge Resolver (default 2, limit
+`MAX_DEPTH` matches Issue Selector and Merge Resolver (default 2, limit
 20). The well reserves that many rows, then scrolls.
 
 GitHub reads live in `samdesk_contracts.human_gate.list_open_prs`.

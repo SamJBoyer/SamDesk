@@ -32,14 +32,14 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
             member_id: {
                 "member_id": member_id,
                 "type": "samdesk",
-                "nickname": "TicketDispatcher",
-                "node_name": "TicketDispatcher",
+                "nickname": "IssueSelector",
+                "node_name": "IssueSelector",
                 "position": [40.0, 40.0],
                 "parameters": {"ISSUE_LABEL": "needs-a-human"},
                 "data": {
                     "width": 480.0,
                     "height": 160.0,
-                    "node_name": "TicketDispatcher",
+                    "node_name": "IssueSelector",
                 },
             },
             "git-1": {
@@ -66,20 +66,20 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
     }
 
 
-def test_ticket_dispatcher_boots_label_and_repo_from_the_git_cable(
+def test_issue_selector_boots_label_and_repo_from_the_git_cable(
     tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh, redis_client
 ) -> None:
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")
     with CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, supervisor_panel=False) as harness:
-        driver = harness.driver_for("TicketDispatcher")
+        driver = harness.driver_for("IssueSelector")
         assert not driver.exists("git_url")
         assert driver.get("label_combo") == "needs-a-human"
         assert harness.driver_for("GhAccessNode").get("git_url") == GIT_URL
         signal_poll(driver)
         harness.wait_until(
             lambda: "Connected" in driver.get("status_text"),
-            message="Ticket Dispatcher to take the cabled Git URL",
+            message="Issue Selector to take the cabled Git URL",
         )
 
 
@@ -108,7 +108,7 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
 def test_save_presses_live_values_into_the_graph(harness, tmp_path: Path) -> None:
     from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
-    driver = harness.drop("TicketDispatcher")
+    driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
 
     callback = dpg.get_item_callback(SAVE_TAG)
@@ -126,7 +126,7 @@ def test_save_presses_live_values_into_the_graph(harness, tmp_path: Path) -> Non
 def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path) -> None:
     from samdesk_canvas.panels.file_explorer import NAME_TAG, SAVE_AS_TAG
 
-    driver = harness.drop("TicketDispatcher")
+    driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
     dpg.set_value(NAME_TAG, "renamed")
 
@@ -142,7 +142,7 @@ def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path)
 def test_ctrl_s_saves_live_parameters(
     harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    driver = harness.drop("TicketDispatcher")
+    driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
     path = tmp_path / "graph.json"
 
@@ -163,7 +163,7 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
     from samdesk_ui.cables import pin_tag
     from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     stage = harness.drop("TaskStage")
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(stage.tag_prefix, "work_order", "in")
@@ -195,13 +195,13 @@ def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) 
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [40.0, 40.0],
                         "parameters": {"ISSUE_LABEL": "needs-a-human"},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "TicketDispatcher",
+                            "node_name": "IssueSelector",
                         },
                     },
                     "cf-1": {
@@ -263,13 +263,13 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_work_order(
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [40.0, 40.0],
                         "parameters": {},
                         "data": {
                             "width": 480.0,
                             "height": 160.0,
-                            "node_name": "TicketDispatcher",
+                            "node_name": "IssueSelector",
                         },
                     },
                     "cf-1": {
@@ -318,10 +318,10 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [40.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "TicketDispatcher"},
+                        "data": {"node_name": "IssueSelector"},
                     },
                     "stage-1": {
                         "member_id": "stage-1",
@@ -359,7 +359,7 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
 
     harness.load_graph(other)
 
-    dispatcher = harness.driver_for("TicketDispatcher")
+    dispatcher = harness.driver_for("IssueSelector")
     stage = harness.driver_for("TaskStage")
     factory = harness.driver_for("CursorCloudFactory")
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "work_order", "in"))
@@ -398,10 +398,10 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
                     "board-1": {
                         "member_id": "board-1",
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [280.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "TicketDispatcher"},
+                        "data": {"node_name": "IssueSelector"},
                     },
                     "stage-1": {
                         "member_id": "stage-1",
@@ -432,7 +432,7 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
     harness.load_graph(other)
 
     pulse = harness.driver_for("Pulse")
-    board = harness.driver_for("TicketDispatcher")
+    board = harness.driver_for("IssueSelector")
     stage = harness.driver_for("TaskStage")
     assert harness.board.cables.connected(pin_tag(board.tag_prefix, "when", "in"))
     assert harness.board.cables.connected(pin_tag(stage.tag_prefix, "when", "in"))
@@ -452,7 +452,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     """Graph switch must dpg-delete link widgets and their standalone themes."""
     from samdesk_ui.cables import pin_tag
 
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     factory = harness.drop("TaskStage")
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")
@@ -477,7 +477,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
 def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -> None:
     from samdesk_ui.cables import pin_tag
 
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     factory = harness.drop("TaskStage")
     member_id = dispatcher.member_id
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
@@ -499,7 +499,7 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
 def test_loading_another_graph_replaces_the_board(
     harness, tmp_path: Path, fake_gh
 ) -> None:
-    dropped = harness.drop("TicketDispatcher")
+    dropped = harness.drop("IssueSelector")
     other = tmp_path / "other.json"
     other.write_text(
         json.dumps(

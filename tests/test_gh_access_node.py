@@ -39,7 +39,7 @@ def test_gh_access_node_hosts_url_light_and_source_pin(harness) -> None:
 
 def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     git = harness.drop("GhAccessNode")
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     factory = harness.drop("CursorCloudFactory")
     src = pin_tag(git.tag_prefix, "repo", "out")
     git_in = pin_tag(dispatcher.tag_prefix, "repo", "in")
@@ -63,7 +63,7 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
 
 def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> None:
     git = harness.drop("GhAccessNode")
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     splice = harness.drop("MergeResolver")
     git.type_into("git_url", GIT_URL)
     _link_git(harness, git, dispatcher)
@@ -200,7 +200,7 @@ def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_cli
     from test_dispatcher_app import poll_remote as poll_tests
 
     git = harness.drop("GhAccessNode")
-    dispatcher = harness.drop("TicketDispatcher")
+    dispatcher = harness.drop("IssueSelector")
     splice = harness.drop("MergeResolver")
     tests = harness.drop("TestDispatcher")
     builder = harness.drop("IssueBuilder")
@@ -246,10 +246,10 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
                     "td-1": {
                         "member_id": "td-1",
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [400.0, 40.0],
                         "parameters": {},
-                        "data": {"node_name": "TicketDispatcher"},
+                        "data": {"node_name": "IssueSelector"},
                     },
                 },
                 "connections": [
@@ -265,7 +265,7 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
     )
     harness.load_graph(path)
     git = harness.driver_for("GhAccessNode")
-    sink = harness.driver_for("TicketDispatcher")
+    sink = harness.driver_for("IssueSelector")
     assert git.exists("repo.out") and not git.exists("gh.out")
     assert sink.exists("repo.in") and not sink.exists("gh.in")
     assert harness.board.cables.connected(pin_tag(sink.tag_prefix, "repo", "in"))

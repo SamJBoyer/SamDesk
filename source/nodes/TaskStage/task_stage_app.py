@@ -3,7 +3,7 @@
 The rows read when, model, and the held order. Each row keeps the card's
 measure and a hover tooltip, with no button face, no hover highlight, and no
 click. Who arrives on MODEL. The work order arrives on WORK_ORDER: the repo
-and the request Ticket Dispatcher, Merge Resolver, and Test Dispatcher
+and the request Issue Selector, Merge Resolver, and Test Dispatcher
 publish. The stage has no gh sink. TASK names the factory.
 
 WHEN is the release. With no cable on WHEN, an order is sent on arrival, the

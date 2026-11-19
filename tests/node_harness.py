@@ -33,7 +33,7 @@ NODE_SOURCE_DIRS = (
     "ui",
     "engine",
     "canvas",
-    "nodes/TicketDispatcher",
+    "nodes/IssueSelector",
     "nodes/MergeResolver",
     "nodes/TestDispatcher",
     "nodes/CursorCloudFactory",

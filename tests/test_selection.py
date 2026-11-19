@@ -36,7 +36,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     from samdesk_canvas.board.display_engine import NODE_EDITOR
 
     git = harness.drop("GhAccessNode", position=(40, 40))
-    near = harness.drop("TicketDispatcher", position=(460, 40))
+    near = harness.drop("IssueSelector", position=(460, 40))
     far = harness.drop("MergeResolver", position=(40, 920))
     harness.board.on_link(
         NODE_EDITOR,

@@ -11,7 +11,7 @@ WORK hash on the work_order cable (the repo and the request together, no model) 
 board (it also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`
 or `main` is still treated as a fix) as *fixing* (pulsing, disarmed) so the next poll cannot send a second
 agent. Each poll rebuilds *fixing* from the factory registry in Redis
-(`samdesk_contracts.wire.claims`, the same reader TicketDispatcher uses): a
+(`samdesk_contracts.wire.claims`, the same reader IssueSelector uses): a
 live run, a queued remote order, or an order this process sent in the last 15
 minutes keeps the row fixing, so a canvas restart or a re-cable does not re-arm
 it. A fix whose newest order failed re-arms the row, and its tooltip names the

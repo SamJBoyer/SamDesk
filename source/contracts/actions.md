@@ -11,7 +11,7 @@ The contract adds no call. It describes the calls `API.md` already documents. A 
 `NodeAction(name, fn, summary, params=(), returns="", read_only=False, destructive=False, external=False)` is one call.
 
 - `name` is the spelling in `API.md` (`LIST_TICKETS`, or `set_gh_url` where the document uses lower case).
-- `fn` is a dotted path (`ticket_dispatcher_app.list_tickets`) or the callable. It takes the hosted `tag_prefix` first, then `params` by name.
+- `fn` is a dotted path (`issue_selector_app.list_tickets`) or the callable. It takes the hosted `tag_prefix` first, then `params` by name.
 - `read_only` means the call changes nothing.
 - `destructive` means it removes or cancels something.
 - `external` means it reaches outside SamDesk: a GitHub write, a Cursor cloud-agent launch or abort, anything that costs money or opens a pull request. A dispatch that leads a factory to launch an agent is external.
@@ -23,7 +23,7 @@ The contract adds no call. It describes the calls `API.md` already documents. A 
 
 ## Where a node declares them
 
-One module beside the entry point, named for the node (`ticket_dispatcher_actions.py`), because every node directory shares one import path and fifteen modules named `actions` would collide. It exports `ACTIONS`, `PINS`, and `SUMMARY`, and `get_fe_spec` passes them to `FeSpec`. The module holds data only: `fn` is a string, so declaring an action imports nothing.
+One module beside the entry point, named for the node (`issue_selector_actions.py`), because every node directory shares one import path and fifteen modules named `actions` would collide. It exports `ACTIONS`, `PINS`, and `SUMMARY`, and `get_fe_spec` passes them to `FeSpec`. The module holds data only: `fn` is a string, so declaring an action imports nothing.
 
 ## The parity rule
 
