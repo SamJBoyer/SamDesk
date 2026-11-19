@@ -41,6 +41,7 @@ sys.path[:0] = [
         "nodes/IssueBuilder",
         "nodes/Model",
         "nodes/TaskStage",
+        "nodes/WorkOrderStage",
         "nodes/Switch",
         "nodes/Webhook",
         "nodes/PRNumber",

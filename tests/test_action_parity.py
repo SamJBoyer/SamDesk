@@ -53,6 +53,7 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "TestDispatcher",
         "VisionBoard",
         "Webhook",
+        "WorkOrderStage",
     ]
 
 

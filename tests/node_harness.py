@@ -46,6 +46,7 @@ NODE_SOURCE_DIRS = (
     "nodes/IssueBuilder",
     "nodes/Model",
     "nodes/TaskStage",
+    "nodes/WorkOrderStage",
     "nodes/Switch",
     "nodes/Webhook",
 )
