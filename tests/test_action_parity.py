@@ -34,22 +34,23 @@ def specs():
     return discover_frontends()
 
 
-def test_the_catalog_is_the_sixteen_nodes() -> None:
+def test_the_catalog_is_the_installed_nodes() -> None:
     assert NODES == [
         "BranchSelector",
         "CursorCloudFactory",
         "CursorRemoteFactory",
+        "CursorSkill",
         "Folder",
         "FreehandCommand",
         "GhAccessNode",
         "IssueBuilder",
+        "IssueSelector",
         "MergeResolver",
         "Model",
         "PRNumber",
         "Pulse",
         "Switch",
         "TaskStage",
-        "TicketDispatcher",
         "VisionBoard",
         "Webhook",
     ]

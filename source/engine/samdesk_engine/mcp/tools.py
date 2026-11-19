@@ -551,7 +551,7 @@ TOOLS: tuple[Tool, ...] = (
         "member_id. Next: connect its pins, then arrange.",
         _obj(
             {
-                "node": {**_STR, "description": "Catalog name from list_catalog, e.g. 'TicketDispatcher'."},
+                "node": {**_STR, "description": "Catalog name from list_catalog, e.g. 'IssueSelector'."},
                 "nickname": {**_STR, "minLength": 1, "description": "Human label for this node."},
                 "position": _POSITION,
                 "parameters": {
@@ -660,7 +660,8 @@ TOOLS: tuple[Tool, ...] = (
         "Call a node action",
         "Call one public action of a member with args matching its schema from list_actions; the "
         "result comes back under 'result'. Typical flow on a dispatcher: POLL_REMOTE, wait, "
-        "LIST_TICKETS, then SEND_TICKET with an id from that list. Before calling an action "
+        "LIST_TICKETS, then the send action from list_actions with an id from that list "
+        "(SEND_TICKETS on Issue Selector, SEND_TICKET on the other gates). Before calling an action "
         "marked external or destructive, tell the user what it will do. An unknown action or a "
         "bad argument errors with the valid ones.",
         _obj(

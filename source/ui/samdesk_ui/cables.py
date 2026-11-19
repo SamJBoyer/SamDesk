@@ -8,7 +8,7 @@ WORK_ORDER, WHY, TASK, and WORK pins are addressing, not a live value. Cabling
 a source to a sink tells the source to publish on that sink's member id. The
 sink accepts every cabled source. Each cable is a source that can publish a
 contract there. Dragging that same pair again does not add a second cable.
-WORK_ORDER is what TicketDispatcher and MergeResolver send
+WORK_ORDER is what IssueSelector and MergeResolver send
 to TaskStage: a REPO, a TARGET in that repo, and a COMMAND. Branch Selector
 broadcasts the branch on TARGET and fires WHEN; it does not publish a work
 order. WHY remains so

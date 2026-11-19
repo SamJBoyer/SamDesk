@@ -55,7 +55,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
                 "members": {
                     "m1": {
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                         "position": [1, 2],
                         "parameters": {"GIT_URL": "https://github.com/acme/widgets"},
                     }
@@ -65,7 +65,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     records = read_graph_document(path)
-    assert records.members["m1"]["node_name"] == "TicketDispatcher"
+    assert records.members["m1"]["node_name"] == "IssueSelector"
     assert records.members["m1"]["parameters"]["GIT_URL"] == "https://github.com/acme/widgets"
     assert records.members["m1"]["member_id"] == "m1"
     assert records.connections == []
@@ -168,7 +168,7 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
                     },
                     "td-1": {
                         "type": "samdesk",
-                        "node_name": "TicketDispatcher",
+                        "node_name": "IssueSelector",
                     },
                 },
                 "connections": [
@@ -207,7 +207,7 @@ def test_read_graph_document_reads_a_clock_cable_as_when(tmp_path: Path) -> None
             {
                 "members": {
                     "pulse-1": {"type": "samdesk", "node_name": "Pulse"},
-                    "board-1": {"type": "samdesk", "node_name": "TicketDispatcher"},
+                    "board-1": {"type": "samdesk", "node_name": "IssueSelector"},
                 },
                 "connections": [
                     {

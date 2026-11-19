@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Ticket Dispatcher (FE-only)."""
+"""SamDesk.nodes entry point for Cursor Skill (FE-only COMMAND source)."""
 
 from __future__ import annotations
 
@@ -6,38 +6,30 @@ from typing import Mapping, Optional
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names, normalize_parameters
 
-from ticket_dispatcher_actions import ACTIONS, PINS, SUMMARY
-
-from ticket_dispatcher_app import (
+from cursor_skill_actions import ACTIONS, PINS, SUMMARY
+from cursor_skill_app import (
     DEFAULT_HEIGHT,
     DEFAULT_WIDTH,
     build_ui,
-    change_target_label,
-    list_tickets,
-    poll_remote,
+    list_skills,
     read_parameters,
-    send_ticket,
+    select_skill,
 )
 
-# Names this node recognizes, declared in parameters.yaml.
 PARAMETERS = load_parameter_names(__file__)
 
 
 def get_fe_spec(
     parameters: Optional[Mapping[str, str]] = None,
 ) -> FeSpec | None:
-    """FE spec, seeded with the repo and target label a graph saved for this member."""
     values = normalize_parameters(parameters, PARAMETERS)
 
     def build(parent: str, **kwargs: object) -> None:
         build_ui(parent, parameters=values, **kwargs)  # type: ignore[arg-type]
 
     return FeSpec(
-        name="TicketDispatcher",
-        description=(
-            "Dispatch labeled GitHub issues. The output ring picks a work order, "
-            "the issue text, or the issue reference. A WHEN cable refreshes the remote."
-        ),
+        name="CursorSkill",
+        description="Cursor Skill. Pick a skill on the cabled repo at the target branch. Its SKILL.md leaves on the command pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
@@ -56,10 +48,8 @@ def get_be_spec() -> BeSpec | None:
 
 
 __all__ = [
-    "change_target_label",
     "get_be_spec",
     "get_fe_spec",
-    "list_tickets",
-    "poll_remote",
-    "send_ticket",
+    "list_skills",
+    "select_skill",
 ]

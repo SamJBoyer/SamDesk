@@ -74,7 +74,7 @@ class NodeAction:
     """One public call of a node.
 
     ``name`` is the spelling in the node's ``API.md`` (``LIST_TICKETS``).
-    ``fn`` is a dotted path (``ticket_dispatcher_app.list_tickets``) or the
+    ``fn`` is a dotted path (``issue_selector_app.list_tickets``) or the
     callable; either way it takes the hosted ``tag_prefix`` first, then
     ``params`` by name.
 

@@ -33,9 +33,9 @@ def test_fe_only_nodes_do_not_launch_a_backend() -> None:
     from merge_resolver_node import get_fe_spec as mm_fe
     from pulse_node import get_be_spec as pulse_be
     from pulse_node import get_fe_spec as pulse_fe
-    from ticket_dispatcher_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
-    from ticket_dispatcher_node import get_be_spec as wd_be
-    from ticket_dispatcher_node import get_fe_spec as wd_fe
+    from issue_selector_app import DEFAULT_HEIGHT, DEFAULT_WIDTH
+    from issue_selector_node import get_be_spec as wd_be
+    from issue_selector_node import get_fe_spec as wd_fe
 
     assert wd_fe().backends == ()
     assert wd_fe().parameters == ("ISSUE_LABEL", "MAX_DEPTH", "MUX")

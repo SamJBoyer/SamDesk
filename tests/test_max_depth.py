@@ -1,4 +1,4 @@
-"""Merge Resolver, CursorCloudFactory, and Ticket Dispatcher size their lists from MAX_DEPTH."""
+"""Merge Resolver, CursorCloudFactory, and Issue Selector size their lists from MAX_DEPTH."""
 
 from __future__ import annotations
 
@@ -123,11 +123,11 @@ def test_factory_depth_holds_when_a_row_appears_while_zoomed(harness) -> None:
     ) <= 1
 
 
-def test_ticket_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
+def test_issue_selector_below_capacity_reserves_the_depth(harness) -> None:
     """A submission under MAX_DEPTH seats every ticket and the well stays at the cap."""
-    from ticket_dispatcher_app import IssueTicket, _LIVE, read_parameters
+    from issue_selector_app import IssueTicket, _LIVE, read_parameters
 
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     assert gate.exists("max_depth")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
@@ -148,16 +148,16 @@ def test_ticket_dispatcher_below_capacity_reserves_the_depth(harness) -> None:
     assert read_parameters(gate.tag_prefix)["MAX_DEPTH"] == "5"
 
 
-def test_ticket_dispatcher_at_capacity_scrolls_like_merge_resolver(harness) -> None:
+def test_issue_selector_at_capacity_scrolls_like_merge_resolver(harness) -> None:
     """Past MAX_DEPTH the well stops growing and the extra tickets stay.
 
     Merge Resolver seats every row and scrolls. It does not drop, block, or
-    reject the overflow. Ticket Dispatcher uses that same policy. Raising the
+    reject the overflow. Issue Selector uses that same policy. Raising the
     cap reserves the new depth even when fewer tickets exist.
     """
-    from ticket_dispatcher_app import IssueTicket, _LIVE, read_parameters
+    from issue_selector_app import IssueTicket, _LIVE, read_parameters
 
-    gate = harness.drop("TicketDispatcher")
+    gate = harness.drop("IssueSelector")
     inst = _LIVE[gate.tag_prefix]
     inst._stop.set()
     inst._sync_tickets(

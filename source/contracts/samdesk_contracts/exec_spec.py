@@ -26,7 +26,7 @@ class FeSpec:
 
     ``native_graph`` FEs skip the scrolling content window and build pin
     attributes directly onto the hosted ``dpg.node`` (``parent`` is the node
-    tag, same as ``tag_prefix``). Pin-bearing boards (Ticket Dispatcher, Merge
+    tag, same as ``tag_prefix``). Pin-bearing boards (Issue Selector, Merge
     Resolver, and the other catalog FEs) set this so the body is not inset
     inside a content window.
 

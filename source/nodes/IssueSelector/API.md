@@ -1,17 +1,20 @@
 <API>
 
 LIST_TICKETS(tag_prefix) → [{id, title, url, failed, reason}, ...]
-Tickets on the board. Call this to get ids; pass id to SEND_TICKET.
+Tickets on the board. Call this to get ids; pass id to SEND_TICKETS.
 `failed` is `1` when the newest order errored, and `reason` is the short cause.
 Empty when that tag is not hosted.
 
-SEND_TICKET(tag_prefix, ticket_id) → bool
+SEND_TICKETS(tag_prefix, ticket_id) → bool
 Act on one id from LIST_TICKETS. Same path as the row button, in the live
 output mode. WORK_ORDER publishes a work hash (the issue is the instructions,
 and the cabled TARGET is `ref`). A missing TARGET, or a blank one, leaves
 the ref empty; the factory chooses the base branch. The row drops. COMMAND
 broadcasts the title and body. TARGET broadcasts `#<number>`. Those two
 leave the row and do not claim it.
+After that output is sent, the WHEN source fires once. A press that does not
+send — a missing REPO, an unknown id, or a dispatch that does not land —
+does not fire WHEN.
 False when the id is absent, a required input is missing, or the action
 does not land.
 
@@ -30,6 +33,7 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 Sink for REPO
 Sink for TARGET
 Sink for WHEN
+Source for WHEN
 Source for WORK_ORDER
 Source for COMMAND
 Source for TARGET

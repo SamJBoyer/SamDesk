@@ -144,8 +144,8 @@ _INDIGO_TITLE = (36, 48, 118, 255)
 _INDIGO_HOVER = (72, 92, 190, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
-    "TicketDispatcher": NodeCostume(
-        "  TICKET DISPATCHER",
+    "IssueSelector": NodeCostume(
+        "  ISSUE SELECTOR",
         "01   gate",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
@@ -177,6 +177,12 @@ _COSTUMES: dict[str, NodeCostume] = {
     "GhAccessNode": NodeCostume(
         "  GH ACCESS NODE",
         "05   remote",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
+    "CursorSkill": NodeCostume(
+        "  CURSOR SKILL",
+        "17   skill",
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
@@ -260,7 +266,10 @@ _DEFAULT_COSTUME = NodeCostume(
 # Catalog ids from before the display-name rename. Graphs and callers that
 # still say the old name resolve to the camel-case name on the title bar.
 _NODE_ALIASES = {
-    "work_dispatcher": "TicketDispatcher",
+    # IssueSelector was TicketDispatcher. Saved graphs keep that name, and
+    # the catalog id work_dispatcher.
+    "work_dispatcher": "IssueSelector",
+    "TicketDispatcher": "IssueSelector",
     "cloud_factory": "CursorCloudFactory",
     "cloud_remote": "CursorRemoteFactory",
     "merge_manager": "MergeResolver",

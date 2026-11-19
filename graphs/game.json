@@ -40,8 +40,8 @@
     "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d": {
       "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
         637.47826019,
         -210.49232455942123
@@ -53,7 +53,7 @@
       "data": {
         "width": 340.0,
         "height": 141.0,
-        "node_name": "TicketDispatcher"
+        "node_name": "IssueSelector"
       }
     },
     "88fd5d26-56b6-48f5-9a2b-f4927cf5672f": {

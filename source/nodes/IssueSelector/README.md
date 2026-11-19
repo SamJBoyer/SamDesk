@@ -1,4 +1,4 @@
-# Ticket Dispatcher
+# Issue Selector
 
 A person approves which labeled GitHub issue leaves this board, and the output ring says what that press means.
 
@@ -11,6 +11,8 @@ A row press follows the live position:
 1. **WORK_ORDER**, with REPO connected. The issue is the command. The work hash's `ref` is the TARGET cable's branch when that cable names one. A missing TARGET leaves the ref empty; the factory chooses the base branch. A blank TARGET is the same. The instructions are the issue body, or the title when the body is empty.
 2. **COMMAND**, with REPO connected. The issue title and body are broadcast on the COMMAND output, for an externally defined TARGET. The ticket stays, and nothing is claimed.
 3. **TARGET**, with REPO connected. The issue is broadcast as `#<number>` on the TARGET output, for an externally defined COMMAND. The ticket stays, and nothing is claimed.
+
+A press that sends then fires the WHEN output once, after that output has left, the way Pulse's tap fires WHEN. A press with no REPO cable does not fire it. A dispatch that does not land does not fire it either. `SEND_TICKETS` is that same press.
 
 The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · factory picks the branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order sink still says `no WORK_ORDER sink`.
 

@@ -51,7 +51,7 @@ def test_add_node_requires_a_nickname_and_a_known_node(mcp) -> None:
     assert "nickname" in mcp.error("add_node", {"node": "Pulse"})
     assert "nickname is required" in mcp.error("add_node", {"node": "Pulse", "nickname": "   "})
     message = mcp.error("add_node", {"node": "Nope", "nickname": "x"})
-    assert "Unknown node 'Nope'" in message and "TicketDispatcher" in message
+    assert "Unknown node 'Nope'" in message and "IssueSelector" in message
     message = mcp.error(
         "add_node", {"node": "Pulse", "nickname": "p", "parameters": {"SPEED": "1"}}
     )
@@ -70,7 +70,7 @@ def test_add_node_takes_parameters_and_a_position(mcp) -> None:
 
 def test_auto_placement_never_overlaps_and_follows_the_flow(mcp_harness, mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
-    dispatcher = add(mcp, "TicketDispatcher", "Bug intake")
+    dispatcher = add(mcp, "IssueSelector", "Bug intake")
     stage = add(mcp, "TaskStage", "Stage")
     other = add(mcp, "Pulse", "Tick")
     again = add(mcp, "Pulse", "Tock")
@@ -115,12 +115,12 @@ def test_rename_node_changes_the_label_and_survives_a_save(mcp_harness, mcp) -> 
 
 def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
-    dispatcher = add(mcp, "TicketDispatcher", "Bug intake")
+    dispatcher = add(mcp, "IssueSelector", "Bug intake")
     stage = add(mcp, "TaskStage", "Stage")
     result = mcp.call_raw(
         "connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": dispatcher, "dst_pin": "repo"}
     )
-    assert "‘Repo’ (GhAccessNode).repo → ‘Bug intake’ (TicketDispatcher).repo (repo)" in text_of(result)
+    assert "‘Repo’ (GhAccessNode).repo → ‘Bug intake’ (IssueSelector).repo (repo)" in text_of(result)
     assert mcp.call("get_graph")["cables"] == [
         {"src": {"member": gh, "pin": "repo"}, "dst": {"member": dispatcher, "pin": "repo"}, "kind": "repo"}
     ]
@@ -232,7 +232,7 @@ def test_wait_times_out_and_says_so(mcp) -> None:
 
 def test_arrange_orders_by_flow_without_overlap(mcp_harness, mcp) -> None:
     stage = add(mcp, "TaskStage", "Stage", position=[40, 40])
-    dispatcher = add(mcp, "TicketDispatcher", "Bug intake", position=[60, 60])
+    dispatcher = add(mcp, "IssueSelector", "Bug intake", position=[60, 60])
     gh = add(mcp, "GhAccessNode", "Repo", position=[900, 500])
     model = add(mcp, "Model", "Coder", position=[80, 80])
     loose = add(mcp, "Pulse", "Unused", position=[50, 50])
@@ -349,12 +349,12 @@ def test_first_change_backs_up_the_graph_file(mcp_harness, mcp, tmp_path) -> Non
 def test_mutating_tools_narrate_on_the_status_strip(mcp_harness, mcp) -> None:
     import dearpygui.dearpygui as dpg
 
-    add(mcp, "TicketDispatcher", "Bug intake")
+    add(mcp, "IssueSelector", "Bug intake")
     mcp_harness.pump(3)
-    assert dpg.get_value("bottom_bar::status") == "agent: added TicketDispatcher ‘Bug intake’"
+    assert dpg.get_value("bottom_bar::status") == "agent: added IssueSelector ‘Bug intake’"
     mcp.call("get_graph")
     mcp_harness.pump(3)
-    assert dpg.get_value("bottom_bar::status") == "agent: added TicketDispatcher ‘Bug intake’"
+    assert dpg.get_value("bottom_bar::status") == "agent: added IssueSelector ‘Bug intake’"
 
 
 def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatch) -> None:
@@ -480,8 +480,8 @@ def test_resources_list_and_read(mcp_harness, mcp) -> None:
     assert {n["name"] for n in json.loads(read("samdesk://catalog"))["nodes"]} >= {"Pulse", "TaskStage"}
     assert json.loads(read("samdesk://graph"))["members"][0]["nickname"] == "Tick"
     assert "‘Tick’ (Pulse)" in read("samdesk://graph/description")
-    assert "LIST_TICKETS(tag_prefix)" in read("samdesk://nodes/TicketDispatcher/api")
-    assert "Ticket Dispatcher" in read("samdesk://nodes/TicketDispatcher/readme")
+    assert "LIST_TICKETS(tag_prefix)" in read("samdesk://nodes/IssueSelector/api")
+    assert "Issue Selector" in read("samdesk://nodes/IssueSelector/readme")
     assert "samdesk.mcp" in read("samdesk://logs/mcp")
     with pytest.raises(Exception):
         read("samdesk://nodes/Pulse/readme")

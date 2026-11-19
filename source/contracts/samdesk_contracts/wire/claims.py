@@ -7,7 +7,7 @@ that; the factories' Redis registry does (WORK hashes, ``CLOUDRUN:*`` /
 ``issue_claims`` reads it for one repo. ``SessionOrders`` bridges the moment
 between a click and the first record a factory writes.
 
-TicketDispatcher uses it for issues and MergeResolver for pull numbers (a
+IssueSelector uses it for issues and MergeResolver for pull numbers (a
 merge-fix order carries the pull number as ``issue``). It runs on a worker
 thread.
 """

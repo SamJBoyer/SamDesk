@@ -34,7 +34,7 @@ LEGACY_IDS = {
     "cloud_factory": "CursorCloudFactory",
     "cloud_remote": "CursorRemoteFactory",
     "git_issue_builder": "IssueBuilder",
-    "work_dispatcher": "TicketDispatcher",
+    "work_dispatcher": "IssueSelector",
     "merge_manager": "MergeResolver",
     "pull_number": "PRNumber",
     "work_stage": "TaskStage",
@@ -271,3 +271,36 @@ def test_a_graph_saved_as_work_stage_loads_as_task_stage(
     assert model.members["old-name"].name == "TaskStage"
     assert model.members["old-id"].name == "TaskStage"
     assert model.members["old-name"].name in installed
+
+
+def test_a_graph_saved_as_ticket_dispatcher_loads_as_issue_selector(
+    tmp_path: Path, installed, registry
+) -> None:
+    """The previous node name and the catalog id both seat as IssueSelector."""
+    assert canonical_node_name("TicketDispatcher") == "IssueSelector"
+    assert canonical_node_name("work_dispatcher") == "IssueSelector"
+    assert costume_for("TicketDispatcher") == costume_for("IssueSelector")
+    assert costume_for("TicketDispatcher").title == "  ISSUE SELECTOR"
+
+    path = tmp_path / "old-selector.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "old-name": _member("old-name", "TicketDispatcher", ISSUE_LABEL="needs-a-human"),
+                    "old-id": _member("old-id", "work_dispatcher"),
+                },
+                "connections": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    model = GraphModel(path)
+    model.load()
+
+    assert model.opaque_members == {}
+    assert set(model.members) == {"old-name", "old-id"}
+    assert model.members["old-name"].name == "IssueSelector"
+    assert model.members["old-id"].name == "IssueSelector"
+    assert model.members["old-name"].name in installed
+    assert model.members["old-name"].parameters["ISSUE_LABEL"] == "needs-a-human"

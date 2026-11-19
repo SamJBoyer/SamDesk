@@ -36,7 +36,7 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
 
 
 def test_work_order_pins_only_patch_work_order() -> None:
-    src = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
+    src = pin_meta(node="IssueSelector", name="work_order", role="out", kind="work_order")
     dst = pin_meta(node="TaskStage", name="work_order", role="in", kind="work_order")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     task = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
@@ -61,7 +61,7 @@ def test_gh_is_retired_and_repo_pins_only_patch_repo() -> None:
     from samdesk_ui.cables import PIN_KINDS
 
     src = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
-    dst = pin_meta(node="TicketDispatcher", name="repo", role="in", kind="repo")
+    dst = pin_meta(node="IssueSelector", name="repo", role="in", kind="repo")
     work = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
     retired = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
     assert "repo" in PIN_KINDS
@@ -88,13 +88,13 @@ def test_when_pins_only_patch_when() -> None:
     from samdesk_ui.cables import PIN_KINDS
 
     src = pin_meta(node="Pulse", name="when", role="out", kind="when")
-    dst = pin_meta(node="TicketDispatcher", name="when", role="in", kind="when")
+    dst = pin_meta(node="IssueSelector", name="when", role="in", kind="when")
     stage = pin_meta(node="TaskStage", name="when", role="in", kind="when")
     git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    work = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
+    work = pin_meta(node="IssueSelector", name="work_order", role="out", kind="work_order")
     wildcard = pin_meta(node="Pulse", name="wildcard", role="out", kind="wildcard")
-    poll = pin_meta(node="TicketDispatcher", name="poll", role="in", kind="poll")
+    poll = pin_meta(node="IssueSelector", name="poll", role="in", kind="poll")
     assert "when" in PIN_KINDS
     assert "wildcard" not in PIN_KINDS
     assert "poll" not in PIN_KINDS
