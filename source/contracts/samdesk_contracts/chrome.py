@@ -139,6 +139,9 @@ _BLUE_TITLE = (32, 84, 140, 255)
 _BLUE_HOVER = (52, 130, 204, 255)
 _RED_TITLE = (156, 44, 54, 255)
 _RED_HOVER = (208, 68, 80, 255)
+# Command sources. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
+_INDIGO_TITLE = (36, 48, 118, 255)
+_INDIGO_HOVER = (72, 92, 190, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
     "TicketDispatcher": NodeCostume(
@@ -182,6 +185,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         "11   local",
         (58, 60, 34, 255),
         (96, 100, 58, 255),
+    ),
+    "FreehandCommand": NodeCostume(
+        "  FREEHAND COMMAND",
+        "17   command",
+        _INDIGO_TITLE,
+        _INDIGO_HOVER,
     ),
     "IssueBuilder": NodeCostume(
         "  ISSUEBUILDER",

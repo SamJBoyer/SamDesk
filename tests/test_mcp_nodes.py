@@ -270,6 +270,15 @@ def test_switch_toggles_its_route(mcp_harness, mcp, redis_client) -> None:
     assert member(mcp, switch)["parameters"]["ROUTE"] == "upper"
 
 
+def test_freehand_command_inserts_a_prompt(mcp_harness, mcp) -> None:
+    node = add(mcp, "FreehandCommand", "Prompt")
+    assert member(mcp, node)["parameters"].get("PROMPT", "") == ""
+    assert mcp.action(node, "INSERT_PROMPT", {"prompt": "fix the gate"}) is True
+    assert member(mcp, node)["parameters"]["PROMPT"] == "fix the gate"
+    assert mcp.action(node, "INSERT_PROMPT", {"prompt": "line one\nline two"}) is True
+    assert member(mcp, node)["parameters"]["PROMPT"] == "line one\nline two"
+
+
 def test_work_stage_stamp_runs(mcp_harness, mcp, redis_client) -> None:
     stage = add(mcp, "WorkStage", "Stage")
     assert mcp.action(stage, "STAMP") is None

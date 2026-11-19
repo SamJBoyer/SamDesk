@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freehand-command"
+version = "0.1.0"
+description = "SamDesk Freehand Command: a typed prompt broadcast as a COMMAND"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+FreehandCommand = "freehand_command_node"
+
+[tool.setuptools]
+py-modules = ["freehand_command_app", "freehand_command_node", "freehand_command_actions"]

@@ -36,6 +36,7 @@ sys.path[:0] = [
         "nodes/VisionBoard",
         "nodes/GhAccessNode",
         "nodes/Folder",
+        "nodes/FreehandCommand",
         "nodes/IssueBuilder",
         "nodes/Model",
         "nodes/WorkStage",
