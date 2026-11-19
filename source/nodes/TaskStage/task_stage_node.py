@@ -1,12 +1,12 @@
-"""SamDesk.nodes entry point for Work Stage (FE-only)."""
+"""SamDesk.nodes entry point for Task Stage (FE-only)."""
 
 from __future__ import annotations
 
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names
 
-from work_stage_actions import ACTIONS, PINS, SUMMARY
+from task_stage_actions import ACTIONS, PINS, SUMMARY
 
-from work_stage_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, stamp
+from task_stage_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, stamp
 
 PARAMETERS = load_parameter_names(__file__)
 
@@ -15,8 +15,8 @@ def get_fe_spec(parameters=None) -> FeSpec | None:
     _ = parameters
 
     return FeSpec(
-        name="WorkStage",
-        description="Work stage. Joins a work order with who and when, and hands the task to a factory.",
+        name="TaskStage",
+        description="Task stage. Joins a work order with the model and hands the task to a factory. A cabled WHEN holds the order until the pulse.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

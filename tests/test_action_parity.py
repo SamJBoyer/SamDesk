@@ -40,6 +40,7 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "CursorRemoteFactory",
         "CursorSkill",
         "Folder",
+        "FreehandCommand",
         "GhAccessNode",
         "IssueBuilder",
         "MergeResolver",
@@ -47,11 +48,11 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "PRNumber",
         "Pulse",
         "Switch",
+        "TaskStage",
         "TestDispatcher",
         "TicketDispatcher",
         "VisionBoard",
         "Webhook",
-        "WorkStage",
     ]
 
 

@@ -192,7 +192,7 @@ def test_a_press_without_repo_is_refused(harness, clicks: int, mode: str) -> Non
 
 def test_switching_modes_breaks_cables(harness) -> None:
     gate = harness.drop("TicketDispatcher")
-    stage = harness.drop("WorkStage")
+    stage = harness.drop("TaskStage")
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "work_order", "out"),
         pin_tag(stage.tag_prefix, "work_order", "in"),

@@ -37,7 +37,7 @@ LEGACY_IDS = {
     "work_dispatcher": "TicketDispatcher",
     "merge_manager": "MergeResolver",
     "pull_number": "PRNumber",
-    "work_stage": "WorkStage",
+    "work_stage": "TaskStage",
     "switch": "Switch",
 }
 DELETED_IDS = ("pr_manager",)
@@ -191,3 +191,39 @@ def test_saving_a_legacy_graph_writes_the_current_names(tmp_path: Path, registry
     assert by_id["m-pr_manager"] == "pr_manager"
     assert len(saved["connections"]) == 3
     assert {conn["kind"] for conn in saved["connections"]} == {"repo", "work_order"}
+
+
+def test_a_graph_saved_as_work_stage_loads_as_task_stage(
+    tmp_path: Path, installed, registry
+) -> None:
+    """The previous node name and the catalog id both seat as TaskStage.
+
+    Wave 2 adds a different node, WorkOrderStage. The old name WorkStage stays
+    this alias so a graph saved before the rename still opens.
+    """
+    assert canonical_node_name("WorkStage") == "TaskStage"
+    assert canonical_node_name("work_stage") == "TaskStage"
+    assert costume_for("WorkStage") == costume_for("TaskStage")
+    assert costume_for("WorkStage").title == "  TASK STAGE"
+
+    path = tmp_path / "old-stage.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "old-name": _member("old-name", "WorkStage"),
+                    "old-id": _member("old-id", "work_stage"),
+                },
+                "connections": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    model = GraphModel(path)
+    model.load()
+
+    assert model.opaque_members == {}
+    assert set(model.members) == {"old-name", "old-id"}
+    assert model.members["old-name"].name == "TaskStage"
+    assert model.members["old-id"].name == "TaskStage"
+    assert model.members["old-name"].name in installed

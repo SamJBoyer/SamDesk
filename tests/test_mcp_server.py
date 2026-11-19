@@ -23,6 +23,7 @@ CATALOG = {
     "CursorRemoteFactory",
     "CursorSkill",
     "Folder",
+    "FreehandCommand",
     "GhAccessNode",
     "IssueBuilder",
     "MergeResolver",
@@ -34,7 +35,7 @@ CATALOG = {
     "TicketDispatcher",
     "VisionBoard",
     "Webhook",
-    "WorkStage",
+    "TaskStage",
 }
 
 

@@ -6,8 +6,8 @@
 Connects with the official SDK client to http://127.0.0.1:8765/mcp, creates
 the graph ``mcp-demo``, and builds:
 
-    Pulse ─when→ TicketDispatcher ─work_order→ WorkStage ─task→ CursorCloudFactory
-    GhAccessNode ─repo→ TicketDispatcher      Model ─model→ WorkStage
+    Pulse ─when→ TicketDispatcher ─work_order→ TaskStage ─task→ CursorCloudFactory
+    GhAccessNode ─repo→ TicketDispatcher      Model ─model→ TaskStage
 
 then runs ``arrange``, prints ``describe_graph``, saves ``screenshot`` to
 ``output/mcp/demo.png``, saves the graph, and reopens the graph that was open
@@ -72,7 +72,7 @@ async def run(url: str, out: Path, repo: str, pause: float, keep_open: bool) -> 
             await call("new_graph", name=GRAPH)
 
         catalog = {node["name"] for node in (await call("list_catalog"))["nodes"]}
-        wanted = {"Pulse", "GhAccessNode", "TicketDispatcher", "Model", "WorkStage", "CursorCloudFactory"}
+        wanted = {"Pulse", "GhAccessNode", "TicketDispatcher", "Model", "TaskStage", "CursorCloudFactory"}
         if not wanted <= catalog:
             raise DemoError(f"the catalog is missing {sorted(wanted - catalog)}")
 
@@ -90,7 +90,7 @@ async def run(url: str, out: Path, repo: str, pause: float, keep_open: bool) -> 
         tick = await add("Pulse", "Every minute", TIMER_SEC="60", TIMER_ON="0")
         intake = await add("TicketDispatcher", "Bug intake", ISSUE_LABEL="agent-ready")
         coder = await add("Model", "Coder")
-        stage = await add("WorkStage", "Stage")
+        stage = await add("TaskStage", "Stage")
         factory = await add("CursorCloudFactory", "Cloud agents")
         await cable(tick, "when", intake, "when")
         await cable(source, "repo", intake, "repo")

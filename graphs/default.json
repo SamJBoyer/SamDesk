@@ -38,8 +38,8 @@
     "913f0bd4-a074-402e-8772-d2d4025f70f7": {
       "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
       "type": "samdesk",
-      "nickname": "WorkStage",
-      "node_name": "WorkStage",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
       "position": [
         997.5,
         -159.5
@@ -48,7 +48,7 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "WorkStage"
+        "node_name": "TaskStage"
       }
     }
   },

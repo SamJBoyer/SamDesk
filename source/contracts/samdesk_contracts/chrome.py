@@ -139,6 +139,9 @@ _BLUE_TITLE = (32, 84, 140, 255)
 _BLUE_HOVER = (52, 130, 204, 255)
 _RED_TITLE = (156, 44, 54, 255)
 _RED_HOVER = (208, 68, 80, 255)
+# Command sources. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
+_INDIGO_TITLE = (36, 48, 118, 255)
+_INDIGO_HOVER = (72, 92, 190, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
     "TicketDispatcher": NodeCostume(
@@ -189,6 +192,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (58, 60, 34, 255),
         (96, 100, 58, 255),
     ),
+    "FreehandCommand": NodeCostume(
+        "  FREEHAND COMMAND",
+        "17   command",
+        _INDIGO_TITLE,
+        _INDIGO_HOVER,
+    ),
     "IssueBuilder": NodeCostume(
         "  ISSUEBUILDER",
         "10   issue",
@@ -207,8 +216,8 @@ _COSTUMES: dict[str, NodeCostume] = {
         _BLUE_TITLE,
         _BLUE_HOVER,
     ),
-    "WorkStage": NodeCostume(
-        "  WORKSTAGE",
+    "TaskStage": NodeCostume(
+        "  TASK STAGE",
         "08   stage",
         _ORANGE_TITLE,
         _ORANGE_HOVER,
@@ -266,7 +275,11 @@ _NODE_ALIASES = {
     "git_issue_builder": "IssueBuilder",
     "pulse": "Pulse",
     "model": "Model",
-    "work_stage": "WorkStage",
+    # WorkStage was this node. Saved graphs keep that name, and the catalog
+    # id work_stage. Wave 2's new stage is WorkOrderStage, so WorkStage can
+    # keep meaning TaskStage.
+    "work_stage": "TaskStage",
+    "WorkStage": "TaskStage",
     "switch": "Switch",
     "git_webhook": "Webhook",
     "pull_number": "PRNumber",

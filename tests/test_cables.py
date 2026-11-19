@@ -37,10 +37,10 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
 
 def test_work_order_pins_only_patch_work_order() -> None:
     src = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")
-    dst = pin_meta(node="WorkStage", name="work_order", role="in", kind="work_order")
+    dst = pin_meta(node="TaskStage", name="work_order", role="in", kind="work_order")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     task = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
-    why = pin_meta(node="WorkStage", name="why", role="in", kind="why")
+    why = pin_meta(node="TaskStage", name="why", role="in", kind="why")
     repo = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
@@ -51,7 +51,7 @@ def test_work_order_pins_only_patch_work_order() -> None:
 
 def test_model_pins_only_patch_model() -> None:
     src = pin_meta(node="Model", name="model", role="out", kind="model")
-    dst = pin_meta(node="WorkStage", name="model", role="in", kind="model")
+    dst = pin_meta(node="TaskStage", name="model", role="in", kind="model")
     git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, git) is False
@@ -89,7 +89,7 @@ def test_when_pins_only_patch_when() -> None:
 
     src = pin_meta(node="Pulse", name="when", role="out", kind="when")
     dst = pin_meta(node="TicketDispatcher", name="when", role="in", kind="when")
-    stage = pin_meta(node="WorkStage", name="when", role="in", kind="when")
+    stage = pin_meta(node="TaskStage", name="when", role="in", kind="when")
     git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
     work = pin_meta(node="TicketDispatcher", name="work_order", role="out", kind="work_order")

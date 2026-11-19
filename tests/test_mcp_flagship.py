@@ -66,7 +66,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert catalog["TicketDispatcher"]["summary"].startswith("Lists open GitHub issues")
     repo = add("GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     intake = add("TicketDispatcher", "Bug intake")
-    stage = add("WorkStage", "Stage")
+    stage = add("TaskStage", "Stage")
     coder = add("Model", "Coder")
     factory = add("CursorCloudFactory", "Cloud agents")
     cable(repo, "repo", intake, "repo")
@@ -88,18 +88,18 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert text.rstrip().endswith("Needs attention: nothing.")
     spots = [text.index(f"‘{name}’") for name in ("Repo", "Bug intake", "Stage", "Cloud agents")]
     assert spots == sorted(spots), text
-    assert text.index("‘Coder’ (Model):") < text.index("‘Stage’ (WorkStage):")
+    assert text.index("‘Coder’ (Model):") < text.index("‘Stage’ (TaskStage):")
     assert described["order"].index(repo) < described["order"].index(intake) < described["order"].index(stage)
     assert described["order"][-1] == factory
     assert "uses the repo from ‘Repo’ (GhAccessNode)" in text
-    assert "sends the work order to ‘Stage’ (WorkStage)" in text
+    assert "sends the work order to ‘Stage’ (TaskStage)" in text
     assert "hands the task to ‘Cloud agents’ (CursorCloudFactory)" in text
     assert f"GIT_URL={REPO}" in text
 
     # --- run, against fakes ---
-    import work_stage_app
+    import task_stage_app
 
-    assert work_stage_app.ensure_listen(f"samdesk::{stage}")
+    assert task_stage_app.ensure_listen(f"samdesk::{stage}")
     heard = FieldInbox(redis_client, work_wire.work_channel(factory))
     heard.listen()
 

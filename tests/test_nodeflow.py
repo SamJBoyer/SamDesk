@@ -48,7 +48,7 @@ def test_t1_dispatch_writes_the_work_contract(
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
 
     dispatcher = connect_dispatcher(harness, factory=True)
-    stage = harness.driver_for("WorkStage")
+    stage = harness.driver_for("TaskStage")
     attach_model(harness, stage, "grok-4.7")
     dispatch(harness, dispatcher, 41)
 
@@ -113,7 +113,7 @@ def test_t2_model_node_reaches_the_payload(fake_gh, harness, workorders) -> None
     chosen = "claude-opus-5-5 effort=xhigh"
 
     dispatcher = connect_dispatcher(harness, factory=True)
-    attach_model(harness, harness.driver_for("WorkStage"), chosen)
+    attach_model(harness, harness.driver_for("TaskStage"), chosen)
     dispatch(harness, dispatcher, 42)
 
     _order_id, fields = wait_delivered(harness, workorders, harness.driver_for("CursorCloudFactory"))

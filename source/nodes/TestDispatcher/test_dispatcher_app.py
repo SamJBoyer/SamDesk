@@ -653,7 +653,7 @@ class TestDispatcher(PollBoard):
         repo_url = normalize_repo_url(url, owner, repo)
 
         # what is the repo. why is the skill file: the request the agent runs
-        # on this pull's branch. WorkStage reads those two fields.
+        # on this pull's branch. TaskStage reads those two fields.
         contract = {
             "repo_url": repo_url,
             "what": repo_url,

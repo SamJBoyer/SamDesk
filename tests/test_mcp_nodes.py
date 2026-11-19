@@ -98,17 +98,17 @@ def test_ticket_dispatcher_changes_its_label_and_polls(mcp_harness, mcp, fake_gh
 
 
 def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, fake_gh, redis_client, workorders) -> None:
-    import work_stage_app
+    import task_stage_app
 
     fake_gh.add_merge_fail(12, "Rework the parser", branch="feature/parser")
     repo = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
     resolver = add(mcp, "MergeResolver", "Conflicts")
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     factory = add(mcp, "CursorCloudFactory", "Cloud agents")
     cable(mcp, repo, "repo", resolver, "repo")
     cable(mcp, resolver, "work_order", stage, "work_order")
     cable(mcp, stage, "task", factory, "task")
-    assert work_stage_app.ensure_listen(f"samdesk::{stage}")
+    assert task_stage_app.ensure_listen(f"samdesk::{stage}")
     heard = listen(redis_client, factory)
     assert mcp.action(resolver, "POLL_REMOTE") is None
     assert mcp.call("wait", {"member_id": resolver, "status_contains": "1 conflict", "seconds": 10})["met"]
@@ -289,10 +289,19 @@ def test_switch_toggles_its_route(mcp_harness, mcp, redis_client) -> None:
     assert member(mcp, switch)["parameters"]["ROUTE"] == "upper"
 
 
+def test_freehand_command_inserts_a_prompt(mcp_harness, mcp) -> None:
+    node = add(mcp, "FreehandCommand", "Prompt")
+    assert member(mcp, node)["parameters"].get("PROMPT", "") == ""
+    assert mcp.action(node, "INSERT_PROMPT", {"prompt": "fix the gate"}) is True
+    assert member(mcp, node)["parameters"]["PROMPT"] == "fix the gate"
+    assert mcp.action(node, "INSERT_PROMPT", {"prompt": "line one\nline two"}) is True
+    assert member(mcp, node)["parameters"]["PROMPT"] == "line one\nline two"
+
+
 def test_work_stage_stamp_runs(mcp_harness, mcp, redis_client) -> None:
-    stage = add(mcp, "WorkStage", "Stage")
+    stage = add(mcp, "TaskStage", "Stage")
     assert mcp.action(stage, "STAMP") is None
     node = mcp.call("read_node", {"member_id": stage})
     assert node["last_error"] == "" and node["hosted"] is True
     described = mcp.call("describe_graph")["needs_attention"]
-    assert sum("‘Stage’ (WorkStage): required" in line for line in described) == 3
+    assert sum("‘Stage’ (TaskStage): required" in line for line in described) == 3

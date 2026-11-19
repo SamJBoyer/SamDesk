@@ -208,8 +208,8 @@
     "3046493a-0de7-4b6f-8d66-3b2c7c3ab59b": {
       "member_id": "3046493a-0de7-4b6f-8d66-3b2c7c3ab59b",
       "type": "samdesk",
-      "nickname": "WorkStage",
-      "node_name": "WorkStage",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
       "position": [
         744.2615500000002,
         161.43505000000005
@@ -218,14 +218,14 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "WorkStage"
+        "node_name": "TaskStage"
       }
     },
     "a5529ac4-ae75-416c-a47e-1afbf43476ce": {
       "member_id": "a5529ac4-ae75-416c-a47e-1afbf43476ce",
       "type": "samdesk",
-      "nickname": "WorkStage",
-      "node_name": "WorkStage",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
       "position": [
         742.0556000000001,
         -147.5611
@@ -234,7 +234,7 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "WorkStage"
+        "node_name": "TaskStage"
       }
     }
   },
