@@ -81,7 +81,11 @@ def test_list_catalog_names_every_node(mcp) -> None:
     factory = nodes["CursorCloudFactory"]
     assert factory["has_backend"] is True
     assert nodes["Pulse"]["has_backend"] is False
-    assert {p["name"] for p in nodes["TicketDispatcher"]["parameters"]} == {"ISSUE_LABEL", "MAX_DEPTH"}
+    assert {p["name"] for p in nodes["TicketDispatcher"]["parameters"]} == {
+        "ISSUE_LABEL",
+        "MAX_DEPTH",
+        "MUX",
+    }
     assert nodes["TicketDispatcher"]["parameters"][0]["description"]
 
 

@@ -38,6 +38,7 @@ def test_human_gates_declare_their_parameters() -> None:
     assert load_parameter_names(ticket_dispatcher_node.__file__) == (
         "ISSUE_LABEL",
         "MAX_DEPTH",
+        "MUX",
     )
     assert load_parameter_names(merge_resolver_node.__file__) == ("MAX_DEPTH",)
     assert load_parameter_names(test_dispatcher_node.__file__) == ("SKILL", "MAX_DEPTH")

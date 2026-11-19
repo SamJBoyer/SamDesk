@@ -181,4 +181,5 @@ def test_ticket_dispatcher_at_capacity_scrolls_like_merge_resolver(harness) -> N
     assert read_parameters(gate.tag_prefix) == {
         "ISSUE_LABEL": "agent-ready",
         "MAX_DEPTH": "9",
+        "MUX": "work_order",
     }

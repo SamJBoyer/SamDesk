@@ -107,7 +107,18 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.member_id in harness.model.members
     assert driver.is_hosted()
     # Tags the FE derives from the tag_prefix the host handed to FeSpec.build.
-    for suffix in ("status_text", "ticket_scroll", "label_combo", "repo.in", "when.in", "work_order.out"):
+    for suffix in (
+        "status_text",
+        "ticket_scroll",
+        "label_combo",
+        "repo.in",
+        "target.in",
+        "when.in",
+        "work_order.out",
+        "command.out",
+        "target.out",
+        "mux",
+    ):
         assert driver.exists(suffix), f"missing {suffix}: {driver.suffixes()}"
     assert not driver.exists("sequence_scroll")
     assert driver.exists("max_depth")
@@ -133,7 +144,7 @@ def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     assert driver.get("label_combo") == "docs"
     # A label change remembers the target. It does not fetch.
     harness.pump(2)
-    assert driver.get("status_text") == "Idle"
+    assert driver.get("status_text") == "WORK_ORDER mode · needs REPO"
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:
@@ -189,7 +200,7 @@ def test_first_node_on_an_empty_board_still_updates(harness) -> None:
     # Only reachable if the FE's per-frame drain is actually running: the text
     # is written by the poll thread through _ui_queue.
     harness.wait_until(
-        lambda: driver.get("status_text") == "No Git connection",
+        lambda: driver.get("status_text") == "WORK_ORDER mode · needs REPO",
         message="the first node's queue to drain through the shared frame pump",
     )
 
@@ -204,7 +215,7 @@ def test_two_frontends_share_one_live_pump(harness, fake_gh) -> None:
     assert probe.ticks >= 8
 
     harness.wait_until(
-        lambda: dispatcher.get("status_text") == "No Git connection",
+        lambda: dispatcher.get("status_text") == "WORK_ORDER mode · needs REPO",
         message="Ticket Dispatcher to drain with a second FE on the board",
     )
     assert manager.exists("issue_scroll")

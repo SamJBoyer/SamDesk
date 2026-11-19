@@ -139,7 +139,10 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     node = call("read_node", {"member_id": intake})
     rows = [row["text"] for well in node["lists"] for row in well["rows"]]
     assert rows == ["Typo on the settings page"], node
-    assert node["status"] == {"text": "Dispatched #41 → 1 WORK", "tone": "pending"}
+    assert node["status"] == {
+        "text": "WORK_ORDER mode · Dispatched #41 → 1 WORK",
+        "tone": "pending",
+    }
     calls.append("call_action")
     assert [t["id"] for t in mcp.action(intake, "LIST_TICKETS")] == ["42"]
     stage_face = call("read_node", {"member_id": stage})

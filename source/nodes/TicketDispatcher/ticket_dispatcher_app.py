@@ -1,4 +1,9 @@
-"""Ticket Dispatcher — a human gate that hands labeled git issues to CursorCloudFactory.
+"""Ticket Dispatcher — a human gate that hands labeled git issues onward.
+
+The output multiplexer picks what a row press does. WORK_ORDER publishes a
+work hash (the issue is the command, the cabled TARGET is the ref, and a
+missing TARGET uses the repo's default branch). COMMAND broadcasts the issue
+text. TARGET broadcasts the issue reference. Neither of those claims the ticket.
 
 Changing the repo cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
@@ -39,11 +44,18 @@ from samdesk_contracts.human_gate import (
     parse_github_repo,
 )
 from samdesk_ui.cables import (
-    dispatch_to_connected_sinks,
     add_repo_pin,
-    add_work_order_pin,
+    add_target_pin,
     add_when_pin,
+    broadcast_command,
+    broadcast_target,
+    connected_repo,
+    connected_target,
+    current_graph,
+    dispatch_to_connected_sinks,
+    pin_tag,
 )
+from samdesk_ui.mux import MUX
 from samdesk_contracts.wire.claims import (
     CLAIMED,
     FAILED,
@@ -61,14 +73,37 @@ DEFAULT_LABEL = LABEL_AGENT_READY
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_ISSUE_LABEL = "ISSUE_LABEL"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
+PARAM_MUX = "MUX"
+
+# Clockwise from the top. WORK_ORDER is first so a saved graph with no MUX
+# keeps today's dispatch path.
+_OUTPUTS = (
+    ("work_order", "work_order"),
+    ("command", "command"),
+    ("target", "target"),
+)
+_MODE_LABEL = {
+    "work_order": "WORK_ORDER",
+    "command": "COMMAND",
+    "target": "TARGET",
+}
 
 ROW_H = layout.ROW_H
 # Same cap as Merge Resolver: default 2, hard limit 20.
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
-DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
+DEFAULT_WIDTH = (
+    layout.W_XL + layout.ITEM_SPACING[0] + MUX + 2 * layout.NODE_PADDING[0]
+)
+DEFAULT_HEIGHT = (
+    layout.ROW_H
+    + MUX
+    + 3 * ROW_H
+    + layout.well_height(DEFAULT_DEPTH)
+    + 6 * layout.ITEM_SPACING[1]
+    + 2 * layout.NODE_PADDING[1]
+)
 
 
 # Keep live instances alive while their embed windows exist.
@@ -95,6 +130,14 @@ class TicketDispatcher(PollBoard):
         super().__init__(parameters)
         self._label = self._values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._labels_for = ""
+        # The repo's own default branch, learned from the poll's repo read.
+        # Empty until that read names one. A TARGET cable wins over this.
+        self._default_branch = ""
+        self._default_branch_repo = ""
+        self._cable_signature: tuple | None = None
+        # True while the status line is the mode explanation, so a cable
+        # change can rewrite it. A dispatch or a poll result is not rewritten.
+        self._status_resting = True
         # Orders this node published. A WORK hash nobody has picked up yet is
         # only known to be live while this process remembers sending it, and
         # only for ``SESSION_CLAIM_TTL_SEC``.
@@ -122,10 +165,9 @@ class TicketDispatcher(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # layout.png draws the REPO sink above the When sink, with target label
-        # and max depth beside the WORK_ORDER source. The lamp stays on the REPO
-        # row. The When sink shares the title row so that empty pin does not
-        # open a blank band. Content lives on the pin attributes.
+        # layout.png: REPO and TARGET sinks on the left of the header, WHEN
+        # under them, the label and depth beside the output ring. WHEN shares
+        # the title row so the empty pin does not open a blank band.
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
@@ -136,15 +178,15 @@ class TicketDispatcher(PollBoard):
         repo_pin = add_repo_pin(
             tag_prefix, role="in", node="TicketDispatcher", caption=""
         )
-        work_order_pin = add_work_order_pin(
-            tag_prefix, role="out", node="TicketDispatcher", caption=""
+        target_pin = add_target_pin(
+            tag_prefix, role="in", node="TicketDispatcher", caption=""
         )
-        for pin in (when_pin, repo_pin, work_order_pin):
+        for pin in (when_pin, repo_pin, target_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
         layout.tooltip(repo_pin, "repo sink")
+        layout.tooltip(target_pin, "target sink — branch a work order acts on")
         layout.tooltip(when_pin, "poll the remote")
-        layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
             head = dpg.add_group(parent=repo_pin)
@@ -160,15 +202,18 @@ class TicketDispatcher(PollBoard):
                 layout.status_line(
                     self._tag("status_row"),
                     self._tag("status_text"),
-                    "Idle",
+                    self._resting_line(),
                     color=MUTED,
-                    tooltip="labeled issues on the cabled repo",
+                    tooltip="the output mode, and what a row press still needs",
                 )
 
-            controls = dpg.add_group(parent=work_order_pin)
-            dpg.bind_item_theme(controls, layout.node_body_theme())
+            # The ring is MUX tall. The label and the well stack on its left
+            # so that height is the board, not an empty band under the combos.
+            band = dpg.add_group(parent=target_pin, horizontal=True, tag=self._tag("band"))
+            dpg.bind_item_theme(band, layout.node_body_theme())
+            column = dpg.add_group(parent=band, tag=self._tag("column"))
             layout.list_row(
-                controls,
+                column,
                 self._tag("label_row"),
                 [
                     (
@@ -198,23 +243,65 @@ class TicketDispatcher(PollBoard):
                     ),
                 ],
             )
-
-            body = dpg.add_node_attribute(parent=parent, attribute_type=dpg.mvNode_Attr_Static)
-            dpg.bind_item_theme(body, layout.node_body_theme())
             # Reserved at MAX_DEPTH in _apply_layout so the node does not
-            # resize as tickets arrive. Extra tickets scroll.
+            # resize as tickets arrive. Extra tickets scroll. The well is not
+            # on self._layout; depth changes its height by hand.
             layout.list_well(
-                body,
+                column,
                 self._tag("ticket_scroll"),
                 self._max_depth,
                 scope=layout.LayoutScope(),
             )
             dpg.configure_item(self._tag("ticket_scroll"), no_scrollbar=True)
+            mux = layout.cable_mux(
+                parent,
+                self._tag("mux"),
+                _OUTPUTS,
+                role="out",
+                node="TicketDispatcher",
+                selected=self._saved_mode(),
+                parameter=PARAM_MUX,
+                node_tag=parent,
+                scope=self._layout,
+            )
+            self._seat_mux(mux)
 
         dpg.set_item_user_data(parent, self._attach())
+        self._cable_signature = (
+            self._mode_name(),
+            self._repo_connected(),
+            self._cabled_target(),
+        )
         self._apply_layout()
         self._start_services()
         _LIVE[tag_prefix] = self
+
+    def _seat_mux(self, mux: str) -> None:
+        """Park the ring to the right of the label and the well."""
+        hover = f"{mux}::hover"
+        band = self._tag("band")
+        if dpg.does_item_exist(hover) and dpg.does_item_exist(band):
+            dpg.move_item(hover, parent=band)
+        attr = f"{mux}::attr"
+        if dpg.does_item_exist(attr):
+            children = dpg.get_item_children(attr, 1) or []
+            if children:
+                dpg.configure_item(attr, show=False)
+            else:
+                dpg.delete_item(attr)
+        tips = {
+            "work_order": "work order — the issue, on the target branch",
+            "command": "command — the issue title and body",
+            "target": "target — the issue reference",
+        }
+        for name, _kind in _OUTPUTS:
+            pin = pin_tag(self._root_tag, name, "out")
+            label = f"{pin}::label"
+            if dpg.does_item_exist(label):
+                # The name would sit on the left of a wide row, away from the pin.
+                dpg.configure_item(label, show=False)
+            if dpg.does_item_exist(pin):
+                layout.tooltip(pin, tips[name])
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
         """Remember the label. The next poll input fetches that queue."""
@@ -223,7 +310,83 @@ class TicketDispatcher(PollBoard):
         with self._state_lock:
             self._label = chosen
         self._clear_rows()
-        self._ui_queue.put(("status", "Idle", MUTED))
+        self._set_status(self._resting_line(), MUTED)
+
+    def _saved_mode(self) -> str:
+        raw = (self._values.get(PARAM_MUX) or "").strip().lower()
+        if raw in _MODE_LABEL:
+            return raw
+        return "work_order"
+
+    def _mux_tag(self) -> str:
+        return self._tag("mux")
+
+    def _mode_name(self) -> str:
+        selected = layout.mux_selected(self._mux_tag())
+        if selected is None:
+            return self._saved_mode()
+        name = selected[0]
+        return name if name in _MODE_LABEL else "work_order"
+
+    def _mode_label(self) -> str:
+        return _MODE_LABEL[self._mode_name()]
+
+    def _repo_connected(self) -> bool:
+        """True when a repo URL is on the cable, or already copied onto the board."""
+        if current_graph() is None:
+            return bool((self._current_repo_url or "").strip())
+        return bool((connected_repo(self._root_tag) or "").strip())
+
+    def _cabled_target(self) -> str:
+        """The TARGET cable's branch, or empty when that pin is open or blank."""
+        if current_graph() is None:
+            return ""
+        return (connected_target(self._root_tag) or "").strip()
+
+    def _resting_line(self) -> str:
+        """The mode, and the input a row press still needs."""
+        label = self._mode_label()
+        if not self._repo_connected():
+            return f"{label} mode · needs REPO"
+        if self._mode_name() == "work_order":
+            target = self._cabled_target()
+            if target:
+                return f"{label} mode · {target}"
+            return f"{label} mode · default branch"
+        return f"{label} mode"
+
+    def _present(self, text: str) -> str:
+        """Put the live mode on a status line that does not name one yet."""
+        if text in ("Idle", "No Git connection"):
+            return self._resting_line()
+        head = f"{self._mode_label()} mode"
+        if text.startswith(head):
+            return text
+        return f"{head} · {text}"
+
+    def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
+        shown = self._present(text)
+        self._status_resting = shown == self._resting_line()
+        super()._set_status(shown, color)
+
+    def _clear_board(self) -> None:
+        self._clear_rows()
+        self._set_status(self._resting_line(), MUTED)
+
+    def _on_frame(self) -> None:
+        super()._on_frame()
+        self._follow_cables()
+
+    def _follow_cables(self) -> None:
+        """Restate the mode when the ring moves, or when the line is still the mode explanation."""
+        signature = (self._mode_name(), self._repo_connected(), self._cabled_target())
+        if signature == self._cable_signature:
+            return
+        previous = self._cable_signature
+        self._cable_signature = signature
+        mode_changed = previous is None or previous[0] != signature[0]
+        if mode_changed or self._status_resting:
+            self._set_status(self._resting_line(), MUTED)
 
     def list_tickets(self) -> list[dict[str, str]]:
         """Tickets on the board. ``id`` is what SEND_TICKET takes."""
@@ -239,12 +402,11 @@ class TicketDispatcher(PollBoard):
         ]
 
     def send_ticket(self, ticket_id: object) -> bool:
-        """Dispatch one id from LIST_TICKETS. Same path as the row button."""
+        """Act on one id from LIST_TICKETS. Same path as the row button."""
         issue_id = row_id(ticket_id)
         if issue_id is None or issue_id not in self._rows:
             return False
-        self._on_ticket_pressed(None, None, issue_id)
-        return issue_id not in self._rows
+        return self._press(issue_id)
 
     def change_target_label(self, label: str) -> bool:
         """Point the label combo at ``label``. The next poll fetches that queue."""
@@ -325,7 +487,13 @@ class TicketDispatcher(PollBoard):
         label: str,
         fetched_for: Optional[str] = None,
     ) -> tuple[bool, list[IssueTicket], Optional[str]]:
-        ok, err = check_repo(owner, repo)
+        checked = check_repo(owner, repo)
+        ok, err = checked
+        branch = str(getattr(checked, "default_branch", "") or "").strip()
+        if branch:
+            with self._state_lock:
+                self._default_branch = branch
+                self._default_branch_repo = f"{owner}/{repo}".lower()
         if not ok:
             return False, [], err
 
@@ -529,20 +697,75 @@ class TicketDispatcher(PollBoard):
 
     def _on_ticket_pressed(self, sender, app_data, user_data: int) -> None:
         _ = sender, app_data
-        issue_id = user_data
+        self._press(user_data)
+
+    def _press_repo(self, ticket: IssueTicket) -> str:
+        """Repo URL for this press. A live graph requires the REPO cable."""
+        if current_graph() is None:
+            with self._state_lock:
+                fallback = self._current_repo_url
+            return (ticket.url or fallback or "").strip()
+        return (connected_repo(self._root_tag) or "").strip()
+
+    def _ref_for(self, repo_url: str) -> str:
+        """TARGET cable when it names a branch, else the repo's default branch.
+
+        An empty string means this press does not know a branch. The work hash
+        then omits ``ref`` rather than inventing ``dev``.
+        """
+        target = self._cabled_target()
+        if target:
+            return target
+        parsed = parse_github_repo(repo_url)
+        if parsed is None:
+            return ""
+        key = f"{parsed[0]}/{parsed[1]}".lower()
+        with self._state_lock:
+            if key == self._default_branch_repo:
+                return self._default_branch
+        return ""
+
+    def _issue_command(self, ticket: IssueTicket) -> str:
+        title = (ticket.name or "").strip()
+        body = (ticket.body or "").strip()
+        if title and body:
+            return f"{title}\n\n{body}"
+        return title or body
+
+    def _press(self, issue_id: int) -> bool:
+        """One row press in the live mode. True when that action landed."""
         ticket = self._rows.get(issue_id)
         if ticket is None:
-            return
+            return False
+        if not self._press_repo(ticket):
+            self._set_status(self._resting_line(), STATUS_WARN)
+            return False
+        mode = self._mode_name()
+        if mode == "command":
+            return self._broadcast_issue_command(ticket)
+        if mode == "target":
+            return self._broadcast_issue_target(ticket)
+        return self._dispatch_work(ticket, issue_id)
 
-        with self._state_lock:
-            fallback_url = self._current_repo_url
-        repo_url = ticket.url or fallback_url
+    def _broadcast_issue_command(self, ticket: IssueTicket) -> bool:
+        """COMMAND mode. The issue text leaves on the command pin. No claim."""
+        broadcast_command(self._root_tag, self._issue_command(ticket))
+        self._set_status(f"sent #{ticket.id}", STATUS_OK)
+        return True
+
+    def _broadcast_issue_target(self, ticket: IssueTicket) -> bool:
+        """TARGET mode. The issue reference leaves on the target pin. No claim."""
+        broadcast_target(self._root_tag, f"#{ticket.id}")
+        self._set_status(f"sent #{ticket.id}", STATUS_OK)
+        return True
+
+    def _dispatch_work(self, ticket: IssueTicket, issue_id: int) -> bool:
+        repo_url = self._press_repo(ticket)
         parsed = parse_github_repo(repo_url)
         if parsed:
             owner, repo = parsed
             repo_url = normalize_repo_url(repo_url, owner, repo)
 
-        status = self._tag("status_text")
         instructions = ticket.body or ticket.name
         pictures = extract_issue_pictures(ticket.body)
         issue = str(issue_id)
@@ -554,6 +777,9 @@ class TicketDispatcher(PollBoard):
             "pictures": pictures,
             "issue": issue,
         }
+        ref = self._ref_for(repo_url)
+        if ref:
+            contract["ref"] = ref
 
         if self._redis is None:
             self._connect_redis()
@@ -564,9 +790,8 @@ class TicketDispatcher(PollBoard):
                 "Redis unavailable — could not dispatch",
                 instance=self._root_tag,
             )
-            if dpg.does_item_exist(status):
-                self._set_status("Redis unavailable — could not dispatch", STATUS_FAIL)
-            return
+            self._set_status("Redis unavailable — could not dispatch", STATUS_FAIL)
+            return False
 
         try:
             order_ids = dispatch_to_connected_sinks(
@@ -578,17 +803,16 @@ class TicketDispatcher(PollBoard):
             self._remember_orders(exc.delivered)
             message = f"Not delivered #{issue_id}: {exc}"
             log_fe_error("TicketDispatcher", message, exc, instance=self._root_tag)
-            if dpg.does_item_exist(status):
-                self._set_status(message, STATUS_FAIL)
+            self._set_status(message, STATUS_FAIL)
             if exc.delivered:
                 self._drop_row(issue_id)
                 self._apply_layout()
-            return
+                return True
+            return False
         except WorkUnrouted:
             log_fe_error("TicketDispatcher", "no WORK_ORDER sink", instance=self._root_tag)
-            if dpg.does_item_exist(status):
-                self._set_status("no WORK_ORDER sink", STATUS_FAIL)
-            return
+            self._set_status("no WORK_ORDER sink", STATUS_FAIL)
+            return False
         except ValueError as exc:
             log_fe_error(
                 "TicketDispatcher",
@@ -596,9 +820,8 @@ class TicketDispatcher(PollBoard):
                 exc,
                 instance=self._root_tag,
             )
-            if dpg.does_item_exist(status):
-                self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_FAIL)
-            return
+            self._set_status(f"Cannot dispatch #{issue_id}: {exc}", STATUS_FAIL)
+            return False
         except redis.RedisError as exc:
             log_fe_error(
                 "TicketDispatcher",
@@ -606,16 +829,15 @@ class TicketDispatcher(PollBoard):
                 exc,
                 instance=self._root_tag,
             )
-            if dpg.does_item_exist(status):
-                self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
+            self._set_status(f"Redis publish failed: {exc}", STATUS_FAIL)
             self._redis = None
-            return
+            return False
 
         note = f"Dispatched #{issue_id} → {len(order_ids)} WORK"
         self._drop_row(issue_id)
         self._apply_layout()
-        if dpg.does_item_exist(status):
-            self._set_status(note, STATUS_PENDING)
+        self._set_status(note, STATUS_PENDING)
+        return True
 
 
 def build_ui(
@@ -650,7 +872,7 @@ def list_tickets(tag_prefix: str) -> list[dict[str, str]]:
 
 
 def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
-    """SEND_TICKET. Dispatch ``ticket_id`` from LIST_TICKETS."""
+    """SEND_TICKET. Act on ``ticket_id`` the way the row button does."""
     node = _LIVE.get(tag_prefix)
     return False if node is None else node.send_ticket(ticket_id)
 
@@ -667,17 +889,21 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
     it arrives on the REPO sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
-    rows the queue shows before it scrolls (default 2, limit 20).
+    rows the queue shows before it scrolls (default 2, limit 20). ``MUX`` is
+    the live output (``work_order``, ``command``, or ``target``).
     """
     label_tag = f"{tag_prefix}::label_combo"
     depth_tag = f"{tag_prefix}::max_depth"
     if not dpg.does_item_exist(label_tag) or not dpg.does_item_exist(depth_tag):
         return {}
     label = (dpg.get_value(label_tag) or "").strip()
-    return {
+    values = {
         PARAM_ISSUE_LABEL: label or DEFAULT_LABEL,
         PARAM_MAX_DEPTH: str(clamp_depth(dpg.get_value(depth_tag))),
     }
+    values.update(layout.mux_parameters(f"{tag_prefix}::mux"))
+    values.setdefault(PARAM_MUX, "work_order")
+    return values
 
 
 _PREVIEW_ROWS = {
