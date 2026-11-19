@@ -149,10 +149,14 @@ class CableGraph:
     graph_path: Optional[Callable[[], Any]] = None
     _emitting: set = field(default_factory=set)
     # Worker threads (Redis listeners in TaskStage and Switch) must not walk the
-    # live link dicts or call Dear PyGui. ``tick`` publishes an immutable copy
-    # of every addressing pin's sinks here; off-thread readers get that copy.
+    # live link dicts or call Dear PyGui. Addressing cables publish an immutable
+    # copy of their sinks here as soon as they are seated or cut, and ``tick``
+    # publishes again so a vanished widget drops out. Off-thread readers get
+    # that copy. A one-frame lag drops a WORK order: the listener consumes it
+    # once and faults when the copy is still empty.
     _frame_thread: Optional[int] = None
     _sinks_snapshot: dict = field(default_factory=dict)
+    _publishing_snapshot: bool = False
 
     def graph_name(self) -> str:
         """Stem of the open graph file, stamped on WORK orders."""
@@ -222,7 +226,8 @@ class CableGraph:
     def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
         """WORK_ORDER / TASK / WORK sinks cabled from ``src_pin``: member id + graphtype.
 
-        Off the frame thread this is the copy taken at the end of the last tick.
+        Off the frame thread this is the copy last published by a cable change
+        or by ``tick``. It is never a walk of the live link dicts.
         """
         if not self._on_frame_thread():
             return [dict(sink) for sink in self._sinks_snapshot.get(src_pin, ())]
@@ -458,6 +463,8 @@ class CableGraph:
         self.links[item] = link
         self.incoming.setdefault(dst, []).append(item)
         self.outgoing.setdefault(src, []).append(item)
+        if kind in ADDRESSING_KINDS:
+            self._publish_sinks_snapshot()
 
     def _live_link_theme(self, kind: str):
         base = _KIND_COLOR[kind]
@@ -488,6 +495,7 @@ class CableGraph:
         link = self.links.pop(item, None)
         if not link:
             return
+        kind = link.kind
         items = self.incoming.get(link.dst)
         if items:
             if item in items:
@@ -499,6 +507,8 @@ class CableGraph:
             outs.remove(item)
         if dpg.does_item_exist(link.theme):
             dpg.delete_item(link.theme)
+        if kind in ADDRESSING_KINDS:
+            self._publish_sinks_snapshot()
 
     def clear_links(self) -> str:
         """Delete every live link widget and its theme; drop link bookkeeping."""
@@ -614,17 +624,29 @@ class CableGraph:
         self._publish_sinks_snapshot()
 
     def _publish_sinks_snapshot(self) -> None:
-        snapshot: dict[str, tuple[dict[str, str], ...]] = {}
-        for src_pin, items in list(self.outgoing.items()):
-            if not any(
-                (link := self.links.get(item)) is not None
-                and link.kind in ADDRESSING_KINDS
-                for item in items
-            ):
-                continue
-            snapshot[src_pin] = tuple(self._live_addressed_sinks(src_pin))
-        # One reference swap; a reader sees the old map or the new one.
-        self._sinks_snapshot = snapshot
+        """Swap in a new sink copy for worker threads.
+
+        ``_live_addressed_sinks`` may drop a dead widget, which forgets the
+        link and publishes again. The inner call returns; the outer one
+        writes the copy after that drop.
+        """
+        if self._publishing_snapshot:
+            return
+        self._publishing_snapshot = True
+        try:
+            snapshot: dict[str, tuple[dict[str, str], ...]] = {}
+            for src_pin, items in list(self.outgoing.items()):
+                if not any(
+                    (link := self.links.get(item)) is not None
+                    and link.kind in ADDRESSING_KINDS
+                    for item in items
+                ):
+                    continue
+                snapshot[src_pin] = tuple(self._live_addressed_sinks(src_pin))
+            # One reference swap; a reader sees the old map or the new one.
+            self._sinks_snapshot = snapshot
+        finally:
+            self._publishing_snapshot = False
 
     def _decay_pulses(self, dt: float) -> None:
         fade = dt / 0.16
