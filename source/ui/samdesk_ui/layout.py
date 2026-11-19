@@ -8,6 +8,9 @@ cell of a :func:`list_row` from tokens (never from the panel width).
 Builders take ``parent`` and ``tag``, return the tag, and record their base
 size with the active :class:`LayoutScope` so a node's zoom hooks become::
 
+``cable_mux`` is the circular pin switch (one live position, the rest dim).
+It lives in :mod:`samdesk_ui.mux` and is re-exported here.
+
     def zoomable_items(self):
         return self._layout.zoomable_items()
 
@@ -249,8 +252,10 @@ def forget_prefix(prefix: str) -> None:
     for tag in [item for item in _LABEL_WIDTHS if owned(item)]:
         _LABEL_WIDTHS.discard(tag)
     from samdesk_ui.scroll_box import forget_prefix as forget_scroll_boxes
+    from samdesk_ui.mux import forget_prefix as forget_muxes
 
     forget_scroll_boxes(text)
+    forget_muxes(text)
 
 
 class LayoutScope:
@@ -267,6 +272,8 @@ class LayoutScope:
         self._wells: list[tuple[str, int, int, int]] = []
         # flex tag, fixed cell widths, well tag.
         self._flex_rows: list[tuple[str, tuple[int, ...], str]] = []
+        # Custom drawings (the cable multiplexer) repaint after sizes snap.
+        self._painters: list[Callable[[float], None]] = []
 
     def __enter__(self) -> "LayoutScope":
         _ACTIVE.append(self)
@@ -295,6 +302,14 @@ class LayoutScope:
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return list(self._items)
+
+    def record_painter(self, paint: Callable[[float], None]) -> None:
+        """``paint(zoom)`` runs at the end of :meth:`apply_zoom`.
+
+        Drawings do not scale with the widget box. The cable multiplexer
+        redraws its ring here so the marks stay on the circle.
+        """
+        self._painters.append(paint)
 
     def apply_zoom(self, zoom: float) -> None:
         """Scale every recorded size, lamp dot, and the shared body theme.
@@ -331,6 +346,8 @@ class LayoutScope:
             dpg.configure_item(
                 flex_tag, width=fitted_flex_width(fixed, outer, zoom)
             )
+        for paint in self._painters:
+            paint(zoom)
         apply_theme_zoom(zoom)
 
     def release(self) -> None:
@@ -703,3 +720,11 @@ def _build_cell(
     else:
         dot = opts.pop("dot", f"{tag}::dot")
         lamp(parent, tag, dot, opts.pop("color", MUTED), tooltip=tip, scope=scope)
+
+
+from samdesk_ui.mux import (  # noqa: E402
+    cable_mux,
+    mux_click,
+    mux_parameters,
+    mux_selected,
+)

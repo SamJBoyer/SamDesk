@@ -14,7 +14,8 @@ about a second, so it shows briefly on the Selkies stream.
 
 Writes ``preview/nodes/<name>_<state>_<zoom>.png``. States default to every
 fixture the node offers (see ``preview_fixtures`` in ``tests/node_harness.py``);
-nodes without fixtures render only ``empty``.
+nodes without fixtures render only ``empty``. ``CableMux`` is a harness
+fixture (not a catalog node) that hosts one cable multiplexer.
 """
 
 from __future__ import annotations

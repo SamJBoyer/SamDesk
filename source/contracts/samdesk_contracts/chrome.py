@@ -224,6 +224,14 @@ _COSTUMES: dict[str, NodeCostume] = {
         (92, 68, 24, 255),
         (214, 168, 64, 255),
     ),
+    # Harness demo for the cable multiplexer. Not a catalog node. Blue, with
+    # the git and webhook headers — a switch, not a new accent.
+    "CableMux": NodeCostume(
+        "  CABLE MUX",
+        "16   mux",
+        _BLUE_TITLE,
+        _BLUE_HOVER,
+    ),
 }
 
 _DEFAULT_COSTUME = NodeCostume(

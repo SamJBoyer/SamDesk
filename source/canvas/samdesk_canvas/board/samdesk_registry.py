@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 from samdesk_contracts import FeSpec, discover_frontends, load_fe_spec
 from samdesk_contracts.chrome import canonical_node_name
@@ -11,6 +11,9 @@ from samdesk_contracts.chrome import canonical_node_name
 logger = logging.getLogger(__name__)
 
 _FRONTENDS: dict[str, FeSpec] = {}
+# Front-ends the harness hosts that are not catalog nodes. Discovery does
+# not fill this, and all_fe_specs does not list it.
+_EXTRAS: dict[str, Callable[..., FeSpec | None]] = {}
 
 
 def discover_samdesk_frontends() -> None:
@@ -28,6 +31,18 @@ def all_fe_specs() -> list[FeSpec]:
     return list(_FRONTENDS.values())
 
 
+def register_extra_frontend(
+    name: str, factory: Callable[..., FeSpec | None]
+) -> None:
+    """Resolve ``name`` from ``factory`` without listing it in the catalog.
+
+    ``factory(parameters)`` returns the spec, the same way an entry point's
+    ``get_fe_spec`` does. The operator palette stays the discovered set.
+    The cable-mux demo registers here from the test harness and node preview.
+    """
+    _EXTRAS[canonical_node_name(name)] = factory
+
+
 def get_fe_spec(
     name: str,
     parameters: Optional[Mapping[str, str]] = None,
@@ -38,8 +53,14 @@ def get_fe_spec(
     A graph member instead asks the node to build its spec around the values the
     graph saved, which is why this re-enters the entry point instead of reusing
     the cached spec. Old catalog ids resolve to the camel-case name.
+
+    A harness front-end registered with :func:`register_extra_frontend` resolves
+    here too, including across save and load, and is not a catalog entry.
     """
     name = canonical_node_name(name)
+    extra = _EXTRAS.get(name)
+    if extra is not None:
+        return extra(parameters)
     if parameters:
         spec = load_fe_spec(name, parameters)
         if spec is not None:
