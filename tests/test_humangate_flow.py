@@ -347,13 +347,17 @@ def test_h4c_native_mergeable_failure_reaches_merge_resolver(
     assert not gate.exists("issue_btn_13")
 
 
-# --- H5: no TARGET cable uses the repo's default branch ---------------------
+# --- H5: no TARGET cable leaves ref empty -----------------------------------
 
 
-def test_h5_ticket_dispatcher_uses_the_repo_default_branch(
+def test_h5_ticket_dispatcher_leaves_ref_empty_without_a_target(
     fake_gh, harness, workorders
 ) -> None:
-    """No TARGET cable: ``ref`` is the repo's default branch, not a hard-coded ``dev``."""
+    """No TARGET cable: ``ref`` stays empty so the factory picks the base branch.
+
+    GitHub's default branch on this repo is ``trunk``. That name must not
+    land on the order.
+    """
     from samdesk_contracts.wire.work import cloud_order_from_work
 
     fake_gh.default_branch = "trunk"
@@ -365,4 +369,6 @@ def test_h5_ticket_dispatcher_uses_the_repo_default_branch(
 
     entries = workorders()
     assert len(entries) == 1
-    assert cloud_order_from_work(entries[0][1])["ref"] == "trunk"
+    fields = entries[0][1]
+    assert fields.get("ref", "") == ""
+    assert cloud_order_from_work(fields)["ref"] == ""

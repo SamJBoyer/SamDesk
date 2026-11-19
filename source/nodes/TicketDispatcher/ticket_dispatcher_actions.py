@@ -19,7 +19,7 @@ PINS: tuple[PinSpec, ...] = (
         "target",
         "in",
         required=False,
-        description="Branch a WORK_ORDER acts on. Absent, the order uses the repo's default branch.",
+        description="Branch a WORK_ORDER acts on. Absent or blank, the order leaves ref empty and the factory chooses the base branch.",
     ),
     PinSpec(
         "work_order",

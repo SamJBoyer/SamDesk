@@ -222,7 +222,7 @@ def test_when_cable_fetches_the_remote(
     attach_git(harness, gate, REPO_URL)
     harness.pump(2)
     assert "Connected" not in gate.get("status_text")
-    assert "default branch" in gate.get("status_text")
+    assert "factory picks the branch" in gate.get("status_text")
 
     source = harness.drop("Pulse")
     src = pin_tag(source.tag_prefix, "when", "out")
@@ -329,7 +329,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._sync_url_from_connection()
         assert node._current_repo_url == other
         assert node._rows == {}
-        assert statuses == ["WORK_ORDER mode · default branch"]
+        assert statuses == ["WORK_ORDER mode · factory picks the branch"]
 
         node._ui_queue.put(
             ("sync", [IssueTicket(41, "old", "body", REPO_URL)], REPO_URL)
@@ -341,7 +341,7 @@ def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
         node._drain_ui_queue()
         assert node._rows == {}
         assert labels == []
-        assert statuses == ["WORK_ORDER mode · default branch"]
+        assert statuses == ["WORK_ORDER mode · factory picks the branch"]
 
         fresh = IssueTicket(7, "new", "body", other)
         node._ui_queue.put(("sync", [fresh], other))
@@ -393,5 +393,5 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
 
     assert inst._current_repo_url == other
     assert not gate.exists("ticket_btn_41")
-    assert "default branch" in gate.get("status_text")
+    assert "factory picks the branch" in gate.get("status_text")
     assert "Connected" not in gate.get("status_text")

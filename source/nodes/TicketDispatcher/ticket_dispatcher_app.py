@@ -1,9 +1,10 @@
 """Ticket Dispatcher — a human gate that hands labeled git issues onward.
 
 The output multiplexer picks what a row press does. WORK_ORDER publishes a
-work hash (the issue is the command, the cabled TARGET is the ref, and a
-missing TARGET uses the repo's default branch). COMMAND broadcasts the issue
-text. TARGET broadcasts the issue reference. Neither of those claims the ticket.
+work hash (the issue is the command, and the cabled TARGET is the ref). A
+missing TARGET, or a blank one, leaves the ref empty; the factory chooses
+the base branch. COMMAND broadcasts the issue text. TARGET broadcasts the
+issue reference. Neither of those claims the ticket.
 
 Changing the repo cable clears the board. A poll result is applied only for
 the URL it was fetched for, so a listing still in flight for the previous
@@ -130,10 +131,6 @@ class TicketDispatcher(PollBoard):
         super().__init__(parameters)
         self._label = self._values.get(PARAM_ISSUE_LABEL, "").strip() or DEFAULT_LABEL
         self._labels_for = ""
-        # The repo's own default branch, learned from the poll's repo read.
-        # Empty until that read names one. A TARGET cable wins over this.
-        self._default_branch = ""
-        self._default_branch_repo = ""
         self._cable_signature: tuple | None = None
         # True while the status line is the mode explanation, so a cable
         # change can rewrite it. A dispatch or a poll result is not rewritten.
@@ -352,7 +349,7 @@ class TicketDispatcher(PollBoard):
             target = self._cabled_target()
             if target:
                 return f"{label} mode · {target}"
-            return f"{label} mode · default branch"
+            return f"{label} mode · factory picks the branch"
         return f"{label} mode"
 
     def _present(self, text: str) -> str:
@@ -487,13 +484,7 @@ class TicketDispatcher(PollBoard):
         label: str,
         fetched_for: Optional[str] = None,
     ) -> tuple[bool, list[IssueTicket], Optional[str]]:
-        checked = check_repo(owner, repo)
-        ok, err = checked
-        branch = str(getattr(checked, "default_branch", "") or "").strip()
-        if branch:
-            with self._state_lock:
-                self._default_branch = branch
-                self._default_branch_repo = f"{owner}/{repo}".lower()
+        ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err
 
@@ -707,23 +698,14 @@ class TicketDispatcher(PollBoard):
             return (ticket.url or fallback or "").strip()
         return (connected_repo(self._root_tag) or "").strip()
 
-    def _ref_for(self, repo_url: str) -> str:
-        """TARGET cable when it names a branch, else the repo's default branch.
+    def _ref_for(self) -> str:
+        """The cabled TARGET, or empty when that pin is open or blank.
 
-        An empty string means this press does not know a branch. The work hash
-        then omits ``ref`` rather than inventing ``dev``.
+        A missing or blank TARGET is not filled from the repository's default
+        branch. The work hash then omits ``ref``, and the factory chooses the
+        base branch.
         """
-        target = self._cabled_target()
-        if target:
-            return target
-        parsed = parse_github_repo(repo_url)
-        if parsed is None:
-            return ""
-        key = f"{parsed[0]}/{parsed[1]}".lower()
-        with self._state_lock:
-            if key == self._default_branch_repo:
-                return self._default_branch
-        return ""
+        return self._cabled_target()
 
     def _issue_command(self, ticket: IssueTicket) -> str:
         title = (ticket.name or "").strip()
@@ -777,7 +759,7 @@ class TicketDispatcher(PollBoard):
             "pictures": pictures,
             "issue": issue,
         }
-        ref = self._ref_for(repo_url)
+        ref = self._ref_for()
         if ref:
             contract["ref"] = ref
 

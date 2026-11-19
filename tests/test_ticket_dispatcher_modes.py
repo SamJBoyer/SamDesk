@@ -49,9 +49,13 @@ def _seat(fake_gh, harness):
 
 
 @pytest.mark.redis
-def test_work_order_mode_writes_the_target_as_ref(fake_gh, harness, workorders) -> None:
+@pytest.mark.parametrize("branch", ["dev", "feature"])
+def test_work_order_mode_writes_the_target_as_ref(
+    fake_gh, harness, workorders, branch: str
+) -> None:
     """Mode 1: the issue is the command, and the cabled branch is the work ref."""
     fake_gh.branches = ["dev", "feature"]
+    fake_gh.default_branch = "main"
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
     gate = harness.drop("TicketDispatcher")
     git = attach_git(harness, gate, REPO_URL)
@@ -59,14 +63,14 @@ def test_work_order_mode_writes_the_target_as_ref(fake_gh, harness, workorders) 
         lambda: git.items("branch") == ["dev", "feature"],
         message="the branch list",
     )
-    git.select("branch", "feature")
+    git.select("branch", branch)
     ok, note = harness.board.connect(
         pin_tag(git.tag_prefix, "target", "out"),
         pin_tag(gate.tag_prefix, "target", "in"),
     )
     assert ok, note
     harness.pump(2)
-    assert "feature" in gate.get("status_text")
+    assert branch in gate.get("status_text")
 
     factory = attach_factory(harness, gate)
     signal_poll(gate)
@@ -74,10 +78,40 @@ def test_work_order_mode_writes_the_target_as_ref(fake_gh, harness, workorders) 
     gate.click("ticket_btn_41")
 
     _order_id, fields = wait_delivered(harness, workorders, factory)
-    assert fields["ref"] == "feature"
+    assert fields["ref"] == branch
     assert fields["instructions"] == "Do the thing."
     assert fields["repo_url"] == REPO_URL
     assert not gate.exists("ticket_btn_41")
+
+
+@pytest.mark.redis
+def test_a_blank_target_cable_leaves_ref_empty(fake_gh, harness, workorders) -> None:
+    """A TARGET cable that names no branch leaves ``ref`` empty, same as no cable."""
+    fake_gh.branches = ["dev", "main"]
+    fake_gh.default_branch = "main"
+    fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
+    gate = harness.drop("TicketDispatcher")
+    git = attach_git(harness, gate, REPO_URL)
+    harness.wait_until(
+        lambda: git.items("branch") == ["dev", "main"],
+        message="the branch list",
+    )
+    assert git.get("branch") == ""
+    ok, note = harness.board.connect(
+        pin_tag(git.tag_prefix, "target", "out"),
+        pin_tag(gate.tag_prefix, "target", "in"),
+    )
+    assert ok, note
+    harness.pump(2)
+    assert "factory picks the branch" in gate.get("status_text")
+
+    factory = attach_factory(harness, gate)
+    signal_poll(gate)
+    harness.wait_for_widget(gate, "ticket_btn_41")
+    gate.click("ticket_btn_41")
+
+    _order_id, fields = wait_delivered(harness, workorders, factory)
+    assert fields.get("ref", "") == ""
 
 
 @pytest.mark.redis

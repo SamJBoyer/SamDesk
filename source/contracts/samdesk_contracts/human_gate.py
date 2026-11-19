@@ -176,7 +176,6 @@ class GitHubResult(tuple):
     retry_after: Optional[float]
     not_modified: bool
     rate_limited: bool
-    default_branch: str
 
     def __new__(
         cls,
@@ -188,7 +187,6 @@ class GitHubResult(tuple):
         retry_after: Optional[float] = None,
         not_modified: bool = False,
         rate_limited: bool = False,
-        default_branch: str = "",
     ) -> "GitHubResult":
         self = tuple.__new__(cls, values)
         self.etag = etag or ""
@@ -197,7 +195,6 @@ class GitHubResult(tuple):
         self.retry_after = retry_after
         self.not_modified = bool(not_modified)
         self.rate_limited = bool(rate_limited)
-        self.default_branch = str(default_branch or "")
         return self
 
 
@@ -505,22 +502,15 @@ def check_repo(
     ``if_none_match`` is forwarded as ``If-None-Match`` when it is non-empty.
     A 304 is success (``not_modified``) and does not spend the primary rate
     limit. Budget fields from ``github_request`` are copied onto the result.
-    ``default_branch`` is the name on the repo object, empty when the payload
-    has none (a 304 does not repeat it).
     """
     kwargs: dict[str, Any] = {}
     match = (if_none_match or "").strip()
     if match:
         kwargs["if_none_match"] = match
     result = _client(api)("GET", _api_path("repos", owner, repo), **kwargs)
-    ok, payload, err = result
+    ok, _payload, err = result
     text = "" if ok else (err or "Connection failed")
-    branch = ""
-    if isinstance(payload, dict):
-        branch = str(payload.get("default_branch") or "").strip()
-    return GitHubResult(
-        (bool(ok), text), default_branch=branch, **_meta_from(result)
-    )
+    return GitHubResult((bool(ok), text), **_meta_from(result))
 
 
 def list_branches(
