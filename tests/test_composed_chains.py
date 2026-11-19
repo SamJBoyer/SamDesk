@@ -1,0 +1,376 @@
+"""The #431 chains, clicked through on the canvas.
+
+Fakes stop at GitHub and the Cursor VM. The widgets, the cables, Redis, and
+the factory loop are real. Each releasing click delivers one TASK.
+
+Work Stage publishes on the frame after a click, and WHEN fires inside the
+click. Task Stage's armed window covers that order, and the other order: the
+work order is already held, and the click releases it. One click, one task.
+"""
+
+from __future__ import annotations
+
+import time
+
+import dearpygui.dearpygui as dpg
+import pytest
+from conftest import (
+    attach_factory,
+    attach_git,
+    attach_model,
+    signal_poll,
+    wire_pins,
+)
+from samdesk_canvas.testing import invoke_callback
+from samdesk_contracts.wire import work as work_wire
+from samdesk_ui.layout import mux_click
+
+pytestmark = [pytest.mark.canvas, pytest.mark.redis]
+
+REPO = "https://github.com/acme/widgets"
+MODEL = "grok-4.7"
+PROMPT = "fix the lamp\nkeep the tests"
+SKILL_BODIES = {
+    "alpha": "Shore the gate.\n",
+    "beta": "Paint the lamp.\n",
+    "gamma": "Reset the pump.\n",
+}
+
+
+def _skill_text(name: str) -> str:
+    from cursor_skill_app import command_for
+
+    return command_for(name, SKILL_BODIES[name]).strip()
+
+
+def _issue_text(number: int) -> str:
+    return f"Act on #{number}.\n\n{PROMPT}"
+
+
+def _tasks(redis_client, sink_id: str) -> list[dict[str, str]]:
+    """TASK hashes Task Stage addressed to the factory. ``when`` is ``now``."""
+    return [
+        fields
+        for fields in work_wire.list_work(redis_client, sink_id=sink_id)
+        if fields.get("sink_id") == sink_id and fields.get("when") == "now"
+    ]
+
+
+def _held(stage) -> dict | None:
+    from task_stage_app import _LIVE
+
+    node = _LIVE[stage.tag_prefix]
+    with node._lock:
+        return None if node._held is None else dict(node._held)
+
+
+def _let_the_arm_close() -> None:
+    """Past ``ARM_SEC``, a pulse that found nothing no longer releases."""
+    from task_stage_app import ARM_SEC
+
+    time.sleep(ARM_SEC + 0.4)
+
+
+def _cable(harness, source, source_pin: str, sink, sink_pin: str) -> None:
+    wire_pins(harness, source, source_pin, sink, sink_pin)
+
+
+def _stage_and_factory(harness, source, manager):
+    """Work order into Task Stage, model in, task out to a listening factory."""
+    factory = attach_factory(harness, source, manager)
+    stage = harness.driver_for("TaskStage")
+    attach_model(harness, stage, MODEL)
+    return stage, factory
+
+
+def _receive(harness, manager, redis_client, fake, sink_id: str, count: int, message: str):
+    """Wait until the factory has launched exactly ``count`` tasks, and no more."""
+
+    def ready() -> bool:
+        if len(_tasks(redis_client, sink_id)) < count:
+            return False
+        manager.poll_orders()
+        return len(fake.launches) >= count
+
+    harness.wait_until(ready, message=message)
+    harness.pump(3)
+    manager.poll_orders()
+    found = _tasks(redis_client, sink_id)
+    assert len(found) == count, found
+    assert len(fake.launches) == count, fake.launches
+    return found, list(fake.launches)
+
+
+def _assert_task(found, launch, *, instructions: str, ref: str = "", issue: str = "") -> None:
+    fields = next(
+        row
+        for row in found
+        if row.get("instructions") == instructions and row.get("ref", "") == ref
+    )
+    assert fields["repo_url"] == REPO
+    assert fields["who"] == MODEL
+    assert fields["model"] == MODEL
+    assert fields["when"] == "now"
+    assert fields.get("issue", "") == issue
+    assert fields.get("ref", "") == ref
+    assert launch["repo_url"] == REPO
+    assert launch["instructions"] == instructions
+    assert launch["ref"] == ref
+    assert launch["model"] == MODEL
+    assert launch["auto_pr"] is True
+
+
+def _branch_button(name: str) -> str:
+    from branch_selector_app import BranchRow
+
+    return f"branch_btn_{BranchRow(name).token}"
+
+
+def _click_mux(tag_prefix: str) -> str:
+    tag = f"{tag_prefix}::mux"
+    assert dpg.does_item_exist(f"{tag}::handlers")
+    return mux_click(tag)
+
+
+def _target_mode(gate) -> None:
+    """The ring starts on WORK_ORDER. Two clicks, before any output cable."""
+    assert _click_mux(gate.tag_prefix) == "command"
+    assert _click_mux(gate.tag_prefix) == "target"
+
+
+def _commit(node, monkeypatch: pytest.MonkeyPatch, prompt: str) -> None:
+    """Ctrl+Enter on the prompt box, the way the key handler commits."""
+    node.set("prompt", prompt)
+    hot = node.tag("prompt")
+
+    def down(key) -> bool:
+        return key == dpg.mvKey_LControl
+
+    monkeypatch.setattr(dpg, "is_key_down", down)
+    monkeypatch.setattr(dpg, "is_item_focused", lambda item: item == hot)
+    monkeypatch.setattr(dpg, "is_item_active", lambda item: item == hot)
+    callback = dpg.get_item_callback(node.tag("commit_key"))
+    assert callback is not None
+    invoke_callback(callback, node.tag("commit_key"), dpg.mvKey_Return, None)
+
+
+def _repo(harness):
+    git = harness.drop("GhAccessNode")
+    git.type_into("git_url", REPO)
+    return git
+
+
+def _skill_chain(fake_gh, harness, manager):
+    """Repo, branch, skill, and command into Work Stage, WHEN into Task Stage."""
+    for name, body in SKILL_BODIES.items():
+        fake_gh.add_file(f".cursor/skills/{name}/SKILL.md", body, ref="topic")
+    fake_gh.branches = ["main", "topic"]
+    fake_gh.default_branch = "main"
+
+    git = _repo(harness)
+    branch = harness.drop("BranchSelector")
+    skill = harness.drop("CursorSkill")
+    work = harness.drop("WorkOrderStage")
+    stage, factory = _stage_and_factory(harness, work, manager)
+    _cable(harness, git, "repo", branch, "repo")
+    _cable(harness, git, "repo", skill, "repo")
+    _cable(harness, git, "repo", work, "repo")
+    _cable(harness, branch, "target", skill, "target")
+    _cable(harness, branch, "target", work, "target")
+    _cable(harness, skill, "command", work, "command")
+    _cable(harness, branch, "when", stage, "when")
+    harness.pump(2)
+
+    from branch_selector_app import poll_remote
+
+    poll_remote(branch.tag_prefix)
+    button = _branch_button("topic")
+    harness.wait_for_widget(branch, button)
+    return branch, skill, stage, factory, button
+
+
+def _select_skill(harness, skill, name: str) -> None:
+    from cursor_skill_app import list_skills
+
+    harness.wait_until(
+        lambda: name in list_skills(skill.tag_prefix),
+        message=f"{name} to be listed",
+    )
+    skill.select("skill", name)
+    harness.wait_until(
+        lambda: skill.get("skill") == name,
+        message=f"{name} to stay selected",
+    )
+
+
+def _issue_chain(fake_gh, harness, manager):
+    """Issue Selector in TARGET mode, a committed prompt, WHEN into Task Stage."""
+    for number in (41, 42, 43, 44):
+        fake_gh.add_issue(number, f"ticket-{number}", "issue body")
+    git = _repo(harness)
+    gate = harness.drop("IssueSelector")
+    _target_mode(gate)
+    prompt = harness.drop("FreehandCommand")
+    work = harness.drop("WorkOrderStage")
+    stage, factory = _stage_and_factory(harness, work, manager)
+    _cable(harness, git, "repo", gate, "repo")
+    _cable(harness, git, "repo", work, "repo")
+    _cable(harness, gate, "target", work, "target")
+    _cable(harness, prompt, "command", work, "command")
+    _cable(harness, gate, "when", stage, "when")
+    harness.pump(2)
+    signal_poll(gate)
+    harness.wait_for_widget(gate, "ticket_btn_44")
+    return gate, prompt, stage, factory
+
+
+def test_a_skill_on_a_branch_reaches_the_factory_once(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
+) -> None:
+    """Click a branch, select a skill, click the branch again. One task."""
+    branch, skill, stage, factory, button = _skill_chain(
+        fake_gh, harness, CursorCloudFactory
+    )
+    sink = factory.member_id
+
+    branch.click(button)
+    _select_skill(harness, skill, "alpha")
+    branch.click(button)
+
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        "the skill task",
+    )
+    _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
+    assert _held(stage) is None
+
+    # The second click must not leave a window that publishes again.
+    _let_the_arm_close()
+    harness.pump(2)
+    CursorCloudFactory.poll_orders()
+    assert len(fake_cloud_factory.launches) == 1
+    assert _held(stage) is None
+
+
+def test_skill_clicks_release_one_task_in_either_order(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
+) -> None:
+    """The work order can be held already, or arrive inside the armed window."""
+    branch, skill, stage, factory, button = _skill_chain(
+        fake_gh, harness, CursorCloudFactory
+    )
+    sink = factory.member_id
+    branch.click(button)
+    # The pulse expires before a skill is chosen, so the order waits.
+    _let_the_arm_close()
+    _select_skill(harness, skill, "alpha")
+    harness.wait_until(
+        lambda: (_held(stage) or {}).get("instructions") == _skill_text("alpha"),
+        message="the skill order to be held",
+    )
+    assert fake_cloud_factory.launches == []
+
+    branch.click(button)
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        "the held skill task",
+    )
+    _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
+    assert _held(stage) is None
+
+    # WHEN first: the click arms, then the new skill arrives inside the window.
+    branch.click(button)
+    _select_skill(harness, skill, "beta")
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 2,
+        "the armed skill task",
+    )
+    _assert_task(found, launches[1], instructions=_skill_text("beta"), ref="topic")
+    assert _held(stage) is None
+    _let_the_arm_close()
+    harness.pump(2)
+    CursorCloudFactory.poll_orders()
+    assert len(fake_cloud_factory.launches) == 2
+
+
+def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory, monkeypatch
+) -> None:
+    """Commit a prompt, click an issue. One task names the issue."""
+    gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
+    sink = factory.member_id
+    _commit(prompt, monkeypatch, PROMPT)
+    gate.click("ticket_btn_41")
+
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        "the issue task",
+    )
+    _assert_task(
+        found, launches[0], instructions=_issue_text(41), issue="41"
+    )
+    assert _held(stage) is None
+    assert gate.exists("ticket_btn_41")
+
+
+def test_issue_clicks_release_one_task_in_either_order(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory, monkeypatch
+) -> None:
+    """One task per issue click, whether WHEN or the work order arrives first."""
+    gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
+    sink = factory.member_id
+
+    # Order first. The pulse expires before the prompt exists, so the order waits.
+    gate.click("ticket_btn_41")
+    _let_the_arm_close()
+    _commit(prompt, monkeypatch, PROMPT)
+    harness.wait_until(
+        lambda: (_held(stage) or {}).get("issue") == "41",
+        message="the issue order to be held",
+    )
+    assert fake_cloud_factory.launches == []
+    gate.click("ticket_btn_41")
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        "the held issue task",
+    )
+    _assert_task(found, launches[0], instructions=_issue_text(41), issue="41")
+    assert _held(stage) is None
+
+    # WHEN first. The prompt is already committed. Each click adds one task.
+    for number, count in ((42, 2), (43, 3)):
+        gate.click(f"ticket_btn_{number}")
+        found, launches = _receive(
+            harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, count,
+            f"issue {number}",
+        )
+        _assert_task(
+            found, launches[-1], instructions=_issue_text(number), issue=str(number)
+        )
+        assert _held(stage) is None
+    CursorCloudFactory.poll_orders()
+    assert len(fake_cloud_factory.launches) == 3
+
+
+def test_the_classic_work_order_path_still_reaches_the_factory(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
+) -> None:
+    """Issue Selector in WORK_ORDER mode, WHEN left open. The pre-#431 path."""
+    body = "Cover the widget module with tests."
+    fake_gh.add_issue(41, "add-widget-tests", body)
+    gate = harness.drop("IssueSelector")
+    attach_git(harness, gate, REPO)
+    factory = attach_factory(harness, gate, CursorCloudFactory)
+    stage = harness.driver_for("TaskStage")
+    attach_model(harness, stage, MODEL)
+    signal_poll(gate)
+    harness.wait_for_widget(gate, "ticket_btn_41")
+    gate.click("ticket_btn_41")
+
+    found, launches = _receive(
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, factory.member_id, 1,
+        "the classic task",
+    )
+    _assert_task(found, launches[0], instructions=body, issue="41")
+    assert _held(stage) is None
+    assert not gate.exists("ticket_btn_41")

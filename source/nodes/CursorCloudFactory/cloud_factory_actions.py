@@ -12,7 +12,7 @@ from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 SUMMARY = "Launches a Cursor cloud agent for each task it receives and follows it to a pull request."
 
 PINS: tuple[PinSpec, ...] = (
-    PinSpec("task", "task", "in", required=True, description="Tasks arrive here from a work stage or a switch."),
+    PinSpec("task", "task", "in", required=True, description="Tasks arrive here from Task Stage or a switch."),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (

@@ -26,7 +26,7 @@ PINS: tuple[PinSpec, ...] = (
         "work_order",
         "out",
         required=False,
-        description="Live in WORK_ORDER mode. The work stage that receives the order.",
+        description="Live in WORK_ORDER mode. Task Stage receives the order.",
     ),
     PinSpec(
         "command",

@@ -439,7 +439,7 @@ def attach_model(harness, sink, model: str):
 
 
 def wait_delivered(harness, workorders, factory):
-    """Wait until the work stage has handed the one order to ``factory``."""
+    """Wait until Task Stage has handed the one order to ``factory``."""
 
     def _ready() -> bool:
         rows = workorders()
@@ -453,7 +453,7 @@ def wait_delivered(harness, workorders, factory):
 
 
 def attach_factory(harness, source, manager=None):
-    """Drop a work stage and CursorCloudFactory, and cable work_order → task.
+    """Drop Task Stage and CursorCloudFactory, and cable work_order → task.
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """

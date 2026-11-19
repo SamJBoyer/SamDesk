@@ -495,7 +495,11 @@ def test_build_workflow_prompt(mcp) -> None:
     result = mcp.run(lambda c: c.get_prompt("build_workflow", {"goal": "triage bugs every 5 minutes"}))
     text = result.messages[0].content.text
     assert "triage bugs every 5 minutes" in text
-    for word in ("list_catalog", "nickname", "arrange", "describe_graph", "Needs attention", "screenshot", "save_graph", "external"):
+    for word in (
+        "list_catalog", "nickname", "arrange", "describe_graph", "Needs attention",
+        "screenshot", "save_graph", "external", "WorkOrderStage", "Cursor Skill",
+        "Freehand Command", "Branch Selector", "Task Stage", "either order",
+    ):
         assert word in text
 
 

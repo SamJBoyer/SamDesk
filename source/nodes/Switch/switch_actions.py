@@ -12,7 +12,7 @@ from samdesk_contracts.actions import NodeAction, PinSpec
 SUMMARY = "Routes each incoming task to one of two factories, whichever output is live."
 
 PINS: tuple[PinSpec, ...] = (
-    PinSpec("task", "task", "in", required=True, description="Tasks arrive here from a work stage."),
+    PinSpec("task", "task", "in", required=True, description="Tasks arrive here from Task Stage."),
     PinSpec("upper", "task", "out", required=False, description="The factory used while the route is upper."),
     PinSpec("lower", "task", "out", required=False, description="The factory used while the route is lower."),
 )

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 
-SUMMARY = "Chooses the coding model and broadcasts it to the work stages cabled to it."
+SUMMARY = "Chooses the coding model and broadcasts it to the Task Stage cabled to it."
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec("model", "model", "out", required=False, description="The model string, including parameters such as effort=xhigh."),
