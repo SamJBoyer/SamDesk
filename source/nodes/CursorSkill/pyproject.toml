@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cursor-skill"
+version = "0.1.0"
+description = "SamDesk Cursor Skill: a repo skill at the target branch, broadcast as a command"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+CursorSkill = "cursor_skill_node"
+
+[tool.setuptools]
+py-modules = ["cursor_skill_app", "cursor_skill_node", "cursor_skill_actions"]
