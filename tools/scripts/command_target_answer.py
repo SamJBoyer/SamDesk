@@ -10,6 +10,7 @@ Environment:
   GH_TOKEN or GITHUB_TOKEN
   GITHUB_REPOSITORY   owner/name
   COMMIT_MESSAGE      full commit message (subject + body)
+  PR_BODY             optional pull request body when the commit omits ``#N``
 """
 
 from __future__ import annotations
@@ -27,15 +28,21 @@ from samdesk_contracts.human_gate import (  # noqa: E402
     update_issue_body,
 )
 
-_ISSUE_REF = re.compile(r"(?:Act on\s+)?#(\d+)|issue\s+#(\d+)", re.IGNORECASE)
+_ISSUE_REF = re.compile(
+    r"(?:Act on\s+)?#(\d+)|(?:issue|Relates to|Fixes)\s+#(\d+)",
+    re.IGNORECASE,
+)
 _ANSWER_MARKER = "**Answer:**"
 
 
-def _target_number(message: str) -> int | None:
-    for match in _ISSUE_REF.finditer(message):
-        number = match.group(1) or match.group(2)
-        if number:
-            return int(number)
+def _target_number(*texts: str) -> int | None:
+    for text in texts:
+        if not text.strip():
+            continue
+        for match in _ISSUE_REF.finditer(text):
+            number = match.group(1) or match.group(2)
+            if number:
+                return int(number)
     return None
 
 
@@ -66,9 +73,10 @@ def main() -> int:
         print("skip: commit subject is not Command")
         return 0
 
-    number = _target_number(message)
+    pr_body = os.environ.get("PR_BODY") or ""
+    number = _target_number(message, pr_body)
     if number is None:
-        print("skip: no target issue reference in commit message", file=sys.stderr)
+        print("skip: no target issue reference in commit or PR body", file=sys.stderr)
         return 0
 
     path = f"/repos/{owner}/{repo}/issues/{number}"
