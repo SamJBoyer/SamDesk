@@ -1,4 +1,4 @@
-"""Freehand Command — a COMMAND source.
+"""Freehand Command — a COMMAND output.
 
 The box is a prompt. Typing stays local. Ctrl+Enter, and INSERT_PROMPT,
 commit that text onto the COMMAND pin. Enter adds a line. Downstream stages

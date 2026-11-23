@@ -122,7 +122,7 @@ def test_t2_model_node_reaches_the_payload(fake_gh, harness, workorders) -> None
     assert fields["issue"] == "42"
 
 
-def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> None:
+def test_t1u_no_work_input_does_not_dispatch(fake_gh, harness, workorders) -> None:
     fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
 
     dispatcher = connect_dispatcher(harness)
@@ -131,7 +131,7 @@ def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> Non
     assert workorders() == []
     assert dispatcher.exists("ticket_btn_41")
     harness.wait_until(
-        lambda: "no WORK_ORDER sink" in dispatcher.get("status_text"),
+        lambda: "no WORK_ORDER input" in dispatcher.get("status_text"),
         message="an unrouted dispatch to say so",
     )
 

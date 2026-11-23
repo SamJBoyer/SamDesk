@@ -9,7 +9,7 @@ registry the factory keeps (``WORK``, ``CLOUDRUN``, ``CLOUDFINISHED``).
 from __future__ import annotations
 
 import pytest
-from conftest import TEST_SINK_ID
+from conftest import TEST_INPUT_ID
 from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
@@ -28,7 +28,7 @@ def place_order(redis_client, *, issue: str, order_id: str = "", repo_url: str =
     try:
         work_wire.dispatch_work(
             redis_client,
-            TEST_SINK_ID,
+            TEST_INPUT_ID,
             {
                 "order_id": order_id,
                 "repo_url": repo_url,

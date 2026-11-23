@@ -1,6 +1,6 @@
 # Issue Selector layout spec
 
-Tokens from `samdesk_ui.layout`. The REPO sink holds the status row. The TARGET sink holds a band: the label and the ticket well stacked on the left, the output ring on the right. WHEN shares the title so the empty pin does not open a band.
+Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET input holds a band: the label and the ticket well stacked on the left, the output ring on the right. WHEN shares the title so the empty pin does not open a band.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|

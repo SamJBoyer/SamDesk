@@ -1,6 +1,6 @@
 # Git Issue Builder layout spec
 
-Tokens from `samdesk_ui.layout`. The REPO sink holds the header row. The chat sits under it.
+Tokens from `samdesk_ui.layout`. The REPO input holds the header row. The chat sits under it.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|

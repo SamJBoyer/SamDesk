@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Cursor Skill (FE-only COMMAND source)."""
+"""SamDesk.nodes entry point for Cursor Skill (FE-only COMMAND output)."""
 
 from __future__ import annotations
 

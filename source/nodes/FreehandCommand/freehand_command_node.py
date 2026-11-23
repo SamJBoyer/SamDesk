@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Freehand Command (FE-only COMMAND source)."""
+"""SamDesk.nodes entry point for Freehand Command (FE-only COMMAND output)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""WORK hash + sink PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
+"""WORK hash + input PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
 
-Gates write a WORK hash and publish the Redis key on the sink's channel.
+Gates write a WORK hash and publish the Redis key on the input's channel.
 CursorCloudFactory's run registry stays in ``wire.cloud``.
 """
 
@@ -120,7 +120,7 @@ def test_every_writer_shares_one_definition() -> None:
     # Every gate that publishes WORK. Modules come from the node folders that
     # conftest puts on sys.path. Branch Selector broadcasts TARGET; it does not.
     for gate in (issue_selector_app, merge_resolver_app):
-        assert gate.dispatch_to_connected_sinks is ui_cables.dispatch_to_connected_sinks, gate.__name__
+        assert gate.dispatch_to_connected_inputs is ui_cables.dispatch_to_connected_inputs, gate.__name__
 
 
 def test_work_reference_round_trips_through_json() -> None:

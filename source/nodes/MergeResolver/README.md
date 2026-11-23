@@ -3,7 +3,7 @@
 A person sends CursorCloudFactory at an open pull request GitHub marks
 `mergeable: false`.
 
-The repo URL comes from a REPO sink. A WHEN sink (`poll_remote`) fetches the
+The repo URL comes from a REPO input. A WHEN input (`poll_remote`) fetches the
 remote when a WHEN cable fires. There is no timer. A connection
 lamp and a depth field size the list. The list reserves that many rows
 whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a
@@ -21,8 +21,8 @@ agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
 so a fixing row stays until the score lands. When Redis cannot be read the
 board keeps its own marks until the next poll that can.
 
-If nothing is listening on a cabled sink, the dispatch is refused with
-`WorkUndelivered` and the status line says *Not delivered*; if only some sinks
+If nothing is listening on a cabled input, the dispatch is refused with
+`WorkUndelivered` and the status line says *Not delivered*; if only some inputs
 were reached, the row still goes to *fixing*. An unexpected error in a poll
 shows as `Poll failed: …` and the next poll still runs.
 

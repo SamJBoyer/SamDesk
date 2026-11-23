@@ -2,7 +2,7 @@
 
 A person approves which labeled GitHub issue leaves this board, and the output ring says what that press means.
 
-The repo URL comes from a REPO sink cabled to GH Access Node. A TARGET sink reads a branch name from that node's branch dropdown. The target-label dropdown is filled from labels on the repo and saved as `ISSUE_LABEL`. A WHEN sink (`poll_remote`) fetches the remote when a WHEN cable fires. There is no timer. Changing the target label does not fetch; the next poll does. Changing the repo cable clears the board. A poll result is applied only for the URL it was fetched for, so a listing still in flight for the previous repo cannot repaint the new one.
+The repo URL comes from a REPO input cabled to GH Access Node. A TARGET input reads a branch name from that node's branch dropdown. The target-label dropdown is filled from labels on the repo and saved as `ISSUE_LABEL`. A WHEN input (`poll_remote`) fetches the remote when a WHEN cable fires. There is no timer. Changing the target label does not fetch; the next poll does. Changing the repo cable clears the board. A poll result is applied only for the URL it was fetched for, so a listing still in flight for the previous repo cannot repaint the new one.
 
 The ring replaces the single work-order output. It has three positions, clockwise from the top: **WORK_ORDER**, **COMMAND**, **TARGET**. Clicking the ring steps one position and cuts every cable on those pins. The live name is the `MUX` graph parameter (`work_order`, `command`, or `target`).
 
@@ -14,7 +14,7 @@ A row press follows the live position:
 
 A press that sends then fires the WHEN output once, after that output has left, the way Pulse's tap fires WHEN. A press with no REPO cable does not fire it. A dispatch that does not land does not fire it either. `SEND_TICKETS` is that same press.
 
-The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · factory picks the branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order sink still says `no WORK_ORDER sink`.
+The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · factory picks the branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order input still says `no WORK_ORDER input`.
 
 Nothing writes to the issue. The label is the only thing GitHub holds, and a person applies it. Which tickets are taken comes from Redis, the registry the factories already keep: a ticket is hidden while it has a live `CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an order held in a `CLOUDQUEUE`, or an order this node sent since it started. That last claim lasts 15 minutes (`SESSION_CLAIM_TTL_SEC`): if no run, queue entry, or settled row has appeared by then, the order is taken to have been lost and the ticket comes back. Claims apply only in WORK_ORDER mode. COMMAND and TARGET presses are not dispatches, so they do not claim.
 
@@ -24,6 +24,6 @@ A ticket whose pull request is closed without merging stays hidden: the run hold
 
 `MAX_DEPTH` is the same setting Merge Resolver uses (default 2, limit 20). The ticket well reserves that many rows, so the node keeps its height as issues arrive and leave, then scrolls. A poll that returns more issues than the cap still seats every issue; nothing is dropped, blocked, or rejected. The depth field on the label row is what Capture writes back.
 
-If nothing is listening on a cabled work-order sink (Task Stage or the factory is not running), the dispatch is refused with `WorkUndelivered`: the status line says *Not delivered*, the ticket stays, and nothing is claimed. When only some sinks were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll shows as `Poll failed: …` on the status line and in the canvas log; the next poll still runs.
+If nothing is listening on a cabled work-order input (Task Stage or the factory is not running), the dispatch is refused with `WorkUndelivered`: the status line says *Not delivered*, the ticket stays, and nothing is claimed. When only some inputs were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll shows as `Poll failed: …` on the status line and in the canvas log; the next poll still runs.
 
 GitHub reads live in `samdesk_contracts.human_gate`.

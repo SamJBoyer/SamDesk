@@ -1,4 +1,4 @@
-"""GH Access Node: REPO source broadcasts a repo URL; TARGET broadcasts a branch."""
+"""GH Access Node: REPO output broadcasts a repo URL; TARGET broadcasts a branch."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ pytestmark = pytest.mark.canvas
 GIT_URL = "https://github.com/acme/widgets"
 
 
-def _link_git(harness, source, sink) -> None:
-    src = pin_tag(source.tag_prefix, "repo", "out")
-    dst = pin_tag(sink.tag_prefix, "repo", "in")
+def _link_git(harness, output, input) -> None:
+    src = pin_tag(output.tag_prefix, "repo", "out")
+    dst = pin_tag(input.tag_prefix, "repo", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
 
@@ -27,7 +27,7 @@ def test_catalog_offers_git(harness) -> None:
     assert specs["GhAccessNode"].backends == ()
 
 
-def test_gh_access_node_hosts_url_light_and_source_pin(harness) -> None:
+def test_gh_access_node_hosts_url_light_and_output_pin(harness) -> None:
     git = harness.drop("GhAccessNode")
     assert git.exists("git_url")
     assert git.exists("branch")
@@ -61,7 +61,7 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     assert "blocked" in harness.board.cables.last_note
 
 
-def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> None:
+def test_git_output_feeds_every_cabled_input(fake_gh, harness, redis_client) -> None:
     git = harness.drop("GhAccessNode")
     dispatcher = harness.drop("IssueSelector")
     splice = harness.drop("MergeResolver")
@@ -81,7 +81,7 @@ def test_git_source_feeds_every_cabled_sink(fake_gh, harness, redis_client) -> N
             and splice.get("status_text").startswith("Connected")
         )
 
-    harness.wait_until(_fed, message="cabled sinks to poll the repo URL")
+    harness.wait_until(_fed, message="cabled inputs to poll the repo URL")
 
 
 def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
@@ -195,7 +195,7 @@ def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -
     assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == ""
 
 
-def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_client) -> None:
+def test_repo_broadcast_reaches_every_former_gh_input(fake_gh, harness, redis_client) -> None:
     from samdesk_ui.cables import connected_repo
     from branch_selector_app import poll_remote as poll_tests
 
@@ -205,11 +205,11 @@ def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_cli
     tests = harness.drop("BranchSelector")
     builder = harness.drop("IssueBuilder")
     git.type_into("git_url", GIT_URL)
-    for sink in (dispatcher, splice, tests, builder):
-        _link_git(harness, git, sink)
+    for input in (dispatcher, splice, tests, builder):
+        _link_git(harness, git, input)
     harness.pump(1)
-    for sink in (dispatcher, splice, tests, builder):
-        assert connected_repo(sink.tag_prefix) == GIT_URL
+    for input in (dispatcher, splice, tests, builder):
+        assert connected_repo(input.tag_prefix) == GIT_URL
 
     signal_poll(dispatcher)
     signal_poll(splice)
@@ -222,7 +222,7 @@ def test_repo_broadcast_reaches_every_former_gh_sink(fake_gh, harness, redis_cli
             and tests.get("status_text").startswith("Connected")
         )
 
-    harness.wait_until(_fed, message="each former gh sink to read the repo url")
+    harness.wait_until(_fed, message="each former gh input to read the repo url")
 
 
 def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
@@ -265,10 +265,10 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
     )
     harness.load_graph(path)
     git = harness.driver_for("GhAccessNode")
-    sink = harness.driver_for("IssueSelector")
+    input = harness.driver_for("IssueSelector")
     assert git.exists("repo.out") and not git.exists("gh.out")
-    assert sink.exists("repo.in") and not sink.exists("gh.in")
-    assert harness.board.cables.connected(pin_tag(sink.tag_prefix, "repo", "in"))
+    assert input.exists("repo.in") and not input.exists("gh.in")
+    assert harness.board.cables.connected(pin_tag(input.tag_prefix, "repo", "in"))
     assert harness.model.connections[0]["kind"] == "repo"
     assert git.get("branch") == "dev"
     assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"

@@ -781,13 +781,13 @@ class IssueBuilder:
         repo_pin = add_repo_pin(tag_prefix, role="in", node="IssueBuilder", caption="")
         for spacer in dpg.get_item_children(repo_pin, 1) or ():
             dpg.configure_item(spacer, show=False)
-        # Leave the sink where it was added: after the host caption, before the
+        # Leave the input where it was added: after the host caption, before the
         # chat attribute created below. Moving it to the front puts the model
         # row above the caption.
-        layout.tooltip(repo_pin, "repo sink")
+        layout.tooltip(repo_pin, "repo input")
 
         with self._layout:
-            # The sink is the left circle. The header sits in that attribute
+            # The input is the left circle. The header sits in that attribute
             # so the cable, the model, and the status light share one row.
             head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())

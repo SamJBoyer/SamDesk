@@ -222,7 +222,7 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    # Work order source. Same orange as the dispatchers. Not the WORK cable.
+    # Work order output. Same orange as the dispatchers. Not the WORK cable.
     "WorkOrderStage": NodeCostume(
         "  WORK STAGE",
         "18   order",

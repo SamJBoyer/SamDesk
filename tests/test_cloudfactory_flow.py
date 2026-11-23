@@ -1,7 +1,7 @@
 """CursorCloudFactory end to end, without spending money or opening a real PR.
 
 ``FakeCloudFactory`` stands in for Cursor's VM; everything either side of it is
-real — the WORK hash + sink PUBLISH, the run registry, failure CLOUDFINISHED
+real — the WORK hash + input PUBLISH, the run registry, failure CLOUDFINISHED
 payloads, and the canvas widgets that list queued orders and live agents.
 
 The assertions cluster around one risk. Every other failure here is cosmetic, but
@@ -17,7 +17,7 @@ import pytest
 from conftest import (
     CLOUDFINISHED_CANONICAL_FIELDS,
     CLOUDRUN_CANONICAL_FIELDS,
-    TEST_SINK_ID,
+    TEST_INPUT_ID,
     WORK_CONTRACT_FIELDS,
     attach_factory,
     attach_git,
@@ -70,7 +70,7 @@ def place_order(
     title: str = TITLE,
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
-    sink_id: str = TEST_SINK_ID,
+    input_id: str = TEST_INPUT_ID,
     ref: str = "",
     issue: str = "",
 ) -> str:
@@ -86,7 +86,7 @@ def place_order(
         contract["ref"] = ref
     if issue:
         contract["issue"] = issue
-    work_wire.dispatch_work(redis_client, sink_id, contract)
+    work_wire.dispatch_work(redis_client, input_id, contract)
     return order_id
 
 
@@ -205,7 +205,7 @@ def test_an_unusable_order_is_stored_rather_than_retried_forever(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     publish_fields(
-        redis_client, work_wire.work_channel(TEST_SINK_ID), {"key": "WORK:missing"}
+        redis_client, work_wire.work_channel(TEST_INPUT_ID), {"key": "WORK:missing"}
     )
 
     assert CursorCloudFactory.poll_orders() == 0
@@ -438,7 +438,7 @@ def _manager_for(redis_client, runtime: _ScriptedRuntime):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
@@ -1695,7 +1695,7 @@ def test_issue_selector_publishes_a_work_hash(
     assert order["instructions"] == INSTRUCTIONS
     assert order["title"] == TITLE
     assert order["auto_pr"] == "true"
-    assert order["sink_id"] == factory.member_id
+    assert order["input_id"] == factory.member_id
     assert order["graphtype"] == "CursorCloudFactory"
 
     assert CursorCloudFactory.poll_orders() == 1
@@ -2438,7 +2438,7 @@ def _manager_for(redis_client, runtime):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )

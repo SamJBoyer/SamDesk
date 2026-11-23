@@ -1,4 +1,4 @@
-Status (2026-11-13): fixed on dev (commit 75dc2fa). `Engine` sets `manual_callback_management=True` and `Engine.run_callbacks()` drains `dpg.get_callback_queue()` at the top of each `step()`, before `on_frame`. `CableGraph.tick` publishes `_sinks_snapshot`, and `addressed_sinks` called off the frame thread (WorkStage / Switch listeners) reads that copy, with no dpg call and no `_forget_link`. `paint_links` iterates a copy. Tests: `tests/test_engine.py::test_dear_pygui_callbacks_run_inside_step_on_the_frame_thread`, `tests/test_offload.py`. Paths below predate the package move (`source/canvas/engine/` is now `source/canvas/samdesk_canvas/board/`).
+Status (2026-11-13): fixed on dev (commit 75dc2fa). `Engine` sets `manual_callback_management=True` and `Engine.run_callbacks()` drains `dpg.get_callback_queue()` at the top of each `step()`, before `on_frame`. `CableGraph.tick` publishes `_inputs_snapshot`, and `addressed_inputs` called off the frame thread (WorkStage / Switch listeners) reads that copy, with no dpg call and no `_forget_link`. `paint_links` iterates a copy. Tests: `tests/test_engine.py::test_dear_pygui_callbacks_run_inside_step_on_the_frame_thread`, `tests/test_offload.py`. Paths below predate the package move (`source/canvas/engine/` is now `source/canvas/samdesk_canvas/board/`).
 
 # Dear PyGui callbacks run on a second thread and race the frame loop
 
@@ -39,11 +39,11 @@ Callbacks that mutate state the frame thread is reading:
   every panel on the callback thread.
 
 Worker threads have the same problem from the other side. The WorkStage and
-Switch listener threads call `connected_addressed_sinks`
+Switch listener threads call `connected_addressed_inputs`
 (`source/nodes/WorkStage/work_stage_app.py:230-259`,
 `source/nodes/Switch/switch_app.py:468-498`;
 `source/contracts/samdesk_contracts/cables.py:416-430`), which lands in
-`CableGraph.addressed_sinks` (`cables.py:188-211`). That method calls
+`CableGraph.addressed_inputs` (`cables.py:188-211`). That method calls
 `dpg.does_item_exist` and `dpg.get_item_user_data` and, for a vanished widget,
 `_forget_link`, which pops from `links` / `incoming` / `outgoing` and deletes a
 theme. All of it runs on a Redis listener thread, so a third thread mutates
@@ -78,7 +78,7 @@ thread, so a race cannot reproduce.
 
 Intermittent: lost or duplicated cable edits, a missed zoom notch, a node
 that disappears from the model but not the canvas (or the reverse), and a
-Switch or WorkStage that routes an order to a sink that was just cut. All of
+Switch or WorkStage that routes an order to an input that was just cut. All of
 it is hard to reproduce and leaves no log line.
 
 ## Direction for the refactor
@@ -90,8 +90,8 @@ it is hard to reproduce and leaves no log line.
   callbacks are queued too, so the self-armed `frame_pump` path used by node
   previews (`frame_pump` docs in `docs/robots/ROBOTS.md`) needs its own drain.
 - Give worker threads a read-only per-frame snapshot instead of the live bus.
-  For example, `CableGraph` publishes an immutable `{src_pin: [sinks]}` copy at
-  the end of `tick`, and `connected_addressed_sinks` reads that. No dpg call
+  For example, `CableGraph` publishes an immutable `{src_pin: [inputs]}` copy at
+  the end of `tick`, and `connected_addressed_inputs` reads that. No dpg call
   and no `_forget_link` from a worker.
 - Add a test that fires a callback from a second thread while stepping, or at
   least asserts `Engine` set `manual_callback_management` and that the harness

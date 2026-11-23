@@ -12,7 +12,7 @@ and the cabled TARGET is `ref`). A missing TARGET, or a blank one, leaves
 the ref empty; the factory chooses the base branch. The row drops. COMMAND
 broadcasts the title and body. TARGET broadcasts `#<number>`. Those two
 leave the row and do not claim it.
-After that output is sent, the WHEN source fires once. A press that does not
+After that output is sent, the WHEN output fires once. A press that does not
 send — a missing REPO, an unknown id, or a dispatch that does not land —
 does not fire WHEN.
 False when the id is absent, a required input is missing, or the action
@@ -30,12 +30,12 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 </API>
 <connections>
 
-Sink for REPO
-Sink for TARGET
-Sink for WHEN
-Source for WHEN
-Source for WORK_ORDER
-Source for COMMAND
-Source for TARGET
+Input for REPO
+Input for TARGET
+Input for WHEN
+Output for WHEN
+Output for WORK_ORDER
+Output for COMMAND
+Output for TARGET
 
 </connections>

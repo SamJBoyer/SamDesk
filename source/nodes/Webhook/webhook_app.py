@@ -1,4 +1,4 @@
-"""Git Webhook — a JSON source. One pull-request packet on the JSON pin."""
+"""Git Webhook — a JSON output. One pull-request packet on the JSON pin."""
 
 from __future__ import annotations
 

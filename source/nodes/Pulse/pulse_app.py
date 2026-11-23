@@ -171,7 +171,7 @@ class PulseNode:
             self.pulse()
 
     def pulse(self) -> None:
-        """Fire one pulse: flash the pad and emit on the WHEN source."""
+        """Fire one pulse: flash the pad and emit on the WHEN output."""
         if self._busy:
             return
         self._busy = True

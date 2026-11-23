@@ -273,7 +273,7 @@ Cables are the most visible element — treat them as the brand.
 - Smooth Bézier, **2.6px**, anti-aliased, ~0.15 segments per unit length.
 - One output may feed many inputs; each input takes one cable. Crossings are fine — no orthogonal routing.
 - No arrows, animated dashes, or particles. Brightness *is* the animation.
-- Mismatched kinds refuse to connect and the status line says why. A wildcard source may feed a poll sink; not the reverse.
+- Mismatched kinds refuse to connect and the status line says why. A wildcard output may feed a poll input; not the reverse.
 - Pin radius ~6.5, hover ~12, offset 4.
 
 Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:

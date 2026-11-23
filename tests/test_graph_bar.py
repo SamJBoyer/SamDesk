@@ -379,7 +379,7 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
 def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
     harness, tmp_path: Path, fake_gh
 ) -> None:
-    """A wildcard source and a poll clock pin seat on when. The link kind is when."""
+    """A wildcard output and a poll clock pin seat on when. The link kind is when."""
     from samdesk_ui.cables import pin_tag
 
     other = tmp_path / "legacy-clock.json"

@@ -1,4 +1,4 @@
-"""Shared skeleton for list-board nodes: a REPO sink, a WHEN poll jack, a well of rows.
+"""Shared skeleton for list-board nodes: a REPO input, a WHEN poll jack, a well of rows.
 
 IssueSelector, MergeResolver, and BranchSelector are the same instrument
 with different rows: a repo arrives on the REPO cable, a WHEN pulse fetches once
@@ -127,7 +127,7 @@ class PollBoard:
         self._poll_thread: Optional[threading.Thread] = None
         self._state_lock = threading.Lock()
         self._values = coerce_parameters(parameters)
-        # The repo URL comes only from the REPO sink, copied in on each frame.
+        # The repo URL comes only from the REPO input, copied in on each frame.
         self._current_repo_url = ""
         self._max_depth = clamp_depth(self._values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
         self._rows: dict[int, Any] = {}
@@ -210,7 +210,7 @@ class PollBoard:
         self.live.pop(self._root_tag, None)
 
     def _seat_poll_pin(self, pin: str) -> None:
-        """Park the WHEN sink above the body so it sits under the title bar."""
+        """Park the WHEN input above the body so it sits under the title bar."""
         node = self._root_tag
         if not dpg.does_item_exist(node):
             return
