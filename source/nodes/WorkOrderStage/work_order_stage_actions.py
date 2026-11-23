@@ -31,7 +31,7 @@ PINS: tuple[PinSpec, ...] = (
         "command",
         "in",
         required=True,
-        description="The prompt. Sources commit this text; a keystroke does not publish.",
+        description="The prompt. Outputs commit this text; a keystroke does not publish.",
     ),
     PinSpec(
         "work_order",

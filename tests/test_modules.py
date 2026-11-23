@@ -83,14 +83,14 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     assert not dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
     git = harness.drop("GhAccessNode", position=(40, 40))
-    sink = harness.drop("IssueSelector", position=(460, 40))
+    input = harness.drop("IssueSelector", position=(460, 40))
     git.set("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
-        (pin_tag(git.tag_prefix, "repo", "out"), pin_tag(sink.tag_prefix, "repo", "in")),
+        (pin_tag(git.tag_prefix, "repo", "out"), pin_tag(input.tag_prefix, "repo", "in")),
     )
     harness.pump(2)
-    rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, sink)]
+    rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, input)]
     harness.board.select_in_rect(
         (min(r[0] for r in rects) - 12, min(r[1] for r in rects) - 12),
         (max(r[2] for r in rects) + 12, max(r[3] for r in rects) + 12),

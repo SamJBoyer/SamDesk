@@ -1,14 +1,15 @@
-"""WORK orders: a hash per contract, a pub/sub wake-up on the sink.
+"""WORK orders: a hash per contract, a pub/sub wake-up on the input.
 
-A WORK source pin does not publish on a global channel. Cabling it to a
-WORK sink means: the source posts the contract at ``WORK:<order_id>`` and
-PUBLISHes that Redis key on ``WORK:<sink_id>``, where ``sink_id`` is the
-graph member id that owns the sink pin.
+A WORK output pin does not publish on a global channel. Cabling it to a
+WORK input means: the output posts the contract at ``WORK:<order_id>`` and
+PUBLISHes that Redis key on ``WORK:<input_id>``, where ``input_id`` is the
+graph member id that owns the input pin.
 
 The hash is an open string map. Common names (repo, ticket, title, model,
 instructions, graphtype, …) are conventional, not a frozen wire. A factory
 reads the fields it needs when it wakes. Leftover hashes do not start work —
-only a PUBLISH does.
+only a PUBLISH does. Readers of an existing WORK hash accept ``sink_id`` when
+``input_id`` is absent.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ WORK_CONTRACT_FIELDS = (
     "instructions",
     "graphtype",
     "graph",
-    "sink_id",
+    "input_id",
 )
 
 # Optional. The pull request number a fix order is for. MergeResolver sets it.
@@ -56,11 +57,11 @@ _TEXT_KEYS = frozenset({"instructions"})
 
 
 class WorkUnrouted(ValueError):
-    """Dispatch was asked with no WORK sink cabled to the source."""
+    """Dispatch was asked with no WORK input cabled to the output."""
 
 
 class WorkUndelivered(WorkUnrouted):
-    """The order was posted but nothing was subscribed to the sink's channel.
+    """The order was posted but nothing was subscribed to the input's channel.
 
     PUBLISH reported zero receivers, so no node will ever wake for this order.
     It subclasses ``WorkUnrouted`` so an existing ``except WorkUnrouted`` still
@@ -77,12 +78,12 @@ class WorkUndelivered(WorkUnrouted):
         message: str,
         *,
         order_id: str = "",
-        sink_id: str = "",
+        input_id: str = "",
         delivered: Sequence[str] = (),
     ) -> None:
         super().__init__(message)
         self.order_id = order_id
-        self.sink_id = sink_id
+        self.input_id = input_id
         self.delivered = list(delivered)
 
 
@@ -97,10 +98,10 @@ def work_key(order_id: str) -> str:
     return f"{WORK_PREFIX}{text}"
 
 
-def work_channel(sink_id: str) -> str:
-    text = stripped(sink_id)
+def work_channel(input_id: str) -> str:
+    text = stripped(input_id)
     if not text:
-        raise ValueError("WORK channel requires a sink_id")
+        raise ValueError("WORK channel requires an input_id")
     return f"{WORK_CHANNEL_PREFIX}{text}"
 
 
@@ -146,34 +147,34 @@ def stringify_work(contract: Mapping[str, Any]) -> dict[str, str]:
 
 
 def dispatch_work(
-    redis: Any, sink_id: str, contract: Mapping[str, Any]
+    redis: Any, input_id: str, contract: Mapping[str, Any]
 ) -> str:
-    """HSET the contract, then PUBLISH the hash key on the sink's channel.
+    """HSET the contract, then PUBLISH the hash key on the input's channel.
 
-    Raises ``WorkUndelivered`` when PUBLISH reaches no subscriber: the sink's
+    Raises ``WorkUndelivered`` when PUBLISH reaches no subscriber: the input's
     node is not running or is between reconnects, and the order would
     otherwise be reported as sent while nothing listens. The hash stays.
     """
-    sink = stripped(sink_id)
-    if not sink:
-        raise ValueError("WORK dispatch requires a sink_id")
+    input = stripped(input_id)
+    if not input:
+        raise ValueError("WORK dispatch requires an input_id")
     fields = stringify_work(contract)
     order_id = fields.get("order_id") or new_order_id()
     fields["order_id"] = order_id
-    fields["sink_id"] = sink
+    fields["input_id"] = input
     if "repo_url" not in fields and fields.get("repo"):
         fields["repo_url"] = fields["repo"]
     if "issue" not in fields and fields.get("ticket"):
         fields["issue"] = fields["ticket"]
     key = work_key(order_id)
     redis.hset(key, mapping=fields)
-    receivers = publish_fields(redis, work_channel(sink), work_ref_fields(key=key))
+    receivers = publish_fields(redis, work_channel(input), work_ref_fields(key=key))
     if receivers < 1:
         raise WorkUndelivered(
-            f"nothing is listening on {work_channel(sink)} — order {order_id} "
+            f"nothing is listening on {work_channel(input)} — order {order_id} "
             "was not delivered",
             order_id=order_id,
-            sink_id=sink,
+            input_id=input,
         )
     return order_id
 
@@ -185,16 +186,16 @@ def load_work(redis: Any, key: str) -> dict[str, str]:
     return {str(k): "" if v is None else str(v) for k, v in fields.items()}
 
 
-def list_work(redis: Any, *, sink_id: str = "") -> list[dict[str, str]]:
-    """Hashes matching ``WORK:*``. Optionally only those addressed to ``sink_id``."""
-    wanted = stripped(sink_id)
+def list_work(redis: Any, *, input_id: str = "") -> list[dict[str, str]]:
+    """Hashes matching ``WORK:*``. Optionally only those addressed to ``input_id``."""
+    wanted = stripped(input_id)
     out: list[dict[str, str]] = []
     for key in redis.scan_iter(match=f"{WORK_PREFIX}*", count=100):
         try:
             fields = load_work(redis, key)
         except ValueError:
             continue
-        owner = stripped(fields.get("sink_id"))
+        owner = stripped(fields.get("input_id") or fields.get("sink_id"))
         if wanted and owner and owner != wanted:
             continue
         out.append(fields)

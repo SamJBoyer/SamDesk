@@ -198,7 +198,7 @@ class BranchSelector(PollBoard):
         for pin in (repo_pin, when_in, target_pin, when_out):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_in)
-        layout.tooltip(repo_pin, "repo sink")
+        layout.tooltip(repo_pin, "repo input")
         layout.tooltip(when_in, "poll the remote")
         layout.tooltip(target_pin, "target — the chosen branch")
         layout.tooltip(when_out, "fires after the branch is broadcast")
@@ -659,7 +659,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     The boxes are buttons, so the check lives on the instance (the theme shows
     the same bit). The depth field is the widget. The repo URL is not a
-    parameter; it arrives on the REPO sink.
+    parameter; it arrives on the REPO input.
     """
     node = _LIVE.get(tag_prefix)
     depth = f"{tag_prefix}::max_depth"

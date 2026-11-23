@@ -668,7 +668,7 @@ class DisplayEngine:
         The spec is the member's own — built around its graph parameters — so
         ``backend_parameters`` is whatever subset that node wants its BE to
         start with. ``MEMBER_ID`` is always the graph member id so a WORK
-        sink BE can subscribe to ``WORK:<member_id>``.
+        input BE can subscribe to ``WORK:<member_id>``.
 
         Each member runs its own BE, keyed ``(endpoint, member_id)``: a second
         member of one type gets a second process, and a re-added node (new

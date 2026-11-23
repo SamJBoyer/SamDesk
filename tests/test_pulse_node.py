@@ -8,9 +8,9 @@ from samdesk_ui.cables import pin_tag
 pytestmark = pytest.mark.canvas
 
 
-def _link_when(harness, source, sink) -> None:
-    src = pin_tag(source.tag_prefix, "when", "out")
-    dst = pin_tag(sink.tag_prefix, "when", "in")
+def _link_when(harness, output, input) -> None:
+    src = pin_tag(output.tag_prefix, "when", "out")
+    dst = pin_tag(input.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
 
 
@@ -36,7 +36,7 @@ def test_pulse_hosts_timer_pad_and_when_pins(harness) -> None:
 
 
 def test_when_pins_accept_a_match_and_refuse_gh(harness) -> None:
-    """A WHEN sink takes a WHEN source and refuses a REPO source."""
+    """A WHEN input takes a WHEN output and refuses a REPO output."""
     node = harness.drop("Pulse")
     other = harness.drop("Pulse")
     gh = harness.drop("GhAccessNode")
@@ -56,17 +56,17 @@ def test_when_pins_accept_a_match_and_refuse_gh(harness) -> None:
     assert "blocked" in harness.board.cables.last_note
 
 
-def test_pad_emits_on_when_and_calls_the_cabled_sink(harness) -> None:
-    source = harness.drop("Pulse")
-    sink = harness.drop("Pulse")
-    _link_when(harness, source, sink)
+def test_pad_emits_on_when_and_calls_the_cabled_input(harness) -> None:
+    output = harness.drop("Pulse")
+    input = harness.drop("Pulse")
+    _link_when(harness, output, input)
 
-    source.click("pulse")
-    out = pin_tag(sink.tag_prefix, "when", "out")
+    output.click("pulse")
+    out = pin_tag(input.tag_prefix, "when", "out")
     assert harness.board.cables.values.get(out) == 1.0
 
 
-def test_public_pulse_emits_on_the_source(harness) -> None:
+def test_public_pulse_emits_on_the_output(harness) -> None:
     from pulse_app import pulse as fire
 
     node = harness.drop("Pulse")

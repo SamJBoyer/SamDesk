@@ -59,7 +59,7 @@ def test_a_failing_stage_shows_the_reason_on_the_order_row(
     node.evaluate(0.0)
     assert _tip(f"{prefix}::order") == ORDER_TIP
 
-    node._fault = "no TASK sink — order o-1 not forwarded"
+    node._fault = "no TASK input — order o-1 not forwarded"
     node.evaluate(0.0)
     assert _tip(f"{prefix}::order") == node._fault
 

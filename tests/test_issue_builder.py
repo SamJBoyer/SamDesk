@@ -333,7 +333,7 @@ def test_attach_pictures_embeds_the_upload_url(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.canvas
-def test_enter_defines_and_files_on_the_git_sink(monkeypatch, harness) -> None:
+def test_enter_defines_and_files_on_the_git_input(monkeypatch, harness) -> None:
     import threading
 
     import dearpygui.dearpygui as dpg

@@ -492,7 +492,7 @@ def _supervisor_status(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 _CABLE_ARGS = _obj(
     {
         "src_member_id": {**_MEMBER_ID, "description": "The member the cable leaves (its output pin)."},
-        "src_pin": {**_STR, "description": "Output pin name on the source, e.g. 'work_order'."},
+        "src_pin": {**_STR, "description": "Output pin name on the node the cable leaves, e.g. 'work_order'."},
         "dst_member_id": {**_MEMBER_ID, "description": "The member the cable enters (its input pin)."},
         "dst_pin": {**_STR, "description": "Input pin name on the destination."},
     },
@@ -589,7 +589,7 @@ TOOLS: tuple[Tool, ...] = (
         "Pins connect only to the same cable kind (repo to repo, target to target, "
         "command to command, when to when, work_order to work_order, model to model, task to task, "
         "json to json, folder to folder). An input holds one "
-        "cable, so a new one replaces it (work-order inputs keep every source). On an error the "
+        "cable, so a new one replaces it (work-order inputs keep every output). On an error the "
         "message lists the pins that would fit. Next: arrange, then describe_graph.",
         _CABLE_ARGS,
         _out({"src": _END, "dst": _END, "kind": _STR, "note": _STR}, ("src", "dst", "kind")),

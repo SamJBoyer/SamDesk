@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from conftest import TEST_SINK_ID
+from conftest import TEST_INPUT_ID
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from test_cloudfactory_flow import (
@@ -21,7 +21,7 @@ from test_cloudfactory_flow import (
     store_order,
 )
 
-SINK = "remote-sink"
+INPUT = "remote-input"
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def CursorRemoteFactory(redis_client, fake_cloud_factory):
     manager = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox", "laptop"],
         machine_poll_interval=0,
         run_poll_interval=0.0,
@@ -41,8 +41,8 @@ def CursorRemoteFactory(redis_client, fake_cloud_factory):
     return manager
 
 
-def _target(redis_client, sink: str, machine: str) -> None:
-    redis_client.hset(remote_wire.cloudtarget_key(sink), mapping={"machine": machine})
+def _target(redis_client, input: str, machine: str) -> None:
+    redis_client.hset(remote_wire.cloudtarget_key(input), mapping={"machine": machine})
 
 
 def test_worker_names_skip_blanks_ids_and_page() -> None:
@@ -101,7 +101,7 @@ def test_a_workers_timeout_is_one_line_and_keeps_the_last_list(caplog) -> None:
     manager = CloudRemoteManager(
         redis=_Redis(),
         runtime=object(),
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=0,
     )
@@ -126,13 +126,13 @@ def test_a_workers_timeout_is_one_line_and_keeps_the_last_list(caplog) -> None:
 def test_an_order_waits_until_a_machine_is_selected(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    place_order(redis_client, sink_id=SINK)
+    place_order(redis_client, input_id=INPUT)
 
     assert CursorRemoteFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
     assert CursorRemoteFactory.pending_count == 1
 
-    _target(redis_client, SINK, "devbox")
+    _target(redis_client, INPUT, "devbox")
     assert CursorRemoteFactory.poll_orders() == 1
     assert fake_cloud_factory.launches[0]["machine"] == "devbox"
     assert CursorRemoteFactory.pending_count == 0
@@ -148,25 +148,25 @@ def test_a_restart_launches_an_order_that_was_waiting(
     first = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=10_000,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
-    # An order only reaches a sink somebody listens on (dispatch_work refuses
+    # An order only reaches an input somebody listens on (dispatch_work refuses
     # to report anything else as delivered), so the first run is subscribed.
     first.ensure_listen()
-    place_order(redis_client, sink_id=SINK)
+    place_order(redis_client, input_id=INPUT)
     store_order(redis_client, title="unscoped ticket")
     assert first.poll_orders() == 0
     assert fake_cloud_factory.launches == []
 
-    _target(redis_client, SINK, "devbox")
+    _target(redis_client, INPUT, "devbox")
     restarted = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=10_000,
         run_poll_interval=0.0,
@@ -181,8 +181,8 @@ def test_a_restart_launches_an_order_that_was_waiting(
 def test_a_launch_is_registered_on_remoterun_not_cloudrun(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    _target(redis_client, SINK, "laptop")
-    order_id = place_order(redis_client, sink_id=SINK)
+    _target(redis_client, INPUT, "laptop")
+    order_id = place_order(redis_client, input_id=INPUT)
 
     assert CursorRemoteFactory.poll_once() == 1
     launch = fake_cloud_factory.launches[0]
@@ -218,7 +218,7 @@ def test_cloud_factory_does_not_follow_a_machine_agent(redis_client, fake_cloud_
     factory = CloudFactoryManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
     )
     assert factory.live_runs() == []
@@ -228,9 +228,9 @@ def test_cloud_factory_does_not_follow_a_machine_agent(redis_client, fake_cloud_
 def test_one_machine_launches_one_order_and_holds_the_next(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    _target(redis_client, SINK, "devbox")
-    first = place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    first = place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     assert [row["title"] for row in fake_cloud_factory.launches] == ["first ticket"]
@@ -258,8 +258,8 @@ def test_a_queued_run_on_the_machine_holds_the_order(
             machine="devbox",
         ),
     )
-    _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="waiting ticket")
+    _target(redis_client, INPUT, "devbox")
+    place_order(redis_client, input_id=INPUT, title="waiting ticket")
 
     assert CursorRemoteFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
@@ -271,9 +271,9 @@ def test_finishing_the_agent_launches_the_next_order(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
     fake_cloud_factory.polls_before_finish = 0
-    _target(redis_client, SINK, "devbox")
-    first = place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    first = place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     assert CursorRemoteFactory.poll_runs() == 1
@@ -298,9 +298,9 @@ def test_an_agent_error_launches_the_next_order(
 ) -> None:
     fake_cloud_factory.run_error = "the device did not answer"
     fake_cloud_factory.polls_before_finish = 0
-    _target(redis_client, SINK, "devbox")
-    first = place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    first = place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     assert CursorRemoteFactory.poll_runs() == 1
@@ -321,9 +321,9 @@ def test_an_agent_error_launches_the_next_order(
 def test_aborting_the_agent_launches_the_next_order(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    _target(redis_client, SINK, "devbox")
-    first = place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    first = place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
@@ -346,14 +346,14 @@ def test_aborting_the_agent_launches_the_next_order(
 def test_an_idle_machine_takes_the_next_order(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     first_id = fake_cloud_factory.launches[0]["agent_id"]
 
-    _target(redis_client, SINK, "laptop")
+    _target(redis_client, INPUT, "laptop")
     assert CursorRemoteFactory.poll_orders() == 1
     assert fake_cloud_factory.launches[1]["title"] == "second ticket"
     assert fake_cloud_factory.launches[1]["machine"] == "laptop"
@@ -390,9 +390,9 @@ def test_a_retrying_order_keeps_its_place(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
     CursorRemoteFactory._runtime = _FailOnce(fake_cloud_factory)
-    _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
@@ -410,9 +410,9 @@ def test_cancelling_a_retrying_order_launches_the_next(
 ) -> None:
     """A cancel during backoff must leave the head, or the line never moves."""
     CursorRemoteFactory._runtime = _FailOnce(fake_cloud_factory)
-    _target(redis_client, SINK, "devbox")
-    first = place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    first = place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
@@ -431,7 +431,7 @@ def test_cancelling_a_retrying_order_launches_the_next(
     assert CursorRemoteFactory.poll_orders() == 1
     assert [row["title"] for row in fake_cloud_factory.launches] == ["second ticket"]
     assert CursorRemoteFactory.pending_count == 0
-    assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == []
+    assert redis_client.lrange(remote_wire.cloudqueue_key(INPUT), 0, -1) == []
 
 
 @pytest.mark.redis
@@ -439,9 +439,9 @@ def test_a_startup_failure_lets_the_next_order_launch(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
     fake_cloud_factory.startup_error = "the worker refused"
-    _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="first ticket")
-    place_order(redis_client, sink_id=SINK, title="second ticket")
+    _target(redis_client, INPUT, "devbox")
+    place_order(redis_client, input_id=INPUT, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="second ticket")
 
     assert CursorRemoteFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
@@ -474,7 +474,7 @@ def test_the_launch_keeps_the_machine_that_was_free(
         return "devbox" if calls["n"] == 1 else "laptop"
 
     CursorRemoteFactory.selected_machine = flip  # type: ignore[method-assign]
-    place_order(redis_client, sink_id=SINK, title="first ticket")
+    place_order(redis_client, input_id=INPUT, title="first ticket")
 
     assert CursorRemoteFactory.poll_orders() == 1
     assert fake_cloud_factory.launches[0]["machine"] == "devbox"
@@ -490,7 +490,7 @@ def test_a_restart_keeps_arrival_order(redis_client, fake_cloud_factory) -> None
     waiting = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=10_000,
         run_poll_interval=0.0,
@@ -498,19 +498,19 @@ def test_a_restart_keeps_arrival_order(redis_client, fake_cloud_factory) -> None
     )
     waiting.ensure_listen()
     ids = [
-        place_order(redis_client, sink_id=SINK, title=title)
+        place_order(redis_client, input_id=INPUT, title=title)
         for title in ("first ticket", "second ticket", "third ticket")
     ]
     assert waiting.poll_orders() == 0
-    assert redis_client.lrange(remote_wire.cloudqueue_key(SINK), 0, -1) == ids
+    assert redis_client.lrange(remote_wire.cloudqueue_key(INPUT), 0, -1) == ids
     assert fake_cloud_factory.launches == []
 
     # The recovered order is the CLOUDQUEUE order, not whatever a scan returns.
-    _target(redis_client, SINK, "devbox")
+    _target(redis_client, INPUT, "devbox")
     restarted = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=10_000,
         run_poll_interval=0.0,
@@ -537,7 +537,7 @@ def test_a_cloud_vm_does_not_show_up_as_a_remote_run(redis_client, fake_cloud_fa
     manager = CloudRemoteManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: [],
         machine_poll_interval=10_000,
     )
@@ -635,8 +635,8 @@ def test_the_queue_lists_cloudqueue_order(harness, redis_client) -> None:
 def test_a_cancel_outside_the_stream_is_not_relaunched(
     CursorRemoteFactory, fake_cloud_factory, redis_client
 ) -> None:
-    _target(redis_client, SINK, "devbox")
-    order_id = place_order(redis_client, sink_id=SINK, title="already cancelled")
+    _target(redis_client, INPUT, "devbox")
+    order_id = place_order(redis_client, input_id=INPUT, title="already cancelled")
     remote_wire.publish_finished(
         redis_client,
         remote_wire.cloudfinished_fields(
@@ -683,14 +683,14 @@ def test_registration_is_queued_until_the_run_id_exists(redis_client) -> None:
     manager = CloudRemoteManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=0,
         run_poll_interval=0.0,
     )
     manager.ensure_listen()
-    _target(redis_client, SINK, "devbox")
-    place_order(redis_client, sink_id=SINK, title="queued then running")
+    _target(redis_client, INPUT, "devbox")
+    place_order(redis_client, input_id=INPUT, title="queued then running")
 
     assert manager.poll_orders() == 1
     assert runtime.during == remote_wire.STATUS_QUEUED

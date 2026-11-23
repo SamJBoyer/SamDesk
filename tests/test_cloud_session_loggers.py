@@ -13,7 +13,7 @@ def test_cloud_remote_startup_uses_its_manager_logger(
     monkeypatch.setattr("samdesk_contracts.node_should_stop", lambda: True)
     from CloudRemoteManager.manager import CloudRemoteManager
 
-    manager = CloudRemoteManager(machines=lambda: [], sink_id="remote-sink")
+    manager = CloudRemoteManager(machines=lambda: [], input_id="remote-input")
     with caplog.at_level(logging.INFO, logger="CursorRemoteFactory.manager"):
         manager.run_forever()
     ups = [record for record in caplog.records if " up:" in record.getMessage()]
@@ -27,7 +27,7 @@ def test_cloud_factory_startup_keeps_its_manager_logger(
     monkeypatch.setattr("samdesk_contracts.node_should_stop", lambda: True)
     from CloudFactoryManager.manager import CloudFactoryManager
 
-    manager = CloudFactoryManager(sink_id="factory-sink")
+    manager = CloudFactoryManager(input_id="factory-input")
     with caplog.at_level(logging.INFO, logger="CursorCloudFactory.manager"):
         manager.run_forever()
     ups = [record for record in caplog.records if " up:" in record.getMessage()]
@@ -40,7 +40,7 @@ def test_inherited_manager_lines_use_the_remote_logger(
 ) -> None:
     from CloudRemoteManager.manager import CloudRemoteManager
 
-    manager = CloudRemoteManager(machines=lambda: [], sink_id="remote-sink")
+    manager = CloudRemoteManager(machines=lambda: [], input_id="remote-input")
     with caplog.at_level(logging.ERROR, logger="CursorRemoteFactory.manager"):
         assert manager.handle_order("1-0", {}) is False
     assert caplog.records

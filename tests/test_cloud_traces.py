@@ -214,8 +214,8 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
     from samdesk_ui import cables as ui_cables
 
     class _Bus:
-        def work_sinks(self, pin):
-            return [{"sink_id": "sink-1", "graphtype": "CursorCloudFactory"}]
+        def work_inputs(self, pin):
+            return [{"input_id": "input-1", "graphtype": "CursorCloudFactory"}]
 
         def graph_name(self):
             return "mega_cloud"
@@ -233,7 +233,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
     redis = _Redis()
     cables.bind_graph(_Bus())
     try:
-        (order_id,) = ui_cables.dispatch_to_connected_sinks(
+        (order_id,) = ui_cables.dispatch_to_connected_inputs(
             redis,
             "node-1",
             {"repo_url": "https://github.com/acme/widgets", "title": "t", "instructions": "i"},

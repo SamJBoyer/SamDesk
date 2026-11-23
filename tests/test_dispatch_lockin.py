@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from conftest import TEST_SINK_ID
+from conftest import TEST_INPUT_ID
 from samdesk_contracts import AgentRunError, AgentStartupError, RunHandle, RunStatus
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
@@ -33,7 +33,7 @@ from samdesk_ui import cables as ui_cables
 from samdesk_contracts.wire.signal import FieldInbox
 
 REPO_URL = "https://github.com/acme/widgets"
-SINK = "remote-sink"
+INPUT = "remote-input"
 STAGE = "stage-1"
 SWITCH = "switch-1"
 FACTORY = "factory-1"
@@ -91,7 +91,7 @@ def test_a_dispatch_nobody_hears_raises_and_keeps_the_hash(redis_client) -> None
         )
     assert isinstance(caught.value, work_wire.WorkUnrouted)  # old handlers still catch it
     assert caught.value.order_id == order_id
-    assert caught.value.sink_id == "nobody-home"
+    assert caught.value.input_id == "nobody-home"
     assert "nobody-home" in str(caught.value)
     # The hash is the only record of what was lost; it never starts work itself.
     assert redis_client.hget(work_wire.work_key(order_id), "title")
@@ -109,22 +109,22 @@ def test_a_dispatch_to_a_listener_still_returns_the_order_id(redis_client) -> No
 
 
 @pytest.mark.redis
-def test_one_dead_sink_does_not_strand_the_others(redis_client, monkeypatch) -> None:
-    sinks = [
-        {"sink_id": "dead", "graphtype": "cloud"},
-        {"sink_id": "alive", "graphtype": "cloud"},
+def test_one_dead_input_does_not_strand_the_others(redis_client, monkeypatch) -> None:
+    inputs = [
+        {"input_id": "dead", "graphtype": "cloud"},
+        {"input_id": "alive", "graphtype": "cloud"},
     ]
     monkeypatch.setattr(
-        "samdesk_ui.cables.connected_addressed_sinks",
-        lambda _tag, _pin: sinks,
+        "samdesk_ui.cables.connected_addressed_inputs",
+        lambda _tag, _pin: inputs,
     )
     inbox = FieldInbox(redis_client, work_wire.work_channel("alive"))
     inbox.listen()
     try:
         with pytest.raises(work_wire.WorkUndelivered) as caught:
-            ui_cables.dispatch_to_connected_sinks(redis_client, "gate", _contract())
-        assert caught.value.sink_id == "dead"
-        assert len(caught.value.delivered) == 1  # the live sink still got its order
+            ui_cables.dispatch_to_connected_inputs(redis_client, "gate", _contract())
+        assert caught.value.input_id == "dead"
+        assert len(caught.value.delivered) == 1  # the live input still got its order
         delivered = inbox.drain(timeout=1.0)
         assert [fields["key"] for fields in delivered] == [
             work_wire.work_key(caught.value.delivered[0])
@@ -155,8 +155,8 @@ def stage(redis_client, monkeypatch):
     errors = _Errors()
     monkeypatch.setattr(app, "log_fe_error", errors)
     monkeypatch.setattr(app, "clear_fe_error", lambda *_a, **_k: None)
-    sinks = [{"sink_id": FACTORY, "graphtype": "cloud"}]
-    monkeypatch.setattr(app, "connected_addressed_sinks", lambda _tag, _pin: list(sinks))
+    inputs = [{"input_id": FACTORY, "graphtype": "cloud"}]
+    monkeypatch.setattr(app, "connected_addressed_inputs", lambda _tag, _pin: list(inputs))
     monkeypatch.setattr(app, "connected_model", lambda _tag: "grok")
     node = app.TaskStage()
     node._member_id = STAGE
@@ -165,7 +165,7 @@ def stage(redis_client, monkeypatch):
     node._start()
     assert node.ensure_listen(5.0)
     node.errors = errors
-    node.sinks = sinks
+    node.inputs = inputs
     try:
         yield node
     finally:
@@ -182,12 +182,12 @@ def factory_inbox(redis_client):
         inbox.close()
 
 
-def _deliver(redis_client, sink: str, **extra: Any) -> str:
+def _deliver(redis_client, input: str, **extra: Any) -> str:
     """Dispatch, retrying while the node is between connections."""
     deadline = time.monotonic() + 5.0
     while True:
         try:
-            return work_wire.dispatch_work(redis_client, sink, _contract(**extra))
+            return work_wire.dispatch_work(redis_client, input, _contract(**extra))
         except work_wire.WorkUndelivered:
             if time.monotonic() > deadline:
                 raise
@@ -219,7 +219,7 @@ def test_the_work_stage_listener_reconnects_after_the_link_drops(
     (got,) = _received(factory_inbox, 1)
     factory_inbox.close()
     forwarded = redis_client.hgetall(work_wire.work_key(got["key"].split(":", 1)[1]))
-    assert forwarded["sink_id"] == FACTORY
+    assert forwarded["input_id"] == FACTORY
     assert forwarded["when"] == "now"
     assert order_id  # the order that woke the stage
     assert stage._fault == ""
@@ -251,13 +251,13 @@ def test_one_bad_order_does_not_end_the_work_stage_listener(
 
 
 @pytest.mark.redis
-def test_a_work_stage_with_no_task_sink_says_so(stage, redis_client) -> None:
-    stage.sinks.clear()
+def test_a_work_stage_with_no_task_input_says_so(stage, redis_client) -> None:
+    stage.inputs.clear()
     order_id = _deliver(redis_client, STAGE, order_id=work_wire.new_order_id())
     _wait(lambda: stage._fault, message="the fault")
-    assert "no TASK sink" in stage._fault
+    assert "no TASK input" in stage._fault
     assert order_id in stage._fault
-    assert any("no TASK sink" in message for message in stage.errors.messages)
+    assert any("no TASK input" in message for message in stage.errors.messages)
     assert redis_client.exists(work_wire.work_key(order_id))  # kept for inspection
 
 
@@ -297,14 +297,14 @@ def switch(redis_client, monkeypatch):
     errors = _Errors()
     monkeypatch.setattr(app, "log_fe_error", errors)
     monkeypatch.setattr(app, "clear_fe_error", lambda *_a, **_k: None)
-    sinks = [{"sink_id": FACTORY, "graphtype": "cloud"}]
-    monkeypatch.setattr(app, "connected_addressed_sinks", lambda _tag, _route: list(sinks))
+    inputs = [{"input_id": FACTORY, "graphtype": "cloud"}]
+    monkeypatch.setattr(app, "connected_addressed_inputs", lambda _tag, _route: list(inputs))
     node = app.Switch()
     node._member_id = SWITCH
     node._start()
     assert node.ensure_listen(5.0)
     node.errors = errors
-    node.sinks = sinks
+    node.inputs = inputs
     try:
         yield node
     finally:
@@ -343,11 +343,11 @@ def test_the_switch_listener_reconnects_and_survives_a_bad_order(
 
 
 @pytest.mark.redis
-def test_a_switch_with_no_sink_on_its_output_says_so(switch, redis_client) -> None:
-    switch.sinks.clear()
+def test_a_switch_with_no_input_on_its_output_says_so(switch, redis_client) -> None:
+    switch.inputs.clear()
     order_id = _deliver(redis_client, SWITCH, order_id=work_wire.new_order_id())
     _wait(lambda: switch._fault, message="the fault")
-    assert "no sink on the" in switch._fault
+    assert "no input on the" in switch._fault
     assert order_id in switch._fault
     assert redis_client.exists(work_wire.work_key(order_id))
 
@@ -399,7 +399,7 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
     redis_client.hset(
         work_wire.work_key(order_id),
         mapping=work_wire.stringify_work(
-            _contract(order_id=order_id, issue="42", sink_id=TEST_SINK_ID)
+            _contract(order_id=order_id, issue="42", input_id=TEST_INPUT_ID)
         ),
     )
     node = app.IssueSelector()
@@ -431,9 +431,9 @@ def test_issue_selector_reports_an_undelivered_order(dpg_context, monkeypatch) -
         node._rows[9] = IssueTicket(9, "unheard", "body", REPO_URL)
 
         def undelivered(*_a, **_k):
-            raise work_wire.WorkUndelivered("nobody listens", order_id="o-9", sink_id="x")
+            raise work_wire.WorkUndelivered("nobody listens", order_id="o-9", input_id="x")
 
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", undelivered)
+        monkeypatch.setattr(app, "dispatch_to_connected_inputs", undelivered)
         assert app.send_tickets("gate", 9) is False
         assert 9 in node._rows  # nothing was delivered, so the ticket stays
         assert "o-9" not in node._session_orders
@@ -443,7 +443,7 @@ def test_issue_selector_reports_an_undelivered_order(dpg_context, monkeypatch) -
         def half(*_a, **_k):
             raise work_wire.WorkUndelivered("one missed", delivered=["o-10"])
 
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", half)
+        monkeypatch.setattr(app, "dispatch_to_connected_inputs", half)
         app.send_tickets("gate", 10)
         assert "o-10" in node._session_orders  # the one that landed is claimed
         assert 10 not in node._rows
@@ -460,7 +460,7 @@ def _remote_manager(redis_client, runtime):
     return CloudRemoteManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=SINK,
+        input_id=INPUT,
         machines=lambda: ["devbox"],
         machine_poll_interval=10_000,
         run_poll_interval=0.0,
@@ -468,12 +468,12 @@ def _remote_manager(redis_client, runtime):
     )
 
 
-def _store_for(redis_client, sink: str) -> str:
+def _store_for(redis_client, input: str) -> str:
     order_id = work_wire.new_order_id()
     redis_client.hset(
         work_wire.work_key(order_id),
         mapping=work_wire.stringify_work(
-            _contract(order_id=order_id, sink_id=sink, title="forgotten ticket")
+            _contract(order_id=order_id, input_id=input, title="forgotten ticket")
         ),
     )
     return order_id
@@ -483,8 +483,8 @@ def _store_for(redis_client, sink: str) -> str:
 def test_a_forgotten_work_hash_does_not_launch_when_a_machine_is_picked(
     redis_client, fake_cloud_factory
 ) -> None:
-    stale = _store_for(redis_client, SINK)  # no CLOUDQUEUE entry, no run
-    redis_client.hset(remote_wire.cloudtarget_key(SINK), mapping={"machine": "devbox"})
+    stale = _store_for(redis_client, INPUT)  # no CLOUDQUEUE entry, no run
+    redis_client.hset(remote_wire.cloudtarget_key(INPUT), mapping={"machine": "devbox"})
 
     manager = _remote_manager(redis_client, fake_cloud_factory)
     assert manager.poll_orders() == 0
@@ -497,11 +497,11 @@ def test_a_forgotten_work_hash_does_not_launch_when_a_machine_is_picked(
 def test_a_queued_order_is_still_recovered_after_a_restart(
     redis_client, fake_cloud_factory
 ) -> None:
-    stale = _store_for(redis_client, SINK)
-    queued = _store_for(redis_client, SINK)
+    stale = _store_for(redis_client, INPUT)
+    queued = _store_for(redis_client, INPUT)
     other = _store_for(redis_client, "someone-else")
-    redis_client.rpush(remote_wire.cloudqueue_key(SINK), queued, other)
-    redis_client.hset(remote_wire.cloudtarget_key(SINK), mapping={"machine": "devbox"})
+    redis_client.rpush(remote_wire.cloudqueue_key(INPUT), queued, other)
+    redis_client.hset(remote_wire.cloudtarget_key(INPUT), mapping={"machine": "devbox"})
 
     manager = _remote_manager(redis_client, fake_cloud_factory)
     assert manager.poll_orders() == 1
@@ -512,7 +512,7 @@ def test_a_queued_order_is_still_recovered_after_a_restart(
         redis_client.hget(key, "order_id")
         for key in redis_client.scan_iter(match=f"{remote_wire.REMOTERUN_PREFIX}*")
     }
-    assert ran == {queued}  # not the stale one, not another sink's
+    assert ran == {queued}  # not the stale one, not another input's
     assert stale not in ran and other not in ran
 
 
@@ -574,7 +574,7 @@ def _cloud_manager(redis_client, runtime):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
@@ -602,7 +602,7 @@ def test_a_failed_cancel_after_a_handoff_is_retried_without_a_second_handoff(
     )
     manager = _cloud_manager(redis_client, runtime)
     counted = _Counted(manager, monkeypatch)
-    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     assert manager.poll_orders() == 1
 
     assert manager.poll_runs() == 1  # handed off, but the VM could not be stopped
@@ -662,7 +662,7 @@ def test_a_finished_run_is_handed_off_without_calling_cancel(
     """Cursor already finished the run. CancelRun is refused, so the hash drops."""
     runtime = _terminal_runtime(monkeypatch)
     manager = _cloud_manager(redis_client, runtime)
-    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     redis_client.hset(
         cloud_wire.cloudrun_key(AGENT),
         mapping=cloud_wire.cloudrun_fields(
@@ -689,7 +689,7 @@ def test_a_finished_run_stuck_on_cancel_retry_is_dropped(
     """The live bug: settlement is finished, and cancel keeps being refused."""
     runtime = _terminal_runtime(monkeypatch)
     manager = _cloud_manager(redis_client, runtime)
-    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     redis_client.hset(
         cloud_wire.cloudrun_key(AGENT),
         mapping={
@@ -735,7 +735,7 @@ def test_run_not_cancellable_while_the_status_still_says_running_drops_the_hash(
         ),
     )
     manager = _cloud_manager(redis_client, runtime)
-    order_id = work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     redis_client.hset(
         cloud_wire.cloudrun_key(AGENT),
         mapping={
@@ -765,7 +765,7 @@ def test_a_failed_cancel_of_a_failed_run_keeps_retrying_until_it_lands(
     )
     manager = _cloud_manager(redis_client, runtime)
     counted = _Counted(manager, monkeypatch)
-    work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract())
+    work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     assert manager.poll_orders() == 1
 
     assert manager.poll_runs() == 1
@@ -799,7 +799,7 @@ def test_a_fix_on_a_dev_head_is_a_fix_when_the_order_names_the_pull(
     counted = _Counted(manager, monkeypatch)
     work_wire.dispatch_work(
         redis_client,
-        TEST_SINK_ID,
+        TEST_INPUT_ID,
         _contract(ref="dev", issue="31", **{work_wire.FIXES_PR_FIELD: "31"}),
     )
     assert manager.poll_orders() == 1
@@ -823,7 +823,7 @@ def test_a_dev_head_without_fixes_pr_still_hands_off_on_the_first_url(
     runtime = _Runtime([RunStatus(status=cloud_wire.STATUS_RUNNING, result=PR_URL)])
     manager = _cloud_manager(redis_client, runtime)
     counted = _Counted(manager, monkeypatch)
-    work_wire.dispatch_work(redis_client, TEST_SINK_ID, _contract(ref="dev", issue="31"))
+    work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract(ref="dev", issue="31"))
     assert manager.poll_orders() == 1
     assert work_wire.FIXES_PR_FIELD not in _runs(redis_client)[AGENT]
     assert manager.poll_runs() == 1
@@ -846,7 +846,7 @@ def test_a_failed_cancel_of_a_finished_fix_is_retried_then_recorded(
     manager = _cloud_manager(redis_client, runtime)
     work_wire.dispatch_work(
         redis_client,
-        TEST_SINK_ID,
+        TEST_INPUT_ID,
         _contract(ref="main", issue="31", **{work_wire.FIXES_PR_FIELD: "31"}),
     )
     assert manager.poll_orders() == 1
@@ -869,10 +869,10 @@ def test_fixes_pr_rides_through_the_stage_and_the_switch() -> None:
     from switch_app import payloads_for
     from task_stage_app import assemble_package
 
-    fields = _contract(order_id="o-1", sink_id=STAGE, **{work_wire.FIXES_PR_FIELD: "31"})
+    fields = _contract(order_id="o-1", input_id=STAGE, **{work_wire.FIXES_PR_FIELD: "31"})
     package = assemble_package(fields, who="grok", where="cloud", graphtype="cloud")
     assert package[work_wire.FIXES_PR_FIELD] == "31"
-    ((_sink, routed),) = payloads_for(package, [{"sink_id": "f", "graphtype": "cloud"}])
+    ((_input, routed),) = payloads_for(package, [{"input_id": "f", "graphtype": "cloud"}])
     assert routed[work_wire.FIXES_PR_FIELD] == "31"
     order = work_wire.cloud_order_from_work({**routed, "order_id": "o-1"})
     assert order[work_wire.FIXES_PR_FIELD] == "31"
@@ -892,7 +892,7 @@ def test_merge_resolver_sets_fixes_pr(dpg_context, monkeypatch) -> None:
         sent.append(dict(contract))
         return [f"order-{len(sent)}"]
 
-    monkeypatch.setattr(mr, "dispatch_to_connected_sinks", capture)
+    monkeypatch.setattr(mr, "dispatch_to_connected_inputs", capture)
 
     resolver = MergeResolver()
     resolver._redis = object()

@@ -1,7 +1,7 @@
 """Switch — one task in, two ways out.
 
 Work stage hands the package (who, what, when, why) to a factory on TASK.
-This node is that TASK sink. UPPER and LOWER are TASK sources. Tap
+This node is that TASK input. UPPER and LOWER are TASK outputs. Tap
 points the input at one of them; the other stays cabled and quiet. The arm
 on the face is that choice.
 """
@@ -23,7 +23,7 @@ from samdesk_ui import node_select
 from samdesk_ui import layout
 from samdesk_ui.cables import (
     add_task_pin,
-    connected_addressed_sinks,
+    connected_addressed_inputs,
     current_graph,
     member_id_from_node,
 )
@@ -98,34 +98,34 @@ def normalize_route(value: object) -> str:
     return PIN_UPPER
 
 
-def live_sinks(sinks: list[dict[str, str]], *, member_id: str) -> list[dict[str, str]]:
+def live_inputs(inputs: list[dict[str, str]], *, member_id: str) -> list[dict[str, str]]:
     """Drop a cable that lands back on this switch."""
     kept: list[dict[str, str]] = []
-    for sink in sinks:
-        sink_id = str(sink.get("sink_id") or "").strip()
-        if sink_id and sink_id != member_id:
-            kept.append({"sink_id": sink_id, "graphtype": str(sink.get("graphtype") or "")})
+    for input in inputs:
+        input_id = str(input.get("input_id") or "").strip()
+        if input_id and input_id != member_id:
+            kept.append({"input_id": input_id, "graphtype": str(input.get("graphtype") or "")})
     return kept
 
 
 def payloads_for(
-    fields: Mapping[str, Any], sinks: list[dict[str, str]]
+    fields: Mapping[str, Any], inputs: list[dict[str, str]]
 ) -> list[tuple[str, dict[str, Any]]]:
-    """One payload per live sink. The first keeps the order id.
+    """One payload per live input. The first keeps the order id.
 
     ``where`` becomes the destination node, which is the computer. Further
-    sinks get a fresh order id when they are dispatched.
+    inputs get a fresh order id when they are dispatched.
     """
     routed: list[tuple[str, dict[str, Any]]] = []
-    for index, sink in enumerate(sinks):
-        payload = {key: value for key, value in dict(fields).items() if key != "sink_id"}
-        place = str(sink.get("graphtype") or "").strip()
+    for index, input in enumerate(inputs):
+        payload = {key: value for key, value in dict(fields).items() if key not in ("input_id", "sink_id")}
+        place = str(input.get("graphtype") or "").strip()
         if place:
             payload["where"] = place
             payload["graphtype"] = place
         if index:
             payload.pop("order_id", None)
-        routed.append((str(sink["sink_id"]), payload))
+        routed.append((str(input["input_id"]), payload))
     return routed
 
 
@@ -589,32 +589,32 @@ class Switch:
             fields = work_wire.load_work(self._redis, key)
         except ValueError:
             return
-        if str(fields.get("sink_id") or "") != self._member_id:
+        if str(fields.get("input_id") or fields.get("sink_id") or "").strip() != self._member_id:
             return
-        sinks = live_sinks(
-            connected_addressed_sinks(self._root_tag, self._route),
+        inputs = live_inputs(
+            connected_addressed_inputs(self._root_tag, self._route),
             member_id=self._member_id,
         )
-        if not sinks:
+        if not inputs:
             # The order was consumed from the channel; say so instead of
             # dropping it quietly. The hash stays for inspection.
             self._set_fault(
-                f"no sink on the {self._route} output — "
+                f"no input on the {self._route} output — "
                 f"order {fields.get('order_id') or key} not forwarded"
             )
             return
         missed: list[work_wire.WorkUndelivered] = []
-        for sink_id, payload in payloads_for(fields, sinks):
+        for input_id, payload in payloads_for(fields, inputs):
             try:
-                work_wire.dispatch_work(self._redis, sink_id, payload)
+                work_wire.dispatch_work(self._redis, input_id, payload)
             except work_wire.WorkUndelivered as exc:
                 missed.append(exc)
         if missed:
             raise work_wire.WorkUndelivered(
-                f"sink not listening — {', '.join(m.sink_id for m in missed)} "
+                f"input not listening — {', '.join(m.input_id for m in missed)} "
                 f"missed order {fields.get('order_id') or key}",
                 order_id=missed[0].order_id,
-                sink_id=missed[0].sink_id,
+                input_id=missed[0].input_id,
             )
         self._flash = 1.0
         self._set_fault("")

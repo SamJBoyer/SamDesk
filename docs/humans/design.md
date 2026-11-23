@@ -1,6 +1,6 @@
 # Cables (work in progress)
 
-Cables are edges between nodes. Cabes that originate from a node are "sourced" from that node and cables that terminate at a node are "sinked" to that node. Cables are used to specify the relationship between nodes and create quick flexible graphs. 
+Cables are edges between nodes. Cables that originate from a node are outputs of that node and cables that terminate at a node are inputs to that node. Cables are used to specify the relationship between nodes and create quick flexible graphs. 
 
 Cables send json serializeable messages structured as python dictionaries. When 2 front-end processes talk to eachother they use a message bus implemented at the ENGINE_LEVEL that sends updates each tic. 
 

@@ -47,12 +47,12 @@ def _issue_text(number: int) -> str:
     return f"Act on #{number}.\n\n{PROMPT}"
 
 
-def _tasks(redis_client, sink_id: str) -> list[dict[str, str]]:
+def _tasks(redis_client, input_id: str) -> list[dict[str, str]]:
     """TASK hashes Task Stage addressed to the factory. ``when`` is ``now``."""
     return [
         fields
-        for fields in work_wire.list_work(redis_client, sink_id=sink_id)
-        if fields.get("sink_id") == sink_id and fields.get("when") == "now"
+        for fields in work_wire.list_work(redis_client, input_id=input_id)
+        if fields.get("input_id") == input_id and fields.get("when") == "now"
     ]
 
 
@@ -71,23 +71,23 @@ def _let_the_arm_close() -> None:
     time.sleep(ARM_SEC + 0.4)
 
 
-def _cable(harness, source, source_pin: str, sink, sink_pin: str) -> None:
-    wire_pins(harness, source, source_pin, sink, sink_pin)
+def _cable(harness, output, output_pin: str, input, input_pin: str) -> None:
+    wire_pins(harness, output, output_pin, input, input_pin)
 
 
-def _stage_and_factory(harness, source, manager):
+def _stage_and_factory(harness, output, manager):
     """Work order into Task Stage, model in, task out to a listening factory."""
-    factory = attach_factory(harness, source, manager)
+    factory = attach_factory(harness, output, manager)
     stage = harness.driver_for("TaskStage")
     attach_model(harness, stage, MODEL)
     return stage, factory
 
 
-def _receive(harness, manager, redis_client, fake, sink_id: str, count: int, message: str):
+def _receive(harness, manager, redis_client, fake, input_id: str, count: int, message: str):
     """Wait until the factory has launched exactly ``count`` tasks, and no more."""
 
     def ready() -> bool:
-        if len(_tasks(redis_client, sink_id)) < count:
+        if len(_tasks(redis_client, input_id)) < count:
             return False
         manager.poll_orders()
         return len(fake.launches) >= count
@@ -95,7 +95,7 @@ def _receive(harness, manager, redis_client, fake, sink_id: str, count: int, mes
     harness.wait_until(ready, message=message)
     harness.pump(3)
     manager.poll_orders()
-    found = _tasks(redis_client, sink_id)
+    found = _tasks(redis_client, input_id)
     assert len(found) == count, found
     assert len(fake.launches) == count, fake.launches
     return found, list(fake.launches)
@@ -231,14 +231,14 @@ def test_a_skill_on_a_branch_reaches_the_factory_once(
     branch, skill, stage, factory, button = _skill_chain(
         fake_gh, harness, CursorCloudFactory
     )
-    sink = factory.member_id
+    input = factory.member_id
 
     branch.click(button)
     _select_skill(harness, skill, "alpha")
     branch.click(button)
 
     found, launches = _receive(
-        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
         "the skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
@@ -259,7 +259,7 @@ def test_skill_clicks_release_one_task_in_either_order(
     branch, skill, stage, factory, button = _skill_chain(
         fake_gh, harness, CursorCloudFactory
     )
-    sink = factory.member_id
+    input = factory.member_id
     branch.click(button)
     # The pulse expires before a skill is chosen, so the order waits.
     _let_the_arm_close()
@@ -272,7 +272,7 @@ def test_skill_clicks_release_one_task_in_either_order(
 
     branch.click(button)
     found, launches = _receive(
-        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
         "the held skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
@@ -282,7 +282,7 @@ def test_skill_clicks_release_one_task_in_either_order(
     branch.click(button)
     _select_skill(harness, skill, "beta")
     found, launches = _receive(
-        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 2,
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 2,
         "the armed skill task",
     )
     _assert_task(found, launches[1], instructions=_skill_text("beta"), ref="topic")
@@ -298,12 +298,12 @@ def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
 ) -> None:
     """Commit a prompt, click an issue. One task names the issue."""
     gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
-    sink = factory.member_id
+    input = factory.member_id
     _commit(prompt, monkeypatch, PROMPT)
     gate.click("ticket_btn_41")
 
     found, launches = _receive(
-        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
         "the issue task",
     )
     _assert_task(
@@ -318,7 +318,7 @@ def test_issue_clicks_release_one_task_in_either_order(
 ) -> None:
     """One task per issue click, whether WHEN or the work order arrives first."""
     gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
-    sink = factory.member_id
+    input = factory.member_id
 
     # Order first. The pulse expires before the prompt exists, so the order waits.
     gate.click("ticket_btn_41")
@@ -331,7 +331,7 @@ def test_issue_clicks_release_one_task_in_either_order(
     assert fake_cloud_factory.launches == []
     gate.click("ticket_btn_41")
     found, launches = _receive(
-        harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, 1,
+        harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
         "the held issue task",
     )
     _assert_task(found, launches[0], instructions=_issue_text(41), issue="41")
@@ -341,7 +341,7 @@ def test_issue_clicks_release_one_task_in_either_order(
     for number, count in ((42, 2), (43, 3)):
         gate.click(f"ticket_btn_{number}")
         found, launches = _receive(
-            harness, CursorCloudFactory, redis_client, fake_cloud_factory, sink, count,
+            harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, count,
             f"issue {number}",
         )
         _assert_task(

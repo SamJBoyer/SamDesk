@@ -35,7 +35,7 @@ REPO = "https://github.com/acme/widgets"
 COMMAND = "fix the lamp\nkeep the tests"
 
 
-def test_costume_matches_the_other_work_order_sources() -> None:
+def test_costume_matches_the_other_work_order_outputs() -> None:
     costume = costume_for("WorkOrderStage")
     gate = costume_for("TicketDispatcher")
     assert costume.title.strip() == "WORK STAGE"
@@ -107,15 +107,15 @@ def test_a_missing_input_is_named_and_is_not_a_contract() -> None:
     assert command_title("  \n") == ""
 
 
-def _source(name: str) -> str:
-    """A string source, so a cable has somewhere to come from."""
+def _output(name: str) -> str:
+    """A string output, so a cable has somewhere to come from."""
     from samdesk_canvas.board.samdesk_member import NODE_EDITOR
 
     tag = f"samdesk::wo-src-{name}"
     if not dpg.does_item_exist(tag):
         dpg.add_node(label=name, parent=NODE_EDITOR, tag=tag, pos=(760, 40))
     adder = {"repo": add_repo_pin, "target": add_target_pin, "command": add_command_pin}[name]
-    adder(tag, role="out", node="Source", caption="")
+    adder(tag, role="out", node="Output", caption="")
     return tag
 
 
@@ -130,17 +130,17 @@ def _cable(harness, src: str, src_pin: str, dst: str, dst_pin: str) -> None:
 def _write(name: str, value: str) -> None:
     bus = current_graph()
     assert bus is not None
-    bus.write(pin_tag(_source(name), name, "out"), value)
+    bus.write(pin_tag(_output(name), name, "out"), value)
 
 
-def _bind(harness, sink: str, **values: str) -> None:
+def _bind(harness, input: str, **values: str) -> None:
     bus = current_graph()
     assert bus is not None
     for name, value in values.items():
-        src = _source(name)
+        src = _output(name)
         bus.write(pin_tag(src, name, "out"), value)
-        if not bus.connected(pin_tag(sink, name, "in")):
-            _cable(harness, src, name, sink, name)
+        if not bus.connected(pin_tag(input, name, "in")):
+            _cable(harness, src, name, input, name)
 
 
 def _seat(harness):
@@ -164,8 +164,8 @@ def _held(tag_prefix: str):
         return None if node._held is None else dict(node._held)
 
 
-def _orders(workorders, sink_id: str) -> list[dict]:
-    return [fields for _order_id, fields in workorders() if fields.get("sink_id") == sink_id]
+def _orders(workorders, input_id: str) -> list[dict]:
+    return [fields for _order_id, fields in workorders() if fields.get("input_id") == input_id]
 
 
 @pytest.mark.canvas

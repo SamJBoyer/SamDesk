@@ -18,25 +18,25 @@ pytestmark = pytest.mark.canvas
 PROMPT = "fix the gate\nkeep the tests"
 
 
-def _sink() -> str:
-    """A COMMAND sink, so a broadcast has somewhere to land."""
+def _input() -> str:
+    """A COMMAND input, so a broadcast has somewhere to land."""
     from samdesk_canvas.board.samdesk_member import NODE_EDITOR
 
-    tag = "samdesk::freehand-sink"
+    tag = "samdesk::freehand-input"
     if not dpg.does_item_exist(tag):
-        dpg.add_node(label="sink", parent=NODE_EDITOR, tag=tag, pos=(720, 40))
-    add_command_pin(tag, role="in", node="Sink", caption="")
+        dpg.add_node(label="input", parent=NODE_EDITOR, tag=tag, pos=(720, 40))
+    add_command_pin(tag, role="in", node="Input", caption="")
     return tag
 
 
-def _seat(harness, source) -> str:
-    sink = _sink()
+def _seat(harness, output) -> str:
+    input = _input()
     ok, note = harness.board.connect(
-        pin_tag(source.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(output.tag_prefix, "command", "out"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
-    return sink
+    return input
 
 
 def _commit_key(node, monkeypatch: pytest.MonkeyPatch, *, ctrl: bool) -> None:
@@ -59,7 +59,7 @@ def _fill(node) -> tuple[int, ...]:
     return tuple(int(channel) for channel in color)
 
 
-def test_costume_reads_as_a_command_source() -> None:
+def test_costume_reads_as_a_command_output() -> None:
     costume = costume_for("FreehandCommand")
     assert costume.title.strip() == "FREEHAND COMMAND"
     assert "command" in costume.caption
@@ -67,7 +67,7 @@ def test_costume_reads_as_a_command_source() -> None:
     assert costume.hover_color[:3] != COMMAND[:3]
 
 
-def test_node_is_a_command_source_with_one_prompt(harness) -> None:
+def test_node_is_a_command_output_with_one_prompt(harness) -> None:
     from samdesk_canvas.board.samdesk_registry import all_fe_specs
 
     specs = {spec.name: spec for spec in all_fe_specs()}
@@ -92,26 +92,26 @@ def test_node_is_a_command_source_with_one_prompt(harness) -> None:
 
 def test_typing_does_not_broadcast_and_ctrl_enter_does(harness, monkeypatch) -> None:
     node = harness.drop("FreehandCommand")
-    sink = _seat(harness, node)
+    input = _seat(harness, node)
     assert insert_prompt(node.tag_prefix, "alpha") is True
-    assert connected_command(sink) == "alpha"
+    assert connected_command(input) == "alpha"
     assert node.get("mark") == WORD_COMMITTED
     assert _fill(node)[:3] == STATUS_OK[:3]
 
     node.set("prompt", "alpha\nstill typing")
     node.fire("prompt")
     harness.pump(2)
-    assert connected_command(sink) == "alpha"
+    assert connected_command(input) == "alpha"
     assert node.get("mark") == WORD_EDITED
     assert _fill(node)[:3] == STATUS_WARN[:3]
 
     _commit_key(node, monkeypatch, ctrl=False)
     harness.pump(1)
-    assert connected_command(sink) == "alpha"
+    assert connected_command(input) == "alpha"
     assert node.get("mark") == WORD_EDITED
 
     _commit_key(node, monkeypatch, ctrl=True)
-    assert connected_command(sink) == "alpha\nstill typing"
+    assert connected_command(input) == "alpha\nstill typing"
     assert node.get("prompt") == "alpha\nstill typing"
     assert node.get("mark") == WORD_COMMITTED
     assert _fill(node)[:3] == STATUS_OK[:3]
@@ -119,17 +119,17 @@ def test_typing_does_not_broadcast_and_ctrl_enter_does(harness, monkeypatch) -> 
 
 def test_insert_prompt_commits_and_misses_an_unhosted_tag(harness) -> None:
     node = harness.drop("FreehandCommand")
-    sink = _seat(harness, node)
+    input = _seat(harness, node)
     node.set("prompt", "draft")
     harness.pump(1)
-    assert connected_command(sink) == ""
+    assert connected_command(input) == ""
 
     assert insert_prompt(node.tag_prefix, PROMPT) is True
     assert node.get("prompt") == PROMPT
     assert node.get("mark") == WORD_COMMITTED
-    assert connected_command(sink) == PROMPT
+    assert connected_command(input) == PROMPT
     assert insert_prompt("samdesk::not-hosted", "nope") is False
-    assert connected_command(sink) == PROMPT
+    assert connected_command(input) == PROMPT
 
 
 def test_prompt_persists_across_save_and_load(harness, tmp_path: Path) -> None:
@@ -151,5 +151,5 @@ def test_prompt_persists_across_save_and_load(harness, tmp_path: Path) -> None:
     again = harness.driver_for("FreehandCommand")
     assert again.get("prompt") == PROMPT
     assert again.get("mark") == WORD_COMMITTED
-    sink = _seat(harness, again)
-    assert connected_command(sink) == PROMPT
+    input = _seat(harness, again)
+    assert connected_command(input) == PROMPT

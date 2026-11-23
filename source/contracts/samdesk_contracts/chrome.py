@@ -139,7 +139,7 @@ _BLUE_TITLE = (32, 84, 140, 255)
 _BLUE_HOVER = (52, 130, 204, 255)
 _RED_TITLE = (156, 44, 54, 255)
 _RED_HOVER = (208, 68, 80, 255)
-# Command sources. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
+# Command outputs. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
 _INDIGO_TITLE = (36, 48, 118, 255)
 _INDIGO_HOVER = (72, 92, 190, 255)
 
@@ -222,7 +222,7 @@ _COSTUMES: dict[str, NodeCostume] = {
         _ORANGE_TITLE,
         _ORANGE_HOVER,
     ),
-    # Work order source. Same orange as the dispatchers. Not the WORK cable.
+    # Work order output. Same orange as the dispatchers. Not the WORK cable.
     "WorkOrderStage": NodeCostume(
         "  WORK STAGE",
         "18   order",

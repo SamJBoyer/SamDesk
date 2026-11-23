@@ -1,7 +1,7 @@
 """CursorCloudFactory run registry: live hashes and failure finishes.
 
 Orders arrive as WORK (see ``wire.work``): a hash plus a PUBLISH on the
-factory member's sink id. This module is the factory's own loop after that —
+factory member's input id. This module is the factory's own loop after that —
 a hash per live Cursor agent, and a finished stream for failure / cancel.
 
 (STREAM, db named by REDIS_URL) CLOUDFINISHED

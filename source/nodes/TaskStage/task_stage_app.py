@@ -4,7 +4,7 @@ The rows read when, model, and the held order. Each row keeps the card's
 measure and a hover tooltip, with no button face, no hover highlight, and no
 click. Who arrives on MODEL. The work order arrives on WORK_ORDER. Issue
 Selector, Merge Resolver, and Work Stage publish it. The stage has no repo
-sink. TASK names the factory.
+input. TASK names the factory.
 
 WHEN is the release. With no cable on WHEN, an order is sent on arrival, the
 way saved graphs already work. With a cable, the stage holds the newest
@@ -37,7 +37,7 @@ from samdesk_ui.cables import (
     add_task_pin,
     add_work_order_pin,
     add_when_pin,
-    connected_addressed_sinks,
+    connected_addressed_inputs,
     connected_model,
     current_graph,
     member_id_from_node,
@@ -162,7 +162,7 @@ def assemble_package(
     factory launch reads the same string. An empty who does not invent a
     model.
     """
-    payload = {key: value for key, value in dict(fields).items() if key != "model"}
+    payload = {key: value for key, value in dict(fields).items() if key not in ("model", "input_id", "sink_id")}
     why = str(payload.get("why") or payload.get("instructions") or "")
     repo = str(payload.get("what") or payload.get("repo_url") or "").strip()
     place = (where or graphtype or "").strip()
@@ -589,7 +589,7 @@ class TaskStage:
             fields = work_wire.load_work(self._redis, key)
         except ValueError:
             return
-        if str(fields.get("sink_id") or "") != self._member_id:
+        if str(fields.get("input_id") or fields.get("sink_id") or "").strip() != self._member_id:
             return
         self._consider(fields)
 
@@ -618,16 +618,16 @@ class TaskStage:
         """Assemble the TASK from this order and the model cabled right now."""
         if self._redis is None:
             return
-        sinks = connected_addressed_sinks(self._root_tag, "task")
-        if not sinks:
+        inputs = connected_addressed_inputs(self._root_tag, "task")
+        if not inputs:
             # The order was consumed from the channel; say so instead of
             # dropping it quietly. The hash stays for inspection.
             self._set_fault(
-                f"no TASK sink — order {fields.get('order_id') or 'order'} not forwarded"
+                f"no TASK input — order {fields.get('order_id') or 'order'} not forwarded"
             )
             return
         who = connected_model(self._root_tag)
-        first, *rest = sinks
+        first, *rest = inputs
         payload = assemble_package(
             fields,
             who=who,
@@ -638,26 +638,26 @@ class TaskStage:
             payload["order_id"] = fields["order_id"]
         missed: list[work_wire.WorkUndelivered] = []
         try:
-            work_wire.dispatch_work(self._redis, first["sink_id"], payload)
+            work_wire.dispatch_work(self._redis, first["input_id"], payload)
         except work_wire.WorkUndelivered as exc:
             missed.append(exc)
-        for sink in rest:
+        for input in rest:
             extra = dict(payload)
             extra.pop("order_id", None)
-            extra["where"] = str(sink.get("graphtype") or "")
-            extra["graphtype"] = str(sink.get("graphtype") or "")
+            extra["where"] = str(input.get("graphtype") or "")
+            extra["graphtype"] = str(input.get("graphtype") or "")
             try:
-                work_wire.dispatch_work(self._redis, sink["sink_id"], extra)
+                work_wire.dispatch_work(self._redis, input["input_id"], extra)
             except work_wire.WorkUndelivered as exc:
                 missed.append(exc)
         if missed:
             # A dead factory must not stop the other cabled factories, and it
             # must not look like a delivery.
             raise work_wire.WorkUndelivered(
-                f"factory not listening — {', '.join(m.sink_id for m in missed)} "
+                f"factory not listening — {', '.join(m.input_id for m in missed)} "
                 f"missed order {fields.get('order_id') or 'order'}",
                 order_id=missed[0].order_id,
-                sink_id=missed[0].sink_id,
+                input_id=missed[0].input_id,
             )
         self._flash = 1.0
         self._set_fault("")
