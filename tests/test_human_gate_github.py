@@ -392,6 +392,53 @@ def test_list_merge_prs_reads_github_mergeable() -> None:
     )
 
 
+def _pull_list_queries(gh: FakeGh) -> list[dict]:
+    return [
+        query
+        for method, path, query, _body in gh.calls
+        if method == "GET" and path.endswith("/pulls")
+    ]
+
+
+def test_merge_resolver_ignores_an_issue_target() -> None:
+    """``#N`` and an issue URL are not a base. A branch name is."""
+    from merge_resolver_app import _branch_base
+
+    url = "https://github.com/acme/widgets/issues/15"
+    assert _branch_base(None) == ("", "")
+    assert _branch_base("  ") == ("", "")
+    assert _branch_base("main") == ("main", "")
+    assert _branch_base("feature/issues/41") == ("feature/issues/41", "")
+    assert _branch_base("#15") == ("", "#15 is an issue, not a branch")
+    assert _branch_base(url) == ("", f"{url} is an issue, not a branch")
+
+
+def test_list_merge_prs_defaults_to_dev_and_none_lists_every_base() -> None:
+    """Omitting ``base`` still filters to ``dev``. ``None`` does not filter."""
+    gh = FakeGh()
+    gh.add_merge_fail(15, "ark", base="main", branch="fix-ark")
+    gh.add_merge_fail(16, "desk", base="dev", branch="fix-desk")
+
+    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
+    assert ok and not err
+    assert [pr.number for pr in failed] == [16]
+    assert _pull_list_queries(gh)[-1]["base"] == "dev"
+
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, base="main"
+    )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [15]
+    assert _pull_list_queries(gh)[-1]["base"] == "main"
+
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, base=None
+    )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [15, 16]
+    assert "base" not in _pull_list_queries(gh)[-1]
+
+
 def test_list_open_prs_keeps_every_open_pull() -> None:
     """Open pulls stay on the board whether or not GitHub has scored them."""
 

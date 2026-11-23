@@ -34,7 +34,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="MergeResolver",
-        description="Merge board of conflicting PRs. A WHEN cable refreshes the remote.",
+        description="Merge board of conflicting PRs. TARGET names the base; a WHEN cable refreshes the remote.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

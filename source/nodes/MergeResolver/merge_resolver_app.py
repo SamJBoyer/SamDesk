@@ -12,11 +12,15 @@ reason in its tooltip. A finished fix frees the row; if GitHub still marks the
 pull conflicting, it needs another agent. A null ``mergeable`` is GitHub still
 calculating, not a resolved conflict, so a fixing row stays until the score
 lands.
+
+The pulls are the ones that target the cabled TARGET branch. With no branch
+on that cable the board lists every base. It does not assume ``dev``.
 """
 
 from __future__ import annotations
 
 import math
+import re
 import time
 import queue
 from dataclasses import dataclass
@@ -30,8 +34,10 @@ from samdesk_ui.board import PollBoard, clamp_depth, plural, row_id, row_theme
 from samdesk_ui.cables import (
     dispatch_to_connected_sinks,
     add_repo_pin,
+    add_target_pin,
     add_work_order_pin,
     add_when_pin,
+    connected_target,
 )
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
 from samdesk_contracts.human_gate import (
@@ -47,7 +53,6 @@ from samdesk_contracts.wire.work import (
     WorkUnrouted,
 )
 from samdesk_contracts.wire.claims import CLAIMED, FAILED, SessionOrders, issue_claims
-from samdesk_contracts.wire.factory import DEFAULT_STARTING_REF
 
 # Graph parameters this node recognizes; declared in parameters.yaml.
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -57,12 +62,36 @@ DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
 DEPTH_W = layout.fit_width(layout.W_XS)
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
-DEFAULT_HEIGHT = 3 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 4 * layout.ITEM_SPACING[1]
+DEFAULT_HEIGHT = 4 * ROW_H + layout.well_height(DEFAULT_DEPTH) + 5 * layout.ITEM_SPACING[1]
 
 COLOR_LIVE = STATUS_OK
 COLOR_CONFLICT = STATUS_FAIL
 COLOR_FIXING = STATUS_PENDING
 COLOR_DIM = MUTED
+
+_ISSUE_HASH = re.compile(r"^#(\d+)$")
+_ISSUE_URL = re.compile(
+    r"^https?://[^/\s]+/.+/issues/(\d+)(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
+# A queued poll that did not record which base it used (fixtures, previews).
+_BASE_UNSET = object()
+
+
+def _branch_base(raw: str | None) -> tuple[str, str]:
+    """Return ``(branch, note)`` for a TARGET cable.
+
+    ``branch`` is the ``base`` passed to ``list_merge_prs``. Empty lists every
+    base: this board does not assume ``dev``, and it does not substitute the
+    repository's default branch. An issue reference (``#N`` or an issue URL)
+    is not a branch. ``note`` says so, and the list stays every base.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return "", ""
+    if _ISSUE_HASH.match(text) or _ISSUE_URL.match(text):
+        return "", f"{text} is an issue, not a branch"
+    return text, ""
 
 
 FIX_INSTRUCTIONS = """Pull request #{pr} on branch `{branch}` no longer merges into `{base}`.
@@ -109,10 +138,17 @@ class MergeResolver(PollBoard):
         self._sessions = SessionOrders()
         self._pressed: dict[int, float] = {}
         self._clock = 0.0
+        # Branch ``list_merge_prs`` filters on. Empty lists every base.
+        self._list_base = ""
+        self._target_note = ""
+        self._target_synced = False
+        self._fetch_base = ""
+        self._status_detail = ""
 
     def _report_poll_failure(self, message: str, exc: BaseException, url: str) -> None:
-        self._ui_queue.put(("conn", False, url))
-        self._ui_queue.put(("status", message, COLOR_CONFLICT, str(exc), url))
+        base = self._fetch_base
+        self._ui_queue.put(("conn", False, url, base))
+        self._ui_queue.put(("status", message, COLOR_CONFLICT, str(exc), url, base))
 
 
     def build_ui(
@@ -127,9 +163,9 @@ class MergeResolver(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # The REPO sink sits on the row whose lamp reports that cable, and the
-        # WORK_ORDER source on the row that picks what gets dispatched. The poll
-        # jack shares the title row so it does not open a blank band.
+        # WHEN shares the title. TARGET carries the base name, under the
+        # caption, so the pin has its own row. REPO carries the lamp.
+        # WORK_ORDER carries the depth field.
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
@@ -137,18 +173,30 @@ class MergeResolver(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
+        target_pin = add_target_pin(
+            tag_prefix, role="in", node="MergeResolver", caption=""
+        )
         repo_pin = add_repo_pin(tag_prefix, role="in", node="MergeResolver", caption="")
         work_order_pin = add_work_order_pin(
             tag_prefix, role="out", node="MergeResolver", caption=""
         )
-        for pin in (when_pin, repo_pin, work_order_pin):
+        for pin in (when_pin, target_pin, repo_pin, work_order_pin):
             for spacer in dpg.get_item_children(pin, 1) or ():
                 dpg.configure_item(spacer, show=False)
         self._seat_poll_pin(when_pin)
         layout.tooltip(when_pin, "poll the remote")
+        layout.tooltip(target_pin, "base branch this board reads")
         layout.tooltip(work_order_pin, "work order")
 
         with self._layout:
+            base_host = dpg.add_group(parent=target_pin)
+            dpg.bind_item_theme(base_host, layout.node_body_theme())
+            with layout.row(base_host, self._tag("base_row")):
+                layout.status_line(
+                    self._tag("base_row"),
+                    self._tag("base_text"),
+                    "every base",
+                )
             head = dpg.add_group(parent=repo_pin)
             dpg.bind_item_theme(head, layout.node_body_theme())
             with layout.row(head, self._tag("status_row")):
@@ -157,10 +205,9 @@ class MergeResolver(PollBoard):
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
                     COLOR_DIM,
-                    tooltip="green: repo read · red: GitHub error · grey: no repo cable",
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
-                self._add_tip(self._tag("status_text"), "conflicting PRs · agents fixing")
+                self._apply_status_tips()
             controls = dpg.add_group(parent=work_order_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
             layout.list_row(
@@ -201,8 +248,77 @@ class MergeResolver(PollBoard):
             return
         self._clock += dt
         self._sync_url_from_connection()
+        self._sync_target_from_connection()
         self._drain_ui_queue()
         self._pulse_fixing()
+
+    def poll_remote(self) -> None:
+        """POLL_REMOTE. Copy TARGET on this thread, then fetch once."""
+        self._sync_target_from_connection()
+        super().poll_remote()
+
+    def _sync_target_from_connection(self) -> None:
+        """Follow the TARGET cable. A new branch clears rows; the next WHEN polls."""
+        list_base, note = _branch_base(connected_target(self._root_tag))
+        with self._state_lock:
+            first = not self._target_synced
+            previous = self._list_base
+            self._list_base = list_base
+            self._target_note = note
+            self._target_synced = True
+        self._apply_status_tips()
+        if first or previous == list_base:
+            return
+        self._clear_board()
+
+    def _base_phrase(self) -> str:
+        """The base the lamp and the status tooltip name."""
+        base = f"base {self._list_base}" if self._list_base else "every base"
+        if self._target_note:
+            return f"{self._target_note} · {base}"
+        return base
+
+    def _lamp_tip(self) -> str:
+        return (
+            "green: repo read · red: GitHub error · grey: no repo cable · "
+            + self._base_phrase()
+        )
+
+    def _show_base(self) -> None:
+        """The TARGET row names the base. A long branch is shortened; the tip is whole."""
+        tag = self._tag("base_text")
+        if not dpg.does_item_exist(tag):
+            return
+        face = self._list_base or "every base"
+        dpg.set_value(tag, self._fit(face, tag, float(layout.W_M)))
+        self._set_tip(tag, self._base_phrase())
+
+    def _apply_status_tips(self) -> None:
+        detail = self._status_detail or "conflicting PRs · agents fixing"
+        phrase = self._base_phrase()
+        if phrase not in detail:
+            detail = f"{detail} · {phrase}"
+        self._set_tip(self._tag("status_text"), detail)
+        self._set_lamp_tip(self._lamp_tip())
+        self._show_base()
+
+    def _set_lamp_tip(self, text: str) -> None:
+        hover = f"{self._tag('conn_light_dl')}::hover"
+        text_tag = f"{hover}::tip_text"
+        if dpg.does_item_exist(text_tag):
+            dpg.set_value(text_tag, text)
+            return
+        if not dpg.does_item_exist(hover):
+            return
+        tip = f"{hover}::tip"
+        if dpg.does_item_exist(tip):
+            dpg.delete_item(tip)
+        with dpg.tooltip(parent=hover, tag=tip):
+            dpg.add_text(text, wrap=layout.W_XL, tag=text_tag)
+
+    def _merge_base(self, row: GateRow) -> str:
+        """Branch the pull merges into. A cabled TARGET fills an empty one."""
+        return row.base or self._list_base
 
     # --- input ---
 
@@ -276,10 +392,12 @@ class MergeResolver(PollBoard):
     def _fetch_once(self) -> None:
         with self._state_lock:
             url = self._current_repo_url
+            list_base = self._list_base
+        self._fetch_base = list_base
 
         if not url:
-            self._ui_queue.put(("conn", None, ""))
-            self._ui_queue.put(("status", "No Git connection", COLOR_DIM, "", ""))
+            self._ui_queue.put(("conn", None, "", list_base))
+            self._ui_queue.put(("status", "No Git connection", COLOR_DIM, "", "", list_base))
             return
 
         parsed = parse_github_repo(url)
@@ -287,7 +405,7 @@ class MergeResolver(PollBoard):
             log_fe_error(
                 "MergeResolver", "Unsupported repo URL", instance=self._root_tag
             )
-            self._ui_queue.put(("conn", False, url))
+            self._ui_queue.put(("conn", False, url, list_base))
             self._ui_queue.put(
                 (
                     "status",
@@ -295,20 +413,21 @@ class MergeResolver(PollBoard):
                     COLOR_CONFLICT,
                     "GitHub https or SSH URL required",
                     url,
+                    list_base,
                 )
             )
             return
 
         owner, repo = parsed
         started = time.monotonic()
-        ok, rows, err, unscored = self._fetch_rows(owner, repo)
+        ok, rows, err, unscored = self._fetch_rows(owner, repo, list_base)
         if not ok:
             log_fe_error(
                 "MergeResolver",
                 err or "GitHub unreachable",
                 instance=self._root_tag,
             )
-            self._ui_queue.put(("conn", False, url))
+            self._ui_queue.put(("conn", False, url, list_base))
             self._ui_queue.put(
                 (
                     "status",
@@ -316,13 +435,14 @@ class MergeResolver(PollBoard):
                     COLOR_CONFLICT,
                     err or "Connection failed",
                     url,
+                    list_base,
                 )
             )
             return
         clear_fe_error("MergeResolver", instance=self._root_tag)
         claims = self._read_claims(owner, repo)
-        self._ui_queue.put(("conn", True, url))
-        self._ui_queue.put(("sync", rows, unscored, url, claims, started))
+        self._ui_queue.put(("conn", True, url, list_base))
+        self._ui_queue.put(("sync", rows, unscored, url, claims, started, list_base))
 
     def _read_claims(self, owner: str, repo: str) -> Optional[dict[int, tuple[str, str]]]:
         """Worker thread: live and failed fix orders for this repo, or ``None``
@@ -343,15 +463,20 @@ class MergeResolver(PollBoard):
             return None
 
     def _fetch_rows(
-        self, owner: str, repo: str
+        self, owner: str, repo: str, list_base: str = ""
     ) -> tuple[bool, list[GateRow], Optional[str], list[int]]:
         ok, err = check_repo(owner, repo)
         if not ok:
             return False, [], err, []
 
+        # Empty lists every base. A cabled branch is the only filter. Never dev.
         unscored: list[int] = []
         ok, prs, err = list_merge_prs(
-            owner, repo, MERGE_CHECK_FAILURE, unscored=unscored
+            owner,
+            repo,
+            MERGE_CHECK_FAILURE,
+            unscored=unscored,
+            base=list_base or None,
         )
         if not ok:
             return False, [], err, []
@@ -362,7 +487,7 @@ class MergeResolver(PollBoard):
                 name=pr.title,
                 url=pr.url,
                 branch=pr.branch,
-                base=pr.base,
+                base=pr.base or list_base,
             )
             for pr in prs
         ]
@@ -379,7 +504,8 @@ class MergeResolver(PollBoard):
             kind = msg[0]
             if kind == "conn":
                 fetched_for = msg[2] if len(msg) > 2 else None
-                if not self._accepts_repo(fetched_for):
+                fetched_base = msg[3] if len(msg) > 3 else _BASE_UNSET
+                if not self._accepts_result(fetched_for, fetched_base):
                     continue
                 if msg[1] is None:
                     self._set_conn_light(COLOR_DIM)
@@ -387,7 +513,8 @@ class MergeResolver(PollBoard):
                     self._set_conn_light(COLOR_LIVE if msg[1] else COLOR_CONFLICT)
             elif kind == "status":
                 fetched_for = msg[4] if len(msg) > 4 else None
-                if not self._accepts_repo(fetched_for):
+                fetched_base = msg[5] if len(msg) > 5 else _BASE_UNSET
+                if not self._accepts_result(fetched_for, fetched_base):
                     continue
                 detail = msg[3] if len(msg) > 3 else ""
                 self._set_status(msg[1], msg[2], detail)
@@ -396,7 +523,8 @@ class MergeResolver(PollBoard):
                 fetched_for = msg[3] if len(msg) > 3 else None
                 claims = msg[4] if len(msg) > 4 else None
                 started = msg[5] if len(msg) > 5 else 0.0
-                if not self._accepts_repo(fetched_for):
+                fetched_base = msg[6] if len(msg) > 6 else _BASE_UNSET
+                if not self._accepts_result(fetched_for, fetched_base):
                     continue
                 self._sync_rows(msg[1], pending, claims, started)
 
@@ -407,14 +535,27 @@ class MergeResolver(PollBoard):
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, text)
             dpg.configure_item(tag, color=color)
-        self._set_tip(tag, detail or "conflicting PRs · agents fixing")
+        self._status_detail = detail
+        self._apply_status_tips()
+
+    def _accepts_result(self, fetched_for: object, fetched_base: object) -> bool:
+        """Drop a poll for a repo or base this board is no longer reading."""
+        if not self._accepts_repo(fetched_for):
+            return False
+        if fetched_base is _BASE_UNSET:
+            return True
+        return fetched_base == self._list_base
 
     def _show_summary(self) -> None:
         total = len(self._rows)
         fixing = len(self._stale & set(self._rows))
         blocked = sum(1 for row in self._rows.values() if not row.branch)
         if not total:
-            self._set_status("Connected · all clear", COLOR_LIVE, "every open PR merges")
+            if self._list_base:
+                detail = f"every open PR into {self._list_base} merges"
+            else:
+                detail = "every open PR merges"
+            self._set_status("Connected · all clear", COLOR_LIVE, detail)
             return
         parts = ["Connected", plural(total, "conflict")]
         if fixing:
@@ -455,8 +596,11 @@ class MergeResolver(PollBoard):
             "blocked": "no head branch · an agent has nowhere to stand",
         }[state]
         lines = [f"#{row.id} {row.name}".strip()]
-        if row.branch:
-            lines.append(f"{row.branch} → {row.base or DEFAULT_STARTING_REF}")
+        shown = self._merge_base(row)
+        if row.branch and shown:
+            lines.append(f"{row.branch} → {shown}")
+        elif row.branch:
+            lines.append(row.branch)
         lines.append(lead)
         return "\n".join(lines)
 
@@ -565,7 +709,7 @@ class MergeResolver(PollBoard):
             )
             self._set_status(f"No PR branch on #{issue_id}", COLOR_CONFLICT)
             return
-        base = row.base or DEFAULT_STARTING_REF
+        base = self._merge_base(row) or "the base it targets"
 
         with self._state_lock:
             url = self._current_repo_url

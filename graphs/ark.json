@@ -60,7 +60,10 @@
         128.46944285000043,
         -215.5397549600002
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "30",
+        "TIMER_ON": "1"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
@@ -76,7 +79,10 @@
         164.42735537190077,
         -85.17909090909089
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SamArk.git",
+        "BRANCH": "main"
+      },
       "data": {
         "width": 340.0,
         "height": 120.0,
@@ -236,6 +242,19 @@
         "role": "in"
       },
       "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
     }
   ]
 }

@@ -14,6 +14,13 @@ SUMMARY = "Lists pull requests that no longer merge and dispatches a work order 
 PINS: tuple[PinSpec, ...] = (
     PinSpec("when", "when", "in", required=False, description="A pulse here calls POLL_REMOTE."),
     PinSpec("repo", "repo", "in", required=True, description="The repo this board reads."),
+    PinSpec(
+        "target",
+        "target",
+        "in",
+        required=False,
+        description="Branch the board reads. #N or an issue URL is ignored. Open means every base.",
+    ),
     PinSpec("work_order", "work_order", "out", required=True, description="Task Stage receives the work order."),
 )
 
@@ -38,7 +45,7 @@ ACTIONS: tuple[NodeAction, ...] = (
     NodeAction(
         name="POLL_REMOTE",
         fn="merge_resolver_app.poll_remote",
-        summary="Fetch the conflicting pulls from GitHub once, on a worker; the board fills a moment later.",
+        summary="Fetch conflicting pulls on the TARGET branch, or on every base when that cable is open or not a branch; the board fills a moment later.",
         returns="nothing; use wait or LIST_TICKETS to see the result.",
     ),
 )
