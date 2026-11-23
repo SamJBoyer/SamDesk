@@ -45,7 +45,7 @@ Overview of code implementation:
 
 <orchestrators>
 
-An orchestrating agent drives SamDesk from outside it, usually over the MCP server at `http://127.0.0.1:8765/mcp`, to dispatch work to coding agents. SamDesk exists to keep that orchestration in a toolset the human understands, and to leave every step recorded on GitHub.
+An orchestrating agent drives SamDesk from outside it, usually over the MCP server at `http://127.0.0.1:8765/mcp`, to dispatch work to coding agents. SamDesk exists to keep that orchestration in a toolset the human understands, and to leave every step recorded on GitHub. The manual is the `samdesk-operator` skill (`.cursor/skills/samdesk-operator/SKILL.md`). Read it before orchestrating.
 
 Allowed:
 - SamDesk's MCP tools: build and edit graphs, poll and dispatch tickets, watch factories, and read nodes, logs and traces.
@@ -54,6 +54,7 @@ Allowed:
 
 Rules:
 - Every fix and every spec correction goes through a ticket dispatched with SamDesk, including small fixes found while reviewing a PR. Do not commit code directly while orchestrating. The ticket is the record of the discovery.
+- Self-heal: when SamDesk itself gets in the way, follow the `samdesk-self-heal` skill. Verify, file a `samdesk-heal` issue, and keep going with a workaround. You may open a self-heal PR into `dev`, from a separate worktree. A human merges it; never merge your own self-heal PR.
 - Before an action that costs money or writes outside SamDesk (launching or aborting cloud agents, merging), know why you are doing it and say so.
 - Graphs with dispatchers get a Pulse on their WHEN inputs, so the graph shows how tickets arrive.
 - Do not bring in other orchestration tools or services. If the job needs a tool that is not listed here, stop and tell the human. It may become a SamDesk feature once the human understands it.
