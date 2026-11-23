@@ -14,7 +14,7 @@ Current cables (read `interrogative model`)
 | model (who) | Sends a string with model and parameters |
 | git (what) | Sends the target repo as a string of the url to consumers | 
 | folder | grant name? never used it |
-| When | Pulse calls the method bound on the sink pin |
+| When | Pulse calls the method bound on the input pin |
 | whatwhy | writes a work order hash in redis. sends the address to consumers. combines what and why | 
 
 # Secrets 
@@ -35,7 +35,7 @@ In order for a coding agent to work most effectively, it needs appropriate conte
 - **When** should the agent start? 
 - **Why** is the request: what does the user wants? Include pictures for context. 
 
-Some nodes may source or sink multiple interogatives combined on 1 cable. For example, a node might take tickets from a git repo and dispatch towards a factory. In this example, the node may produce a combination of "what, why, and when". We call these combinations "whatwhywhen" cables. The combination "who, what, when, why" is known as a WORK_ORDER. A WORK_ORDER is dispatched towards FACTORY_NODES, which intrsinicly answer the "where" question, completing the 5is. 
+Some nodes may output or input multiple interogatives combined on 1 cable. For example, a node might take tickets from a git repo and dispatch towards a factory. In this example, the node may produce a combination of "what, why, and when". We call these combinations "whatwhywhen" cables. The combination "who, what, when, why" is known as a WORK_ORDER. A WORK_ORDER is dispatched towards FACTORY_NODES, which intrsinicly answer the "where" question, completing the 5is. 
 
 ## FACTORY_NODES
 

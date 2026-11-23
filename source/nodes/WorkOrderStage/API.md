@@ -5,9 +5,9 @@ No method. When REPO, TARGET, and COMMAND are all present, and that trio is not 
 </API>
 <connections>
 
-Sink for REPO
-Sink for TARGET
-Sink for COMMAND
-Source for WORK_ORDER
+Input for REPO
+Input for TARGET
+Input for COMMAND
+Output for WORK_ORDER
 
 </connections>

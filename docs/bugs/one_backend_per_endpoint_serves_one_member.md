@@ -1,4 +1,4 @@
-Status (2026-11-13): fixed on dev (commit 66219e2) with the BE-per-member model. The Supervisor treats `(node_endpoint, MEMBER_ID)` as the singleton key; the canvas launches, keeps across a graph switch, and kills by that key (`BackendKey` in `display_engine.py`). Two members of one type run two processes; deleting one kills only its BE; a re-added node gets a fresh BE inside the kill window. A BE with no `MEMBER_ID` goes only when its endpoint leaves the board. BE-per-type was rejected because CursorRemoteFactory's manager keeps per-sink state (selection, queue, one agent per machine). Tests: `tests/test_graph_switch_backends.py`, `tests/test_backend_singleton.py`, `tests/test_graph_bar.py`.
+Status (2026-11-13): fixed on dev (commit 66219e2) with the BE-per-member model. The Supervisor treats `(node_endpoint, MEMBER_ID)` as the singleton key; the canvas launches, keeps across a graph switch, and kills by that key (`BackendKey` in `display_engine.py`). Two members of one type run two processes; deleting one kills only its BE; a re-added node gets a fresh BE inside the kill window. A BE with no `MEMBER_ID` goes only when its endpoint leaves the board. BE-per-type was rejected because CursorRemoteFactory's manager keeps per-input state (selection, queue, one agent per machine). Tests: `tests/test_graph_switch_backends.py`, `tests/test_backend_singleton.py`, `tests/test_graph_bar.py`.
 
 # One backend per endpoint is launched with only the first member's id
 
@@ -9,7 +9,7 @@ decision.
 ## What goes wrong
 
 A BE is one process per `FeSpec.backends` endpoint, but a factory BE serves
-exactly one WORK sink, and the sink is the member id it was started with.
+exactly one WORK input, and the input is the member id it was started with.
 
 - `DisplayEngine._maybe_launch_backend` sets
   `parameters["MEMBER_ID"] = member.member_id`
@@ -19,12 +19,12 @@ exactly one WORK sink, and the sink is the member id it was started with.
   `host_all_members` also keeps a per-pass `launched` set so a second member
   of the same endpoint in one graph load is skipped (`537-541`, set by
   `host_all_members` at `558`).
-- The consumer reads that one id. `CloudFactoryManager` takes `sink_id` from
+- The consumer reads that one id. `CloudFactoryManager` takes `input_id` from
   `MEMBER_ID` (`source/nodes/CursorCloudFactory/CloudFactoryManager/manager.py:903-909`),
-  opens one `FieldInbox` on `WORK:<sink_id>` (`manager.py:132-136`), and
+  opens one `FieldInbox` on `WORK:<input_id>` (`manager.py:132-136`), and
   `_ingest` / `poll_orders` only drain that channel (`149-183`).
   `CursorRemoteFactory`'s manager subclasses it, so it has the same limit, and
-  it reads `CLOUDTARGET:<sink_id>` for that one id
+  it reads `CLOUDTARGET:<input_id>` for that one id
   (`source/nodes/CursorRemoteFactory/CloudRemoteManager/manager.py:61-66`).
 
 ## Trigger
@@ -47,7 +47,7 @@ exactly one WORK sink, and the sink is the member id it was started with.
    "is already alive". The old BE then exits and there is none. Even if it
    survived, the re-added node has a new member id (`uuid4()` in
    `source/canvas/engine/samdesk_member.py:100`), so the old BE would serve
-   the wrong sink. The graph-switch path handles the same race with
+   the wrong input. The graph-switch path handles the same race with
    `force_relaunch` (`display_engine.py:764`;
    `tests/test_graph_switch_backends.py` covers it), but the catalog-drop path
    does not.
@@ -73,9 +73,9 @@ Decide the model first, then make the launch path follow it:
 - **BE per member:** `launch_node(endpoint, parameters)` already carries
   `MEMBER_ID`. Key "already running" on `(endpoint, MEMBER_ID)` instead of
   endpoint, and kill by member on delete. Costs one process per node.
-- **BE per type, many sinks:** the manager subscribes to a set of sink ids
-  that the canvas updates (a `SINKS:<endpoint>` set in Redis, or the BE
-  discovers its sinks from the `WORK` hashes' `graphtype`), and `MEMBER_ID`
+- **BE per type, many inputs:** the manager subscribes to a set of input ids
+  that the canvas updates (an `INPUTS:<endpoint>` set in Redis, or the BE
+  discovers its inputs from the `WORK` hashes' `graphtype`), and `MEMBER_ID`
   is dropped from the launch packet.
 - Either way, make delete+add idempotent: track pending kills in the engine
   and force the launch when the endpoint (or member) has a KILLREQUEST in

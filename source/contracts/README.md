@@ -31,7 +31,7 @@ from samdesk_contracts import (
 | [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_source_root()` / `resolve_logs_root()` — the source tree and worktree `output/` follow the running checkout. Session transcripts are `output/logs` |
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
-| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<sink_id>` publish (`dispatch_to_connected_sinks`) |
+| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish (`dispatch_to_connected_inputs`) |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`samdesk_contracts/agent_errors.py`](samdesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
@@ -45,10 +45,10 @@ from samdesk_contracts import (
 
 | Module | Role |
 |--------|------|
-| **Issue Selector** | In WORK_ORDER mode, publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<sink_id>`. TARGET mode broadcasts `#N`. COMMAND mode broadcasts the issue text. A press that sends then fires WHEN. |
+| **Issue Selector** | In WORK_ORDER mode, publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<input_id>`. TARGET mode broadcasts `#N`. COMMAND mode broadcasts the issue text. A press that sends then fires WHEN. |
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
 | **Work Stage** (`WorkOrderStage`) | Publishes one WORK hash when REPO, TARGET, and COMMAND are all present and that trio is new. A branch TARGET is `ref`. A TARGET of `#N` or an issue URL is `issue`, and the instructions name it. |
 | **Task Stage** | Listens on its WORK channel. With WHEN unconnected, forwards one TASK to the cabled factory on arrival. With WHEN cabled, holds the newest unsent order until the pulse, or releases the next order that arrives inside the armed window. One pulse, one TASK. |
 | **Supervisor** (`engine/samdesk_engine/supervisor/`) | Runs inside the Engine process on its own threads. Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Started by `Engine.start_services()`, stopped (with every back-end it launched) by `Engine.shutdown()` — not a Catalog node. |
 | **SamDesk canvas (`canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
-| **CursorCloudFactory** | Consumes WORK addressed to its sink, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |
+| **CursorCloudFactory** | Consumes WORK addressed to its input, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

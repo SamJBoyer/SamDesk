@@ -6,8 +6,8 @@ Flip which output carries the incoming task. The arm points at the live output.
 </API>
 <connections>
 
-Sink for TASK
-Source for TASK upper
-Source for TASK lower
+Input for TASK
+Output for TASK upper
+Output for TASK lower
 
 </connections>
