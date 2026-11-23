@@ -1,6 +1,6 @@
 # Cursor Skill layout spec
 
-Tokens from `samdesk_ui.layout`. TARGET and REPO are sinks on the left. COMMAND is the source on the right. The dropdown sits on the REPO row. The status word sits on the COMMAND row.
+Tokens from `samdesk_ui.layout`. TARGET and REPO are inputs on the left. COMMAND is the output on the right. The dropdown sits on the REPO row. The status word sits on the COMMAND row.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|

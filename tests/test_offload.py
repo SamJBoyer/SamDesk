@@ -86,22 +86,22 @@ def test_worker_threads_read_the_cable_snapshot_not_the_live_dicts() -> None:
 
     def live(src_pin: str) -> list[dict[str, str]]:
         live_calls.append(threading.current_thread().name)
-        return [{"sink_id": "m2", "graphtype": "TaskStage"}]
+        return [{"input_id": "m2", "graphtype": "TaskStage"}]
 
-    graph._live_addressed_sinks = live  # type: ignore[method-assign]
+    graph._live_addressed_inputs = live  # type: ignore[method-assign]
     graph._frame_thread = threading.get_ident()
-    graph._sinks_snapshot = {"a::work_order.out": ({"sink_id": "m1", "graphtype": "X"},)}
+    graph._inputs_snapshot = {"a::work_order.out": ({"input_id": "m1", "graphtype": "X"},)}
 
     out: list[list[dict[str, str]]] = []
     worker = threading.Thread(
-        target=lambda: out.append(graph.addressed_sinks("a::work_order.out")), name="listener"
+        target=lambda: out.append(graph.addressed_inputs("a::work_order.out")), name="listener"
     )
     worker.start()
     worker.join(5)
-    assert out == [[{"sink_id": "m1", "graphtype": "X"}]]
+    assert out == [[{"input_id": "m1", "graphtype": "X"}]]
     assert live_calls == []
 
-    assert graph.addressed_sinks("a::work_order.out") == [{"sink_id": "m2", "graphtype": "TaskStage"}]
+    assert graph.addressed_inputs("a::work_order.out") == [{"input_id": "m2", "graphtype": "TaskStage"}]
     assert live_calls == ["MainThread"]
 
 

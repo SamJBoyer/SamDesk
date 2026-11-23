@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="CloudRemoteManager",
         description=(
-            "CloudRemoteManager: listen for WORK on this member's sink id, "
+            "CloudRemoteManager: listen for WORK on this member's input id, "
             "run a Cursor cloud agent on the selected local machine, and "
             "hand a GitHub PR off without publishing success CLOUDFINISHED."
         ),

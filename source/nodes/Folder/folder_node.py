@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Folder (FE-only FOLDER source)."""
+"""SamDesk.nodes entry point for Folder (FE-only FOLDER output)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="Folder",
-        description="FOLDER source. Broadcasts a folder grant's name on a FOLDER pin.",
+        description="FOLDER output. Broadcasts a folder grant's name on a FOLDER pin.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,

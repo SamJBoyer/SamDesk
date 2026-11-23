@@ -11,7 +11,7 @@ The branch dropdown lists that repo's branches. Choosing one broadcasts the name
 </API>
 <connections>
 
-REPO source
-TARGET source
+REPO output
+TARGET output
 
 </connections>

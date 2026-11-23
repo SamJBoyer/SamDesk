@@ -1,4 +1,4 @@
-"""Pull Number — a JSON sink. The face is the last pull-request number."""
+"""Pull Number — a JSON input. The face is the last pull-request number."""
 
 from __future__ import annotations
 

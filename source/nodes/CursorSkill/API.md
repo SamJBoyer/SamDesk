@@ -13,8 +13,8 @@ name is absent or the tag is not hosted.
 </API>
 <connections>
 
-REPO sink
-TARGET sink
-COMMAND source
+REPO input
+TARGET input
+COMMAND output
 
 </connections>

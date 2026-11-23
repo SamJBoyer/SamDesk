@@ -5,7 +5,7 @@ bursts and launch in under a second; the runs they start take minutes, and the
 BE may be restarted while they are still going. So the registry on Redis
 is the source of truth rather than anything held in memory:
 
-* ``poll_orders`` reads ``WORK:<sink_id>`` pub/sub (the factory member id),
+* ``poll_orders`` reads ``WORK:<input_id>`` pub/sub (the factory member id),
   loads the ``WORK:<order_id>`` hash from that reference, launches, and writes
   ``CLOUDRUN:<agent_id>`` as soon as Cursor mints an id — before the prompt
   is accepted — so a crash in that gap leaves a run instead of a second launch.
@@ -79,7 +79,7 @@ class CloudFactoryManager:
         redis_url: Optional[str] = None,
         redis: Any = None,
         runtime: Any = None,
-        sink_id: Optional[str] = None,
+        input_id: Optional[str] = None,
         group: str = "CursorCloudFactory",
         poll_interval: float = POLL_INTERVAL_SEC,
         run_poll_interval: float = RUN_POLL_INTERVAL_SEC,
@@ -87,7 +87,7 @@ class CloudFactoryManager:
         github: Any = None,
     ) -> None:
         self.redis_url = resolve_redis_url(redis_url)
-        self.sink_id = str(sink_id or "").strip() or _sink_id_from_env()
+        self.input_id = str(input_id or "").strip() or _input_id_from_env()
         self.group = group
         self.log = logging.getLogger(f"{self.group}.manager")
         self.poll_interval = float(poll_interval)
@@ -126,18 +126,18 @@ class CloudFactoryManager:
             self._runtime = CursorCloudFactory()
         return self._runtime
 
-    def set_sink_id(self, sink_id: str) -> None:
+    def set_input_id(self, input_id: str) -> None:
         """Retarget the WORK channel. Tests rebind after a factory FE is dropped."""
-        self.sink_id = str(sink_id or "").strip()
+        self.input_id = str(input_id or "").strip()
         if self._inbox is not None:
             self._inbox.close()
             self._inbox = None
 
     def ensure_listen(self) -> None:
-        if not self.sink_id:
-            raise ValueError("CursorCloudFactory WORK sink_id is not set")
+        if not self.input_id:
+            raise ValueError("CursorCloudFactory WORK input_id is not set")
         if self._inbox is None:
-            self._inbox = FieldInbox(self.redis, work_wire.work_channel(self.sink_id))
+            self._inbox = FieldInbox(self.redis, work_wire.work_channel(self.input_id))
         self._inbox.listen()
 
     @property
@@ -147,7 +147,7 @@ class CloudFactoryManager:
     # --- orders ---
 
     def _ingest(self) -> None:
-        """Append WORK references published on this sink since the last pass."""
+        """Append WORK references published on this input since the last pass."""
         self.ensure_listen()
         assert self._inbox is not None
         for ref in self._inbox.drain(timeout=0.2):
@@ -160,7 +160,7 @@ class CloudFactoryManager:
             self._pending.append((key, fields))
 
     def poll_orders(self) -> int:
-        """Drain WORK references published on this sink. Returns how many launched."""
+        """Drain WORK references published on this input. Returns how many launched."""
         self._finished_cache = None
         self._bind_transcripts()
         self._ingest()
@@ -984,7 +984,7 @@ class CloudFactoryManager:
         self.log.info(
             "%s up: listening on %s (WORK hashes are the contract)",
             type(self).__name__,
-            work_wire.work_channel(self.sink_id) if self.sink_id else "(no sink)",
+            work_wire.work_channel(self.input_id) if self.input_id else "(no input)",
         )
         from samdesk_contracts import node_should_stop
 
@@ -1011,7 +1011,7 @@ class CloudFactoryManager:
                 self._inbox = None
 
 
-def _sink_id_from_env() -> str:
+def _input_id_from_env() -> str:
     params = parameters_from_env()
     member = str(params.get("MEMBER_ID") or "").strip()
     if member:

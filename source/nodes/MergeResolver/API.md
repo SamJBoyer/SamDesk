@@ -17,8 +17,8 @@ is the usual caller; an orchestrator may call `poll_remote(tag_prefix)` directly
 </API>
 <connections>
 
-Sink for REPO
-Sink for WHEN
-Source for WORK_ORDER
+Input for REPO
+Input for WHEN
+Output for WORK_ORDER
 
 </connections>

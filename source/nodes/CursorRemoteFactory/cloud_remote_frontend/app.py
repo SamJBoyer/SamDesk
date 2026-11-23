@@ -141,11 +141,11 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         rows = super()._queued_from_work(
             client, live_by_order, finished_by_order, handed_off
         )
-        sink = member_id_from_node(self._root_tag)
-        if not sink or not rows:
+        input_id = member_id_from_node(self._root_tag)
+        if not input_id or not rows:
             return rows
         try:
-            raw = client.lrange(remote_wire.cloudqueue_key(sink), 0, -1)
+            raw = client.lrange(remote_wire.cloudqueue_key(input_id), 0, -1)
         except RedisError:
             return rows
         order = remote_wire.parse_queue_ids(raw)
@@ -202,8 +202,8 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
             self._paint_lamps()
 
     def _write_target(self, name: str) -> bool:
-        sink = member_id_from_node(self._root_tag)
-        if not sink:
+        input_id = member_id_from_node(self._root_tag)
+        if not input_id:
             return False
         if not self._connect_redis():
             self._link_down = True
@@ -211,7 +211,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         client = self._redis
         assert client is not None
         try:
-            client.hset(remote_wire.cloudtarget_key(sink), mapping={"machine": name})
+            client.hset(remote_wire.cloudtarget_key(input_id), mapping={"machine": name})
         except RedisError as exc:
             self._redis = None
             self._link_down = True

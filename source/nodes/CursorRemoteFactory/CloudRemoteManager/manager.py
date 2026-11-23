@@ -6,9 +6,9 @@ still queued or running. One machine, one agent: only the oldest waiting
 order may launch. A retry keeps its place. The rest wait in arrival order
 and launch when that agent finishes, errors, or is aborted. Pointing the
 dropdown at a different idle machine launches the next order there. The
-line is copied to ``CLOUDQUEUE:<sink_id>`` so a restart does not follow
+line is copied to ``CLOUDQUEUE:<input_id>`` so a restart does not follow
 Redis SCAN order.
-The selection lives on ``CLOUDTARGET:<sink_id>`` so it can change without
+The selection lives on ``CLOUDTARGET:<input_id>`` so it can change without
 relaunching this process. The machine list is refreshed onto ``CLOUDMACHINES``
 for the front end.
 """
@@ -58,10 +58,10 @@ class CloudRemoteManager(CloudFactoryManager):
 
     def selected_machine(self) -> str:
         """The dropdown's current target, or empty when none is chosen."""
-        if not self.sink_id:
+        if not self.input_id:
             return ""
         try:
-            raw = self.redis.hget(remote_wire.cloudtarget_key(self.sink_id), "machine")
+            raw = self.redis.hget(remote_wire.cloudtarget_key(self.input_id), "machine")
         except Exception:  # noqa: BLE001 - a missing Redis read holds the queue
             self.log.debug("Could not read the selected machine", exc_info=True)
             return ""
@@ -97,10 +97,10 @@ class CloudRemoteManager(CloudFactoryManager):
     def seed_target_from_env(self) -> None:
         """Graph parameter MACHINE, used only when the dropdown has not written yet."""
         machine = str(parameters_from_env().get("MACHINE") or "").strip()
-        if not machine or not self.sink_id or self.selected_machine():
+        if not machine or not self.input_id or self.selected_machine():
             return
         self.redis.hset(
-            remote_wire.cloudtarget_key(self.sink_id),
+            remote_wire.cloudtarget_key(self.input_id),
             mapping={"machine": machine},
         )
 
@@ -147,11 +147,11 @@ class CloudRemoteManager(CloudFactoryManager):
         )
 
     def _queue_ids(self) -> list[str]:
-        """Oldest-first order ids last written for this sink."""
-        if not self.sink_id:
+        """Oldest-first order ids last written for this input."""
+        if not self.input_id:
             return []
         try:
-            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.sink_id), 0, -1)
+            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.input_id), 0, -1)
         except Exception:  # noqa: BLE001
             self.log.debug("Could not read the held queue", exc_info=True)
             return []
@@ -159,14 +159,14 @@ class CloudRemoteManager(CloudFactoryManager):
 
     def _persist_queue(self) -> None:
         """Remember the in-memory line. SCAN order is not arrival order."""
-        if not self.sink_id:
+        if not self.input_id:
             return
         ids: list[str] = []
         for _key, fields in self._pending:
             order_id = str(fields.get("order_id") or "").strip()
             if order_id and order_id not in ids:
                 ids.append(order_id)
-        key = remote_wire.cloudqueue_key(self.sink_id)
+        key = remote_wire.cloudqueue_key(self.input_id)
         try:
             pipe = self.redis.pipeline()
             pipe.delete(key)
@@ -177,7 +177,7 @@ class CloudRemoteManager(CloudFactoryManager):
             self.log.debug("Could not remember the held queue", exc_info=True)
 
     def _requeue_open_orders(self) -> None:
-        """Pick up the orders this sink was holding when the process restarted.
+        """Pick up the orders this input was holding when the process restarted.
 
         A held order lives in memory until it launches. ``CLOUDQUEUE`` is the
         copy that survives this process: the ids this manager last wrote, oldest
@@ -187,7 +187,7 @@ class CloudRemoteManager(CloudFactoryManager):
         launch a paid agent for an old forgotten order the moment a machine is
         selected. Leftover hashes do not start work.
         """
-        if not self.sink_id:
+        if not self.input_id:
             return
         pending: set[str] = set()
         for _key, fields in self._pending:
@@ -202,7 +202,7 @@ class CloudRemoteManager(CloudFactoryManager):
             except Exception:  # noqa: BLE001
                 self.log.debug("Could not reread held WORK %s", order_id, exc_info=True)
                 continue
-            if str(fields.get("sink_id") or "").strip() != self.sink_id:
+            if str(fields.get("input_id") or "").strip() != self.input_id:
                 continue
             try:
                 work_wire.cloud_order_from_work(fields)

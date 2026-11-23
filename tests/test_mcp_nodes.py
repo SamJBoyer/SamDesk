@@ -34,11 +34,11 @@ def member(mcp, member_id: str) -> dict:
     return next(m for m in mcp.call("get_graph")["members"] if m["member_id"] == member_id)
 
 
-def listen(redis_client, sink_id: str):
+def listen(redis_client, input_id: str):
     from samdesk_contracts.wire import work as work_wire
     from samdesk_contracts.wire.signal import FieldInbox
 
-    inbox = FieldInbox(redis_client, work_wire.work_channel(sink_id))
+    inbox = FieldInbox(redis_client, work_wire.work_channel(input_id))
     inbox.listen()
     return inbox
 
@@ -116,10 +116,10 @@ def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, f
     assert ticket["id"] == "12" and ticket["branch"] == "feature/parser" and ticket["fixing"] == ""
     assert mcp.action(resolver, "SEND_TICKET", {"ticket_id": "12"}) is True
     mcp_harness.wait_until(
-        lambda: any(f.get("sink_id") == factory for _i, f in workorders()),
+        lambda: any(f.get("input_id") == factory for _i, f in workorders()),
         message="the fix order to reach the factory",
     )
-    (order,) = [f for _i, f in workorders() if f.get("sink_id") == factory]
+    (order,) = [f for _i, f in workorders() if f.get("input_id") == factory]
     assert order["fixes_pr"] == "12" and order["ref"] == "feature/parser"
     assert heard.drain(timeout=2.0)
     assert mcp.action(resolver, "LIST_TICKETS")[0]["fixing"] == "1"

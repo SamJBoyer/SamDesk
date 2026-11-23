@@ -69,7 +69,7 @@ def test_assemble_package_drops_a_model_the_gate_no_longer_sends() -> None:
         "pictures": "https://example.com/shot.png",
         "issue": "41",
         "model": "grok-4.7",
-        "sink_id": "stage-1",
+        "input_id": "stage-1",
     }
     package = assemble_package(
         fields,

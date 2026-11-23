@@ -112,13 +112,13 @@ def test_a_rate_limit_is_not_a_successful_empty_list() -> None:
     assert snap.skills is None
 
 
-def _command_sink() -> str:
+def _command_input() -> str:
     from samdesk_canvas.board.samdesk_member import NODE_EDITOR
 
-    tag = "samdesk::skill-sink"
+    tag = "samdesk::skill-input"
     if not dpg.does_item_exist(tag):
-        dpg.add_node(label="sink", parent=NODE_EDITOR, tag=tag, pos=(760, 40))
-    add_command_pin(tag, role="in", node="Sink", caption="")
+        dpg.add_node(label="input", parent=NODE_EDITOR, tag=tag, pos=(760, 40))
+    add_command_pin(tag, role="in", node="Input", caption="")
     return tag
 
 
@@ -198,14 +198,14 @@ def test_the_same_skill_on_the_new_branch_broadcasts_that_text(fake_gh, harness)
 
 
 @pytest.mark.canvas
-def test_select_broadcasts_the_skill_file_to_a_command_sink(fake_gh, harness) -> None:
+def test_select_broadcasts_the_skill_file_to_a_command_input(fake_gh, harness) -> None:
     body = "Do the thing.\n"
     fake_gh.add_file(ALPHA, body, ref="topic")
     _git, skill = _arm(harness, fake_gh, "topic")
-    sink = _command_sink()
+    input = _command_input()
     ok, note = harness.board.connect(
         pin_tag(skill.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
     harness.wait_until(
@@ -217,9 +217,9 @@ def test_select_broadcasts_the_skill_file_to_a_command_sink(fake_gh, harness) ->
     assert select_skill(skill.tag_prefix, "alpha") is True
     sent = command_for("alpha", body)
     assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == sent
-    # String cables strip when a sink reads them. The file text is still the command.
-    assert connected_command(sink) == sent.strip()
-    assert "Do the thing." in connected_command(sink)
+    # String cables strip when an input reads them. The file text is still the command.
+    assert connected_command(input) == sent.strip()
+    assert "Do the thing." in connected_command(input)
     assert skill.get("skill") == "alpha"
 
 

@@ -10,7 +10,7 @@ from switch_app import (
     Switch,
     clip_segment,
     intersect_rects,
-    live_sinks,
+    live_inputs,
     normalize_route,
     payloads_for,
     read_parameters,
@@ -22,7 +22,7 @@ from switch_app import _LIVE
 def _order() -> dict[str, str]:
     return {
         "order_id": "o-1",
-        "sink_id": "switch-1",
+        "input_id": "switch-1",
         "repo_url": "https://github.com/acme/widgets",
         "what": "https://github.com/acme/widgets",
         "why": "fix the switch",
@@ -81,22 +81,22 @@ def test_toggle_flips_the_live_output() -> None:
 
 
 def test_payload_keeps_the_order_and_names_the_factory() -> None:
-    sinks = live_sinks(
+    inputs = live_inputs(
         [
-            {"sink_id": "switch-1", "graphtype": "switch"},
-            {"sink_id": "factory-a", "graphtype": "CursorCloudFactory"},
-            {"sink_id": "factory-b", "graphtype": "CursorRemoteFactory"},
+            {"input_id": "switch-1", "graphtype": "switch"},
+            {"input_id": "factory-a", "graphtype": "CursorCloudFactory"},
+            {"input_id": "factory-b", "graphtype": "CursorRemoteFactory"},
         ],
         member_id="switch-1",
     )
-    routed = payloads_for(_order(), sinks)
-    assert [sink_id for sink_id, _payload in routed] == ["factory-a", "factory-b"]
+    routed = payloads_for(_order(), inputs)
+    assert [input_id for input_id, _payload in routed] == ["factory-a", "factory-b"]
     first = routed[0][1]
     assert first["order_id"] == "o-1"
     assert first["where"] == "CursorCloudFactory"
     assert first["graphtype"] == "CursorCloudFactory"
     assert first["why"] == "fix the switch"
-    assert "sink_id" not in first
+    assert "input_id" not in first
     assert "order_id" not in routed[1][1]
     assert routed[1][1]["where"] == "CursorRemoteFactory"
 
@@ -108,16 +108,16 @@ def test_forward_reaches_only_the_live_output(monkeypatch) -> None:
     node._root_tag = "samdesk::switch-1"
     node._redis = object()
 
-    def sinks(_tag: str, pin: str) -> list[dict[str, str]]:
+    def inputs(_tag: str, pin: str) -> list[dict[str, str]]:
         if pin == PIN_UPPER:
-            return [{"sink_id": "factory-a", "graphtype": "CursorCloudFactory"}]
-        return [{"sink_id": "factory-b", "graphtype": "CursorRemoteFactory"}]
+            return [{"input_id": "factory-a", "graphtype": "CursorCloudFactory"}]
+        return [{"input_id": "factory-b", "graphtype": "CursorRemoteFactory"}]
 
-    monkeypatch.setattr("switch_app.connected_addressed_sinks", sinks)
+    monkeypatch.setattr("switch_app.connected_addressed_inputs", inputs)
     monkeypatch.setattr("switch_app.work_wire.load_work", lambda _redis, _key: _order())
 
-    def dispatch(_redis, sink_id, payload):
-        sent.append((sink_id, dict(payload)))
+    def dispatch(_redis, input_id, payload):
+        sent.append((input_id, dict(payload)))
         return payload.get("order_id", "")
 
     monkeypatch.setattr("switch_app.work_wire.dispatch_work", dispatch)
@@ -137,11 +137,11 @@ def test_forward_ignores_a_package_for_someone_else(monkeypatch) -> None:
     node._member_id = "switch-1"
     node._redis = object()
     fields = _order()
-    fields["sink_id"] = "other"
+    fields["input_id"] = "other"
     monkeypatch.setattr("switch_app.work_wire.load_work", lambda _redis, _key: fields)
     monkeypatch.setattr(
         "switch_app.work_wire.dispatch_work",
-        lambda _redis, sink_id, _payload: sent.append(sink_id),
+        lambda _redis, input_id, _payload: sent.append(input_id),
     )
     node._forward("WORK:o-1")
     assert sent == []

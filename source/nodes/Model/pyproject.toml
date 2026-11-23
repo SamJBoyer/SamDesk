@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "model-node"
 version = "0.1.0"
-description = "SamDesk MODEL source: a Cursor model string on a MODEL pin"
+description = "SamDesk MODEL output: a Cursor model string on a MODEL pin"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",

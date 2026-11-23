@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from samdesk_engine.mcp.arrange import arrange, overlaps, pull_sources_right
+from samdesk_engine.mcp.arrange import arrange, overlaps, pull_outputs_right
 
 SIZES = {name: (200.0, 100.0) for name in ("repo", "pulse", "intake", "model", "stage", "factory")}
 EDGES = [
@@ -14,14 +14,14 @@ EDGES = [
 ]
 
 
-def test_a_source_sits_one_column_left_of_its_nearest_target() -> None:
-    depth = pull_sources_right(list(SIZES), EDGES, {"repo": 0, "pulse": 0, "model": 0, "intake": 1, "stage": 2, "factory": 3})
+def test_an_output_sits_one_column_left_of_its_nearest_target() -> None:
+    depth = pull_outputs_right(list(SIZES), EDGES, {"repo": 0, "pulse": 0, "model": 0, "intake": 1, "stage": 2, "factory": 3})
     assert depth["model"] == 1
     assert depth["repo"] == depth["pulse"] == 0
 
 
 def test_empty_columns_close_up() -> None:
-    depth = pull_sources_right(["a", "b"], [("a", "b")], {"a": 0, "b": 5})
+    depth = pull_outputs_right(["a", "b"], [("a", "b")], {"a": 0, "b": 5})
     assert depth == {"a": 0, "b": 1}
 
 

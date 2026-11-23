@@ -2,7 +2,7 @@
 
 Picks a Cursor skill on the cabled repository, at the target branch, and broadcasts it as a COMMAND.
 
-REPO and TARGET are sinks on the left. COMMAND is the source on the right. The dropdown lists directories under `.cursor/skills` that contain `SKILL.md`, including nested directories (`pack/visual-qa`). The list is read with the GitHub contents API at `ref` equal to the TARGET branch. With no TARGET cable the request omits `ref`, so GitHub uses the repository's default branch. Changing either cable re-lists.
+REPO and TARGET are inputs on the left. COMMAND is the output on the right. The dropdown lists directories under `.cursor/skills` that contain `SKILL.md`, including nested directories (`pack/visual-qa`). The list is read with the GitHub contents API at `ref` equal to the TARGET branch. With no TARGET cable the request omits `ref`, so GitHub uses the repository's default branch. Changing either cable re-lists.
 
 Choosing a skill broadcasts the text of its `SKILL.md`. One line comes first, naming the skill and the path, then the file. The choice is the `SKILL` parameter.
 

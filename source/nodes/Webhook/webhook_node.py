@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Git Webhook (FE-only JSON source)."""
+"""SamDesk.nodes entry point for Git Webhook (FE-only JSON output)."""
 
 from __future__ import annotations
 

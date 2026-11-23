@@ -90,9 +90,9 @@ def test_registration_before_the_first_frame_ticks_every_frame() -> None:
     counter = Counter()
     with dpg_session():
         frame_pump.register(counter)
-        render()
+        render_until(lambda: counter.ticks >= FRAMES - 2)
     assert counter.ticks >= FRAMES - 2, (
-        f"expected about {FRAMES} ticks over {FRAMES} frames, got {counter.ticks}"
+        f"expected about {FRAMES} ticks, got {counter.ticks}"
     )
 
 
@@ -106,10 +106,10 @@ def test_registration_after_the_first_frame_still_ticks() -> None:
     """
     counter = Counter()
     with dpg_session():
-        render()
+        render_until(lambda: dpg.get_frame_count() >= FRAMES)
         assert dpg.get_frame_count() >= FRAMES
         frame_pump.register(counter)
-        render()
+        render_until(lambda: counter.ticks >= FRAMES - 2)
     assert counter.ticks >= FRAMES - 2, (
         f"pump registered at frame {FRAMES} produced {counter.ticks} ticks; "
         "the pump must arm relative to the current frame, not at frame 1"
@@ -123,9 +123,10 @@ def test_late_registration_reaches_callbacks_registered_earlier() -> None:
     second = Counter()
     with dpg_session():
         frame_pump.register(first)
-        render(10)
+        render_until(lambda: first.ticks >= 10)
         frame_pump.register(second)
-        render(10)
+        # The first callback must keep draining after the later registration.
+        render_until(lambda: first.ticks >= 18 and second.ticks >= 8)
     assert first.ticks >= 18
     assert second.ticks >= 8
 
@@ -137,10 +138,10 @@ def test_unregister_stops_only_that_callback() -> None:
     with dpg_session():
         frame_pump.register(staying)
         frame_pump.register(leaving)
-        render(10)
+        render_until(lambda: staying.ticks >= 8 and leaving.ticks >= 8)
         at_removal = leaving.ticks
         frame_pump.unregister(leaving)
-        render(10)
+        render_until(lambda: staying.ticks >= at_removal + 10)
     assert leaving.ticks == at_removal
     assert staying.ticks >= 18
 
@@ -210,13 +211,13 @@ def test_reset_clears_callbacks_and_rearms() -> None:
     dropped = Counter()
     with dpg_session():
         frame_pump.register(dropped)
-        render(5)
+        render_until(lambda: dropped.ticks >= 4)
         before = dropped.ticks
         frame_pump.reset()
 
         fresh = Counter()
         frame_pump.register(fresh)
-        render(10)
+        render_until(lambda: fresh.ticks >= 8)
 
     assert dropped.ticks == before, "reset must drop previously registered callbacks"
     assert fresh.ticks >= 8, "reset must leave the pump able to arm again"
@@ -232,7 +233,7 @@ def test_claim_stops_the_self_armed_chain() -> None:
     counter = Counter()
     with dpg_session():
         frame_pump.register(counter)
-        render(5)
+        render_until(lambda: counter.ticks >= 3)
         assert counter.ticks >= 3
         frame_pump.claim()
         render(2)

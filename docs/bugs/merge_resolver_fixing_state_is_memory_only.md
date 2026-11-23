@@ -10,7 +10,7 @@ Found 2026-11-13 in a read-only sweep. Deferred: this is the same question as
 `MergeResolver` marks a pull as fixing by adding its number to
 `self._stale`, a plain `set[int]` on the front-end instance
 (`source/nodes/MergeResolver/merge_resolver_app.py:167`, added at `876` after
-`dispatch_to_connected_sinks` succeeds). The set decides three things:
+`dispatch_to_connected_inputs` succeeds). The set decides three things:
 
 - the row is disarmed (`_on_row_pressed` returns early, `786`; `send_ticket`
   returns `False`, `411`),

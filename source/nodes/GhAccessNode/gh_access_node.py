@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for GH Access Node (FE-only GH source)."""
+"""SamDesk.nodes entry point for GH Access Node (FE-only GH output)."""
 
 from __future__ import annotations
 

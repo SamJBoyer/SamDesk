@@ -13,7 +13,7 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
     wire.work.dispatch_work(...)
     wire.factory.normalize_status(...)
 
-``wire.work`` is the order contract (hash + sink-addressed PUBLISH).
+``wire.work`` is the order contract (hash + input-addressed PUBLISH).
 ``wire.cloud`` is CursorCloudFactory's run registry. ``wire.remote`` is CursorRemoteFactory's
 (REMOTERUN, plus the machine list and the selected target). Both failure
 paths write ``CLOUDFINISHED``. ``wire.factory`` holds statuses.

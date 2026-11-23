@@ -6,9 +6,9 @@ A WHEN arrival. Releases the held work order as one TASK. With nothing held, arm
 </API>
 <connections>
 
-Sink for MODEL
-Sink for WHEN
-Sink for WORK_ORDER
-Source for TASK
+Input for MODEL
+Input for WHEN
+Input for WORK_ORDER
+Output for TASK
 
 </connections>

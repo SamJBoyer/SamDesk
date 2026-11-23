@@ -124,7 +124,7 @@ def test_issue_selector_lists_sends_and_relabels(dpg_context, monkeypatch) -> No
             sent["contract"] = contract
             return {"order-1"}
 
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
+        monkeypatch.setattr(app, "dispatch_to_connected_inputs", fake_dispatch)
         assert app.send_tickets("gate", "41") is True
         assert sent["contract"]["issue"] == "41"
         assert sent["contract"]["title"] == "queued-ticket"
@@ -133,9 +133,9 @@ def test_issue_selector_lists_sends_and_relabels(dpg_context, monkeypatch) -> No
         node._rows[9] = IssueTicket(9, "stuck", "body", REPO)
 
         def unrouted(*_args, **_kwargs):
-            raise WorkUnrouted("no sink")
+            raise WorkUnrouted("no input")
 
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", unrouted)
+        monkeypatch.setattr(app, "dispatch_to_connected_inputs", unrouted)
         assert app.send_tickets("gate", 9) is False
         assert 9 in node._rows
 
@@ -215,7 +215,7 @@ def test_merge_resolver_lists_and_sends(dpg_context, monkeypatch) -> None:
             sent["contract"] = contract
             return {"order-1"}
 
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
+        monkeypatch.setattr(app, "dispatch_to_connected_inputs", fake_dispatch)
         assert app.send_ticket("gate", 12) is True
         assert sent["contract"]["ref"] == "feature"
         assert sent["contract"]["issue"] == "12"

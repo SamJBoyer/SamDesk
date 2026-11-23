@@ -121,11 +121,11 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert mcp.action(intake, "SEND_TICKETS", {"ticket_id": "41"}) is True
 
     def delivered() -> bool:
-        rows = [f for _id, f in workorders() if f.get("sink_id") == factory]
+        rows = [f for _id, f in workorders() if f.get("input_id") == factory]
         return len(rows) == 1 and rows[0].get("when") == "now"
 
     mcp_harness.wait_until(delivered, message="the work order to reach the factory")
-    (order,) = [f for _id, f in workorders() if f.get("sink_id") == factory]
+    (order,) = [f for _id, f in workorders() if f.get("input_id") == factory]
     assert order["repo_url"] == REPO and order["what"] == REPO
     assert order["issue"] == "41"
     assert order["title"] == "Crash when the list is empty"

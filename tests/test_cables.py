@@ -176,19 +176,19 @@ def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> N
     bus = _Bus()
     cables.bind_graph(bus)
     try:
-        assert connected_repo("sink") is None
-        assert connected_target("sink") is None
-        assert connected_command("sink") is None
-        broadcast_repo("source", " https://github.com/acme/widgets ")
-        broadcast_target("source", " #12 ")
-        broadcast_command("source", " fix the gate ")
-        assert bus.values[pin_tag("source", "repo", "out")] == " https://github.com/acme/widgets "
-        bus.links[pin_tag("sink", "repo", "in")] = pin_tag("source", "repo", "out")
-        bus.links[pin_tag("sink", "target", "in")] = pin_tag("source", "target", "out")
-        bus.links[pin_tag("sink", "command", "in")] = pin_tag("source", "command", "out")
-        assert connected_repo("sink") == "https://github.com/acme/widgets"
-        assert connected_target("sink") == "#12"
-        assert connected_command("sink") == "fix the gate"
+        assert connected_repo("input") is None
+        assert connected_target("input") is None
+        assert connected_command("input") is None
+        broadcast_repo("output", " https://github.com/acme/widgets ")
+        broadcast_target("output", " #12 ")
+        broadcast_command("output", " fix the gate ")
+        assert bus.values[pin_tag("output", "repo", "out")] == " https://github.com/acme/widgets "
+        bus.links[pin_tag("input", "repo", "in")] = pin_tag("output", "repo", "out")
+        bus.links[pin_tag("input", "target", "in")] = pin_tag("output", "target", "out")
+        bus.links[pin_tag("input", "command", "in")] = pin_tag("output", "command", "out")
+        assert connected_repo("input") == "https://github.com/acme/widgets"
+        assert connected_target("input") == "#12"
+        assert connected_command("input") == "fix the gate"
     finally:
         cables.bind_graph(None)
 
@@ -198,9 +198,9 @@ def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> N
 def test_a_worker_sees_an_addressing_cable_before_the_next_frame(harness) -> None:
     """A TASK cable seated after the last tick is already in the worker copy.
 
-    TaskStage reads sinks off the frame thread. The copy used to update only
+    TaskStage reads inputs off the frame thread. The copy used to update only
     at the end of ``tick``, so an order that arrived in that gap was consumed
-    and dropped (``no TASK sink``).
+    and dropped (``no TASK input``).
     """
     import threading
 
@@ -213,13 +213,13 @@ def test_a_worker_sees_an_addressing_cable_before_the_next_frame(harness) -> Non
     seen: list[list[dict[str, str]]] = []
 
     def read() -> None:
-        seen.append(harness.board.cables.addressed_sinks(pin))
+        seen.append(harness.board.cables.addressed_inputs(pin))
 
     worker = threading.Thread(target=read, name="listener")
     worker.start()
     worker.join(5)
     assert seen == [
-        [{"sink_id": factory.member_id, "graphtype": "CursorCloudFactory"}]
+        [{"input_id": factory.member_id, "graphtype": "CursorCloudFactory"}]
     ]
 
     item = next(iter(harness.board.cables.links))

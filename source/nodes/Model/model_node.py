@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Model (FE-only MODEL source)."""
+"""SamDesk.nodes entry point for Model (FE-only MODEL output)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def get_fe_spec(
 
     return FeSpec(
         name="Model",
-        description="MODEL source. Search the catalog, queue a model, click a row to broadcast it.",
+        description="MODEL output. Search the catalog, queue a model, click a row to broadcast it.",
         icon=None,
         default_width=DEFAULT_WIDTH,
         default_height=DEFAULT_HEIGHT,
