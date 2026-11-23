@@ -80,10 +80,16 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 
 ## Known quirks (check whether they're fixed before working around them)
 
+All are labelled `samdesk-heal` on GitHub. Check whether an issue is closed before working around it.
 - `wait(status_contains)` returns early on dropdown text or a stale status (#428).
-- `LIST_TICKETS` `url` holds the repo URL, not the issue's link.
-- `LIST_COMPLETED_ORDERS` has no PR URL; find the PR on GitHub by title.
+- Switching graphs stops the factory back-end mid-run: no `Closes #N` on the PR, and no completed state (#458).
+- MCP tools act on whatever graph is open, with no guard against a human switching graphs (#459).
+- `LIST_TICKETS` `url` holds the repo URL, not the issue's link (#460).
+- `LIST_COMPLETED_ORDERS` has no PR URL; find the PR on GitHub by title (#461).
+- Pulse clamps `TIMER_SEC` to 60 s without saying so (#462).
+- `describe_graph` lists MergeResolver's open conflicts under "Needs attention" (#463), and MergeResolver reads "No Git connection" until its first poll (#464).
+- If `output/logs/` is wiped while the canvas runs, back-end launches fail silently; restart the canvas (#465).
+- Loading merged code means a container restart, which can reopen a different graph (#466).
 - A container restart can leave tracked graphs dirty in git (`docs/bugs/container_restart_rewrites_tracked_graphs.md`); restore them with git if so.
-- If `output/logs/` is wiped while the canvas runs, back-end launches fail silently (`docs/bugs/backend_launch_fails_silently_when_session_folder_is_gone.md`). Restart the canvas.
 
 When SamDesk itself looks broken, load **samdesk-self-heal**.
