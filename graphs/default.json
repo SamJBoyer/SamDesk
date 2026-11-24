@@ -6,8 +6,8 @@
       "nickname": "TicketDispatcher",
       "node_name": "TicketDispatcher",
       "position": [
-        540.0,
-        -204.0
+        507.25,
+        -177.12999999999997
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
@@ -25,8 +25,8 @@
       "nickname": "CursorCloudFactory",
       "node_name": "CursorCloudFactory",
       "position": [
-        1455.0,
-        -115.0
+        1177.3700000000001,
+        -184.28000000000003
       ],
       "parameters": {},
       "data": {
@@ -41,8 +41,8 @@
       "nickname": "WorkStage",
       "node_name": "WorkStage",
       "position": [
-        997.5,
-        -159.5
+        949.45,
+        -177.12999999999997
       ],
       "parameters": {},
       "data": {
@@ -50,22 +50,25 @@
         "height": 140.0,
         "node_name": "WorkStage"
       }
+    },
+    "7696793b-c256-4d2c-9fa1-94975727f248": {
+      "member_id": "7696793b-c256-4d2c-9fa1-94975727f248",
+      "type": "samdesk",
+      "nickname": "GhAccessNode",
+      "node_name": "GhAccessNode",
+      "position": [
+        106.0,
+        -118.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 38.0,
+        "node_name": "GhAccessNode"
+      }
     }
   },
   "connections": [
-    {
-      "src": {
-        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "where",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "where",
-        "role": "in"
-      },
-      "kind": "where"
-    },
     {
       "src": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
@@ -78,6 +81,19 @@
         "role": "in"
       },
       "kind": "whatwhy"
+    },
+    {
+      "src": {
+        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
+        "name": "where",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
     }
   ]
 }

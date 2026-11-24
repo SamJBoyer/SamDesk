@@ -3,20 +3,21 @@
     "671df6ca-d46e-43b8-91a4-855e8a125aad": {
       "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
-        540.0,
-        -204.0
+        260.0,
+        -200.94275496000023
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
-        "MAX_DEPTH": "2"
+        "MAX_DEPTH": "2",
+        "MUX": "work_order"
       },
       "data": {
         "width": 780.0,
-        "height": 160.0,
-        "node_name": "TicketDispatcher"
+        "height": 301.0,
+        "node_name": "IssueSelector"
       }
     },
     "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
@@ -28,7 +29,9 @@
         1124.0169041239817,
         -204.06109627593452
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 420.0,
         "height": 160.0,
@@ -38,8 +41,8 @@
     "913f0bd4-a074-402e-8772-d2d4025f70f7": {
       "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
       "type": "samdesk",
-      "nickname": "WorkStage",
-      "node_name": "WorkStage",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
       "position": [
         913.1324428499996,
         -200.94275496000023
@@ -48,7 +51,7 @@
       "data": {
         "width": 190.0,
         "height": 140.0,
-        "node_name": "WorkStage"
+        "node_name": "TaskStage"
       }
     },
     "5350114f-f421-4b59-aeb9-88cd1e458ae2": {
@@ -57,10 +60,13 @@
       "nickname": "Pulse",
       "node_name": "Pulse",
       "position": [
-        128.46944285000043,
-        -215.5397549600002
+        -214.0,
+        -237.0
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "30.0",
+        "TIMER_ON": "1"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
@@ -73,10 +79,13 @@
       "nickname": "GhAccessNode",
       "node_name": "GhAccessNode",
       "position": [
-        164.42735537190077,
-        -85.17909090909089
+        -162.0,
+        -44.06109627593452
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SamArk.git",
+        "BRANCH": "main"
+      },
       "data": {
         "width": 340.0,
         "height": 120.0,
@@ -92,7 +101,11 @@
         426.1486349008552,
         -720.7351542283757
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "composer-2.5 fast=false",
+        "CHOSEN": "composer-2.5 fast=false"
+      },
       "data": {
         "width": 668.0,
         "height": 120.0,
@@ -105,30 +118,36 @@
       "nickname": "MergeResolver",
       "node_name": "MergeResolver",
       "position": [
-        542.0774902981042,
-        3.3304553836984288
+        540.0,
+        86.0
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 340.0,
-        "height": 141.0,
+        "height": 168.0,
         "node_name": "MergeResolver"
       }
     },
     "87667e9d-d547-45c6-a503-4a9c495338ea": {
       "member_id": "87667e9d-d547-45c6-a503-4a9c495338ea",
       "type": "samdesk",
-      "nickname": "TicketDispatcher",
-      "node_name": "TicketDispatcher",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
       "position": [
-        659.0,
-        -392.0
+        406.0,
+        -538.0
       ],
-      "parameters": {},
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2",
+        "MUX": "work_order"
+      },
       "data": {
         "width": 340.0,
-        "height": 141.0,
-        "node_name": "TicketDispatcher"
+        "height": 301.0,
+        "node_name": "IssueSelector"
       }
     }
   },
@@ -136,41 +155,41 @@
     {
       "src": {
         "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "out"
       },
       "dst": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "in"
       },
-      "kind": "whatwhy"
+      "kind": "work_order"
     },
     {
       "src": {
         "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
         "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
@@ -213,29 +232,16 @@
     },
     {
       "src": {
-        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "whatwhy",
-        "role": "out"
-      },
-      "dst": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "whatwhy",
-        "role": "in"
-      },
-      "kind": "whatwhy"
-    },
-    {
-      "src": {
-        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "where",
+        "name": "task",
         "role": "out"
       },
       "dst": {
         "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "where",
+        "name": "task",
         "role": "in"
       },
-      "kind": "where"
+      "kind": "task"
     }
   ]
 }
