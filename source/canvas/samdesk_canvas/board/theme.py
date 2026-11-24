@@ -260,7 +260,11 @@ def node_theme_for(name: str):
             dpg.add_theme_color(
                 dpg.mvNodeCol_NodeOutline, costume.title_color, category=dpg.mvThemeCat_Nodes
             )
-            zoomable_style(dpg.mvStyleVar_ItemSpacing, 8, 5)
+            # Each node attribute takes this vertical gap. Issue Selector's
+            # output pins are attributes under the list; the gap would be an
+            # empty strip. The ring is one control row, so those pins sit tight.
+            spacing_y = 0 if name == "IssueSelector" else 5
+            zoomable_style(dpg.mvStyleVar_ItemSpacing, 8, spacing_y)
             zoomable_style(dpg.mvStyleVar_FramePadding, 4, 3)
             zoomable_style(dpg.mvStyleVar_FrameRounding, 4)
     _NODE_THEMES[name] = theme

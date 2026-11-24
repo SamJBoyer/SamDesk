@@ -99,7 +99,7 @@ Nodes share the canvas, so be space-conservative: proper padding, no large empty
 A node is a small instrument on the bench:
 
 1. Title bar and 1.4px outline in the node's identity color (see Node identity).
-2. Title `  NAME` — leading spaces, ALL CAPS, one word. One muted caption line: `0N   role`.
+2. Title `  NAME` — leading spaces, ALL CAPS, one word. The index caption is not drawn.
 3. Inputs on the left, outputs on the right, guts in the middle, in a single narrow column: combo → sliders/knobs → preview → pins.
 4. At most one living preview (sparkline, swatch, plot, cinema) when the node has state worth seeing. Previews are part of the instrument, not cards inside cards.
 5. Telemetry line: `NAME     key values` with wide spaces. Help blurb: two short lines (see Voice).
@@ -252,13 +252,13 @@ Forbidden on chrome: glow, glassmorphism, drop shadows, gradients, rainbow borde
 
 Humanist sans already on the machine: **Segoe UI** (Windows), **DejaVu Sans** / Liberation Sans (Linux). Override with `SAMDESK_FONT` / `SAMDESK_FONT_BOLD`. No display serifs or ligature fonts.
 
-Everything is **16px regular** except the brand `SAMDESK` (18px bold). Color: body `PAPER`; captions, HUD, and secondary labels `MUTED`; pin labels their kind color; keymap hint gray.
+Everything is **16px regular** except the brand `SAMDESK` (18px bold). Color: body `PAPER`; HUD and secondary labels `MUTED`; pin labels their kind color; keymap hint gray.
 
 Node fonts scale with zoom in 1px steps from 8 to 40 (`round(16 * zoom)`). Chrome stays 16/18.
 
 Text texture:
 
-- Captions: `01   source` — index, wide gap, lowercase role.
+- The index string (`01   gate`) stays on the costume and is not drawn on the node.
 - Pin labels: lowercase, space-padded so columns align (`signal    `, `gate      `).
 - Stats: `5 cables    23 fps    t 71.6s    100%` — spaces as gutters, no punctuation, `t` as unit prefix.
 - Telemetry: node name in CAPS, fixed-feeling columns. `GATE` when on, `off` / `····` when off.

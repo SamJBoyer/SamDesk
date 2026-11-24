@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import FeSpec, normalize_parameters
-from samdesk_contracts.chrome import MUTED, STATUS_FAIL, canonical_node_name, costume_for
+from samdesk_contracts.chrome import STATUS_FAIL, canonical_node_name, costume_for
 
 from samdesk_canvas.board.theme import node_theme_for
 
@@ -231,10 +231,10 @@ class SamDeskMember:
 
         with dpg.node(label=costume.title, pos=pos, tag=tag, parent=parent):
             dpg.bind_item_theme(tag, node_theme_for(self.name))
-            with dpg.node_attribute(attribute_type=dpg.mvNode_Attr_Static):
-                with dpg.group(horizontal=True, tag=f"{tag}::caption"):
-                    dpg.add_text(costume.caption, color=MUTED)
-                if not native:
+            # The index caption (``01   gate``) is not drawn. The title bar is
+            # the name, and the row it used to take is not reserved.
+            if not native:
+                with dpg.node_attribute(attribute_type=dpg.mvNode_Attr_Static):
                     dpg.add_child_window(
                         tag=content,
                         width=width,
