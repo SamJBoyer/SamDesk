@@ -24,7 +24,6 @@ from samdesk_ui.cables import (
 )
 from samdesk_contracts.chrome import (
     CONNECTION_LAMP_TIP,
-    LAMP_OFF,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
@@ -218,7 +217,7 @@ class GhAccessNode:
                             self._tag("conn_light_dl"),
                             {
                                 "dot": self._tag("conn_light"),
-                                "color": LAMP_OFF,
+                                "color": COLOR_ERR,
                                 "tooltip": CONNECTION_LAMP_TIP,
                             },
                         ),
@@ -251,6 +250,10 @@ class GhAccessNode:
                 )
 
         dpg.set_item_user_data(parent, self.attach())
+        if (self._current_repo_url or "").strip():
+            self._set_conn_light(COLOR_PENDING)
+        else:
+            self._set_conn_light(COLOR_ERR, "idle")
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -325,8 +328,11 @@ class GhAccessNode:
                 dpg.set_value(branch_tag, "")
         self._publish()
         self._wake.set()
-        # Pending until this check returns. An empty field leaves the lamp unlit.
-        self._set_conn_light(LAMP_OFF if not text else COLOR_PENDING)
+        # Pending until this check returns. An empty field is red, and still idle.
+        if text:
+            self._set_conn_light(COLOR_PENDING)
+        else:
+            self._set_conn_light(COLOR_ERR, "idle")
 
     def get_remote_status(self) -> str:
         """get_remote_status. The connection lamp: idle, checking, reachable, unreachable.
@@ -349,13 +355,16 @@ class GhAccessNode:
             self._branch = text
         self._publish()
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        self._remote_status = {
-            COLOR_OK: "reachable",
-            COLOR_ERR: "unreachable",
-            COLOR_PENDING: "checking",
-            LAMP_OFF: "idle",
-        }.get(tuple(color), "idle")
+    def _set_conn_light(
+        self, color: tuple[int, int, int, int], status: Optional[str] = None
+    ) -> None:
+        if status is None:
+            status = {
+                COLOR_OK: "reachable",
+                COLOR_ERR: "unreachable",
+                COLOR_PENDING: "checking",
+            }.get(tuple(color), "idle")
+        self._remote_status = status
         self._paint_dot(color, remember=True)
 
     def _paint_dot(self, color: tuple[int, int, int, int], *, remember: bool) -> None:
@@ -391,7 +400,7 @@ class GhAccessNode:
                 )
             if not url:
                 clear_fe_error("GhAccessNode", instance=self._root_tag)
-                self._ui_queue.put(("conn", LAMP_OFF, ""))
+                self._ui_queue.put(("conn", COLOR_ERR, "", "idle"))
                 self._wait(POLL_INTERVAL_SEC)
                 continue
             parsed = parse_github_repo(url)
@@ -543,7 +552,11 @@ class GhAccessNode:
             if len(item) > 2 and item[2] != current:
                 continue
             if kind == "conn":
-                self._set_conn_light(item[1])
+                status = item[3] if len(item) > 3 else None
+                if status is None:
+                    self._set_conn_light(item[1])
+                else:
+                    self._set_conn_light(item[1], status)
             elif kind == "branches":
                 self._show_branches(list(item[1] or []))
 

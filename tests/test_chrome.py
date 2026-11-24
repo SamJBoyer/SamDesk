@@ -4,7 +4,6 @@ from samdesk_contracts.chrome import (
     BLUE,
     CHERRY,
     CONNECTION_LAMP_TIP,
-    LAMP_OFF,
     COLOR,
     GATE,
     GREEN,
@@ -80,7 +79,6 @@ def test_connecting_lamp_pulses_blue() -> None:
     """A remote that is still opening is blue, never grey or orange."""
     from samdesk_contracts.chrome import connecting_lamp
 
-    assert LAMP_OFF == (0, 0, 0, 0)
     assert CONNECTION_LAMP_TIP == "green: connected · blue: connecting · red: error"
     assert "git sink" not in CONNECTION_LAMP_TIP
     seen = set()

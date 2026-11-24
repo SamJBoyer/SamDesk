@@ -31,7 +31,6 @@ from samdesk_ui.board import (
 )
 from samdesk_contracts.chrome import (
     CONNECTION_LAMP_TIP,
-    LAMP_OFF,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
@@ -239,7 +238,7 @@ class IssueSelector(PollBoard):
                     self._tag("status_row"),
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
-                    LAMP_OFF,
+                    STATUS_FAIL,
                     tooltip=CONNECTION_LAMP_TIP,
                 )
                 layout.status_line(
@@ -330,6 +329,7 @@ class IssueSelector(PollBoard):
             self._cabled_target(),
         )
         self._apply_layout()
+        self._paint_connection()
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -486,7 +486,8 @@ class IssueSelector(PollBoard):
         elif phase == "error":
             canonical = shown = STATUS_FAIL
         else:
-            canonical = shown = LAMP_OFF
+            # No poll yet, or no repo. Red, so the lamp is on the node.
+            canonical = shown = STATUS_FAIL
         tag = self._tag("conn_light")
         if not dpg.does_item_exist(tag):
             return

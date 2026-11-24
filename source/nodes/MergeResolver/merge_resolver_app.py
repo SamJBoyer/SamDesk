@@ -41,7 +41,6 @@ from samdesk_ui.cables import (
 )
 from samdesk_contracts.chrome import (
     CONNECTION_LAMP_TIP,
-    LAMP_OFF,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
@@ -217,7 +216,7 @@ class MergeResolver(PollBoard):
                     self._tag("status_row"),
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
-                    LAMP_OFF,
+                    STATUS_FAIL,
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._apply_status_tips()
@@ -253,6 +252,7 @@ class MergeResolver(PollBoard):
             dpg.configure_item(self._tag("issue_scroll"), no_scrollbar=True)
 
         dpg.set_item_user_data(parent, self._attach())
+        self._paint_connection()
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -312,7 +312,8 @@ class MergeResolver(PollBoard):
         elif phase == "error":
             canonical = shown = COLOR_CONFLICT
         else:
-            canonical = shown = LAMP_OFF
+            # No cable, or a read that has not landed. Red, so the lamp stays visible.
+            canonical = shown = STATUS_FAIL
         tag = self._tag("conn_light")
         if not dpg.does_item_exist(tag):
             return

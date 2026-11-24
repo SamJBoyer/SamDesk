@@ -13,5 +13,5 @@ Tokens from `samdesk_ui.layout`. The REPO pin is the URL row. The TARGET pin is 
 | REPO out pin | `repo.out` | pin | pin |
 | TARGET out pin | `target.out` | pin | pin |
 
-Preview states: `empty` (no url, lamp unlit), `one` (reachable repo, green, branch `main`),
+Preview states: `empty` (no url, red lamp), `one` (reachable repo, green, branch `main`),
 `long` (long url, red, branch `main`).

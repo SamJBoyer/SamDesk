@@ -16,7 +16,7 @@ WHEN poll reads the new one. Cabling TARGET does not fetch by itself.
 A WHEN input (`poll_remote`) fetches the remote when a WHEN cable fires. There
 is no timer. A connection lamp and a depth field size the list. The lamp
 is green when the read lands, pulsing blue while it is in flight, and red
-when GitHub cannot be reached. No cable leaves it unlit. The hover text is
+when GitHub cannot be reached. No cable leaves it red. The hover text is
 `green: connected · blue: connecting · red: error`, then the base being read
 (`base main`, or `every base`). The TARGET row shows that same base. A long
 branch is shortened on the face; the tooltip keeps the whole name.

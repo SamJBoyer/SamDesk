@@ -16,7 +16,7 @@ A press that sends then fires the WHEN output once, after that output has left, 
 
 The status line names the mode and what is missing (`TARGET mode · needs REPO`, `WORK_ORDER mode · factory picks the branch`, `WORK_ORDER mode · feature`). A press with no REPO cable does nothing and says why. In WORK_ORDER mode a missing work-order input still says `no WORK_ORDER input`.
 
-The connection lamp is the remote, not the status line and not the lamp on a ticket. It is green when a poll lands, pulsing blue while that poll is in flight, and red when the poll fails. It stays unlit until a poll. The hover text is `green: connected · blue: connecting · red: error`.
+The connection lamp is the remote, not the status line and not the lamp on a ticket. It is green when a poll lands, pulsing blue while that poll is in flight, and red when the poll fails or there is no repo yet. The hover text is `green: connected · blue: connecting · red: error`.
 
 Nothing writes to the issue. The label is the only thing GitHub holds, and a person applies it. Which tickets are taken comes from Redis, the registry the factories already keep: a ticket is hidden while it has a live `CLOUDRUN` or `REMOTERUN`, a run that handed its pull request to GitHub, an order held in a `CLOUDQUEUE`, or an order this node sent since it started. That last claim lasts 15 minutes (`SESSION_CLAIM_TTL_SEC`): if no run, queue entry, or settled row has appeared by then, the order is taken to have been lost and the ticket comes back. Claims apply only in WORK_ORDER mode. COMMAND and TARGET presses are not dispatches, so they do not claim.
 

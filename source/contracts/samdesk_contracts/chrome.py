@@ -73,8 +73,7 @@ STATUS_COLORS = {
 
 # A lamp for the link between SamDesk and a remote. Three colors, one meaning:
 # green connected, pulsing blue connecting, red error. No url and no cable are
-# not a fourth color.
-LAMP_OFF = (0, 0, 0, 0)
+# red, the same as any other failure. The dot is always visible.
 CONNECTION_LAMP_TIP = "green: connected · blue: connecting · red: error"
 
 

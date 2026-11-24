@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import queue
 import re
+import time
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -33,12 +34,13 @@ from samdesk_ui.cables import (
 )
 from samdesk_contracts.chrome import (
     BUTTON,
+    CONNECTION_LAMP_TIP,
     MUTED,
     PAPER,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
-    STATUS_WARN,
+    connecting_lamp,
     mix_rgba,
 )
 from samdesk_contracts.human_gate import list_branches, list_open_prs, parse_github_repo
@@ -167,6 +169,10 @@ class BranchSelector(PollBoard):
         self._pr_etag_url = ""
         self._connected = False
         self._themes = False
+        # Connection lamp: down (red) until a poll, then connecting, connected, or error.
+        # ``_lamp_drawn`` stays false until Dear PyGui exists. A headless fetch must not touch it.
+        self._conn_phase = "down"
+        self._lamp_drawn = False
 
     def build_ui(
         self,
@@ -178,6 +184,7 @@ class BranchSelector(PollBoard):
     ) -> None:
         """Fill the hosted node with the branch board."""
         self._root_tag = tag_prefix
+        self._lamp_drawn = True
         _ = width, height
 
         # REPO sits on the status row, WHEN in is parked under the title, and
@@ -211,8 +218,8 @@ class BranchSelector(PollBoard):
                     self._tag("status_row"),
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
-                    MUTED,
-                    tooltip="green: connected · orange: rate limit · red: error · grey: idle",
+                    STATUS_FAIL,
+                    tooltip=CONNECTION_LAMP_TIP,
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -262,6 +269,7 @@ class BranchSelector(PollBoard):
         dpg.set_item_user_data(parent, self._attach())
         self._paint_boxes()
         self._apply_layout()
+        self._paint_connection()
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -321,7 +329,42 @@ class BranchSelector(PollBoard):
             self._pr_etag = ""
             self._pr_etag_url = ""
         self._connected = False
+        self._conn_phase = "down"
         super()._clear_board()
+
+    def poll_remote(self) -> None:
+        """POLL_REMOTE. The lamp pulses blue until this fetch lands."""
+        super().poll_remote()
+        url = (self._current_repo_url or "").strip()
+        self._conn_phase = "connecting" if url else "down"
+        self._paint_connection()
+
+    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+        """The status line keeps its own color. The lamp follows the remote."""
+        _ = color
+        self._paint_connection()
+
+    def _paint_connection(self) -> None:
+        if not self._lamp_drawn:
+            return
+        phase = self._conn_phase
+        if phase == "connecting":
+            canonical = STATUS_PENDING
+            shown = connecting_lamp(time.monotonic())
+        elif phase == "connected":
+            canonical = shown = STATUS_OK
+        else:
+            canonical = shown = STATUS_FAIL
+        tag = self._tag("conn_light")
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(tag, fill=shown, color=shown)
+        dpg.set_item_user_data(tag, canonical)
+
+    def _on_frame(self) -> None:
+        super()._on_frame()
+        if self._conn_phase == "connecting":
+            self._paint_connection()
 
     def _visible(self) -> list[BranchRow]:
         with self._state_lock:
@@ -484,7 +527,7 @@ class BranchSelector(PollBoard):
     def _fail(self, url: str, limited: bool, err: str) -> None:
         if limited:
             log_fe_error(self.NODE, "Rate limit exceeded", instance=self._root_tag)
-            self._ui_queue.put(("status", "Rate limit exceeded", STATUS_WARN, url))
+            self._ui_queue.put(("status", "Rate limit exceeded", STATUS_FAIL, url))
             return
         self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL, url))
 
@@ -500,12 +543,15 @@ class BranchSelector(PollBoard):
                 continue
             if kind == "ready":
                 self._connected = True
+                self._conn_phase = "connected"
                 self._on_filter()
             elif kind == "down":
                 self._connected = False
+                self._conn_phase = "down"
                 self._set_status("No Git connection", MUTED)
             elif kind == "status":
                 self._connected = False
+                self._conn_phase = "error"
                 self._set_status(msg[1], msg[2])
 
     def _show(self, rows: list[BranchRow]) -> None:

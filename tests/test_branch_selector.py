@@ -157,9 +157,12 @@ def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
         set_red_box,
     )
 
+    from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK, STATUS_PENDING
+
     _stock(fake_gh)
     git = harness.drop("GhAccessNode")
     board = harness.drop("BranchSelector")
+    assert tuple(board.user_data("conn_light") or ())[:3] == STATUS_FAIL[:3]
     git.type_into("git_url", REPO)
     harness.board.on_link(
         "graph_editor",
@@ -180,10 +183,15 @@ def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
     assert read_parameters(board.tag_prefix)["GREEN"] == "0"
 
     poll_remote(board.tag_prefix)
+    assert tuple(board.user_data("conn_light") or ())[:3] == STATUS_PENDING[:3]
     harness.wait_until(
         lambda: [row["branch"] for row in list_tickets(board.tag_prefix)]
         == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"],
         message="every branch to list",
+    )
+    harness.wait_until(
+        lambda: tuple(board.user_data("conn_light") or ())[:3] == STATUS_OK[:3],
+        message="connection lamp to go green",
     )
 
     assert set_pr_box(board.tag_prefix, True) is True
