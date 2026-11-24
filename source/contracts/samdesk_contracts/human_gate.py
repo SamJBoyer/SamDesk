@@ -940,40 +940,53 @@ def list_open_prs(
     return GitHubResult((True, prs, ""), **meta)
 
 
+def _listed_base(base_info: Any, item: Mapping[str, Any], base: Optional[str]) -> str:
+    """Branch a pull merges into. The query base fills a missing ref."""
+    named = str(base_info.get("ref") or item.get("baseRefName") or "")
+    if named or base is None:
+        return named
+    return str(base)
+
+
 def list_merge_prs(
     owner: str,
     repo: str,
     verdict: str,
     *,
     api: Optional[GitHubRequest] = None,
-    base: str = DEFAULT_STARTING_REF,
+    base: Optional[str] = DEFAULT_STARTING_REF,
     limit: int = ISSUE_LIST_LIMIT,
     unscored: Optional[list[int]] = None,
 ) -> tuple[bool, list[GatePullRequest], str]:
-    """Open PRs into ``base`` whose GitHub ``mergeable`` field is ``verdict``.
+    """Open PRs whose GitHub ``mergeable`` field is ``verdict``.
 
-    ``MERGE_CHECK_SUCCESS`` is ``mergeable: true``; ``MERGE_CHECK_FAILURE``
-    is ``mergeable: false``. The pull list leaves the field null, so each
-    open pull is read with ``GET /pulls/{number}``. A null result (GitHub
-    still calculating) is omitted from the returned list. When ``unscored``
-    is provided, those pull numbers are appended there so a caller can tell
-    "not scored yet" from "left this queue". A failed read aborts the list;
-    a 404 means that pull is gone and is neither queued nor unscored.
+    ``base`` limits the list to pulls into that branch. ``None`` lists every
+    base. Callers that omit ``base`` still get ``DEFAULT_STARTING_REF``
+    (``dev``). ``MERGE_CHECK_SUCCESS`` is ``mergeable: true``;
+    ``MERGE_CHECK_FAILURE`` is ``mergeable: false``. The pull list leaves the
+    field null, so each open pull is read with ``GET /pulls/{number}``. A
+    null result (GitHub still calculating) is omitted from the returned list.
+    When ``unscored`` is provided, those pull numbers are appended there so a
+    caller can tell "not scored yet" from "left this queue". A failed read
+    aborts the list; a 404 means that pull is gone and is neither queued nor
+    unscored.
     """
     wanted = (verdict or "").strip().lower()
     if wanted not in (MERGE_CHECK_SUCCESS, MERGE_CHECK_FAILURE):
         return False, [], f"Unknown merge verdict {verdict!r}"
 
+    query: dict[str, Any] = {
+        "state": "open",
+        "sort": "created",
+        "direction": "desc",
+    }
+    if base is not None:
+        query["base"] = base
     client = _client(api)
     ok, payload, err = _get_pages(
         client,
         _api_path("repos", owner, repo, "pulls"),
-        {
-            "state": "open",
-            "base": base,
-            "sort": "created",
-            "direction": "desc",
-        },
+        query,
         limit,
     )
     if not ok:
@@ -1011,7 +1024,7 @@ def list_merge_prs(
                 url=str(item.get("html_url") or item.get("url") or "")
                 or f"https://github.com/{owner}/{repo}/pull/{n}",
                 branch=str(head.get("ref") or item.get("headRefName") or ""),
-                base=str(base_info.get("ref") or item.get("baseRefName") or base),
+                base=_listed_base(base_info, item, base),
             )
         )
     if unscored is not None:
