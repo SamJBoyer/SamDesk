@@ -170,7 +170,7 @@ def test_empty_row_base_uses_the_cabled_target(dpg_context, monkeypatch) -> None
         sent.append(dict(contract))
         return ["order-1"]
 
-    monkeypatch.setattr(app, "dispatch_to_connected_sinks", capture)
+    monkeypatch.setattr(app, "dispatch_to_connected_inputs", capture)
     resolver = MergeResolver()
     resolver._redis = object()
     resolver._current_repo_url = REPO_URL

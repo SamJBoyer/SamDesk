@@ -3,7 +3,7 @@
 A person sends CursorCloudFactory at an open pull request GitHub marks
 `mergeable: false`.
 
-The repo URL comes from a REPO sink. A TARGET sink names the base branch the
+The repo URL comes from a REPO input. A TARGET input names the base branch the
 board reads. Gh Access Node's branch dropdown is the source. A cabled branch
 is the `base` passed to `list_merge_prs`, and the fallback when a row has no
 base of its own. With no TARGET cable, or a blank one, the board lists
@@ -13,7 +13,7 @@ URL is not a branch: the board ignores it, lists every base, and the status
 tooltip says so. Changing TARGET clears rows from the previous base. The next
 WHEN poll reads the new one. Cabling TARGET does not fetch by itself.
 
-A WHEN sink (`poll_remote`) fetches the remote when a WHEN cable fires. There
+A WHEN input (`poll_remote`) fetches the remote when a WHEN cable fires. There
 is no timer. A connection lamp and a depth field size the list. The lamp
 tooltip names the base being read (`base main`, or `every base`). The
 TARGET row shows that same base. A long branch is shortened on the face;
@@ -35,8 +35,8 @@ agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
 so a fixing row stays until the score lands. When Redis cannot be read the
 board keeps its own marks until the next poll that can.
 
-If nothing is listening on a cabled sink, the dispatch is refused with
-`WorkUndelivered` and the status line says *Not delivered*; if only some sinks
+If nothing is listening on a cabled input, the dispatch is refused with
+`WorkUndelivered` and the status line says *Not delivered*; if only some inputs
 were reached, the row still goes to *fixing*. An unexpected error in a poll
 shows as `Poll failed: …` and the next poll still runs.
 

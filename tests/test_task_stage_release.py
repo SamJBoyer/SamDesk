@@ -60,8 +60,8 @@ def _held_title(node) -> str | None:
 def _factory_orders(redis_client) -> list[dict[str, str]]:
     return [
         fields
-        for fields in work_wire.list_work(redis_client, sink_id=FACTORY)
-        if fields.get("sink_id") == FACTORY
+        for fields in work_wire.list_work(redis_client, input_id=FACTORY)
+        if fields.get("input_id") == FACTORY
     ]
 
 
@@ -72,8 +72,8 @@ def stage(redis_client, monkeypatch):
     who = {"name": "grok"}
     monkeypatch.setattr(app, "log_fe_error", lambda *_a, **_k: None)
     monkeypatch.setattr(app, "clear_fe_error", lambda *_a, **_k: None)
-    sinks = [{"sink_id": FACTORY, "graphtype": "cloud"}]
-    monkeypatch.setattr(app, "connected_addressed_sinks", lambda _tag, _pin: list(sinks))
+    inputs = [{"input_id": FACTORY, "graphtype": "cloud"}]
+    monkeypatch.setattr(app, "connected_addressed_inputs", lambda _tag, _pin: list(inputs))
     monkeypatch.setattr(app, "connected_model", lambda _tag: who["name"])
     node = app.TaskStage()
     node._member_id = STAGE

@@ -58,7 +58,7 @@ def _acyclic(nodes: Sequence[str], edges: Iterable[Edge]) -> list[Edge]:
 
 
 def layers(nodes: Sequence[str], edges: Iterable[Edge]) -> dict[str, int]:
-    """Column index per node: 0 for sources, else one past its deepest feeder."""
+    """Column index per node: 0 for outputs, else one past its deepest feeder."""
     kept = _acyclic(nodes, edges)
     feeders: dict[str, list[str]] = {n: [] for n in nodes}
     for src, dst in kept:
@@ -83,10 +83,10 @@ def topological_order(nodes: Sequence[str], edges: Iterable[Edge]) -> list[str]:
     return sorted(nodes, key=lambda n: (depth[n], index[n]))
 
 
-def pull_sources_right(
+def pull_outputs_right(
     nodes: Sequence[str], edges: Iterable[Edge], depth: Mapping[str, int]
 ) -> dict[str, int]:
-    """Move each source (a node nothing feeds) to the column just left of its
+    """Move each output (a node nothing feeds) to the column just left of its
     nearest target, so a Model feeding a late stage sits beside that stage
     instead of sending its cable behind the nodes in between. Empty columns
     are then closed up."""
@@ -128,7 +128,7 @@ def arrange(
     placed: dict[str, Point] = {}
     bottom = origin[1]
     if flow:
-        depth = pull_sources_right(flow, edge_list, layers(flow, edge_list))
+        depth = pull_outputs_right(flow, edge_list, layers(flow, edge_list))
         columns: dict[int, list[str]] = {}
         for node in flow:
             columns.setdefault(depth[node], []).append(node)

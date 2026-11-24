@@ -1,4 +1,4 @@
-"""SamDesk.nodes entry point for Pull Number (FE-only JSON sink)."""
+"""SamDesk.nodes entry point for Pull Number (FE-only JSON input)."""
 
 from __future__ import annotations
 

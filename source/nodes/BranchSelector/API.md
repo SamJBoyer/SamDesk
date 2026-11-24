@@ -30,9 +30,9 @@ cable is the usual caller.
 </API>
 <connections>
 
-Sink for REPO
-Sink for WHEN
-Source for TARGET
-Source for WHEN
+Input for REPO
+Input for WHEN
+Output for TARGET
+Output for WHEN
 
 </connections>

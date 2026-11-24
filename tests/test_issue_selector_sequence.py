@@ -81,15 +81,15 @@ def test_poll_remote_wakes_the_fetch() -> None:
     poll_remote("missing")
 
 
-def _settle(redis_client, issue: int, status: str, *, sink: str = "test-factory") -> str:
+def _settle(redis_client, issue: int, status: str, *, input: str = "test-factory") -> str:
     """A WORK hash for ``issue`` and the CLOUDFINISHED entry that ended it."""
     order_id = cloud_wire.new_order_id()
-    # Nothing subscribes to the sink here, so dispatch_work reports the order as
+    # Nothing subscribes to the input here, so dispatch_work reports the order as
     # undelivered. The WORK hash it wrote is all this helper needs.
     with contextlib.suppress(work_wire.WorkUndelivered):
         work_wire.dispatch_work(
             redis_client,
-            sink,
+            input,
             {
                 "order_id": order_id,
                 "repo_url": REPO_URL,
@@ -224,8 +224,8 @@ def test_when_cable_fetches_the_remote(
     assert "Connected" not in gate.get("status_text")
     assert "factory picks the branch" in gate.get("status_text")
 
-    source = harness.drop("Pulse")
-    src = pin_tag(source.tag_prefix, "when", "out")
+    output = harness.drop("Pulse")
+    src = pin_tag(output.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert harness.board.cables.connected(dst)
@@ -244,7 +244,7 @@ def test_when_cable_fetches_the_remote(
     node = _LIVE[gate.tag_prefix]
     node._sync_url_from_connection()
     assert node._current_repo_url == REPO_URL
-    emit_when(source.tag_prefix)
+    emit_when(output.tag_prefix)
 
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -260,20 +260,20 @@ def test_when_cable_fetches_the_remote(
 
 
 @pytest.mark.canvas
-def test_when_cable_fires_the_when_sink(harness) -> None:
-    """A when cable fires Issue Selector's when sink, which calls poll_remote."""
+def test_when_cable_fires_the_when_input(harness) -> None:
+    """A when cable fires Issue Selector's when input, which calls poll_remote."""
     from issue_selector_app import _LIVE
 
     gate = harness.drop("IssueSelector")
-    source = harness.drop("Pulse")
-    src = pin_tag(source.tag_prefix, "when", "out")
+    output = harness.drop("Pulse")
+    src = pin_tag(output.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
     assert harness.board.cables.connected(dst)
     assert "linked" in harness.board.cables.last_note
 
     node = _LIVE[gate.tag_prefix]
-    emit_when(source.tag_prefix)
+    emit_when(output.tag_prefix)
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         node._on_frame()

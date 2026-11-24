@@ -1,6 +1,6 @@
 """Work stage — a repo, a target, and a command leave as one work order.
 
-The three strings arrive on cables. COMMAND sources commit their text, so
+The three strings arrive on cables. COMMAND outputs commit their text, so
 this does not see keystrokes. When all three are non-empty, and that trio is
 not the one already published, the node posts one WORK hash on each cabled
 task stage. The hash is the contract Issue Selector publishes: ``what``
@@ -41,12 +41,12 @@ from samdesk_ui.cables import (
     add_repo_pin,
     add_target_pin,
     add_work_order_pin,
-    connected_addressed_sinks,
+    connected_addressed_inputs,
     connected_command,
     connected_repo,
     connected_target,
     current_graph,
-    dispatch_to_connected_sinks,
+    dispatch_to_connected_inputs,
 )
 from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 
@@ -54,7 +54,7 @@ from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 ROLES = ("repo", "target", "command")
 WORD_MISSING = "missing"
 WORD_WORK = "work_order"
-NOTE_NO_SINK = "no sink"
+NOTE_NO_INPUT = "no input"
 NOTE_REDIS = "redis down"
 NOTE_UNDELIVERED = "not delivered"
 
@@ -78,7 +78,7 @@ _FACE_WORDS = (
     "acme/widgets",
     "fix the lamp",
     WORD_WORK,
-    NOTE_NO_SINK,
+    NOTE_NO_INPUT,
     NOTE_REDIS,
     NOTE_UNDELIVERED,
     "sent 00:00",
@@ -244,7 +244,7 @@ def face_tip(role: str, value: str) -> str:
 def status_tip(note: str, sent: str, fault: str) -> str:
     if note.startswith("needs"):
         text = note
-    elif note == NOTE_NO_SINK:
+    elif note == NOTE_NO_INPUT:
         text = "cable work_order into a task stage"
     elif note.startswith("sent"):
         text = "last publish"
@@ -445,15 +445,15 @@ class WorkOrderStage:
         self._publish(triple)
 
     def _publish(self, triple: tuple[str, str, str]) -> None:
-        if not connected_addressed_sinks(self._root_tag, "work_order"):
-            self._note = NOTE_NO_SINK
+        if not connected_addressed_inputs(self._root_tag, "work_order"):
+            self._note = NOTE_NO_INPUT
             return
         if not self._ensure_redis(triple):
             self._note = NOTE_REDIS
             return
         contract = build_contract(*triple)
         try:
-            dispatch_to_connected_sinks(
+            dispatch_to_connected_inputs(
                 self._redis, self._root_tag, contract, pin="work_order"
             )
         except WorkUndelivered as exc:
@@ -462,7 +462,7 @@ class WorkOrderStage:
             self._remember_fault(f"not delivered — {exc}")
             return
         except WorkUnrouted:
-            self._note = NOTE_NO_SINK
+            self._note = NOTE_NO_INPUT
             return
         except (redis.RedisError, OSError) as exc:
             self._drop_redis()
@@ -531,10 +531,10 @@ class WorkOrderStage:
         if self._note.startswith("sent"):
             return self._ok_theme
         if self._note in (NOTE_REDIS, NOTE_UNDELIVERED) or (
-            self._fault and not self._note.startswith("needs") and self._note != NOTE_NO_SINK
+            self._fault and not self._note.startswith("needs") and self._note != NOTE_NO_INPUT
         ):
             return self._fail_theme
-        if self._note.startswith("needs") or self._note == NOTE_NO_SINK:
+        if self._note.startswith("needs") or self._note == NOTE_NO_INPUT:
             return self._warn_theme
         return self._muted_theme
 

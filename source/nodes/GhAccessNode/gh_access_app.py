@@ -1,4 +1,4 @@
-"""GH Access Node — a REPO source and a TARGET source.
+"""GH Access Node — a REPO output and a TARGET output.
 
 Broadcasts one repository URL on the repo pin, and the branch chosen in the
 dropdown on the target pin. The branch list comes from GitHub on the same
@@ -186,8 +186,8 @@ class GhAccessNode:
         self._root_tag = tag_prefix
         _ = width, height
 
-        # The URL row lives on the REPO source. The branch row lives on the
-        # TARGET source. Unlabeled pins keep a second line from spelling the kind.
+        # The URL row lives on the REPO output. The branch row lives on the
+        # TARGET output. Unlabeled pins keep a second line from spelling the kind.
         repo_pin = add_repo_pin(tag_prefix, role="out", node="GhAccessNode", caption="")
         target_pin = add_target_pin(tag_prefix, role="out", node="GhAccessNode", caption="")
         for pin in (repo_pin, target_pin):

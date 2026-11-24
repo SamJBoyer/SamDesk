@@ -1,4 +1,4 @@
-"""JSON cable: the whole packet arrives, and the sink picks the field."""
+"""JSON cable: the whole packet arrives, and the input picks the field."""
 
 from __future__ import annotations
 
@@ -90,11 +90,11 @@ def test_opening_onto_a_log_does_not_replay_it(tmp_path: Path) -> None:
     assert json_at(fresh[0], "body.action") == "closed"
 
 
-def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
+def test_deliver_calls_each_input_with_the_whole_packet() -> None:
     from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
-    src = pin_tag("source", "json", "out")
+    src = pin_tag("output", "json", "out")
     first = pin_tag("one", "json", "in")
     second = pin_tag("two", "json", "in")
     bus.outgoing[src] = ["a", "b"]
@@ -114,21 +114,21 @@ def test_deliver_calls_each_sink_with_the_whole_packet() -> None:
     bus.bind_json(second, take("two"))
     bind_graph(bus)
     try:
-        deliver_json("source", _packet("abc", "opened", 356, "JSON cable"))
+        deliver_json("output", _packet("abc", "opened", 356, "JSON cable"))
         assert seen == [("one", "JSON cable"), ("two", "JSON cable")]
         assert connected_json("one")["body"]["pull_request"]["title"] == "JSON cable"
-        deliver_json("source", {"event": "pull_request", "body": {}})
+        deliver_json("output", {"event": "pull_request", "body": {}})
         assert len(seen) == 2
     finally:
         bind_graph(None)
 
 
-def test_a_delivery_from_the_same_source_does_not_reenter() -> None:
+def test_a_delivery_from_the_same_output_does_not_reenter() -> None:
     from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
-    src = pin_tag("source", "json", "out")
-    dst = pin_tag("sink", "json", "in")
+    src = pin_tag("output", "json", "out")
+    dst = pin_tag("input", "json", "in")
     bus.outgoing[src] = ["a"]
     bus.links["a"] = _link(src, dst, "a")
     calls: list[str] = []

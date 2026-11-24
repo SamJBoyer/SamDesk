@@ -13,10 +13,10 @@ The factory loop calls the cloud-shaped names (``cloudrun_key``,
 (HASH) CLOUDMACHINES
   - names: JSON list of connected personal-machine display names
 
-(HASH) CLOUDTARGET:<sink_id>
+(HASH) CLOUDTARGET:<input_id>
   - machine: the dropdown selection for that CursorRemoteFactory member
 
-(LIST) CLOUDQUEUE:<sink_id>
+(LIST) CLOUDQUEUE:<input_id>
   - order ids waiting to launch, oldest first. The manager rewrites this
     from its in-memory line so a restart does not follow Redis SCAN order.
 """
@@ -107,17 +107,17 @@ def agent_id_from_key(key: str) -> str:
     return agent_id
 
 
-def cloudtarget_key(sink_id: str) -> str:
-    text = stripped(sink_id)
+def cloudtarget_key(input_id: str) -> str:
+    text = stripped(input_id)
     if not text:
-        raise ValueError("CLOUDTARGET requires a sink_id")
+        raise ValueError("CLOUDTARGET requires an input_id")
     return f"{CLOUDTARGET_PREFIX}{text}"
 
 
-def cloudqueue_key(sink_id: str) -> str:
-    text = stripped(sink_id)
+def cloudqueue_key(input_id: str) -> str:
+    text = stripped(input_id)
     if not text:
-        raise ValueError("CLOUDQUEUE requires a sink_id")
+        raise ValueError("CLOUDQUEUE requires an input_id")
     return f"{CLOUDQUEUE_PREFIX}{text}"
 
 

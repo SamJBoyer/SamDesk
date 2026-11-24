@@ -6,6 +6,6 @@ Read the chat text, ask the selected model to define it as a GitHub issue, and o
 </API>
 <connections>
 
-REPO sink
+REPO input
 
 </connections>

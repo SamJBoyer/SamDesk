@@ -53,7 +53,7 @@ from samdesk_ui.cables import (
     connected_repo,
     connected_target,
     current_graph,
-    dispatch_to_connected_sinks,
+    dispatch_to_connected_inputs,
     emit_when,
     pin_tag,
 )
@@ -163,7 +163,7 @@ class IssueSelector(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # layout.png: REPO and TARGET sinks on the left of the header, WHEN
+        # layout.png: REPO and TARGET inputs on the left of the header, WHEN
         # under them, the label and depth beside the output ring. WHEN shares
         # the title row so the empty pin does not open a blank band.
         when_pin = add_when_pin(
@@ -182,8 +182,8 @@ class IssueSelector(PollBoard):
         for pin in (when_pin, repo_pin, target_pin):
             hide_pin_spacers(pin)
         self._seat_poll_pin(when_pin)
-        layout.tooltip(repo_pin, "repo sink")
-        layout.tooltip(target_pin, "target sink — branch a work order acts on")
+        layout.tooltip(repo_pin, "repo input")
+        layout.tooltip(target_pin, "target input — branch a work order acts on")
         layout.tooltip(when_pin, "poll the remote")
 
         with self._layout:
@@ -802,7 +802,7 @@ class IssueSelector(PollBoard):
             return False
 
         try:
-            order_ids = dispatch_to_connected_sinks(
+            order_ids = dispatch_to_connected_inputs(
                 self._redis, self._root_tag, contract, pin="work_order"
             )
             self._remember_orders(order_ids)
@@ -818,8 +818,8 @@ class IssueSelector(PollBoard):
                 return True
             return False
         except WorkUnrouted:
-            log_fe_error("IssueSelector", "no WORK_ORDER sink", instance=self._root_tag)
-            self._set_status("no WORK_ORDER sink", STATUS_FAIL)
+            log_fe_error("IssueSelector", "no WORK_ORDER input", instance=self._root_tag)
+            self._set_status("no WORK_ORDER input", STATUS_FAIL)
             return False
         except ValueError as exc:
             log_fe_error(
@@ -896,7 +896,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
 
     Reads the widgets rather than the instance's own fields, so what the graph
     captures is what the operator can see. The repo URL is not a parameter;
-    it arrives on the REPO sink. ``MAX_DEPTH`` is Merge Resolver's cap: how many
+    it arrives on the REPO input. ``MAX_DEPTH`` is Merge Resolver's cap: how many
     rows the queue shows before it scrolls (default 2, limit 20). ``MUX`` is
     the live output (``work_order``, ``command``, or ``target``).
     """

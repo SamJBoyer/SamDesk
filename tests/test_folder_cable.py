@@ -1,4 +1,4 @@
-"""The FOLDER cable carries a grant name; each sink resolves it where it runs."""
+"""The FOLDER cable carries a grant name; each input resolves it where it runs."""
 
 from __future__ import annotations
 
@@ -69,23 +69,23 @@ def test_the_canvas_paints_every_cable_kind() -> None:
     assert set(PIN_KINDS) <= set(_KIND_COLOR)
 
 
-def test_an_unconnected_or_empty_sink_has_no_folder(bus, granted) -> None:
-    assert connected_folder("sink") is None
-    bus.links[pin_tag("sink", "folder", "in")] = "  "
-    assert connected_folder("sink") is None
+def test_an_unconnected_or_empty_input_has_no_folder(bus, granted) -> None:
+    assert connected_folder("input") is None
+    bus.links[pin_tag("input", "folder", "in")] = "  "
+    assert connected_folder("input") is None
 
 
-def test_a_sink_resolves_the_name_on_this_computer(bus, granted) -> None:
-    bus.links[pin_tag("sink", "folder", "in")] = "notes"
-    grant = connected_folder("sink")
+def test_an_input_resolves_the_name_on_this_computer(bus, granted) -> None:
+    bus.links[pin_tag("input", "folder", "in")] = "notes"
+    grant = connected_folder("input")
     assert grant is not None
     assert (grant.name, grant.path, grant.writable) == ("notes", granted.resolve(), True)
 
 
 def test_a_name_this_computer_lacks_is_refused_by_name(bus, granted) -> None:
-    bus.links[pin_tag("sink", "folder", "in")] = "research"
+    bus.links[pin_tag("input", "folder", "in")] = "research"
     with pytest.raises(FolderNotGranted) as caught:
-        connected_folder("sink")
+        connected_folder("input")
     assert caught.value.name == "research"
 
 

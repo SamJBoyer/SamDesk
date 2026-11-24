@@ -102,7 +102,7 @@ _STRING_KINDS = {
     "command": COMMAND,
 }
 
-# Discrete cables: emitting on the source calls the sink's bound method.
+# Discrete cables: emitting on the output calls the input's bound method.
 _PULSE_KINDS = frozenset({"when"})
 # Cables that carry a name (a folder grant): lit while it is set.
 # A repo URL is a string cable (``_STRING_KINDS``).
@@ -150,12 +150,12 @@ class CableGraph:
     _emitting: set = field(default_factory=set)
     # Worker threads (Redis listeners in TaskStage and Switch) must not walk the
     # live link dicts or call Dear PyGui. Addressing cables publish an immutable
-    # copy of their sinks here as soon as they are seated or cut, and ``tick``
+    # copy of their inputs here as soon as they are seated or cut, and ``tick``
     # publishes again so a vanished widget drops out. Off-thread readers get
     # that copy. A one-frame lag drops a WORK order: the listener consumes it
     # once and faults when the copy is still empty.
     _frame_thread: Optional[int] = None
-    _sinks_snapshot: dict = field(default_factory=dict)
+    _inputs_snapshot: dict = field(default_factory=dict)
     _publishing_snapshot: bool = False
 
     def graph_name(self) -> str:
@@ -210,30 +210,30 @@ class CableGraph:
         return bool(self.incoming.get(dst))
 
     def read(self, dst: str, default: Any) -> Any:
-        src = self._source_of(dst)
+        src = self._output_of(dst)
         if src is None:
             return default
         return self.values.get(src, default)
 
-    def work_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """Addressed sinks cabled from ``src_pin``. Kept for older callers."""
-        return self.addressed_sinks(src_pin)
+    def work_inputs(self, src_pin: str) -> list[dict[str, str]]:
+        """Addressed inputs cabled from ``src_pin``. Kept for older callers."""
+        return self.addressed_inputs(src_pin)
 
     def _on_frame_thread(self) -> bool:
         frame = self._frame_thread
         return frame is None or frame == threading.get_ident()
 
-    def addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
-        """WORK_ORDER / TASK / WORK sinks cabled from ``src_pin``: member id + graphtype.
+    def addressed_inputs(self, src_pin: str) -> list[dict[str, str]]:
+        """WORK_ORDER / TASK / WORK inputs cabled from ``src_pin``: member id + graphtype.
 
         Off the frame thread this is the copy last published by a cable change
         or by ``tick``. It is never a walk of the live link dicts.
         """
         if not self._on_frame_thread():
-            return [dict(sink) for sink in self._sinks_snapshot.get(src_pin, ())]
-        return self._live_addressed_sinks(src_pin)
+            return [dict(input) for input in self._inputs_snapshot.get(src_pin, ())]
+        return self._live_addressed_inputs(src_pin)
 
-    def _live_addressed_sinks(self, src_pin: str) -> list[dict[str, str]]:
+    def _live_addressed_inputs(self, src_pin: str) -> list[dict[str, str]]:
         from samdesk_ui.cables import member_id_from_pin
 
         out: list[dict[str, str]] = []
@@ -248,18 +248,18 @@ class CableGraph:
             meta = {}
             if dpg.does_item_exist(link.dst):
                 meta = dpg.get_item_user_data(link.dst) or {}
-            sink_id = member_id_from_pin(str(link.dst))
-            if not sink_id:
+            input_id = member_id_from_pin(str(link.dst))
+            if not input_id:
                 continue
             out.append(
                 {
-                    "sink_id": sink_id,
+                    "input_id": input_id,
                     "graphtype": str(meta.get("node") or ""),
                 }
             )
         return out
 
-    def _source_of(self, dst: str):
+    def _output_of(self, dst: str):
         items = self.incoming.get(dst) or ()
         if not items:
             return None
@@ -296,18 +296,18 @@ class CableGraph:
         self.forget_node(key)
 
     def bind_when(self, pin: str, handler) -> None:
-        """Call ``handler`` when a WHEN source emits into ``pin``."""
+        """Call ``handler`` when a WHEN output emits into ``pin``."""
         self.pulse_handlers[str(pin)] = handler
 
     def bind_json(self, pin: str, handler) -> None:
-        """Call ``handler(packet)`` when a JSON source delivers into ``pin``."""
+        """Call ``handler(packet)`` when a JSON output delivers into ``pin``."""
         self.json_handlers[str(pin)] = handler
 
     def deliver(self, pin: str, packet: Any) -> None:
-        """Store one JSON packet and call every cabled sink with its own copy.
+        """Store one JSON packet and call every cabled input with its own copy.
 
         A packet needs a ``delivery`` id. Without one, nothing is stored and
-        no sink is called. Re-entry on the same source is ignored.
+        no input is called. Re-entry on the same output is ignored.
         """
         import copy
 
@@ -343,9 +343,9 @@ class CableGraph:
             self._emitting.discard(src)
 
     def emit(self, pin: str) -> None:
-        """Fire a WHEN pulse from ``pin`` into every cabled sink.
+        """Fire a WHEN pulse from ``pin`` into every cabled input.
 
-        Re-entry on the same source in one cascade is ignored so a node cannot
+        Re-entry on the same output in one cascade is ignored so a node cannot
         recurse into itself if its output is patched back to its input.
         """
         src = str(pin)
@@ -404,7 +404,7 @@ class CableGraph:
             )
             self.last_note = note
             return note
-        # A work sink keeps every source. Each cable means that source can
+        # A work input keeps every output. Each cable means that output can
         # publish a contract here, so another cable stays beside the rest.
         # The same pair does not stack: a second drag leaves the live cable.
         kind = str(src_meta["kind"])
@@ -464,7 +464,7 @@ class CableGraph:
         self.incoming.setdefault(dst, []).append(item)
         self.outgoing.setdefault(src, []).append(item)
         if kind in ADDRESSING_KINDS:
-            self._publish_sinks_snapshot()
+            self._publish_inputs_snapshot()
 
     def _live_link_theme(self, kind: str):
         base = _KIND_COLOR[kind]
@@ -508,7 +508,7 @@ class CableGraph:
         if dpg.does_item_exist(link.theme):
             dpg.delete_item(link.theme)
         if kind in ADDRESSING_KINDS:
-            self._publish_sinks_snapshot()
+            self._publish_inputs_snapshot()
 
     def clear_links(self) -> str:
         """Delete every live link widget and its theme; drop link bookkeeping."""
@@ -621,12 +621,12 @@ class CableGraph:
             except Exception:
                 log.exception("node %s failed", key)
         self.paint_links()
-        self._publish_sinks_snapshot()
+        self._publish_inputs_snapshot()
 
-    def _publish_sinks_snapshot(self) -> None:
-        """Swap in a new sink copy for worker threads.
+    def _publish_inputs_snapshot(self) -> None:
+        """Swap in a new input copy for worker threads.
 
-        ``_live_addressed_sinks`` may drop a dead widget, which forgets the
+        ``_live_addressed_inputs`` may drop a dead widget, which forgets the
         link and publishes again. The inner call returns; the outer one
         writes the copy after that drop.
         """
@@ -642,9 +642,9 @@ class CableGraph:
                     for item in items
                 ):
                     continue
-                snapshot[src_pin] = tuple(self._live_addressed_sinks(src_pin))
+                snapshot[src_pin] = tuple(self._live_addressed_inputs(src_pin))
             # One reference swap; a reader sees the old map or the new one.
-            self._sinks_snapshot = snapshot
+            self._inputs_snapshot = snapshot
         finally:
             self._publishing_snapshot = False
 
@@ -719,6 +719,6 @@ class CableGraph:
         self.pulse_handlers.clear()
         self.json_handlers.clear()
         self._emitting.clear()
-        self._sinks_snapshot = {}
+        self._inputs_snapshot = {}
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

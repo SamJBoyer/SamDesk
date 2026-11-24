@@ -14,7 +14,7 @@ operator cancel only.
 | Half | What it does |
 |------|--------------|
 | FE (`cloud_factory_frontend/app.py`) | Queued orders, running agents, and a complete column for finished, failed, and cancelled orders. `MAX_DEPTH` reserves that many rows in each well; further orders scroll |
-| BE (`CloudFactoryManager/`) | Subscribe to `WORK:<sink_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
+| BE (`CloudFactoryManager/`) | Subscribe to `WORK:<input_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
 
 The column labels turn red when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.
@@ -40,7 +40,7 @@ after the ping does the same and leaves those rows on the board.
   and a failed run call that stop. A send that fails after `create` uses the
   same stop and does not call `close()`.
 
-Task Stage writes a `WORK:<order_id>` hash and publishes that key on this node's sink. The hash carries who, what, when, where, and why; `model` is who. This node does not take a GitHub URL
+Task Stage writes a `WORK:<order_id>` hash and publishes that key on this node's input. The hash carries who, what, when, where, and why; `model` is who. This node does not take a GitHub URL
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM. **abort** on the running column stops the live
@@ -78,7 +78,7 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 | Where | Key | Carries |
 |-------|-----|---------|
 | db 0 hash | `WORK:<order_id>` | `order_id`, `repo_url`, `ref`, `title`, `instructions`, `model`, `who`, `what`, `when`, `where`, `why`, `auto_pr`, `pictures`, `issue`, `graph` |
-| db 0 pub/sub | `WORK:<sink_id>` | the Redis key of that hash. A publish is what starts work; a leftover hash does not |
+| db 0 pub/sub | `WORK:<input_id>` | the Redis key of that hash. A publish is what starts work; a leftover hash does not |
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
 | db 0 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`, `ref` |
 

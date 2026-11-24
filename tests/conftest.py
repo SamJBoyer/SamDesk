@@ -174,7 +174,7 @@ WORK_CONTRACT_FIELDS = frozenset(
         "title",
         "instructions",
         "graphtype",
-        "sink_id",
+        "input_id",
     }
 )
 CLOUDFINISHED_CANONICAL_FIELDS = frozenset(
@@ -194,7 +194,7 @@ CLOUDRUN_CANONICAL_FIELDS = frozenset(
     }
 )
 
-TEST_SINK_ID = "test-factory"
+TEST_INPUT_ID = "test-factory"
 
 # Background poll intervals, shortened so a test does not wait on production
 # cadence. Patched per test; module defaults are untouched.
@@ -378,7 +378,7 @@ def CursorCloudFactory(redis_client, fake_cloud_factory):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=fake_cloud_factory,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
@@ -418,24 +418,24 @@ def workorders(redis_client):
     return _read
 
 
-def wire_pins(harness, source, source_pin: str, sink, sink_pin: str):
-    """Cable ``source_pin.out`` into ``sink_pin.in``."""
+def wire_pins(harness, output, output_pin: str, input, input_pin: str):
+    """Cable ``output_pin.out`` into ``input_pin.in``."""
     from samdesk_ui.cables import pin_tag
 
-    src = pin_tag(source.tag_prefix, source_pin, "out")
-    dst = pin_tag(sink.tag_prefix, sink_pin, "in")
+    src = pin_tag(output.tag_prefix, output_pin, "out")
+    dst = pin_tag(input.tag_prefix, input_pin, "in")
     harness.board.on_link("graph_editor", (src, dst))
-    return sink
+    return input
 
 
-def attach_model(harness, sink, model: str):
-    """Drop a Model node, put ``model`` on the short list, and cable it into ``sink``."""
+def attach_model(harness, input, model: str):
+    """Drop a Model node, put ``model`` on the short list, and cable it into ``input``."""
     from model_app import select_model, use_model
 
     node = harness.drop("Model")
     assert select_model(node.tag_prefix, model)
     assert use_model(node.tag_prefix, model)
-    return wire_pins(harness, node, "model", sink, "model")
+    return wire_pins(harness, node, "model", input, "model")
 
 
 def wait_delivered(harness, workorders, factory):
@@ -446,13 +446,13 @@ def wait_delivered(harness, workorders, factory):
         if len(rows) != 1:
             return False
         fields = rows[0][1]
-        return fields.get("sink_id") == factory.member_id and fields.get("when") == "now"
+        return fields.get("input_id") == factory.member_id and fields.get("when") == "now"
 
     harness.wait_until(_ready, message="the work stage to deliver the package")
     return workorders()[0]
 
 
-def attach_factory(harness, source, manager=None):
+def attach_factory(harness, output, manager=None):
     """Drop Task Stage and CursorCloudFactory, and cable work_order → task.
 
     The stage subscribes before this returns, so a later dispatch is not lost.
@@ -460,12 +460,12 @@ def attach_factory(harness, source, manager=None):
     from task_stage_app import ensure_listen
 
     stage = harness.drop("TaskStage")
-    wire_pins(harness, source, "work_order", stage, "work_order")
+    wire_pins(harness, output, "work_order", stage, "work_order")
     factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "task", factory, "task")
     assert ensure_listen(stage.tag_prefix)
     if manager is not None:
-        manager.set_sink_id(factory.member_id)
+        manager.set_input_id(factory.member_id)
         manager.ensure_listen()
     return factory
 
@@ -481,14 +481,14 @@ def signal_poll(driver) -> None:
     poll_remote(driver.tag_prefix)
 
 
-def attach_git(harness, sink, url: str):
-    """Drop a GH Access Node, set its URL, and cable REPO out into ``sink``."""
+def attach_git(harness, input, url: str):
+    """Drop a GH Access Node, set its URL, and cable REPO out into ``input``."""
     from samdesk_ui.cables import pin_tag
 
     git = harness.drop("GhAccessNode")
     git.type_into("git_url", url)
     src = pin_tag(git.tag_prefix, "repo", "out")
-    dst = pin_tag(sink.tag_prefix, "repo", "in")
+    dst = pin_tag(input.tag_prefix, "repo", "in")
     harness.board.on_link("graph_editor", (src, dst))
     return git
 

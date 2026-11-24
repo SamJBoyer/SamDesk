@@ -275,7 +275,7 @@ class CursorCloudFactoryFE:
         self._measure(width, height)
         self._ensure_theme()
 
-        # The TASK sink shares the top control row. An unlabeled pin avoids a
+        # The TASK input shares the top control row. An unlabeled pin avoids a
         # spare line that only says "task" between the caption and the board.
         pin = add_task_pin(tag_prefix, role="in", node=self._pin_node(), caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
@@ -768,13 +768,13 @@ class CursorCloudFactoryFE:
         A pull URL or a terminal status means the order is done and lands
         on the complete column.
         """
-        sink_id = member_id_from_node(self._root_tag)
-        hashes = work_wire.list_work(client, sink_id=sink_id)
-        if sink_id:
+        input_id = member_id_from_node(self._root_tag)
+        hashes = work_wire.list_work(client, input_id=input_id)
+        if input_id:
             extras = [
                 fields
                 for fields in work_wire.list_work(client)
-                if not str(fields.get("sink_id") or "").strip()
+                if not str(fields.get("input_id") or "").strip()
             ]
             seen = {str(item.get("order_id") or "") for item in hashes}
             for fields in extras:

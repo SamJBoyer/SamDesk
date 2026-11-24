@@ -6,6 +6,6 @@ Replace the text with `prompt` and commit it as the COMMAND. False when that tag
 </API>
 <connections>
 
-COMMAND source
+COMMAND output
 
 </connections>

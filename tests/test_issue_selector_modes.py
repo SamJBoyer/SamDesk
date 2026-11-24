@@ -27,29 +27,29 @@ def _click_mux(tag_prefix: str) -> str:
 
 
 def _cable_when(harness, gate, on_pulse) -> None:
-    """Cable WHEN out into a sink that records the pulse."""
+    """Cable WHEN out into an input that records the pulse."""
     from samdesk_canvas.board.samdesk_member import NODE_EDITOR
     from samdesk_ui.cables import add_when_pin
 
-    tag = "samdesk::when-sink"
+    tag = "samdesk::when-input"
     if not dpg.does_item_exist(tag):
         dpg.add_node(label="when", parent=NODE_EDITOR, tag=tag, pos=(900, 240))
-    add_when_pin(tag, role="in", node="Sink", caption="")
+    add_when_pin(tag, role="in", node="Input", caption="")
     dst = pin_tag(tag, "when", "in")
     harness.board.cables.bind_when(dst, on_pulse)
     ok, note = harness.board.connect(pin_tag(gate.tag_prefix, "when", "out"), dst)
     assert ok, note
 
 
-def _string_sink() -> str:
-    """A node with COMMAND and TARGET sinks, so a broadcast has somewhere to land."""
+def _string_input() -> str:
+    """A node with COMMAND and TARGET inputs, so a broadcast has somewhere to land."""
     from samdesk_canvas.board.samdesk_member import NODE_EDITOR
 
-    tag = "samdesk::mode-sink"
+    tag = "samdesk::mode-input"
     if not dpg.does_item_exist(tag):
-        dpg.add_node(label="sink", parent=NODE_EDITOR, tag=tag, pos=(720, 40))
-    add_command_pin(tag, role="in", node="Sink", caption="")
-    add_target_pin(tag, role="in", node="Sink", caption="")
+        dpg.add_node(label="input", parent=NODE_EDITOR, tag=tag, pos=(720, 40))
+    add_command_pin(tag, role="in", node="Input", caption="")
+    add_target_pin(tag, role="in", node="Input", caption="")
     return tag
 
 
@@ -136,15 +136,15 @@ def test_command_mode_delivers_the_issue_text(fake_gh, harness, redis_client, wo
 
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
     gate.click("ticket_btn_41")
 
-    assert connected_command(sink) == "queued-ticket\n\nDo the thing."
+    assert connected_command(input) == "queued-ticket\n\nDo the thing."
     assert gate.exists("ticket_btn_41")
     assert workorders() == []
     assert _LIVE[gate.tag_prefix]._sessions.sent == {}
@@ -167,15 +167,15 @@ def test_target_mode_delivers_the_issue_reference(
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
     assert _click_mux(gate.tag_prefix) == "target"
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "target", "out"),
-        pin_tag(sink, "target", "in"),
+        pin_tag(input, "target", "in"),
     )
     assert ok, note
     gate.click("ticket_btn_41")
 
-    assert connected_target(sink) == "#41"
+    assert connected_target(input) == "#41"
     assert gate.exists("ticket_btn_41")
     assert workorders() == []
     assert _LIVE[gate.tag_prefix]._sessions.sent == {}
@@ -231,10 +231,10 @@ def test_switching_modes_breaks_cables(harness) -> None:
     assert refused is False
     assert "blocked" in refused_note
 
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
     assert _click_mux(gate.tag_prefix) == "target"
@@ -274,7 +274,7 @@ def test_work_order_mode_fires_when_after_the_order(fake_gh, harness, workorders
 
     _cable_when(harness, gate, on_pulse)
     # The stage's listener reads the task cable from the last frame's snapshot.
-    # A click before that frame leaves the order with no TASK sink.
+    # A click before that frame leaves the order with no TASK input.
     harness.pump(2)
     gate.click("ticket_btn_41")
 
@@ -289,14 +289,14 @@ def test_command_mode_fires_when_after_the_text(fake_gh, harness) -> None:
     """WHEN runs only once the issue text is already on COMMAND."""
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
     seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_command(sink)))
+    _cable_when(harness, gate, lambda: seen.append(connected_command(input)))
     gate.click("ticket_btn_41")
     assert seen == ["queued-ticket\n\nDo the thing."]
 
@@ -307,14 +307,14 @@ def test_target_mode_fires_when_after_the_reference(fake_gh, harness) -> None:
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
     assert _click_mux(gate.tag_prefix) == "target"
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "target", "out"),
-        pin_tag(sink, "target", "in"),
+        pin_tag(input, "target", "in"),
     )
     assert ok, note
     seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_target(sink)))
+    _cable_when(harness, gate, lambda: seen.append(connected_target(input)))
     gate.click("ticket_btn_41")
     assert seen == ["#41"]
 
@@ -326,14 +326,14 @@ def test_send_tickets_fires_when_after_the_output(fake_gh, harness) -> None:
 
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
-    sink = _string_sink()
+    input = _string_input()
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(sink, "command", "in"),
+        pin_tag(input, "command", "in"),
     )
     assert ok, note
     seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_command(sink)))
+    _cable_when(harness, gate, lambda: seen.append(connected_command(input)))
     assert send_tickets(gate.tag_prefix, 999) is False
     assert seen == []
     assert send_tickets(gate.tag_prefix, "41") is True

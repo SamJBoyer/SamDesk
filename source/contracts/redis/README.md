@@ -15,7 +15,7 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 Two families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — the Supervisor inside the Engine process and the BE nodes it launches
-2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<sink_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the sink; leftover hashes do not start work
+2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<input_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the input; leftover hashes do not start work
 
 ## Connection
 
@@ -47,7 +47,7 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | Supervisor singleton | string | `SUPERVISOR:SINGLETON` | [supervisor.md](supervisor.md#supervisorsingleton) |
 | Supervisor alive | string (TTL) | `SUPERVISOR:ALIVE` | [supervisor.md](supervisor.md#supervisoralive) |
 | `WORK` | hash | `WORK:<order_id>` | `samdesk_contracts.wire.work` |
-| `WORK` | pub/sub | `WORK:<sink_id>` | `samdesk_contracts.wire.work` |
+| `WORK` | pub/sub | `WORK:<input_id>` | `samdesk_contracts.wire.work` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `samdesk_contracts.wire.cloud` |
 | Cloud run | hash | `CLOUDRUN:<agent_id>` | `samdesk_contracts.wire.cloud` |
 | `AGENTTRACE` (db 1) | stream | `AGENTTRACE` | [Agent traces](#agent-traces-db-1) |
@@ -56,15 +56,15 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
 ## WORK delivery
 
-`dispatch_work` does `HSET WORK:<order_id>`, then `PUBLISH WORK:<sink_id>` with `{"key": "WORK:<order_id>"}`. Pub/sub keeps nothing for a subscriber that is not there, so the receiver count that `PUBLISH` returns is the only proof an order was heard.
+`dispatch_work` does `HSET WORK:<order_id>`, then `PUBLISH WORK:<input_id>` with `{"key": "WORK:<order_id>"}`. Pub/sub keeps nothing for a subscriber that is not there, so the receiver count that `PUBLISH` returns is the only proof an order was heard.
 
 - **Who publishes.** Issue Selector in WORK_ORDER mode and Merge Resolver each post a hash for Task Stage. Work Stage (`WorkOrderStage`) posts one when REPO, TARGET, and COMMAND are all set and that trio is not the one already delivered: a branch TARGET is `ref`; `#N` or an issue URL sets `issue`, and the instructions name that issue. Task Stage listens on its own channel. With WHEN unconnected it forwards one TASK to the cabled factory on arrival. With WHEN cabled it holds the newest unsent order until the pulse. A pulse that arrives first stays armed (`ARM_SEC`, 2 s) and releases the next order inside that window. One pulse, one TASK. The package field `when` stays `now`. The listener thread owns Task Stage's Redis client; a WHEN on the frame thread only records the release.
-- **`WorkUndelivered`** (`samdesk_contracts.wire.work`, a subclass of `WorkUnrouted`) is raised when `PUBLISH` reaches 0 receivers. It carries `order_id`, `sink_id`, and `delivered` (order ids of the same dispatch that did reach a listener). `dispatch_to_connected_sinks` tries every cabled sink, then raises one aggregate, so a dead factory does not strand the others.
-- **The orphan hash is kept.** It is the only record of what was lost, and a hash never starts work by itself (factories launch on a signal or from `CLOUDQUEUE:<sink_id>`, never from a scan of `WORK:*`). Deleting it would also hide it from a person inspecting Redis. The sender tells its user "not delivered", so the order is not claimed.
+- **`WorkUndelivered`** (`samdesk_contracts.wire.work`, a subclass of `WorkUnrouted`) is raised when `PUBLISH` reaches 0 receivers. It carries `order_id`, `input_id`, and `delivered` (order ids of the same dispatch that did reach a listener). `dispatch_to_connected_inputs` tries every cabled input, then raises one aggregate, so a dead factory does not strand the others.
+- **The orphan hash is kept.** It is the only record of what was lost, and a hash never starts work by itself (factories launch on a signal or from `CLOUDQUEUE:<input_id>`, never from a scan of `WORK:*`). Deleting it would also hide it from a person inspecting Redis. The sender tells its user "not delivered", so the order is not claimed.
 - **TaskStage and Switch** forward with `dispatch_work`. A dead downstream factory raises `WorkUndelivered` inside the forward; the node shows it on its face and in the canvas log (`log_fe_error`), and keeps listening. Their own subscription is re-established with backoff (0.5 s doubling to 8 s) until shutdown; an order published while a node is between connections is refused at its sender, not dropped.
 - **Optional field `fixes_pr`** (`FIXES_PR_FIELD`): the number of the pull request a fix order is for. Merge Resolver sets it. A factory that sees it treats the order as a fix on that pull's branch whatever the branch is called, so an open pull whose head is `dev` or `main` does not get a second pull request and `Closes #N`. When it is absent the factory still infers a fix from `ref` (anything except `dev`, `agents`, `master`, `main`). TaskStage and Switch carry unknown WORK fields through unchanged. CursorCloudFactory also copies it onto the `CLOUDRUN` hash as an extra field (`parse_cloudrun` ignores it).
 - **Extra `CLOUDRUN` fields (manager state, not wire).** `cancel_pending` (`"1"`), `settle` (`drop`, `fix_url`, `fix_done`) and `settle_url` mark a run whose `cancel` failed. The hash stays live and `poll_runs` retries only the cancel, then finishes what was waiting. A reader that sees `cancel_pending` should treat the run as still billing.
-- **`CLOUDQUEUE:<sink_id>`** is the only restart path of CursorRemoteFactory: on start it recovers the orders listed there (and only those addressed to its sink, with no run and no settled row). It does not scan `WORK:*`.
+- **`CLOUDQUEUE:<input_id>`** is the only restart path of CursorRemoteFactory: on start it recovers the orders listed there (and only those addressed to its input, with no run and no settled row). It does not scan `WORK:*`.
 
 ## Agent traces (db 1)
 
@@ -94,7 +94,7 @@ Every package above is defined exactly once, and every writer imports it from
 there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 
 - `contracts/samdesk_contracts/wire/factory.py` — status vocabulary
-- `contracts/samdesk_contracts/wire/work.py` — `WORK` hash + sink PUBLISH
+- `contracts/samdesk_contracts/wire/work.py` — `WORK` hash + input PUBLISH
 - `contracts/samdesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
 
 Supervisor keys/streams (Canvas-owned BE):

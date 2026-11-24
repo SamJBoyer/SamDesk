@@ -113,7 +113,7 @@ No method. A packet (event, delivery) arrives.
 
 </API>
 <connections>
-SINK for WHEN -> PULSE
+INPUT for WHEN -> PULSE
 OTHER
 </connections>
 """

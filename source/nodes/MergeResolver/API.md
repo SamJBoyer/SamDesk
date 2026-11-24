@@ -19,9 +19,9 @@ orchestrator may call `poll_remote(tag_prefix)` directly.
 </API>
 <connections>
 
-Sink for REPO
-Sink for TARGET
-Sink for WHEN
-Source for WORK_ORDER
+Input for REPO
+Input for TARGET
+Input for WHEN
+Output for WORK_ORDER
 
 </connections>

@@ -32,7 +32,7 @@ from samdesk_contracts import clear_fe_error, log_fe_error
 from samdesk_ui import layout
 from samdesk_ui.board import PollBoard, clamp_depth, plural, row_id, row_theme
 from samdesk_ui.cables import (
-    dispatch_to_connected_sinks,
+    dispatch_to_connected_inputs,
     add_repo_pin,
     add_target_pin,
     add_work_order_pin,
@@ -754,7 +754,7 @@ class MergeResolver(PollBoard):
             return
 
         try:
-            order_ids = dispatch_to_connected_sinks(
+            order_ids = dispatch_to_connected_inputs(
                 self._redis, self._root_tag, contract, pin="work_order"
             )
         except WorkUndelivered as exc:
@@ -776,10 +776,10 @@ class MergeResolver(PollBoard):
             return
         except WorkUnrouted:
             log_fe_error(
-                "MergeResolver", "no WORK_ORDER sink", instance=self._root_tag
+                "MergeResolver", "no WORK_ORDER input", instance=self._root_tag
             )
             self._set_status(
-                "no WORK_ORDER sink",
+                "no WORK_ORDER input",
                 COLOR_CONFLICT,
                 "cable work_order into Task Stage",
             )
@@ -809,7 +809,7 @@ class MergeResolver(PollBoard):
         self._show_summary()
         self._set_tip(
             self._tag("status_text"),
-            f"#{issue_id} sent to {plural(len(order_ids), 'WORK sink')} on {branch}",
+            f"#{issue_id} sent to {plural(len(order_ids), 'WORK input')} on {branch}",
         )
 
 
@@ -853,7 +853,7 @@ def send_ticket(tag_prefix: str, ticket_id: object) -> bool:
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current parameter values of the instance hosted under ``tag_prefix``.
 
-    The repo URL is not a parameter; it arrives on the REPO sink.
+    The repo URL is not a parameter; it arrives on the REPO input.
     """
     depth_tag = f"{tag_prefix}::max_depth"
     if not dpg.does_item_exist(depth_tag):

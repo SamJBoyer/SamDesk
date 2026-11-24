@@ -1,6 +1,6 @@
-"""Folder — a FOLDER source. Broadcasts one folder grant's name on a FOLDER out pin.
+"""Folder — a FOLDER output. Broadcasts one folder grant's name on a FOLDER out pin.
 
-The pin carries the name, never the path. Each sink resolves the name on the
+The pin carries the name, never the path. Each input resolves the name on the
 computer it runs on (``samdesk_ui.cables.connected_folder``).
 """
 
