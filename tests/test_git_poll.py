@@ -10,8 +10,8 @@ import urllib.request
 from io import BytesIO
 
 from gh_access_app import (
+    COLOR_ERR,
     COLOR_OK,
-    COLOR_WARN,
     PARAM_GIT_URL,
     POLL_BACKOFF_SEC,
     POLL_INTERVAL_SEC,
@@ -142,7 +142,7 @@ def test_git_poll_does_not_retry_a_rate_limit_every_tick(monkeypatch) -> None:
     finally:
         node.shutdown()
     assert calls == [""]
-    assert _colors(node) == [COLOR_WARN]
+    assert _colors(node) == [COLOR_ERR]
 
 
 def test_git_poll_wakes_when_the_url_changes(monkeypatch) -> None:

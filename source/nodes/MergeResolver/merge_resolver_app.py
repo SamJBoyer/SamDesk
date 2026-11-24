@@ -39,7 +39,15 @@ from samdesk_ui.cables import (
     add_when_pin,
     connected_target,
 )
-from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.chrome import (
+    CONNECTION_LAMP_TIP,
+    LAMP_OFF,
+    MUTED,
+    STATUS_FAIL,
+    STATUS_OK,
+    STATUS_PENDING,
+    connecting_lamp,
+)
 from samdesk_contracts.human_gate import (
     MERGE_CHECK_FAILURE,
     check_repo,
@@ -144,6 +152,10 @@ class MergeResolver(PollBoard):
         self._target_synced = False
         self._fetch_base = ""
         self._status_detail = ""
+        # Connection lamp: off, connecting, connected, error. Not the row lamps.
+        # ``_face`` is set once Dear PyGui exists; a headless call must not touch it.
+        self._conn_phase = "off"
+        self._face = False
 
     def _report_poll_failure(self, message: str, exc: BaseException, url: str) -> None:
         base = self._fetch_base
@@ -161,6 +173,7 @@ class MergeResolver(PollBoard):
     ) -> None:
         """Fill the hosted node with the merge board."""
         self._root_tag = tag_prefix
+        self._face = True
         _ = width, height
 
         # WHEN shares the title. TARGET carries the base name, under the
@@ -204,7 +217,7 @@ class MergeResolver(PollBoard):
                     self._tag("status_row"),
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
-                    COLOR_DIM,
+                    LAMP_OFF,
                 )
                 layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
                 self._apply_status_tips()
@@ -251,11 +264,16 @@ class MergeResolver(PollBoard):
         self._sync_target_from_connection()
         self._drain_ui_queue()
         self._pulse_fixing()
+        if self._conn_phase == "connecting":
+            self._paint_connection()
 
     def poll_remote(self) -> None:
         """POLL_REMOTE. Copy TARGET on this thread, then fetch once."""
         self._sync_target_from_connection()
         super().poll_remote()
+        url = (self._current_repo_url or "").strip()
+        self._conn_phase = "connecting" if url else "off"
+        self._paint_connection()
 
     def _sync_target_from_connection(self) -> None:
         """Follow the TARGET cable. A new branch clears rows; the next WHEN polls."""
@@ -279,10 +297,27 @@ class MergeResolver(PollBoard):
         return base
 
     def _lamp_tip(self) -> str:
-        return (
-            "green: repo read · red: GitHub error · grey: no repo cable · "
-            + self._base_phrase()
-        )
+        return f"{CONNECTION_LAMP_TIP} · {self._base_phrase()}"
+
+    def _paint_connection(self) -> None:
+        """Connection lamp only. Row lamps stay on their own colors."""
+        if not self._face:
+            return
+        phase = self._conn_phase
+        if phase == "connecting":
+            canonical = STATUS_PENDING
+            shown = connecting_lamp(time.monotonic())
+        elif phase == "connected":
+            canonical = shown = COLOR_LIVE
+        elif phase == "error":
+            canonical = shown = COLOR_CONFLICT
+        else:
+            canonical = shown = LAMP_OFF
+        tag = self._tag("conn_light")
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(tag, fill=shown, color=shown)
+        dpg.set_item_user_data(tag, canonical)
 
     def _show_base(self) -> None:
         """The TARGET row names the base. A long branch is shortened; the tip is whole."""
@@ -328,10 +363,14 @@ class MergeResolver(PollBoard):
         self._stale.clear()
         self._failed.clear()
         self._apply_layout()
+        if not self._current_repo_url or self._conn_phase == "connecting":
+            # A base change drops the in-flight read. No cable is not a color.
+            self._conn_phase = "off"
+            self._paint_connection()
         if self._current_repo_url:
             self._set_status("Connected", COLOR_DIM, "reading the repo")
-        else:
-            self._set_status("No Git connection", COLOR_DIM, "")
+            return
+        self._set_status("No Git connection", COLOR_DIM, "")
 
     def _sync_rows(
         self,
@@ -508,9 +547,12 @@ class MergeResolver(PollBoard):
                 if not self._accepts_result(fetched_for, fetched_base):
                     continue
                 if msg[1] is None:
-                    self._set_conn_light(COLOR_DIM)
+                    self._conn_phase = "off"
+                elif msg[1]:
+                    self._conn_phase = "connected"
                 else:
-                    self._set_conn_light(COLOR_LIVE if msg[1] else COLOR_CONFLICT)
+                    self._conn_phase = "error"
+                self._paint_connection()
             elif kind == "status":
                 fetched_for = msg[4] if len(msg) > 4 else None
                 fetched_base = msg[5] if len(msg) > 5 else _BASE_UNSET
