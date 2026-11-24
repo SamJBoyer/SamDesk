@@ -1,17 +1,16 @@
 """Merge Resolver — the board of pull requests that stopped merging.
 
-Every open PR GitHub marks ``mergeable: false`` gets a row. Pressing a
-conflicting row orders a factory to fix that PR *on its own branch*, which is
-the whole reason the order carries a ``ref``: starting from ``dev`` would
-produce a fix that never reaches the branch it is meant to unblock. The
-pressed row stays on the board as *fixing* — pulsing, disabled — while the
-factory registry in Redis holds a live order for that pull
-(``samdesk_contracts.wire.claims``), so a later poll, a restart, or a re-cable
-cannot dispatch it twice. A fix whose agent failed re-arms the row with the
-reason in its tooltip. A finished fix frees the row; if GitHub still marks the
-pull conflicting, it needs another agent. A null ``mergeable`` is GitHub still
-calculating, not a resolved conflict, so a fixing row stays until the score
-lands.
+Every open PR GitHub marks ``mergeable: false`` gets a row. The row is the
+pull: no status lamp. Pressing a conflicting row orders a factory to fix that
+PR *on its own branch*, which is the whole reason the order carries a ``ref``:
+starting from ``dev`` would produce a fix that never reaches the branch it is
+meant to unblock. The ticket leaves the board once that dispatch lands. The
+factory registry in Redis (``samdesk_contracts.wire.claims``) keeps the pull
+in hand, so a later poll, a restart, or a re-cable cannot dispatch it twice.
+A fix whose agent failed puts the ticket back, with the reason in its tooltip.
+A finished fix frees the claim; if GitHub still marks the pull conflicting, it
+needs another agent. A null ``mergeable`` is GitHub still calculating, not a
+resolved conflict, so a sent pull stays off the board until the score lands.
 
 The pulls are the ones that target the cabled TARGET branch. With no branch
 on that cable the board lists every base. It does not assume ``dev``.
@@ -19,7 +18,6 @@ on that cable the board lists every base. It does not assume ``dev``.
 
 from __future__ import annotations
 
-import math
 import re
 import time
 import queue
@@ -137,7 +135,6 @@ class MergeResolver(PollBoard):
         # re-arm a row pressed while it ran.
         self._sessions = SessionOrders()
         self._pressed: dict[int, float] = {}
-        self._clock = 0.0
         # Branch ``list_merge_prs`` filters on. Empty lists every base.
         self._list_base = ""
         self._target_note = ""
@@ -246,11 +243,10 @@ class MergeResolver(PollBoard):
     def _evaluate(self, dt: float) -> None:
         if not dpg.does_item_exist(self._root_tag):
             return
-        self._clock += dt
+        _ = dt
         self._sync_url_from_connection()
         self._sync_target_from_connection()
         self._drain_ui_queue()
-        self._pulse_fixing()
 
     def poll_remote(self) -> None:
         """POLL_REMOTE. Copy TARGET on this thread, then fetch once."""
@@ -353,20 +349,26 @@ class MergeResolver(PollBoard):
                 if state == FAILED and n not in self._stale
             }
         # A null mergeable is GitHub rescoring, not a resolved conflict.
+        # That pull stays in hand, and it stays off the board.
         self._stale &= conflict_ids | pending
-        # Confirmed conflicts stay. A dispatched row also stays while that
-        # score is still pending. An unscored pull nobody sent leaves.
-        shown = conflict_ids | (self._stale & pending)
+        # A sent pull leaves once dispatched. It comes back only after that
+        # claim ends and GitHub still calls it a conflict.
+        shown = conflict_ids - self._stale
         for rid in list(self._rows):
             if rid not in shown:
                 self._drop_row(rid)
         for row in rows:
+            if row.id not in shown:
+                continue
             self._ensure_row(row)
         self._apply_layout()
         self._show_summary()
 
     def list_tickets(self) -> list[dict[str, str]]:
-        """Conflicting pulls on the board. ``id`` is what SEND_TICKET takes."""
+        """Conflicting pulls on the board. ``id`` is what SEND_TICKET takes.
+
+        A pull whose fix is still in hand is absent. ``fixing`` is empty.
+        """
         return [
             {
                 "id": str(row.id),
@@ -547,22 +549,23 @@ class MergeResolver(PollBoard):
         return fetched_base == self._list_base
 
     def _show_summary(self) -> None:
-        total = len(self._rows)
-        fixing = len(self._stale & set(self._rows))
+        visible = len(self._rows)
+        fixing = len(self._stale)
         blocked = sum(1 for row in self._rows.values() if not row.branch)
-        if not total:
+        if not visible and not fixing:
             if self._list_base:
                 detail = f"every open PR into {self._list_base} merges"
             else:
                 detail = "every open PR merges"
             self._set_status("Connected · all clear", COLOR_LIVE, detail)
             return
-        parts = ["Connected", plural(total, "conflict")]
+        parts = ["Connected"]
+        if visible:
+            parts.append(plural(visible, "conflict"))
         if fixing:
             parts.append(f"{fixing} fixing")
-        waiting = total - fixing - blocked
-        # Blue means an agent is working. A board of only branchless PRs is
-        # stuck, so those rows stay red.
+        waiting = visible - blocked
+        # Blue when nothing left on the board can be sent and a fix is in hand.
         color = COLOR_FIXING if fixing and waiting == 0 else COLOR_CONFLICT
         detail = (
             f"{plural(waiting, 'PR')} waiting for an agent · "
@@ -592,7 +595,7 @@ class MergeResolver(PollBoard):
                 if failed
                 else "conflicting · press to send an agent"
             ),
-            "fixing": "an agent is fixing this · leaves when GitHub can merge it",
+            "fixing": "an agent is fixing this",
             "blocked": "no head branch · an agent has nowhere to stand",
         }[state]
         lines = [f"#{row.id} {row.name}".strip()]
@@ -613,6 +616,14 @@ class MergeResolver(PollBoard):
         label = self._fit(self._row_label(row), btn, max(1.0, btn_w - pad))
         dpg.configure_item(btn, label=label)
 
+    def _fit_row_widths(self) -> None:
+        """The ticket is the body alone. A lamp-width gap would leave the row short."""
+        flex = layout.fitted_flex_width((), layout.W_XL, self._zoom)
+        for rid in self._rows:
+            btn = self._tag(self.ROW_BUTTON.format(rid))
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
+
     def _ensure_row(self, row: GateRow) -> None:
         if row.id not in self._rows:
             scroll = self._tag("issue_scroll")
@@ -623,16 +634,6 @@ class MergeResolver(PollBoard):
                 scroll,
                 self._tag(f"issue_row_{row.id}"),
                 [
-                    (
-                        "lamp",
-                        layout.LAMP,
-                        self._tag(f"issue_light_dl_{row.id}"),
-                        {
-                            "dot": self._tag(f"issue_light_{row.id}"),
-                            "color": COLOR_DIM,
-                            "tooltip": "red: conflicting · blue: agent fixing · grey: no branch",
-                        },
-                    ),
                     (
                         "button",
                         layout.FLEX,
@@ -660,29 +661,6 @@ class MergeResolver(PollBoard):
             dpg.configure_item(btn, enabled=self._row_state(row) == "conflict")
         self._label_row(row)
         self._set_tip(btn, self._row_tip(row))
-        self._set_row_light(row)
-
-    def _set_row_light(self, row: GateRow) -> None:
-        tag = self._tag(f"issue_light_{row.id}")
-        if not dpg.does_item_exist(tag):
-            return
-        color = {
-            "conflict": COLOR_CONFLICT,
-            "fixing": COLOR_FIXING,
-            "blocked": COLOR_DIM,
-        }[self._row_state(row)]
-        dpg.configure_item(tag, fill=color, color=color)
-
-    def _pulse_fixing(self) -> None:
-        if not self._stale:
-            return
-        glow = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._clock * 4.0))
-        r, g, b, _a = COLOR_FIXING
-        color = (r, g, b, int(255 * glow))
-        for rid in self._stale:
-            tag = self._tag(f"issue_light_{rid}")
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, fill=color, color=color)
 
     # --- dispatch ---
 
@@ -772,7 +750,7 @@ class MergeResolver(PollBoard):
             if exc.delivered:
                 # Part of the dispatch landed: that fix is in hand.
                 self._mark_sent(issue_id, exc.delivered)
-                self._ensure_row(row)
+                self._release_sent(issue_id)
             return
         except WorkUnrouted:
             log_fe_error(
@@ -805,12 +783,17 @@ class MergeResolver(PollBoard):
             return
 
         self._mark_sent(issue_id, order_ids)
-        self._ensure_row(row)
-        self._show_summary()
+        self._release_sent(issue_id)
         self._set_tip(
             self._tag("status_text"),
             f"#{issue_id} sent to {plural(len(order_ids), 'WORK input')} on {branch}",
         )
+
+    def _release_sent(self, issue_id: int) -> None:
+        """The ticket leaves once sent. ``_stale`` keeps the next poll from seating it."""
+        self._drop_row(issue_id)
+        self._apply_layout()
+        self._show_summary()
 
 
 def build_ui(
@@ -893,8 +876,6 @@ def preview_fixtures(state: str) -> Optional[dict]:
         if node is None:
             return
         node._stop.set()
-        if state == "many":
-            node._stale.add(14)
         node._ui_queue.put(("conn", True))
         node._ui_queue.put(("sync", list(rows)))
 

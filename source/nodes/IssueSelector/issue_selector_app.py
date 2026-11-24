@@ -613,41 +613,53 @@ class IssueSelector(PollBoard):
         self._add_ticket_row(ticket)
         self._paint_ticket(ticket)
 
+    def _fit_row_widths(self) -> None:
+        """A failed ticket keeps its lamp. Every other ticket is the body alone."""
+        for ticket_id, ticket in self._rows.items():
+            btn = self._tag(f"ticket_btn_{ticket_id}")
+            if not dpg.does_item_exist(btn):
+                continue
+            fixed = (layout.LAMP,) if ticket.failed else ()
+            dpg.configure_item(
+                btn,
+                width=layout.fitted_flex_width(fixed, layout.W_XL, self._zoom),
+            )
+
     def _add_ticket_row(self, ticket: IssueTicket) -> None:
         parent = self._tag("ticket_scroll")
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
-        lamp_tip = (
-            (ticket.reason or "agent failed")
-            if ticket.failed
-            else "orange: waiting · red: failed"
-        )
-        layout.list_row(
-            parent,
-            self._tag(f"ticket_row_{ticket.id}"),
-            [
+        cells: list = []
+        if ticket.failed:
+            cells.append(
                 (
                     "lamp",
                     layout.LAMP,
                     self._tag(f"ticket_lamp_{ticket.id}"),
                     {
                         "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
-                        "color": self._lamp_color(ticket),
-                        "tooltip": lamp_tip,
+                        "color": STATUS_FAIL,
+                        "tooltip": ticket.reason or "agent failed",
                     },
-                ),
-                (
-                    "button",
-                    layout.FLEX,
-                    self._tag(f"ticket_btn_{ticket.id}"),
-                    {
-                        "label": "",
-                        "callback": self._on_ticket_pressed,
-                        "user_data": ticket.id,
-                    },
-                ),
-            ],
+                )
+            )
+        cells.append(
+            (
+                "button",
+                layout.FLEX,
+                self._tag(f"ticket_btn_{ticket.id}"),
+                {
+                    "label": "",
+                    "callback": self._on_ticket_pressed,
+                    "user_data": ticket.id,
+                },
+            )
+        )
+        layout.list_row(
+            parent,
+            self._tag(f"ticket_row_{ticket.id}"),
+            cells,
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
@@ -668,19 +680,11 @@ class IssueSelector(PollBoard):
             scope.apply_zoom(self._zoom)
             self._fit_row_widths()
 
-    def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
-        if ticket.failed:
-            return STATUS_FAIL
-        if ticket.id in self._rows:
-            return STATUS_WARN
-        return MUTED
-
     def _paint_ticket(self, ticket: IssueTicket) -> None:
         self._label_row(ticket)
         dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
-        if dpg.does_item_exist(dot):
-            color = self._lamp_color(ticket)
-            dpg.configure_item(dot, fill=color, color=color)
+        if ticket.failed and dpg.does_item_exist(dot):
+            dpg.configure_item(dot, fill=STATUS_FAIL, color=STATUS_FAIL)
         self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
         fail_tag = self._tag(f"ticket_fail_{ticket.id}")
         if ticket.failed:
@@ -917,7 +921,14 @@ _PREVIEW_ROWS = {
     "one": [IssueTicket(41, "queued-ticket", "Do the thing.", "")],
     "many": [
         IssueTicket(41, "queued-ticket", "Do the thing.", ""),
-        IssueTicket(50, "Write the docs", "Document the gate.", ""),
+        IssueTicket(
+            50,
+            "Write the docs",
+            "Document the gate.",
+            "",
+            failed=True,
+            reason="run failed",
+        ),
         IssueTicket(88, "Stream the logs", "Tail the session file.", ""),
     ],
     "long": [

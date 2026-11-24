@@ -119,7 +119,9 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     harness.wait_for_widget(gate, "ticket_btn_41")
     harness.wait_for_widget(gate, "ticket_fail_9")
     assert gate.exists("ticket_btn_9")
+    assert gate.exists("ticket_lamp_9")
     assert not gate.exists("ticket_fail_41")
+    assert not gate.exists("ticket_lamp_41")
 
 
 def _node_on(redis_client) -> IssueSelector:

@@ -20,24 +20,25 @@ TARGET row shows that same base. A long branch is shortened on the face;
 the tooltip keeps the whole name.
 
 The list reserves that many rows
-whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a
-WORK hash on the work_order cable (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the
-board (it also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`
-or `main` is still treated as a fix) as *fixing* (pulsing, disarmed) so the next poll cannot send a second
-agent. Each poll rebuilds *fixing* from the factory registry in Redis
+whether or not they are filled, and scrolls past them. A row is the pull.
+It has no status lamp. A pull with no head branch stays visible and its
+button stays disabled. Clicking a conflicting row publishes a
+WORK hash on the work_order cable (the repo and the request together, no model) whose `ref` is that pull request's branch. It also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`
+or `main` is still treated as a fix. The ticket leaves the board once that
+dispatch lands. Each poll rebuilds what is in hand from the factory registry in Redis
 (`samdesk_contracts.wire.claims`, the same reader IssueSelector uses): a
 live run, a queued remote order, or an order this process sent in the last 15
-minutes keeps the row fixing, so a canvas restart or a re-cable does not re-arm
-it. A fix whose newest order failed re-arms the row, and its tooltip names the
+minutes keeps the pull off the board, so a canvas restart or a re-cable does not send a second
+agent. A fix whose newest order failed puts the ticket back, and its tooltip names the
 reason (`last fix: run failed`). A fix that handed its pull request to GitHub
-frees the row; if GitHub still marks the pull conflicting it needs another
-agent. A null `mergeable` is GitHub still scoring, not a resolved conflict,
-so a fixing row stays until the score lands. When Redis cannot be read the
+frees the claim; if GitHub still marks the pull conflicting it needs another
+agent and the ticket returns. A null `mergeable` is GitHub still scoring, not a resolved conflict,
+so a sent pull stays off the board until the score lands. When Redis cannot be read the
 board keeps its own marks until the next poll that can.
 
 If nothing is listening on a cabled input, the dispatch is refused with
-`WorkUndelivered` and the status line says *Not delivered*; if only some inputs
-were reached, the row still goes to *fixing*. An unexpected error in a poll
+`WorkUndelivered` and the status line says *Not delivered*; the ticket stays.
+If only some inputs were reached, the ticket still leaves. An unexpected error in a poll
 shows as `Poll failed: …` and the next poll still runs.
 
 `list_merge_prs` in `samdesk_contracts.human_gate` reads GitHub's
