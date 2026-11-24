@@ -14,6 +14,7 @@ repo cannot repaint the new one.
 from __future__ import annotations
 
 import queue
+import time
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
@@ -29,11 +30,14 @@ from samdesk_ui.board import (
     row_theme,
 )
 from samdesk_contracts.chrome import (
+    CONNECTION_LAMP_TIP,
+    LAMP_OFF,
     MUTED,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
     STATUS_WARN,
+    connecting_lamp,
 )
 from samdesk_contracts.human_gate import (
     LABEL_AGENT_READY,
@@ -143,6 +147,11 @@ class IssueSelector(PollBoard):
         # True while the status line is the mode explanation, so a cable
         # change can rewrite it. A dispatch or a poll result is not rewritten.
         self._status_resting = True
+        # The connection lamp is not the status line. off until a poll,
+        # then connecting, connected, or error. ``_face`` is set once the
+        # Dear PyGui context exists; a headless poll must not touch it.
+        self._conn_phase = "off"
+        self._face = False
         # Orders this node published. A WORK hash nobody has picked up yet is
         # only known to be live while this process remembers sending it, and
         # only for ``SESSION_CLAIM_TTL_SEC``.
@@ -168,6 +177,7 @@ class IssueSelector(PollBoard):
     ) -> None:
         """Fill the hosted node with the ticket board."""
         self._root_tag = tag_prefix
+        self._face = True
         _ = width, height
 
         # A node attribute is a row, and a bare one has no height. The four
@@ -229,8 +239,8 @@ class IssueSelector(PollBoard):
                     self._tag("status_row"),
                     self._tag("conn_light_dl"),
                     self._tag("conn_light"),
-                    MUTED,
-                    tooltip="green: connected · red: error · grey: idle",
+                    LAMP_OFF,
+                    tooltip=CONNECTION_LAMP_TIP,
                 )
                 layout.status_line(
                     self._tag("status_row"),
@@ -438,11 +448,56 @@ class IssueSelector(PollBoard):
 
     def _clear_board(self) -> None:
         self._clear_rows()
+        self._conn_phase = "off"
+        self._paint_connection()
         self._set_status(self._resting_line(), MUTED)
+
+    def poll_remote(self) -> None:
+        """POLL_REMOTE. The lamp pulses blue until this fetch lands."""
+        super().poll_remote()
+        url = (self._current_repo_url or "").strip()
+        self._conn_phase = "connecting" if url else "off"
+        self._paint_connection()
+
+    def _phase_for(self, text: str, color: tuple[int, int, int, int]) -> str:
+        """What a fetch result means for the connection lamp."""
+        if text == "No Git connection":
+            return "off"
+        if color == STATUS_OK:
+            return "connected"
+        if color == STATUS_FAIL:
+            return "error"
+        return self._conn_phase
+
+    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
+        """The status line keeps its own color. The lamp follows the remote."""
+        _ = color
+        self._paint_connection()
+
+    def _paint_connection(self) -> None:
+        if not self._face:
+            return
+        phase = self._conn_phase
+        if phase == "connecting":
+            canonical = STATUS_PENDING
+            shown = connecting_lamp(time.monotonic())
+        elif phase == "connected":
+            canonical = shown = STATUS_OK
+        elif phase == "error":
+            canonical = shown = STATUS_FAIL
+        else:
+            canonical = shown = LAMP_OFF
+        tag = self._tag("conn_light")
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(tag, fill=shown, color=shown)
+        dpg.set_item_user_data(tag, canonical)
 
     def _on_frame(self) -> None:
         super()._on_frame()
         self._follow_cables()
+        if self._conn_phase == "connecting":
+            self._paint_connection()
 
     def _follow_cables(self) -> None:
         """Restate the mode when the ring moves, or when the line is still the mode explanation."""
@@ -606,6 +661,7 @@ class IssueSelector(PollBoard):
                 fetched_for = msg[3] if len(msg) > 3 else None
                 if not self._accepts_repo(fetched_for):
                     continue
+                self._conn_phase = self._phase_for(msg[1], msg[2])
                 self._set_status(msg[1], msg[2])
             elif kind == "labels":
                 fetched_for = msg[2] if len(msg) > 2 else None
