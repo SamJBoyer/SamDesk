@@ -38,7 +38,7 @@ Find the code path in the repo. A suspicion without a code path is a ticket, not
 
 ## 2. Capture it (always)
 
-File a GitHub issue **even if you won't fix it**. Label it `samdesk-heal` (create the label if missing) and add it to the current project if there is one. Include:
+File a GitHub issue **even if you won't fix it**. Label it `samdesk-heal` (create the label if missing). Add it to the **SamDesk self-heal** project (https://github.com/users/SamJBoyer/projects/7) at the position its urgency deserves. That project is ordered by its `Order` field, in the order the issues should be completed. Also add it to the current work's project, if there is one. Include:
 
 - **Symptom:** what you did, what happened, and what you expected.
 - **Evidence:** calls, outputs, log lines, file:line of the code path.
