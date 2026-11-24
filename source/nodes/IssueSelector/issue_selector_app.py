@@ -66,8 +66,11 @@ from samdesk_contracts.wire.claims import (
     issue_claims,
 )
 from samdesk_contracts.wire.work import (
+    HANDED_TO_FIELD,
     WorkUndelivered,
     WorkUnrouted,
+    load_work,
+    work_key,
 )
 
 DEFAULT_LABEL = LABEL_AGENT_READY
@@ -136,9 +139,10 @@ class IssueSelector(PollBoard):
         # True while the status line is the mode explanation, so a cable
         # change can rewrite it. A dispatch or a poll result is not rewritten.
         self._status_resting = True
-        # Orders this node published. A WORK hash nobody has picked up yet is
-        # only known to be live while this process remembers sending it, and
-        # only for ``SESSION_CLAIM_TTL_SEC``.
+        # Orders this node published. One a later node has taken onward is a
+        # claim only while this process remembers sending it, and only for
+        # ``SESSION_CLAIM_TTL_SEC``. An order still on the node it was handed
+        # to is not: the next poll shows that ticket.
         self._sessions = SessionOrders(SESSION_CLAIM_TTL_SEC)
 
     @property
@@ -497,6 +501,32 @@ class IssueSelector(PollBoard):
     def _remember_orders(self, order_ids) -> None:
         self._sessions.remember(order_ids)
 
+    def _session_orders_to_claim(self, sent: set[str]) -> set[str]:
+        """Orders that have left the node they were first handed to.
+
+        ``dispatch_work`` records that node on ``handed_to``. A later stage
+        rewrites ``input_id`` when it passes the order on. While those two
+        still match, the factory does not have the order: the stage held it,
+        or had no TASK input. Claiming it took the issue off the board until
+        this node was deleted. A hash with no ``handed_to``, or a hash that
+        cannot be read, keeps the claim so a second agent is not started.
+        """
+        if not sent or self._redis is None:
+            return set()
+        forwarded: set[str] = set()
+        for order_id in sent:
+            try:
+                fields = load_work(self._redis, work_key(order_id))
+            except (ValueError, redis.RedisError, OSError):
+                forwarded.add(order_id)
+                continue
+            handed = str(fields.get(HANDED_TO_FIELD) or "").strip()
+            current = str(fields.get("input_id") or "").strip()
+            if handed and current == handed:
+                continue
+            forwarded.add(order_id)
+        return forwarded
+
     def _fetch_labeled(
         self,
         owner: str,
@@ -520,7 +550,7 @@ class IssueSelector(PollBoard):
             self._connect_redis()
         if self._redis is None:
             return False, [], "Redis unavailable — cannot tell which tickets are taken"
-        sent = self._live_session_orders()
+        sent = self._session_orders_to_claim(self._live_session_orders())
         try:
             claims = issue_claims(self._redis, owner, repo, sent)
         except (redis.RedisError, OSError) as exc:

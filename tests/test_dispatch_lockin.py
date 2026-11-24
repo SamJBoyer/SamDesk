@@ -417,6 +417,129 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
     assert [ticket.id for ticket in tickets] == [42]
 
 
+def _seat_lost_ticket(redis_client, fake_gh, order_id: str):
+    """Issue Selector that remembers ``order_id``, against one open issue."""
+    import samdesk_contracts.human_gate as human_gate
+    import issue_selector_app as app
+    from samdesk_contracts.human_gate import LABEL_AGENT_READY
+
+    fake_gh.add_issue(42, "lost", "Nothing ever started.")
+    node = app.IssueSelector()
+    node._redis = redis_client
+    node._session_orders[order_id] = time.monotonic()
+    return human_gate, app, LABEL_AGENT_READY, node
+
+
+@pytest.mark.redis
+def test_an_order_still_on_its_first_node_comes_back_on_the_next_poll(
+    redis_client, fake_gh
+) -> None:
+    """A click that never reaches the factory must not hide the issue.
+
+    No TARGET is one way to land here: the stage accepts the order and then
+    holds it or has no TASK input, so the factory board stays empty. The
+    session claim used to keep the issue off this node until it was deleted.
+    """
+    order_id = work_wire.new_order_id()
+    redis_client.hset(
+        work_wire.work_key(order_id),
+        mapping=work_wire.stringify_work(
+            _contract(
+                order_id=order_id,
+                issue="42",
+                input_id=STAGE,
+                handed_to=STAGE,
+            )
+        ),
+    )
+    human_gate, _app, label, node = _seat_lost_ticket(redis_client, fake_gh, order_id)
+    with fake_gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", label)
+    assert ok and not err
+    assert [ticket.id for ticket in tickets] == [42]
+    assert tickets[0].failed is False
+
+
+@pytest.mark.redis
+def test_a_work_stage_that_cannot_hand_the_order_on_returns_the_issue(
+    stage, redis_client, fake_gh
+) -> None:
+    """The stage listener keeps the hash and says so. The next poll lists the issue."""
+    stage.inputs.clear()
+    order_id = _deliver(
+        redis_client, STAGE, order_id=work_wire.new_order_id(), issue="42"
+    )
+    _wait(lambda: stage._fault, message="the fault")
+    fields = redis_client.hgetall(work_wire.work_key(order_id))
+    assert fields["input_id"] == STAGE
+    assert fields[work_wire.HANDED_TO_FIELD] == STAGE
+
+    human_gate, _app, label, node = _seat_lost_ticket(redis_client, fake_gh, order_id)
+    with fake_gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", label)
+    assert ok and not err
+    assert [ticket.id for ticket in tickets] == [42]
+
+
+@pytest.mark.redis
+def test_a_held_order_comes_back_on_the_next_poll(
+    stage, redis_client, fake_gh
+) -> None:
+    """WHEN is cabled and nothing pulses. The factory never sees the order."""
+    stage._when_cabled = True
+    order_id = _deliver(
+        redis_client, STAGE, order_id=work_wire.new_order_id(), issue="42"
+    )
+    _wait(lambda: stage._held is not None, message="the stage to hold the order")
+    fields = redis_client.hgetall(work_wire.work_key(order_id))
+    assert fields["input_id"] == STAGE
+    assert fields[work_wire.HANDED_TO_FIELD] == STAGE
+    assert stage._fault == ""
+
+    human_gate, _app, label, node = _seat_lost_ticket(redis_client, fake_gh, order_id)
+    with fake_gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", label)
+    assert ok and not err
+    assert [ticket.id for ticket in tickets] == [42]
+
+
+@pytest.mark.redis
+def test_a_forwarded_order_stays_claimed_until_it_fails(
+    stage, redis_client, factory_inbox, fake_gh
+) -> None:
+    """Once the hash is addressed to the factory, the in-flight claim still holds.
+
+    A recorded startup failure brings the issue back on the same node, marked
+    failed, without deleting it.
+    """
+    order_id = _deliver(
+        redis_client, STAGE, order_id=work_wire.new_order_id(), issue="42"
+    )
+    _received(factory_inbox, 1)
+    fields = redis_client.hgetall(work_wire.work_key(order_id))
+    assert fields["input_id"] == FACTORY
+    assert fields[work_wire.HANDED_TO_FIELD] == STAGE
+
+    human_gate, _app, label, node = _seat_lost_ticket(redis_client, fake_gh, order_id)
+    with fake_gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", label)
+    assert ok and not err
+    assert tickets == []
+
+    redis_client.xadd(
+        cloud_wire.CLOUDFINISHED_STREAM,
+        cloud_wire.cloudfinished_fields(
+            order_id=order_id, status=cloud_wire.STATUS_STARTUP_ERROR
+        ),
+    )
+    with fake_gh.install(human_gate):
+        ok, tickets, err = node._fetch_labeled("acme", "widgets", label)
+    assert ok and not err
+    assert [ticket.id for ticket in tickets] == [42]
+    assert tickets[0].failed is True
+    assert tickets[0].reason == "could not start"
+
+
 @pytest.mark.canvas
 def test_issue_selector_reports_an_undelivered_order(dpg_context, monkeypatch) -> None:
     import issue_selector_app as app

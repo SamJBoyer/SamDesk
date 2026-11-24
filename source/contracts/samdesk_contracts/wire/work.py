@@ -49,6 +49,10 @@ WORK_CONTRACT_FIELDS = (
 # that pull's branch whatever the branch is called; absent, the factory still
 # infers a fix from ``ref`` (anything but dev / agents / master / main).
 FIXES_PR_FIELD = "fixes_pr"
+# The input an order was first published to. A later stage rewrites
+# ``input_id`` when it passes the order on. While the two still match, the
+# factory does not have the order.
+HANDED_TO_FIELD = "handed_to"
 
 _BOOL_KEYS = frozenset({"auto_pr"})
 _PICTURE_KEYS = frozenset({"pictures"})
@@ -161,6 +165,11 @@ def dispatch_work(
     order_id = fields.get("order_id") or new_order_id()
     fields["order_id"] = order_id
     fields["input_id"] = input
+    # Keep the first hop. A stage that forwards copies this and sets a new
+    # ``input_id``; Issue Selector uses the difference to tell a stalled
+    # order from one a factory may still launch.
+    if not stripped(fields.get(HANDED_TO_FIELD)):
+        fields[HANDED_TO_FIELD] = input
     if "repo_url" not in fields and fields.get("repo"):
         fields["repo_url"] = fields["repo"]
     if "issue" not in fields and fields.get("ticket"):
