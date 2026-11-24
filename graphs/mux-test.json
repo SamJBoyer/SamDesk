@@ -1,0 +1,719 @@
+{
+  "members": {
+    "fb06fc44-934b-4f73-aec7-4303371e6e21": {
+      "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+      "type": "samdesk",
+      "nickname": "SamDesk repo",
+      "node_name": "GhAccessNode",
+      "position": [
+        -205.0,
+        241.9586776859502
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SamDesk",
+        "BRANCH": "dev"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 120.0,
+        "node_name": "GhAccessNode"
+      }
+    },
+    "8ff2dc85-5962-48bd-bacb-8233363a87e2": {
+      "member_id": "8ff2dc85-5962-48bd-bacb-8233363a87e2",
+      "type": "samdesk",
+      "nickname": "Mux tickets",
+      "node_name": "IssueSelector",
+      "position": [
+        532.0,
+        87.00000000000006
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "target",
+        "MAX_DEPTH": "4",
+        "MUX": "target"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 301.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "73b6d884-62f1-486a-85b0-6492eaed3dec": {
+      "member_id": "73b6d884-62f1-486a-85b0-6492eaed3dec",
+      "type": "samdesk",
+      "nickname": "Merge conflicts",
+      "node_name": "MergeResolver",
+      "position": [
+        532.0,
+        420.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "4"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "MergeResolver"
+      }
+    },
+    "a72fb01a-e45d-48e8-b0e3-b86d2b95c28e": {
+      "member_id": "a72fb01a-e45d-48e8-b0e3-b86d2b95c28e",
+      "type": "samdesk",
+      "nickname": "Grok 4.7 xhigh",
+      "node_name": "Model",
+      "position": [
+        532.0,
+        728.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "grok-4.7 context=500k reasoning_effort=xhigh fast=false|composer-2.5 fast=true",
+        "CHOSEN": "composer-2.5 fast=true"
+      },
+      "data": {
+        "width": 668.0,
+        "height": 120.0,
+        "node_name": "Model"
+      }
+    },
+    "c0fb24f6-73a3-4d53-9c70-af054ae74b2e": {
+      "member_id": "c0fb24f6-73a3-4d53-9c70-af054ae74b2e",
+      "type": "samdesk",
+      "nickname": "Cursor cloud",
+      "node_name": "CursorCloudFactory",
+      "position": [
+        1850.0,
+        -370.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "4"
+      },
+      "data": {
+        "width": 684.0,
+        "height": 152.0,
+        "node_name": "CursorCloudFactory"
+      }
+    },
+    "6a701de8-5054-4e6c-ae5e-990ecf263a53": {
+      "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        -235.0,
+        87.00000000000006
+      ],
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
+    },
+    "87d2a891-92a2-4781-b7b9-bf0787c0b081": {
+      "member_id": "87d2a891-92a2-4781-b7b9-bf0787c0b081",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        532.0,
+        -176.0
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "command",
+        "MAX_DEPTH": "2",
+        "MUX": "command"
+      },
+      "data": {
+        "width": 460.0,
+        "height": 301.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "f829ef60-a987-49a4-8fe9-047248eb97f2": {
+      "member_id": "f829ef60-a987-49a4-8fe9-047248eb97f2",
+      "type": "samdesk",
+      "nickname": "WorkOrderStage",
+      "node_name": "WorkOrderStage",
+      "position": [
+        1096.0,
+        -98.5
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 146.0,
+        "node_name": "WorkOrderStage"
+      }
+    },
+    "12877840-a7eb-447b-b059-d17a9ef38481": {
+      "member_id": "12877840-a7eb-447b-b059-d17a9ef38481",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        1318.0,
+        -98.5
+      ],
+      "parameters": {},
+      "data": {
+        "width": 160.0,
+        "height": 120.0,
+        "node_name": "TaskStage"
+      }
+    },
+    "20964740-bb48-433d-a358-4a8b1cc1ba58": {
+      "member_id": "20964740-bb48-433d-a358-4a8b1cc1ba58",
+      "type": "samdesk",
+      "nickname": "BranchSelector",
+      "node_name": "BranchSelector",
+      "position": [
+        532.0,
+        -480.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "BranchSelector"
+      }
+    },
+    "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be": {
+      "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
+      "type": "samdesk",
+      "nickname": "WorkOrderStage",
+      "node_name": "WorkOrderStage",
+      "position": [
+        1148.0,
+        -570.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 146.0,
+        "node_name": "WorkOrderStage"
+      }
+    },
+    "c48528ba-2faf-403c-a310-9f4ae220bb86": {
+      "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        532.0,
+        -750.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 460.0,
+        "height": 301.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0": {
+      "member_id": "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        1354.0,
+        -557.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 160.0,
+        "height": 120.0,
+        "node_name": "TaskStage"
+      }
+    },
+    "81489f93-aaf6-4ba8-821c-4962538e26f9": {
+      "member_id": "81489f93-aaf6-4ba8-821c-4962538e26f9",
+      "type": "samdesk",
+      "nickname": "BranchSelector",
+      "node_name": "BranchSelector",
+      "position": [
+        532.0,
+        -1082.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "BranchSelector"
+      }
+    },
+    "13f76594-1db3-426f-bdda-8e22ce8fca1e": {
+      "member_id": "13f76594-1db3-426f-bdda-8e22ce8fca1e",
+      "type": "samdesk",
+      "nickname": "FreehandCommand",
+      "node_name": "FreehandCommand",
+      "position": [
+        516.0,
+        -1472.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 314.0,
+        "node_name": "FreehandCommand"
+      }
+    },
+    "000927bc-7e0b-4613-bb52-26525ed7cf2f": {
+      "member_id": "000927bc-7e0b-4613-bb52-26525ed7cf2f",
+      "type": "samdesk",
+      "nickname": "WorkOrderStage",
+      "node_name": "WorkOrderStage",
+      "position": [
+        1138.0,
+        -1286.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 146.0,
+        "node_name": "WorkOrderStage"
+      }
+    },
+    "0945051f-3e3c-4b79-a32a-ed7826597f61": {
+      "member_id": "0945051f-3e3c-4b79-a32a-ed7826597f61",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        1354.0,
+        -1273.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 160.0,
+        "height": 120.0,
+        "node_name": "TaskStage"
+      }
+    },
+    "b639b901-1ef1-4423-8c69-7377b1769ad8": {
+      "member_id": "b639b901-1ef1-4423-8c69-7377b1769ad8",
+      "type": "samdesk",
+      "nickname": "MergeResolver",
+      "node_name": "MergeResolver",
+      "position": [
+        -380.0,
+        -536.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "MergeResolver"
+      }
+    }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "000927bc-7e0b-4613-bb52-26525ed7cf2f",
+        "name": "work_order",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "0945051f-3e3c-4b79-a32a-ed7826597f61",
+        "name": "work_order",
+        "role": "in"
+      },
+      "kind": "work_order"
+    },
+    {
+      "src": {
+        "member_id": "0945051f-3e3c-4b79-a32a-ed7826597f61",
+        "name": "task",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c0fb24f6-73a3-4d53-9c70-af054ae74b2e",
+        "name": "task",
+        "role": "in"
+      },
+      "kind": "task"
+    },
+    {
+      "src": {
+        "member_id": "12877840-a7eb-447b-b059-d17a9ef38481",
+        "name": "task",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c0fb24f6-73a3-4d53-9c70-af054ae74b2e",
+        "name": "task",
+        "role": "in"
+      },
+      "kind": "task"
+    },
+    {
+      "src": {
+        "member_id": "13f76594-1db3-426f-bdda-8e22ce8fca1e",
+        "name": "command",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "000927bc-7e0b-4613-bb52-26525ed7cf2f",
+        "name": "command",
+        "role": "in"
+      },
+      "kind": "command"
+    },
+    {
+      "src": {
+        "member_id": "20964740-bb48-433d-a358-4a8b1cc1ba58",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
+    },
+    {
+      "src": {
+        "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
+        "name": "work_order",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0",
+        "name": "work_order",
+        "role": "in"
+      },
+      "kind": "work_order"
+    },
+    {
+      "src": {
+        "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "20964740-bb48-433d-a358-4a8b1cc1ba58",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "81489f93-aaf6-4ba8-821c-4962538e26f9",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "87d2a891-92a2-4781-b7b9-bf0787c0b081",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "8ff2dc85-5962-48bd-bacb-8233363a87e2",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "6a701de8-5054-4e6c-ae5e-990ecf263a53",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "81489f93-aaf6-4ba8-821c-4962538e26f9",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "000927bc-7e0b-4613-bb52-26525ed7cf2f",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
+    },
+    {
+      "src": {
+        "member_id": "81489f93-aaf6-4ba8-821c-4962538e26f9",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "0945051f-3e3c-4b79-a32a-ed7826597f61",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "87d2a891-92a2-4781-b7b9-bf0787c0b081",
+        "name": "command",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "f829ef60-a987-49a4-8fe9-047248eb97f2",
+        "name": "command",
+        "role": "in"
+      },
+      "kind": "command"
+    },
+    {
+      "src": {
+        "member_id": "8ff2dc85-5962-48bd-bacb-8233363a87e2",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "f829ef60-a987-49a4-8fe9-047248eb97f2",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
+    },
+    {
+      "src": {
+        "member_id": "8ff2dc85-5962-48bd-bacb-8233363a87e2",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "12877840-a7eb-447b-b059-d17a9ef38481",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0",
+        "name": "task",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c0fb24f6-73a3-4d53-9c70-af054ae74b2e",
+        "name": "task",
+        "role": "in"
+      },
+      "kind": "task"
+    },
+    {
+      "src": {
+        "member_id": "a72fb01a-e45d-48e8-b0e3-b86d2b95c28e",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "0945051f-3e3c-4b79-a32a-ed7826597f61",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
+    {
+      "src": {
+        "member_id": "a72fb01a-e45d-48e8-b0e3-b86d2b95c28e",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "12877840-a7eb-447b-b059-d17a9ef38481",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
+    {
+      "src": {
+        "member_id": "a72fb01a-e45d-48e8-b0e3-b86d2b95c28e",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
+    {
+      "src": {
+        "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
+        "name": "command",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
+        "name": "command",
+        "role": "in"
+      },
+      "kind": "command"
+    },
+    {
+      "src": {
+        "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "a5c59c25-bb39-4a12-b2bd-4cb9c220e9f0",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "000927bc-7e0b-4613-bb52-26525ed7cf2f",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "20964740-bb48-433d-a358-4a8b1cc1ba58",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "73b6d884-62f1-486a-85b0-6492eaed3dec",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "81489f93-aaf6-4ba8-821c-4962538e26f9",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "87d2a891-92a2-4781-b7b9-bf0787c0b081",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "8ff2dc85-5962-48bd-bacb-8233363a87e2",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "fb06fc44-934b-4f73-aec7-4303371e6e21",
+        "name": "repo",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "f829ef60-a987-49a4-8fe9-047248eb97f2",
+        "name": "repo",
+        "role": "in"
+      },
+      "kind": "repo"
+    }
+  ]
+}

@@ -11,11 +11,12 @@
       ],
       "parameters": {
         "ISSUE_LABEL": "agent-ready",
-        "MAX_DEPTH": "2"
+        "MAX_DEPTH": "2",
+        "MUX": "work_order"
       },
       "data": {
         "width": 780.0,
-        "height": 160.0,
+        "height": 301.0,
         "node_name": "IssueSelector"
       }
     },
@@ -25,10 +26,12 @@
       "nickname": "CursorCloudFactory",
       "node_name": "CursorCloudFactory",
       "position": [
-        1124.0169041239817,
-        -204.06109627593452
+        1272.0,
+        -200.94275496000023
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 420.0,
         "height": 160.0,
@@ -41,7 +44,7 @@
       "nickname": "TaskStage",
       "node_name": "TaskStage",
       "position": [
-        913.1324428499996,
+        1050.0,
         -200.94275496000023
       ],
       "parameters": {},
@@ -60,7 +63,10 @@
         128.46944285000043,
         -215.5397549600002
       ],
-      "parameters": {},
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
       "data": {
         "width": 240.0,
         "height": 120.0,
@@ -76,7 +82,10 @@
         164.42735537190077,
         -85.17909090909089
       ],
-      "parameters": {},
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SamArk.git",
+        "BRANCH": "main"
+      },
       "data": {
         "width": 340.0,
         "height": 120.0,
@@ -89,10 +98,14 @@
       "nickname": "Model",
       "node_name": "Model",
       "position": [
-        426.1486349008552,
-        -720.7351542283757
+        368.4694428500004,
+        -540.0
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "grok-4.7 context=256k reasoning_effort=xhigh fast=true",
+        "CHOSEN": "grok-4.7 context=256k reasoning_effort=xhigh fast=true"
+      },
       "data": {
         "width": 668.0,
         "height": 120.0,
@@ -105,30 +118,16 @@
       "nickname": "MergeResolver",
       "node_name": "MergeResolver",
       "position": [
-        542.0774902981042,
-        3.3304553836984288
+        540.0,
+        66.0
       ],
-      "parameters": {},
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 340.0,
         "height": 141.0,
         "node_name": "MergeResolver"
-      }
-    },
-    "87667e9d-d547-45c6-a503-4a9c495338ea": {
-      "member_id": "87667e9d-d547-45c6-a503-4a9c495338ea",
-      "type": "samdesk",
-      "nickname": "IssueSelector",
-      "node_name": "IssueSelector",
-      "position": [
-        659.0,
-        -392.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 141.0,
-        "node_name": "IssueSelector"
       }
     }
   },
@@ -136,41 +135,41 @@
     {
       "src": {
         "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "out"
       },
       "dst": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "in"
       },
-      "kind": "whatwhy"
+      "kind": "work_order"
     },
     {
       "src": {
         "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
         "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
@@ -214,28 +213,28 @@
     {
       "src": {
         "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "out"
       },
       "dst": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "in"
       },
-      "kind": "whatwhy"
+      "kind": "work_order"
     },
     {
       "src": {
         "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
-        "name": "where",
+        "name": "task",
         "role": "out"
       },
       "dst": {
         "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
-        "name": "where",
+        "name": "task",
         "role": "in"
       },
-      "kind": "where"
+      "kind": "task"
     }
   ]
 }
