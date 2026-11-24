@@ -613,59 +613,48 @@ class IssueSelector(PollBoard):
         self._add_ticket_row(ticket)
         self._paint_ticket(ticket)
 
+    def _ticket_tip(self, ticket: IssueTicket) -> str:
+        """The issue name. A failed run adds the reason. There is no lamp."""
+        name = ticket.name or ""
+        if not ticket.failed:
+            return name
+        reason = ticket.reason or "agent failed"
+        return f"{name}\n{reason}" if name else reason
+
     def _fit_row_widths(self) -> None:
-        """A failed ticket keeps its lamp. Every other ticket is the body alone."""
-        for ticket_id, ticket in self._rows.items():
+        """The ticket is the body alone."""
+        flex = layout.fitted_flex_width((), layout.W_XL, self._zoom)
+        for ticket_id in self._rows:
             btn = self._tag(f"ticket_btn_{ticket_id}")
-            if not dpg.does_item_exist(btn):
-                continue
-            fixed = (layout.LAMP,) if ticket.failed else ()
-            dpg.configure_item(
-                btn,
-                width=layout.fitted_flex_width(fixed, layout.W_XL, self._zoom),
-            )
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
 
     def _add_ticket_row(self, ticket: IssueTicket) -> None:
         parent = self._tag("ticket_scroll")
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
-        cells: list = []
-        if ticket.failed:
-            cells.append(
-                (
-                    "lamp",
-                    layout.LAMP,
-                    self._tag(f"ticket_lamp_{ticket.id}"),
-                    {
-                        "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
-                        "color": STATUS_FAIL,
-                        "tooltip": ticket.reason or "agent failed",
-                    },
-                )
-            )
-        cells.append(
-            (
-                "button",
-                layout.FLEX,
-                self._tag(f"ticket_btn_{ticket.id}"),
-                {
-                    "label": "",
-                    "callback": self._on_ticket_pressed,
-                    "user_data": ticket.id,
-                },
-            )
-        )
         layout.list_row(
             parent,
             self._tag(f"ticket_row_{ticket.id}"),
-            cells,
+            [
+                (
+                    "button",
+                    layout.FLEX,
+                    self._tag(f"ticket_btn_{ticket.id}"),
+                    {
+                        "label": "",
+                        "callback": self._on_ticket_pressed,
+                        "user_data": ticket.id,
+                    },
+                ),
+            ],
             scope=scope,
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
         dpg.bind_item_theme(btn, row_theme("IssueSelector"))
-        self._add_tip(btn, ticket.name)
-        # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
+        self._add_tip(btn, self._ticket_tip(ticket))
+        # Hidden marker so a test can see a failed run. The row has no lamp.
         if ticket.failed:
             fail_tag = self._tag(f"ticket_fail_{ticket.id}")
             if not dpg.does_item_exist(fail_tag):
@@ -682,10 +671,7 @@ class IssueSelector(PollBoard):
 
     def _paint_ticket(self, ticket: IssueTicket) -> None:
         self._label_row(ticket)
-        dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
-        if ticket.failed and dpg.does_item_exist(dot):
-            dpg.configure_item(dot, fill=STATUS_FAIL, color=STATUS_FAIL)
-        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
+        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), self._ticket_tip(ticket))
         fail_tag = self._tag(f"ticket_fail_{ticket.id}")
         if ticket.failed:
             if not dpg.does_item_exist(fail_tag) and dpg.does_item_exist(
@@ -921,14 +907,7 @@ _PREVIEW_ROWS = {
     "one": [IssueTicket(41, "queued-ticket", "Do the thing.", "")],
     "many": [
         IssueTicket(41, "queued-ticket", "Do the thing.", ""),
-        IssueTicket(
-            50,
-            "Write the docs",
-            "Document the gate.",
-            "",
-            failed=True,
-            reason="run failed",
-        ),
+        IssueTicket(50, "Write the docs", "Document the gate.", ""),
         IssueTicket(88, "Stream the logs", "Tail the session file.", ""),
     ],
     "long": [
