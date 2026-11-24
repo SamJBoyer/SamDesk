@@ -20,7 +20,7 @@ from samdesk_contracts import pubsub
 from samdesk_ui import hit_test
 from samdesk_ui.scroll_box import claims_wheel
 from samdesk_ui.cables import bind_graph
-from samdesk_contracts.chrome import PAPER, SIGNAL
+from samdesk_contracts.chrome import SIGNAL
 
 from samdesk_canvas.board.cables import CableGraph
 from samdesk_canvas.board.fonts import bind_font_tree, node_font_tag
@@ -67,10 +67,6 @@ REF_NODE = "graph_ref_node"
 PAYLOAD_TYPE = "SAMDESK_NODE"
 MINIMAP_LOCATION = dpg.mvNodeMiniMap_Location_BottomRight
 SELECTION_LAYER = "graph_selection_layer"
-# Nicknames float just above their node: a label on the graph, not a widget.
-LABEL_LAYER = "graph_label_layer"
-LABEL_FONT_PX = 16.0
-LABEL_GAP = 4.0
 # Signal outline sits just outside the node border. The stroke is centered
 # on that path, so the board clip is inset by half the thickness.
 RING_PAD = 3.0
@@ -768,7 +764,6 @@ class DisplayEngine:
 
         self._extend_drag_selection()
         self._draw_selection_rings()
-        self._draw_nickname_labels()
         self._sync_canvas_selection()
 
     def select_member(self, member_id: str) -> None:
@@ -903,41 +898,6 @@ class DisplayEngine:
             return None
         return node_select.border_rect(member.hosted_tag(), self._im_ids)
 
-    def _draw_nickname_labels(self) -> None:
-        """Paint each labeled member's nickname just above its node.
-
-        A viewport drawlist like the selection outline, so it never changes a
-        node's layout. A label that would leave the board is not drawn.
-        """
-        if not dpg.does_item_exist(LABEL_LAYER):
-            dpg.add_viewport_drawlist(tag=LABEL_LAYER, front=True)
-        else:
-            dpg.delete_item(LABEL_LAYER, children_only=True)
-        labeled = [m for m in self.model.members.values() if m.has_nickname()]
-        if not labeled:
-            return
-        board = hit_test.screen_rect(hit_test.item_state(EDITOR_HOST_TAG))
-        if board is None:
-            return
-        size = max(6.0, round(LABEL_FONT_PX * float(self.zoom)))
-        for member in labeled:
-            rect = self.member_screen_rect(member.member_id)
-            if rect is None:
-                continue
-            left = rect[0]
-            top = rect[1] - size - LABEL_GAP * float(self.zoom)
-            # Half the font size per glyph is a safe upper bound for this face.
-            width = size * 0.62 * len(member.nickname)
-            if not node_select.rect_contains(board, (left, top, left + width, top + size)):
-                continue
-            dpg.draw_text(
-                (left, top),
-                member.nickname,
-                size=size,
-                color=(PAPER[0], PAPER[1], PAPER[2], 235),
-                parent=LABEL_LAYER,
-            )
-
     # --- agent operations (the MCP server, through Engine.call_on_frame) ---
 
     def connect(self, pin_a: str, pin_b: str) -> tuple[bool, str]:
@@ -959,7 +919,7 @@ class DisplayEngine:
         return False
 
     def rename_member(self, member_id: str, nickname: str) -> str:
-        """Set a member's nickname; the label above the node follows next frame."""
+        """Set a member's nickname. It is stored on the graph and not drawn."""
         member = self.model.members[member_id]
         return member.set_nickname(nickname)
 
@@ -1337,16 +1297,14 @@ class DisplayEngine:
         offset = self.view_offset()
         if bounds is None or board is None or offset is None:
             return False
-        # Room above the top row for nickname labels.
-        top_room = LABEL_FONT_PX + 2 * LABEL_GAP
         graph_w = max(1.0, bounds[2] - bounds[0])
-        graph_h = max(1.0, bounds[3] - bounds[1] + top_room)
+        graph_h = max(1.0, bounds[3] - bounds[1])
         avail_w = max(1.0, (board[2] - board[0]) - 2 * margin)
         avail_h = max(1.0, (board[3] - board[1]) - 2 * margin)
         zoom = max(ZOOM_MIN, min(1.0, avail_w / graph_w, avail_h / graph_h))
         pan = (
             board[0] + margin - offset[0] - bounds[0] * zoom,
-            board[1] + margin - offset[1] - (bounds[1] - top_room) * zoom,
+            board[1] + margin - offset[1] - bounds[1] * zoom,
         )
         self.set_view(zoom, pan)
         return True

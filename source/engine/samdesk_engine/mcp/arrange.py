@@ -10,8 +10,7 @@ from __future__ import annotations
 from typing import Iterable, Mapping, Sequence
 
 GRID = 28.0
-# Column gap leaves room for cables to bend; row gap leaves room for the
-# nickname label that floats above each node.
+# Column gap leaves room for cables to bend. Row gap keeps stacked nodes apart.
 COLUMN_GAP = 4 * GRID
 ROW_GAP = 2 * GRID
 ORIGIN = (2 * GRID, 3 * GRID)

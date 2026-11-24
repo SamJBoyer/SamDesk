@@ -19,11 +19,15 @@ from samdesk_contracts.chrome import CHROME, HAIRLINE, scale_rgb
 from samdesk_ui.cables import PIN_KINDS, add_pin, current_graph, pin_label_color
 from samdesk_ui.zoom import scaled_size
 
-# Drawing size, like LAMP — not a width token. The circle is the control;
-# the pins are node attributes.
-MUX = 112
-DOT_R = 8.0
-RIM = 10.0
+# About one control row. IssueSelector/layout.png draws the ring the same
+# height as the buttons beside it (a little over one row), not a column.
+# Not a width token. The pins are node attributes.
+MUX = 26
+DOT_R = 2.2
+RIM = 2.8
+# Selection ring outside the live mark. A fixed 3px halo does not fit a
+# one-row body.
+_HALO = 0.45
 _CLEAR = (0, 0, 0, 0)
 
 # Shape follows the pin grammar in docs/policies/node-style.md.
@@ -278,10 +282,10 @@ class _Mux:
             if live:
                 dpg.draw_circle(
                     (x, y),
-                    mark_r + 3.0 * zoom,
+                    mark_r + _HALO * DOT_R * zoom,
                     color=color,
                     fill=_CLEAR,
-                    thickness=max(1.0, 1.5 * zoom),
+                    thickness=max(1.0, 1.2 * zoom),
                     parent=self.draw_tag,
                     tag=f"{self.tag}::ring::{name}",
                 )

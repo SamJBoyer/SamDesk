@@ -1,9 +1,9 @@
-"""Top panel: brand and graph file ops. Status goes to the bottom strip.
+"""Top panel: the brand. Graph file ops live on the Graph menu.
 
-Selecting in the combo loads that graph immediately — the board is what the open
-graph says it is. Everything else acts on the open graph. Because any ``.json``
-can be selected (the ``…`` button opens a file dialog), every operation reports
-:class:`GraphError` on the status line rather than raising into the UI.
+Open Graph asks for any ``.json``. The Graphs submenu lists the graphs home.
+Save, Save As, and Delete act on the open graph. New Graph creates the next
+free ``untitled`` file and opens it. Every operation reports :class:`GraphError`
+on the status line rather than raising into the UI.
 """
 
 from __future__ import annotations
@@ -13,10 +13,9 @@ from pathlib import Path
 from typing import Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts.chrome import MUTED, PAPER
-from samdesk_ui.panel import TOP, Panel, Pointer
+from samdesk_contracts.chrome import PAPER
+from samdesk_ui.panel import TOP, Panel
 from samdesk_contracts.pubsub import CANVAS_GRAPH, STATUS, TONE_NOTE, TONE_OK, TONE_WARN
-from samdesk_ui.scroll_box import combo_popup_rect, register_combo
 
 from samdesk_canvas.board.display_engine import DisplayEngine
 from samdesk_canvas.board.graph_model import (
@@ -35,21 +34,20 @@ BAR_HEIGHT = 36
 GRAPH_MENU = "Graph"
 BRAND_TAG = f"{GRAPH_BAR_TAG}::brand"
 
-SELECT_TAG = f"{GRAPH_BAR_TAG}::select"
-BROWSE_TAG = f"{GRAPH_BAR_TAG}::browse"
+NEW_TAG = f"{GRAPH_BAR_TAG}::new"
+OPEN_TAG = f"{GRAPH_BAR_TAG}::open"
+GRAPH_LIST_MENU = f"{GRAPH_BAR_TAG}::graphs"
 DIALOG_TAG = f"{GRAPH_BAR_TAG}::dialog"
 SAVE_TAG = f"{GRAPH_BAR_TAG}::save"
 NAME_TAG = f"{GRAPH_BAR_TAG}::name"
 SAVE_AS_TAG = f"{GRAPH_BAR_TAG}::save_as"
+SAVE_AS_WINDOW = f"{GRAPH_BAR_TAG}::save_as_window"
+SAVE_AS_OK = f"{GRAPH_BAR_TAG}::save_as_ok"
 DELETE_TAG = f"{GRAPH_BAR_TAG}::delete"
-
-# Dear ImGui's small combo popup shows at most four rows. The list itself is
-# measured by samdesk_ui.scroll_box, the same helper every node combo uses.
-_GRAPH_SELECT_ROWS = 4
 
 
 class FileExplorerPanel(Panel):
-    """The graph chrome above the Catalog and the board."""
+    """The brand row, and the Graph menu that owns the open file."""
 
     panel_id = "files"
     slot = TOP
@@ -66,45 +64,32 @@ class FileExplorerPanel(Panel):
     def build_menus(self) -> None:
         graph = self.host.menu(GRAPH_MENU)
         dpg.add_menu_item(
-            label="Save", parent=graph, shortcut="Ctrl+S", callback=self._on_save
+            label="New Graph", parent=graph, tag=NEW_TAG, callback=self._on_new
         )
-        dpg.add_menu_item(label="Save as", parent=graph, callback=self._on_save_as)
-        dpg.add_menu_item(label="Delete graph", parent=graph, callback=self._on_delete)
+        dpg.add_menu_item(
+            label="Open Graph…", parent=graph, tag=OPEN_TAG, callback=self._on_open
+        )
+        dpg.add_menu(label="Graphs", parent=graph, tag=GRAPH_LIST_MENU)
+        dpg.add_separator(parent=graph)
+        dpg.add_menu_item(
+            label="Save",
+            parent=graph,
+            tag=SAVE_TAG,
+            shortcut="Ctrl+S",
+            callback=self._on_save,
+        )
+        dpg.add_menu_item(
+            label="Save As…", parent=graph, tag=SAVE_AS_TAG, callback=self._on_save_as
+        )
+        dpg.add_menu_item(
+            label="Delete Graph", parent=graph, tag=DELETE_TAG, callback=self._on_delete
+        )
 
     def build(self, parent: str) -> None:
         with dpg.group(horizontal=True, parent=parent):
             dpg.add_text("SAMDESK", tag=BRAND_TAG, color=PAPER)
             if dpg.does_item_exist("font_title"):
                 dpg.bind_item_font(BRAND_TAG, "font_title")
-            dpg.add_text("  infinite canvas", color=MUTED)
-            dpg.add_spacer(width=18)
-            dpg.add_combo(
-                tag=SELECT_TAG,
-                items=[],
-                width=132,
-                height_mode=dpg.mvComboHeight_Small,
-                callback=self._on_select,
-            )
-            register_combo(SELECT_TAG, max_rows=_GRAPH_SELECT_ROWS)
-            dpg.add_button(label="…", width=24, tag=BROWSE_TAG, callback=self._on_browse)
-            with dpg.tooltip(BROWSE_TAG):
-                dpg.add_text("open any .json as a graph")
-            dpg.add_button(label="save", width=44, tag=SAVE_TAG, callback=self._on_save)
-            with dpg.tooltip(SAVE_TAG):
-                dpg.add_text("save the graph, including current values and cables")
-            dpg.add_input_text(
-                tag=NAME_TAG,
-                width=88,
-                hint="new name",
-                on_enter=True,
-                callback=self._on_save_as,
-            )
-            dpg.add_button(
-                label="save as", width=56, tag=SAVE_AS_TAG, callback=self._on_save_as
-            )
-            dpg.add_button(
-                label="delete", width=48, tag=DELETE_TAG, callback=self._on_delete
-            )
 
         with dpg.file_dialog(
             tag=DIALOG_TAG,
@@ -117,21 +102,52 @@ class FileExplorerPanel(Panel):
         ):
             dpg.add_file_extension(GRAPH_SUFFIX)
 
+        with dpg.window(
+            label="Save Graph As",
+            tag=SAVE_AS_WINDOW,
+            modal=True,
+            show=False,
+            no_resize=True,
+            no_collapse=True,
+            width=320,
+            height=110,
+        ):
+            dpg.add_input_text(
+                tag=NAME_TAG,
+                hint="graph name",
+                width=296,
+                on_enter=True,
+                callback=self._confirm_save_as,
+            )
+            with dpg.group(horizontal=True):
+                dpg.add_button(
+                    label="Save", width=72, tag=SAVE_AS_OK, callback=self._confirm_save_as
+                )
+                dpg.add_button(label="Cancel", width=72, callback=self._cancel_save_as)
+
         self.subscribe(CANVAS_GRAPH, lambda _fields: self.refresh())
         self.refresh()
 
     # --- state ---
 
     def refresh(self) -> None:
-        """Re-read the graphs directory and mirror which graph is open."""
-        if not dpg.does_item_exist(SELECT_TAG):
-            return
+        """Re-read the graphs directory into the Graphs menu."""
         self._by_label = {}
         for path in self.board.graph_choices():
             self._by_label[graph_choice_label(path)] = path
-        current = self.board.graph_path()
-        dpg.configure_item(SELECT_TAG, items=sorted(self._by_label))
-        dpg.set_value(SELECT_TAG, graph_choice_label(current))
+        if not dpg.does_item_exist(GRAPH_LIST_MENU):
+            return
+        dpg.delete_item(GRAPH_LIST_MENU, children_only=True)
+        current = graph_choice_label(self.board.graph_path())
+        for label in sorted(self._by_label):
+            dpg.add_menu_item(
+                label=label,
+                parent=GRAPH_LIST_MENU,
+                check=True,
+                default_value=label == current,
+                callback=self._on_menu_graph,
+                user_data=label,
+            )
 
     def _dialog_default_path(self) -> str:
         """Open the file dialog in the graphs home, including a fenced root."""
@@ -145,27 +161,6 @@ class FileExplorerPanel(Panel):
 
     def _member_count(self) -> int:
         return len(self.board.model.members)
-
-    # --- the graph list hangs over the board ---
-
-    def blocks_pointer(self, pointer: Pointer) -> bool:
-        popup = self._graph_select_popup_rect()
-        if popup is None:
-            return False
-        left, top, right, bottom = popup
-        x, y = pointer
-        return left <= x <= right and top <= y <= bottom
-
-    def _graph_select_popup_rect(self):
-        """Viewport rect of the open graph dropdown, or None when it is closed.
-
-        Dear PyGui draws the combo list as an ImGui popup, not as a child of
-        ``graph_bar``. While that popup is open the combo's rect collapses to
-        a zero-height line along the button's bottom edge; the list hangs
-        below it, over the canvas. ``scroll_box`` measures that list for every
-        combo, this one included.
-        """
-        return combo_popup_rect(SELECT_TAG, max_rows=_GRAPH_SELECT_ROWS)
 
     # --- callbacks ---
 
@@ -187,16 +182,15 @@ class FileExplorerPanel(Panel):
         else:
             self._status(f"{self._member_count()} nodes seated", TONE_OK)
 
-    def _on_select(self, sender=None, app_data=None, user_data=None) -> None:
-        label = str(app_data or dpg.get_value(SELECT_TAG) or "")
+    def _on_menu_graph(self, sender=None, app_data=None, user_data=None) -> None:
+        label = str(user_data or "")
         path = self._by_label.get(label)
-        if path is None:
-            return
-        if path == self.board.graph_path():
+        if path is None or path == self.board.graph_path():
+            self.refresh()
             return
         self._load(path)
 
-    def _on_browse(self, sender=None, app_data=None, user_data=None) -> None:
+    def _on_open(self, sender=None, app_data=None, user_data=None) -> None:
         dpg.show_item(DIALOG_TAG)
 
     def _on_dialog_pick(self, sender=None, app_data=None, user_data=None) -> None:
@@ -213,6 +207,28 @@ class FileExplorerPanel(Panel):
 
     def on_key(self, key) -> None:
         dispatch(key, self._on_save)
+
+    def _on_new(self, sender=None, app_data=None, user_data=None) -> None:
+        root = graphs_dir()
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._status(str(exc), TONE_WARN)
+            return
+        path = graph_path_for_name("untitled")
+        number = 2
+        while path.exists():
+            path = graph_path_for_name(f"untitled-{number}")
+            number += 1
+            if number > 1000:
+                self._status("could not name a new graph", TONE_WARN)
+                return
+        try:
+            self.board.new_graph(path)
+        except (GraphError, OSError) as exc:
+            self._status(str(exc), TONE_WARN)
+            return
+        self._status(f"new {path.stem}", TONE_OK)
 
     def _on_save(self, sender=None, app_data=None, user_data=None) -> None:
         try:
@@ -232,6 +248,20 @@ class FileExplorerPanel(Panel):
         self._status(f"saved {detail}", TONE_OK)
 
     def _on_save_as(self, sender=None, app_data=None, user_data=None) -> None:
+        if dpg.does_item_exist(NAME_TAG):
+            dpg.set_value(NAME_TAG, self.board.graph_path().stem)
+        if dpg.does_item_exist(SAVE_AS_WINDOW):
+            dpg.show_item(SAVE_AS_WINDOW)
+            try:
+                dpg.focus_item(NAME_TAG)
+            except Exception:  # noqa: BLE001 - focus is convenience, not the save
+                pass
+
+    def _cancel_save_as(self, sender=None, app_data=None, user_data=None) -> None:
+        if dpg.does_item_exist(SAVE_AS_WINDOW):
+            dpg.hide_item(SAVE_AS_WINDOW)
+
+    def _confirm_save_as(self, sender=None, app_data=None, user_data=None) -> None:
         name = str(dpg.get_value(NAME_TAG) or "").strip()
         if not name:
             self._status("name a graph first", TONE_WARN)
@@ -243,6 +273,7 @@ class FileExplorerPanel(Panel):
             self._status(str(exc), TONE_WARN)
             return
         dpg.set_value(NAME_TAG, "")
+        self._cancel_save_as()
         self._status(f"saved {path.stem}", TONE_OK)
 
     def _on_delete(self, sender=None, app_data=None, user_data=None) -> None:

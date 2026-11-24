@@ -72,21 +72,26 @@ uses green for `ok` and orange for `warn`.
 Cursor Cloud Factory and Cursor Remote Factory share a purple ring. Issue Selector and Merge Resolver share an orange ring. GH Access Node and IssueBuilder fill the catalog tile blue. Pulse fills it red. Folder stays olive. A class shares one dark title and one bright hover.
 
 Native `dpg.node` title bar carries the name. Do not double-add a title inside
-the FE. Delete removes the selected member. A selected node lifts its title
-toward paper, tints the body, and draws a signal outline.
+the FE, and do not draw the caption index under the title. Delete removes the
+selected member. A selected node lifts its title toward paper, tints the body,
+and draws a signal outline. Nicknames are stored on the graph and are not painted.
 
 ## Layout
 
 ```
 ┌ Graph  View ────────────────────────────────────────────────┐
-│ SAMDESK  infinite canvas                                     │
-│ graph combo  save  delete                                    │
+│ SAMDESK                                                      │
 ├──────────┬─────────────────────────────────────┬─────────────┤
 │ catalog  │           node graph                │ supervisor  │
+│ nodes    │                                     │             │
+│ modules  │                                     │             │
 ├──────────┴─────────────────────────────────────┴─────────────┤
 │ status note                    del selected  ·  wheel zoom  ·  drag catalog │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+Graph holds New Graph, Open Graph…, the Graphs list, Save, Save As…, and
+Delete Graph. The catalog has two headings, nodes and modules.
 
 Reservations: **80px** top chrome, **40px** bottom chrome. On a filled display
 the viewport is undecorated and flush to `(0, 0)`. Letterboxing against true
@@ -94,7 +99,6 @@ black is a layout failure.
 
 ## Voice
 
-- `infinite canvas`
 - `del selected  ·  wheel zoom  ·  drag catalog onto the graph`
 - `ctrl+s save`
 - `N nodes seated`

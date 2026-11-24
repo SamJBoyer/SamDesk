@@ -95,15 +95,13 @@ ROW_H = layout.ROW_H
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
 MAX_DEPTH_LIMIT = 20
-DEFAULT_WIDTH = (
-    layout.W_XL + layout.ITEM_SPACING[0] + MUX + 2 * layout.NODE_PADDING[0]
-)
+# The ring sits on the header row, so the face is one list wide.
+DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = (
     layout.ROW_H
     + MUX
-    + 3 * ROW_H
     + layout.well_height(DEFAULT_DEPTH)
-    + 6 * layout.ITEM_SPACING[1]
+    + 4 * layout.ITEM_SPACING[1]
     + 2 * layout.NODE_PADDING[1]
 )
 
@@ -205,13 +203,13 @@ class IssueSelector(PollBoard):
                     tooltip="the output mode, and what a row press still needs",
                 )
 
-            # The ring is MUX tall. The label and the well stack on its left
-            # so that height is the board, not an empty band under the combos.
-            band = dpg.add_group(parent=target_pin, horizontal=True, tag=self._tag("band"))
-            dpg.bind_item_theme(band, layout.node_body_theme())
-            column = dpg.add_group(parent=band, tag=self._tag("column"))
+            # layout.png: the ring is one control tall, beside the label and
+            # the depth. The list is the full width under that row.
+            column = dpg.add_group(parent=target_pin, tag=self._tag("column"))
+            dpg.bind_item_theme(column, layout.node_body_theme())
+            band = dpg.add_group(parent=column, horizontal=True, tag=self._tag("band"))
             layout.list_row(
-                column,
+                band,
                 self._tag("label_row"),
                 [
                     (
@@ -240,6 +238,7 @@ class IssueSelector(PollBoard):
                         },
                     ),
                 ],
+                total=layout.W_XL - MUX - layout.ITEM_SPACING[0],
             )
             # Reserved at MAX_DEPTH in _apply_layout so the node does not
             # resize as tickets arrive. Extra tickets scroll. The well is not
@@ -285,18 +284,18 @@ class IssueSelector(PollBoard):
         _LIVE[tag_prefix] = self
 
     def _seat_mux(self, mux: str) -> None:
-        """Park the ring to the right of the label and the well."""
+        """Park the ring on the label row and drop the attribute it leaves."""
         hover = f"{mux}::hover"
         band = self._tag("band")
         if dpg.does_item_exist(hover) and dpg.does_item_exist(band):
             dpg.move_item(hover, parent=band)
+        tip = f"{mux}::tip"
+        if dpg.does_item_exist(tip) and dpg.does_item_exist(hover):
+            dpg.move_item(tip, parent=hover)
+        # A hidden attribute still takes a row under the list.
         attr = f"{mux}::attr"
         if dpg.does_item_exist(attr):
-            children = dpg.get_item_children(attr, 1) or []
-            if children:
-                dpg.configure_item(attr, show=False)
-            else:
-                dpg.delete_item(attr)
+            dpg.delete_item(attr)
         tips = {
             "work_order": "work order — the issue, on the target branch",
             "command": "command — the issue title and body",

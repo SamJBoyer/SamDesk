@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import KIND_CLOUD, KIND_MACHINE, FeSpec
+from samdesk_contracts import KIND_CLOUD
 from samdesk_contracts.chrome import MUTED
 from samdesk_ui.panel import LEFT, Panel
 
@@ -33,7 +33,7 @@ class CatalogPanel(Panel):
     collapsible = True
 
     def build(self, parent: str) -> None:
-        """Fill ``parent`` with a nodes area (machine then cloud), then a modules area."""
+        """Fill ``parent`` with two areas: nodes, then saved modules."""
         if not dpg.does_item_exist(parent):
             return
         dpg.delete_item(parent, children_only=True)
@@ -48,11 +48,20 @@ class CatalogPanel(Panel):
             dpg.add_text("nodes")
             with dpg.group(tag=CATALOG_NODES_TAG):
                 specs = list(all_fe_specs())
-                machine = [spec for spec in specs if spec.kind != KIND_CLOUD]
-                cloud = [spec for spec in specs if spec.kind == KIND_CLOUD]
-                self._add_kind(KIND_MACHINE, machine)
-                if cloud:
-                    self._add_kind(KIND_CLOUD, cloud)
+                ordered = [spec for spec in specs if spec.kind != KIND_CLOUD]
+                ordered.extend(spec for spec in specs if spec.kind == KIND_CLOUD)
+                self._add_grid(
+                    [
+                        (
+                            palette_key(spec.name),
+                            spec.name,
+                            spec.description or "",
+                            spec.icon,
+                            spec.name,
+                        )
+                        for spec in ordered
+                    ]
+                )
             dpg.add_separator()
             dpg.add_text("modules")
             dpg.add_group(tag=CATALOG_MODULES_TAG)
@@ -87,17 +96,6 @@ class CatalogPanel(Panel):
         board = getattr(canvas, "board", None)
         if board is not None and board.make_module() is not None:
             self.refresh_modules()
-
-    def _add_kind(self, kind: str, specs: list[FeSpec]) -> None:
-        dpg.add_text(kind, color=MUTED)
-        if not specs:
-            dpg.add_spacer(height=4)
-            return
-        entries = [
-            (palette_key(spec.name), spec.name, spec.description or "", spec.icon, spec.name)
-            for spec in specs
-        ]
-        self._add_grid(entries)
 
     def _add_grid(self, entries: list, parent: int | str = 0) -> None:
         if not entries:

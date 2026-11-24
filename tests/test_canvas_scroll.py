@@ -1,9 +1,8 @@
 """Wheel zoom runs only when the pointer is on empty canvas.
 
 The board rules out its own nodes; the engine rules out every other panel
-(``Engine.pointer_elsewhere``), including what a panel hangs over the board
-(the file explorer's open graph list, via ``blocks_pointer``). These tests
-wire the real panels into an unbooted engine and fake Dear PyGui item state.
+(``Engine.pointer_elsewhere``). These tests wire the real panels into an
+unbooted engine and fake Dear PyGui item state.
 """
 
 from __future__ import annotations
@@ -15,19 +14,17 @@ from samdesk_canvas.board.display_engine import EDITOR_HOST_TAG, NODE_EDITOR
 from samdesk_engine import Engine
 from samdesk_canvas.panels.canvas import CanvasPanel
 from samdesk_canvas.panels.catalog import CATALOG_TAG, CatalogPanel
-from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, SELECT_TAG, FileExplorerPanel
+from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, FileExplorerPanel
 from samdesk_canvas.panels.status import STATUS_BAR_TAG, StatusPanel
 from samdesk_canvas.panels.supervisor import SUPERVISOR_PANEL_TAG, SupervisorPanel
 
 
-def _rig(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), items=None):
+def _rig(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=()):
     import dearpygui.dearpygui as dpg
 
     hovered = set(hovered)
     children = children or {}
     pos_size = set(pos_size)
-    if items is None:
-        items = ["a", "b", "c", "d"]
 
     def exists(tag):
         return tag in rects or tag in hovered or tag in children
@@ -55,11 +52,7 @@ def _rig(monkeypatch, *, rects, mouse, hovered=(), children=None, pos_size=(), i
         "get_item_children",
         lambda tag, slot=None: children.get(tag, []),
     )
-    monkeypatch.setattr(
-        dpg,
-        "get_item_configuration",
-        lambda tag: {"items": list(items)} if tag == SELECT_TAG else {},
-    )
+    monkeypatch.setattr(dpg, "get_item_configuration", lambda tag: {})
 
     canvas = CanvasPanel(SimpleNamespace(members={}))
     explorer = FileExplorerPanel(canvas.board)
@@ -227,23 +220,6 @@ def test_wheel_does_not_zoom_over_a_side_pane_child(monkeypatch):
     board.zoom_by.assert_not_called()
 
 
-def test_wheel_does_not_zoom_over_the_open_graph_list(monkeypatch):
-    """The graph dropdown hangs over the canvas and is not a child of the bar."""
-    rects = {}
-    _place_editor(rects)
-    rects[SELECT_TAG] = ([220, 36], [352, 36])
-    rig = _rig(monkeypatch, rects=rects, mouse=(260, 80))
-
-    popup = rig.explorer._graph_select_popup_rect()
-    assert popup is not None
-    left, top, right, bottom = popup
-    assert left <= 260 <= right and top <= 80 <= bottom
-    assert rig.explorer.blocks_pointer((260.0, 80.0)) is True
-
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_not_called()
-
-
 def test_wheel_does_not_zoom_over_an_open_node_combo(monkeypatch):
     """A combo list is an ImGui popup, not a child of the node.
 
@@ -305,66 +281,6 @@ def test_a_scroll_well_keeps_the_wheel_off_the_canvas(monkeypatch):
         board.zoom_by.assert_not_called()
     finally:
         scroll_box.forget_prefix("orphan")
-
-
-def test_wheel_zooms_beside_an_open_graph_list(monkeypatch):
-    rects = {}
-    _place_editor(rects)
-    rects[SELECT_TAG] = ([220, 36], [352, 36])
-    board = _rig(monkeypatch, rects=rects, mouse=(500, 80)).board
-
-    board.on_wheel(None, 1)
-    board.zoom_by.assert_called_once_with(1.0)
-
-
-def test_short_graph_list_leaves_the_canvas_below_it(monkeypatch):
-    """Fewer than four graphs means a shorter popup."""
-    rects = {}
-    _place_editor(rects)
-    rects[SELECT_TAG] = ([220, 36], [352, 36])
-    rig = _rig(monkeypatch, rects=rects, mouse=(260, 50), items=["only"])
-
-    popup = rig.explorer._graph_select_popup_rect()
-    assert popup is not None
-    assert popup[3] - popup[1] == 32
-
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_not_called()
-
-    rig.board._pointer = [260.0, 80.0]
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_called_once_with(1.0)
-
-
-def test_graph_list_height_stays_put_when_the_canvas_zooms(monkeypatch):
-    """The graph bar keeps the global theme, so zoom does not stretch the list."""
-    rects = {}
-    _place_editor(rects)
-    rects[SELECT_TAG] = ([220, 36], [352, 36])
-    rig = _rig(monkeypatch, rects=rects, mouse=(260, 120))
-    rig.board.zoom = 2.5
-
-    popup = rig.explorer._graph_select_popup_rect()
-    assert popup is not None
-    assert popup[3] == 36 + 95
-
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_not_called()
-
-    rig.board._pointer = [260.0, 140.0]
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_called_once_with(1.0)
-
-
-def test_closed_graph_list_does_not_steal_the_canvas_wheel(monkeypatch):
-    rects = {}
-    _place_editor(rects)
-    rects[SELECT_TAG] = ([220, 8], [352, 27])
-    rig = _rig(monkeypatch, rects=rects, mouse=(260, 80))
-
-    assert rig.explorer._graph_select_popup_rect() is None
-    rig.board.on_wheel(None, 1)
-    rig.board.zoom_by.assert_called_once_with(1.0)
 
 
 def test_a_standalone_board_only_checks_its_own_surface(monkeypatch):
