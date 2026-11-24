@@ -27,7 +27,7 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     from samdesk_canvas.board.display_engine import NODE_EDITOR
     from samdesk_engine.dock import ENGINE_MENU_BAR, ENGINE_WINDOW
     from samdesk_canvas.panels.catalog import CATALOG_TAG, CATALOG_TOGGLE_TAG
-    from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, SAVE_TAG, SELECT_TAG
+    from samdesk_canvas.panels.file_explorer import GRAPH_BAR_TAG, OPEN_TAG, SAVE_TAG
     from samdesk_canvas.panels.status import KEYMAP_TAG, STATUS_TAG
 
     assert [p.panel_id for p in harness.engine.panels()] == [
@@ -42,7 +42,7 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
     assert dpg.does_item_exist(CATALOG_TOGGLE_TAG)
     assert dpg.does_item_exist(NODE_EDITOR)
     assert dpg.does_item_exist(GRAPH_BAR_TAG)
-    assert dpg.does_item_exist(SELECT_TAG)
+    assert dpg.does_item_exist(OPEN_TAG)
     assert dpg.does_item_exist(SAVE_TAG)
     assert not dpg.does_item_exist(f"{GRAPH_BAR_TAG}::capture")
     assert dpg.does_item_exist(STATUS_TAG)
@@ -56,9 +56,13 @@ def test_boot_builds_the_engine_chrome(harness) -> None:
 
     assert labels(ENGINE_MENU_BAR) == ["Graph", "View"]
     assert labels(harness.engine.menu("Graph")) == [
+        "New Graph",
+        "Open Graph…",
+        "Graphs",
+        "",
         "Save",
-        "Save as",
-        "Delete graph",
+        "Save As…",
+        "Delete Graph",
         "",
         "Clear cables",
         "",
@@ -157,7 +161,7 @@ def test_delete_key_removes_the_member_from_the_model(harness) -> None:
     driver = harness.drop("IssueSelector")
     assert harness.model.members
     assert not dpg.does_item_exist(f"{driver.tag_prefix}::close")
-    assert dpg.does_item_exist(f"{driver.tag_prefix}::caption")
+    assert not dpg.does_item_exist(f"{driver.tag_prefix}::caption")
 
     driver.close()
 

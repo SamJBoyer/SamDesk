@@ -3,9 +3,23 @@
 A person sends CursorCloudFactory at an open pull request GitHub marks
 `mergeable: false`.
 
-The repo URL comes from a REPO input. A WHEN input (`poll_remote`) fetches the
-remote when a WHEN cable fires. There is no timer. A connection
-lamp and a depth field size the list. The list reserves that many rows
+The repo URL comes from a REPO input. A TARGET input names the base branch the
+board reads. Gh Access Node's branch dropdown is the source. A cabled branch
+is the `base` passed to `list_merge_prs`, and the fallback when a row has no
+base of its own. With no TARGET cable, or a blank one, the board lists
+conflicting pulls into every base. It does not assume `dev`, and it does not
+substitute the repository's default branch. A TARGET that is `#N` or an issue
+URL is not a branch: the board ignores it, lists every base, and the status
+tooltip says so. Changing TARGET clears rows from the previous base. The next
+WHEN poll reads the new one. Cabling TARGET does not fetch by itself.
+
+A WHEN input (`poll_remote`) fetches the remote when a WHEN cable fires. There
+is no timer. A connection lamp and a depth field size the list. The lamp
+tooltip names the base being read (`base main`, or `every base`). The
+TARGET row shows that same base. A long branch is shortened on the face;
+the tooltip keeps the whole name.
+
+The list reserves that many rows
 whether or not they are filled, and scrolls past them. Clicking a conflicting row publishes a
 WORK hash on the work_order cable (the repo and the request together, no model) whose `ref` is that pull request's branch. The row stays on the
 board (it also sets `fixes_pr`, the pull's number, so a pull whose head is `dev`

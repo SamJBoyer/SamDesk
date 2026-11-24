@@ -84,9 +84,9 @@ def test_issue_selector_boots_label_and_repo_from_the_git_cable(
 
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
-    """``SAMDESK_GRAPHS_ROOT`` is the combo and the browse dialog, not repo graphs/."""
+    """``SAMDESK_GRAPHS_ROOT`` is the Graphs menu and the open dialog, not repo graphs/."""
     from samdesk_canvas.board.graph_model import GRAPHS_DIR, graph_choice_label, graphs_dir
-    from samdesk_canvas.panels.file_explorer import SELECT_TAG
+    from samdesk_canvas.panels.file_explorer import GRAPH_LIST_MENU
 
     home = graphs_dir()
     assert home != GRAPHS_DIR
@@ -98,7 +98,10 @@ def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
 
     explorer.refresh()
 
-    items = list(dpg.get_item_configuration(SELECT_TAG)["items"])
+    items = [
+        str(dpg.get_item_label(child) or "")
+        for child in dpg.get_item_children(GRAPH_LIST_MENU, slot=1) or []
+    ]
     assert "studio" in items
     assert str(inside) not in items
     assert graph_choice_label(outside) in items
@@ -124,15 +127,19 @@ def test_save_presses_live_values_into_the_graph(harness, tmp_path: Path) -> Non
 
 
 def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path) -> None:
-    from samdesk_canvas.panels.file_explorer import NAME_TAG, SAVE_AS_TAG
+    from samdesk_canvas.panels.file_explorer import NAME_TAG, SAVE_AS_OK, SAVE_AS_TAG
 
     driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
+
+    opener = dpg.get_item_callback(SAVE_AS_TAG)
+    assert opener is not None
+    invoke_callback(opener, SAVE_AS_TAG, None, None)
     dpg.set_value(NAME_TAG, "renamed")
 
-    callback = dpg.get_item_callback(SAVE_AS_TAG)
+    callback = dpg.get_item_callback(SAVE_AS_OK)
     assert callback is not None
-    invoke_callback(callback, SAVE_AS_TAG, None, None)
+    invoke_callback(callback, SAVE_AS_OK, None, None)
 
     saved = json.loads((tmp_path / "graphs" / "renamed.json").read_text(encoding="utf-8"))
     parameters = saved["members"][driver.member_id]["parameters"]

@@ -24,7 +24,7 @@ from samdesk_canvas.panels.file_explorer import GRAPH_MENU, FileExplorerPanel
 from samdesk_canvas.panels.status import StatusPanel
 from samdesk_canvas.panels.supervisor import SupervisorPanel
 
-TITLE = "SAMDESK  ·  infinite canvas"
+TITLE = "SAMDESK"
 
 
 def setup_theme() -> None:

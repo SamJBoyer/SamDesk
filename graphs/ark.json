@@ -64,8 +64,13 @@
         -215.5397549600002
       ],
       "parameters": {
+<<<<<<< HEAD
         "TIMER_SEC": "1.0",
         "TIMER_ON": "0"
+=======
+        "TIMER_SEC": "30",
+        "TIMER_ON": "1"
+>>>>>>> 8719ccb310accdda0015f7e84528a9897695558a
       },
       "data": {
         "width": 240.0,
@@ -234,7 +239,24 @@
         "name": "task",
         "role": "in"
       },
+<<<<<<< HEAD
       "kind": "task"
+=======
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "29a3a88a-4979-405a-8b44-9e57443accd2",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "00a0e6f1-abb7-4eaa-9249-b61aafd573b9",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
+>>>>>>> 8719ccb310accdda0015f7e84528a9897695558a
     }
   ]
 }

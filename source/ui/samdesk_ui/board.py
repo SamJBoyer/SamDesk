@@ -215,10 +215,16 @@ class PollBoard:
         if not dpg.does_item_exist(node):
             return
         children = dpg.get_item_children(node, slot=1) or []
-        if not children:
+        # Child ids are integers. The caption row used to lead this list; with
+        # it gone WHEN is already first, and Dear PyGui rejects moving an
+        # attribute before itself.
+        if (
+            not children
+            or not dpg.does_item_exist(pin)
+            or children[0] == dpg.get_alias_id(pin)
+        ):
             return
-        if dpg.does_item_exist(pin):
-            dpg.move_item(pin, parent=node, before=children[0])
+        dpg.move_item(pin, parent=node, before=children[0])
 
     # --- the REPO cable and the poll ---
 

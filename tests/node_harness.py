@@ -325,7 +325,7 @@ class NodeStage:
         return content if dpg.does_item_exist(content) else self.member.hosted_tag()
 
     def canvas_chrome(self) -> set[int]:
-        """Item ids the canvas owns inside the node (the caption row)."""
+        """Item ids the canvas owns inside the node. Empty once the caption row is gone."""
         caption = f"{self.member.hosted_tag()}::caption"
         if not dpg.does_item_exist(caption):
             return set()

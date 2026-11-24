@@ -59,7 +59,7 @@ Description: enabling optimal progress on complicated multi-step projects, facil
 | --- | --- | --- |
 | connect to github | git node | functional |
 | pull photos from github issues onto local machine | git | unclear but probably works, considering that agents have done it before. | 
-| make failed PRs into tickets that can have their merge issues resolved | auto merge | functional |
+| make failed PRs into tickets that can have their merge issues resolved | Merge Resolver | functional. TARGET names the base; with no TARGET, every base |
 | Take a git issue as a "what" | work dispatcher | functional | 
 | The ability to run a PR's tests on a new factory. Example: we implement something in the cloud that has hardware integration, and then we test it using a remotely run cloud agent with that hardware. | X | Doesn't exist | 
 
