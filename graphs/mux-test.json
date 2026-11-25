@@ -53,7 +53,7 @@
       },
       "data": {
         "width": 340.0,
-        "height": 141.0,
+        "height": 168.0,
         "node_name": "MergeResolver"
       }
     },
@@ -175,7 +175,12 @@
         532.0,
         -480.0
       ],
-      "parameters": {},
+      "parameters": {
+        "PR": "0",
+        "GREEN": "0",
+        "RED": "0",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 340.0,
         "height": 141.0,
@@ -207,7 +212,11 @@
         532.0,
         -750.0
       ],
-      "parameters": {},
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2",
+        "MUX": "work_order"
+      },
       "data": {
         "width": 460.0,
         "height": 301.0,
@@ -237,9 +246,14 @@
       "node_name": "BranchSelector",
       "position": [
         532.0,
-        -1082.0
+        -960.0
       ],
-      "parameters": {},
+      "parameters": {
+        "PR": "0",
+        "GREEN": "0",
+        "RED": "0",
+        "MAX_DEPTH": "2"
+      },
       "data": {
         "width": 340.0,
         "height": 141.0,
@@ -255,7 +269,9 @@
         516.0,
         -1472.0
       ],
-      "parameters": {},
+      "parameters": {
+        "PROMPT": ""
+      },
       "data": {
         "width": 340.0,
         "height": 314.0,
@@ -292,22 +308,6 @@
         "width": 160.0,
         "height": 120.0,
         "node_name": "TaskStage"
-      }
-    },
-    "b639b901-1ef1-4423-8c69-7377b1769ad8": {
-      "member_id": "b639b901-1ef1-4423-8c69-7377b1769ad8",
-      "type": "samdesk",
-      "nickname": "MergeResolver",
-      "node_name": "MergeResolver",
-      "position": [
-        -380.0,
-        -536.0
-      ],
-      "parameters": {},
-      "data": {
-        "width": 340.0,
-        "height": 141.0,
-        "node_name": "MergeResolver"
       }
     }
   },
@@ -571,19 +571,6 @@
         "role": "in"
       },
       "kind": "model"
-    },
-    {
-      "src": {
-        "member_id": "c48528ba-2faf-403c-a310-9f4ae220bb86",
-        "name": "command",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "4a6e4ccb-917f-4c0d-b8d0-6343fe4197be",
-        "name": "command",
-        "role": "in"
-      },
-      "kind": "command"
     },
     {
       "src": {
