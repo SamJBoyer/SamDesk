@@ -154,10 +154,10 @@ def test_h2c_the_row_shows_the_branch_rather_than_the_issue_number(
     )
 
 
-def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
+def test_h2d_a_sent_ticket_leaves_and_stays_off_while_the_fix_is_in_hand(
     fake_gh, harness, workorders
 ) -> None:
-    """A dispatched PR stays visible but disarmed, so a later poll cannot send a second agent."""
+    """A dispatched PR leaves. A later poll cannot send a second agent."""
     from merge_resolver_app import _LIVE
 
     fake_gh.add_merge_fail(12, "stuck", PR_URL, branch=BRANCH)
@@ -169,7 +169,8 @@ def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     press_row(harness, gate, 12)
 
     assert len(workorders()) == 1
-    assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
+    assert not gate.exists("issue_btn_12"), "a sent ticket leaves"
+    assert not gate.exists("issue_light_12")
     assert gate.enabled("issue_btn_13")
     assert "fixing" in gate.get("status_text")
 
@@ -180,8 +181,7 @@ def test_h2d_a_clicked_ticket_stays_on_the_board_as_fixing(
     assert {row.id for row in rows} == {12, 13}
     inst._sync_rows(rows)
     harness.pump(2)
-    assert not gate.enabled("issue_btn_12"), "a still-failing PR re-armed after dispatch"
-    gate.click("issue_btn_12")
+    assert not gate.exists("issue_btn_12"), "a still-failing PR came back while the fix is in hand"
     assert len(workorders()) == 1
 
     inst._sync_rows([row for row in rows if row.id != 12])
@@ -200,7 +200,7 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
 
     gate = connect_gate(harness, "MergeResolver", factory=True)
     press_row(harness, gate, 12)
-    assert not gate.enabled("issue_btn_12"), "the dispatched row must disarm"
+    assert not gate.exists("issue_btn_12"), "a sent ticket leaves"
     assert len(workorders()) == 1
 
     pr = next(item for item in fake_gh.pull_requests if item.number == 12)
@@ -213,8 +213,7 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
     inst._sync_rows(rows, unscored)
     harness.pump(2)
     assert 12 in inst._stale
-    assert gate.exists("issue_btn_12"), "a rescoring PR must stay on the board"
-    assert not gate.enabled("issue_btn_12")
+    assert not gate.exists("issue_btn_12"), "a rescoring PR must stay off the board"
 
     pr.mergeable = False
     ok, rows, err, unscored = inst._fetch_rows("acme", "widgets")
@@ -222,11 +221,9 @@ def test_h2e_an_unscored_poll_does_not_revive_a_dispatched_conflict(
     assert [row.id for row in rows] == [12]
     inst._sync_rows(rows, unscored)
     harness.pump(2)
-    assert gate.exists("issue_btn_12")
-    assert not gate.enabled("issue_btn_12"), (
-        "a still-failing PR re-armed after GitHub finished calculating"
+    assert not gate.exists("issue_btn_12"), (
+        "a still-failing PR came back after GitHub finished calculating"
     )
-    gate.click("issue_btn_12")
     assert 12 in inst._stale
     assert len(workorders()) == 1
 
@@ -252,7 +249,7 @@ def test_h2f_switching_repos_does_not_keep_the_previous_fix(
     signal_poll(gate)
     press_row(harness, gate, 12)
     assert len(workorders()) == 1
-    assert not gate.enabled("issue_btn_12")
+    assert not gate.exists("issue_btn_12")
 
     other = "https://github.com/acme/other"
     git.type_into("git_url", other)

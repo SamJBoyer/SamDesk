@@ -219,7 +219,7 @@ def test_merge_resolver_lists_and_sends(dpg_context, monkeypatch) -> None:
         assert app.send_ticket("gate", 12) is True
         assert sent["contract"]["ref"] == "feature"
         assert sent["contract"]["issue"] == "12"
-        assert app.list_tickets("gate")[0]["fixing"] == "1"
+        assert [row["id"] for row in app.list_tickets("gate")] == ["3"]
         assert app.send_ticket("gate", 12) is False
     finally:
         app._LIVE.pop("gate", None)

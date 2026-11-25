@@ -2,7 +2,8 @@
 
 Left: a search field, then every model the Cursor SDK lists. Picking one
 adds it to the depth queue. Right: the queue length, then the queue. Clicking
-a row broadcasts that model on the MODEL pin.
+a row broadcasts that model on the MODEL pin. The row that is the output is
+highlighted. A lamp is not a selection.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import dearpygui.dearpygui as dpg
 from samdesk_contracts import log_fe_error
 from samdesk_ui import layout
 from samdesk_ui.cables import add_model_pin, current_graph, pin_tag
-from samdesk_contracts.chrome import COLOR, MUTED
+from samdesk_contracts.chrome import NODE_SELECTED, PAPER, mix_rgba
 from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire.factory import format_model
 from samdesk_ui.zoom import scaled_size, snap_style
@@ -38,6 +39,7 @@ DEFAULT_HEIGHT = (
 _SPLIT = "|"
 ELLIPSIS = "…"
 _QUEUE_THEME = "model::queue_row"
+_SELECTED_THEME = "model::queue_selected"
 
 _LIVE: dict[str, "ModelNode"] = {}
 
@@ -165,6 +167,24 @@ def _queue_theme() -> str:
         with dpg.theme_component(dpg.mvButton):
             dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
     return _QUEUE_THEME
+
+
+def _selected_theme() -> str:
+    """The output row is a highlighted body. A lamp is not a selection."""
+    if dpg.does_item_exist(_SELECTED_THEME):
+        return _SELECTED_THEME
+    with dpg.theme(tag=_SELECTED_THEME):
+        with dpg.theme_component(dpg.mvButton):
+            dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0.0, 0.5)
+            dpg.add_theme_color(dpg.mvThemeCol_Button, NODE_SELECTED)
+            dpg.add_theme_color(
+                dpg.mvThemeCol_ButtonHovered, mix_rgba(NODE_SELECTED, PAPER, 0.14)
+            )
+            dpg.add_theme_color(
+                dpg.mvThemeCol_ButtonActive, mix_rgba(NODE_SELECTED, PAPER, 0.24)
+            )
+            dpg.add_theme_color(dpg.mvThemeCol_Text, PAPER)
+    return _SELECTED_THEME
 
 
 class ModelNode:
@@ -422,21 +442,10 @@ class ModelNode:
         for index, model in enumerate(self._short):
             scope = layout.LayoutScope()
             self._row_scopes.append(scope)
-            chosen = model == self._chosen
             layout.list_row(
                 parent,
                 self._tag(f"queue_row_{index}"),
                 [
-                    (
-                        "lamp",
-                        layout.LAMP,
-                        self._tag(f"queue_lamp_{index}"),
-                        {
-                            "dot": self._tag(f"queue_dot_{index}"),
-                            "color": COLOR if chosen else MUTED,
-                            "tooltip": "lit while this model is the output",
-                        },
-                    ),
                     (
                         "button",
                         layout.FLEX,
@@ -451,21 +460,22 @@ class ModelNode:
                 ],
                 scope=scope,
             )
-            dpg.bind_item_theme(self._tag(f"queue_btn_{index}"), _queue_theme())
             if self._zoom != 1.0:
                 scope.apply_zoom(self._zoom)
+        self._paint_choice()
         self._label_rows()
         self._hold_depth()
 
     def _paint_choice(self) -> None:
         if not self._ui_alive():
             return
+        idle = _queue_theme()
+        selected = _selected_theme()
         for index, model in enumerate(self._short):
-            dot = self._tag(f"queue_dot_{index}")
-            if not dpg.does_item_exist(dot):
+            btn = self._tag(f"queue_btn_{index}")
+            if not dpg.does_item_exist(btn):
                 continue
-            color = COLOR if model == self._chosen else MUTED
-            dpg.configure_item(dot, fill=color, color=color)
+            dpg.bind_item_theme(btn, selected if model == self._chosen else idle)
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
