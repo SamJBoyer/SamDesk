@@ -276,6 +276,14 @@ Cables are the most visible element — treat them as the brand.
 - Mismatched kinds refuse to connect and the status line says why. A wildcard output may feed a poll input; not the reverse.
 - Pin radius ~6.5, hover ~12, offset 4.
 
+### Values
+
+A cable is one of two classes. DATA is every kind except WHEN: one flat `dict[str, str]`, held live by the producer and read when a WHEN fires or when the face paints. WHEN carries nothing. `emit()` is the event, and it is the only event. A seated DATA cable is supplied. The face says `unplugged` when a required pin has no cable, and `empty` when the seated value is `{}` or lacks a required key. It does not say `missing` for a seated pin.
+
+Keys, the work-order merge, `cable_value.check`, and the tickets that land this are `docs/policies/cable-value.md`.
+
+`CableGraph.write` still stores the value a producer passes. The brightness table below is what `paint_links` does. The engine ticket is what makes write, read, and that table follow the policy. A node moves onto the new value in its own ticket from that file.
+
 Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:
 
 | Kind | Rule |

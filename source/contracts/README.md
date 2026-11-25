@@ -7,6 +7,20 @@ Central registry of SamDesk cross-module contracts:
 3. **Redis docs** (`redis/`) — expected Redis package layouts and IPC conventions.
 4. **Test harness** (`../canvas/samdesk_canvas/testing/`) — drives a real canvas in-process so integration tests can cross GUI and stream seams. See [`docs/robots/ROBOTS.md`](../../docs/robots/ROBOTS.md) (Tests).
 
+## Cable values
+
+DATA cables carry one flat `dict[str, str]`. WHEN is the only event and carries nothing. Producers hold the current dict. Consumers read it on a WHEN, or when painting. A seated cable is supplied: `unplugged` is no cable, `empty` is `{}` or a missing required key. The rule, the work-order keys, and the tickets are [`docs/policies/cable-value.md`](../../docs/policies/cable-value.md).
+
+The engine ticket adds `samdesk_contracts/cable_value.py`:
+
+| Call | Behavior |
+|---|---|
+| `check(value) -> dict[str, str]` | Raises when the value is not a flat object of strings |
+| `encode(value) -> str` / `decode(text) -> dict[str, str]` | JSON round-trip of that object |
+| `merge(*values) -> dict[str, str]` | Raises `CableCollision(key)` when a key repeats |
+
+`CableGraph.write` will refuse a value `check` rejects. Until that ticket, `broadcast_repo`, `broadcast_target`, and `broadcast_command` still write a bare string, and `deliver` / `bind_json` still carry a nested JSON packet.
+
 ## Import
 
 The repo `.venv` (or the image venv `/opt/samdesk`) installs `requirements.txt`.
