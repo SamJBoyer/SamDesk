@@ -963,10 +963,15 @@ class CursorCloudFactoryFE:
         return mix_rgba(STATUS_OFF, STATUS_PENDING, t)
 
     def _ticket_lamp_color(self, status: str, *, live: bool) -> tuple[int, int, int, int]:
+        """A ticket in the running column is green, whatever its status word.
+
+        ``running`` used to pulse blue and every other word was already green,
+        so one column showed blue, a blue pulse, and green.
+        """
+        if live:
+            return COLOR_OK
         if status in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR, self.wire.STATUS_CANCELLED}:
             return COLOR_ERR
-        if live:
-            return self._blink(fast=False) if status == self.wire.STATUS_RUNNING else COLOR_OK
         if not status:
             return self._blink(fast=True)
         return COLOR_OK

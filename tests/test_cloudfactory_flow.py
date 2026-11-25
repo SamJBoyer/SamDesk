@@ -1961,6 +1961,7 @@ def test_abort_files_a_running_agent_as_failed(
 ) -> None:
     import dearpygui.dearpygui as dpg
     from cloud_factory_frontend.app import list_completed_orders
+    from samdesk_contracts.chrome import STATUS_OK
 
     order_id = store_order(redis_client)
     agent_id = seed_run(redis_client, order_id=order_id)
@@ -1970,6 +1971,9 @@ def test_abort_files_a_running_agent_as_failed(
         lambda: shows_ticket(fe, "live", TITLE),
         message="the live agent to appear",
     )
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"live_lamp_{agent_id}")).get("fill")
+    ) == STATUS_OK[:3]
     fe.click(f"live_title_{agent_id}")
     fe.click("abort_btn")
 
