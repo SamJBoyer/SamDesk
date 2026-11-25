@@ -79,6 +79,10 @@ _STATUS = {
     "error": STATUS_FAIL,
     "rate limited": STATUS_WARN,
 }
+_LAMP_LEGEND = (
+    "green: connected · blue: listing · "
+    "orange: rate limited · red: error · grey: idle"
+)
 
 _LIVE: dict[str, "CursorSkill"] = {}
 
@@ -523,10 +527,7 @@ class CursorSkill:
                         {
                             "dot": self._tag("conn_light"),
                             "color": MUTED,
-                            "tooltip": (
-                                "green: connected · blue: listing · "
-                                "orange: rate limited · red: error · grey: idle"
-                            ),
+                            "tooltip": _LAMP_LEGEND,
                         },
                     ),
                 ],
@@ -534,12 +535,13 @@ class CursorSkill:
 
             command_body = dpg.add_group(parent=command_pin)
             dpg.bind_item_theme(command_body, layout.node_body_theme())
+            # The word used to be its own row. The lamp carries it.
             layout.status_line(
                 command_body,
                 self._tag("status_text"),
                 "idle",
                 color=MUTED,
-                tooltip="skill list for the cabled repo",
+                show=False,
             )
 
         dpg.set_item_user_data(parent, self.attach())
@@ -650,6 +652,9 @@ class CursorSkill:
         if dpg.does_item_exist(dot):
             dpg.configure_item(dot, fill=color, color=color)
             dpg.set_item_user_data(dot, color)
+        hover = f"{self._tag('conn_light_dl')}::hover"
+        if dpg.does_item_exist(hover):
+            layout.set_tooltip(hover, f"{self._status} · {_LAMP_LEGEND}")
 
     def _start(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():

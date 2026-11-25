@@ -149,6 +149,7 @@ def test_the_dropdown_lists_skills_at_the_target_ref(fake_gh, harness) -> None:
         message="skills at topic",
     )
     assert skill.get("status_text") == "connected"
+    assert skill.shown("status_text") is False
     assert any(ref == "topic" for _path, ref in _content_calls(fake_gh))
 
 

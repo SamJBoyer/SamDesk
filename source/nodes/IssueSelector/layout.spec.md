@@ -4,9 +4,8 @@ Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET
 
 | Element | Tag | Width | Height |
 |---|---|---|---|
-| status row | `status_row` | lamp + text | `ROW_H` (22) |
+| status row | `status_row` | lamp | `ROW_H` (22) |
 | connection lamp | `conn_light_dl` / dot `conn_light` | `LAMP` (16) | `ROW_H` (22) |
-| status | `status_text` | text | `ROW_H` |
 | band | `band` | `W_XL` (320) | max(`ROW_H`, `MUX`) |
 | label row | `label_row` | `W_XL` − `MUX` − gap | `ROW_H` |
 | target label | `label_combo` | `FLEX` | `ROW_H` |
@@ -21,6 +20,6 @@ Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET
 | TARGET out | `target.out` | pin | the ticket well |
 | WHEN out | `when.out` | pin | `_PIN_SLOT` (13) |
 
-The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name. WHEN out fires after a press that sent. Its pin is the slot under the list.
+The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name. Hovering the ring names the mode and what a row press still needs (`WORK_ORDER mode · factory picks the branch`). The connection lamp carries a poll or a dispatch. `status_text` keeps that value and is not drawn. WHEN out fires after a press that sent. Its pin is the slot under the list.
 
 Preview states: `empty` (no tickets), `one`, `many`, `long`.

@@ -39,7 +39,7 @@ so a sent pull stays off the board until the score lands. When Redis cannot be r
 board keeps its own marks until the next poll that can.
 
 If nothing is listening on a cabled input, the dispatch is refused with
-`WorkUndelivered` and the status line says *Not delivered*; the ticket stays.
+`WorkUndelivered` and the lamp tooltip says *Not delivered*; the ticket stays.
 If only some inputs were reached, the ticket still leaves. An unexpected error in a poll
 shows as `Poll failed: …` and the next poll still runs.
 

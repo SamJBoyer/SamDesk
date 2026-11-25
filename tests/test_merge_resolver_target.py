@@ -80,6 +80,8 @@ def test_cabled_target_is_the_list_base_and_a_main_conflict_appears(
     assert "grey" not in _lamp_tip(gate)
     assert "base main" in _lamp_tip(gate)
     assert "base main" in _status_tip(gate)
+    assert gate.shown("status_text") is False
+    assert gate.shown("base_text") is True
     assert _base_face(gate) == "main"
 
 

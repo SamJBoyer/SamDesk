@@ -62,7 +62,7 @@ from samdesk_ui.cables import (
     emit_when,
     pin_tag,
 )
-from samdesk_ui.mux import MUX
+from samdesk_ui.mux import MUX, set_mux_tooltip
 from samdesk_contracts.wire.claims import (
     CLAIMED,
     FAILED,
@@ -241,12 +241,14 @@ class IssueSelector(PollBoard):
                     STATUS_FAIL,
                     tooltip=CONNECTION_LAMP_TIP,
                 )
+                # The sentence used to sit in this row. The lamp is the status.
+                # The value stays for tests and the face reader.
                 layout.status_line(
                     self._tag("status_row"),
                     self._tag("status_text"),
                     self._resting_line(),
                     color=MUTED,
-                    tooltip="the output mode, and what a row press still needs",
+                    show=False,
                 )
 
             # layout.png: the ring is one control tall, beside the label and
@@ -328,6 +330,7 @@ class IssueSelector(PollBoard):
             self._repo_connected(),
             self._cabled_target(),
         )
+        self._sync_status_tips()
         self._apply_layout()
         self._paint_connection()
         self._start_services()
@@ -441,10 +444,31 @@ class IssueSelector(PollBoard):
             return text
         return f"{head} · {text}"
 
+    def _mux_tip(self) -> str:
+        """The live output, and that a click steps the ring."""
+        return f"{self._resting_line()} · click switches"
+
+    def _sync_status_tips(self) -> None:
+        """Mode status hovers the ring. A poll or a dispatch follows the lamp legend."""
+        set_mux_tooltip(self._mux_tag(), self._mux_tip())
+        hover = f"{self._tag('conn_light_dl')}::hover"
+        if not dpg.does_item_exist(hover):
+            return
+        tip = CONNECTION_LAMP_TIP
+        if not self._status_resting:
+            tag = self._tag("status_text")
+            status = ""
+            if dpg.does_item_exist(tag):
+                status = str(dpg.get_value(tag) or "").strip()
+            if status:
+                tip = f"{CONNECTION_LAMP_TIP} · {status}"
+        layout.set_tooltip(hover, tip)
+
     def _set_status(self, text: str, color: tuple[int, int, int, int]) -> None:
         shown = self._present(text)
         self._status_resting = shown == self._resting_line()
         super()._set_status(shown, color)
+        self._sync_status_tips()
 
     def _clear_board(self) -> None:
         self._clear_rows()

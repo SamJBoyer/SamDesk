@@ -12,6 +12,7 @@ from samdesk_ui.mux import (
     next_index,
     selection_tooltip,
     selected_index,
+    set_mux_tooltip,
     slot_points,
 )
 
@@ -119,6 +120,21 @@ def _live(tag: str) -> bool:
     meta = dpg.get_item_user_data(tag)
     assert isinstance(meta, dict)
     return bool(meta["live"])
+
+
+def test_a_custom_tooltip_survives_a_click(harness) -> None:
+    """A multiplexer status line stays on the ring when the selection steps."""
+    member = _add(harness, "out")
+    tag = _mux(member)
+    line = "WORK_ORDER mode · factory picks the branch"
+    set_mux_tooltip(tag, line)
+
+    import dearpygui.dearpygui as dpg
+
+    assert dpg.get_value(f"{tag}::tip_text") == line
+    _click(tag)
+    harness.pump(1)
+    assert dpg.get_value(f"{tag}::tip_text") == line
 
 
 def test_clicking_the_body_cycles_clockwise_and_wraps(harness) -> None:

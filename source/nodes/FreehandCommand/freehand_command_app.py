@@ -108,14 +108,15 @@ class FreehandCommand:
                     self._tag("lamp_dl"),
                     self._tag("lamp"),
                     self._lamp_color(True),
-                    tooltip="green when the command matches the text · amber when it does not · idle when both are empty",
+                    tooltip=self._mark_tip(True),
                 )
+                # The word used to sit beside the lamp. The value stays.
                 layout.status_line(
                     self._tag("mark_row"),
                     self._tag("mark"),
                     WORD_COMMITTED,
                     color=MUTED,
-                    tooltip="committed: the pin has this text · edited: ctrl+enter sends it",
+                    show=False,
                 )
             with dpg.node_attribute(
                 parent=parent, attribute_type=dpg.mvNode_Attr_Static
@@ -223,6 +224,11 @@ class FreehandCommand:
             return STATUS_OK
         return STATUS_OFF
 
+    def _mark_tip(self, synced: bool) -> str:
+        if synced:
+            return "committed · the pin has this text"
+        return "edited · ctrl+enter sends it"
+
     def _paint(self) -> None:
         synced = self._field() == self._committed
         mark = self._tag("mark")
@@ -233,6 +239,9 @@ class FreehandCommand:
             color = self._lamp_color(synced)
             dpg.configure_item(dot, fill=color, color=color)
             dpg.set_item_user_data(dot, color)
+        hover = f"{self._tag('lamp_dl')}::hover"
+        if dpg.does_item_exist(hover):
+            layout.set_tooltip(hover, self._mark_tip(synced))
 
     def _broadcast(self) -> None:
         broadcast_command(self._root_tag, self._committed)
