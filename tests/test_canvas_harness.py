@@ -16,6 +16,7 @@ import dearpygui.dearpygui as dpg
 import pytest
 from conftest import ROOT, signal_poll
 from samdesk_canvas.testing import HarnessTimeout, WidgetMissing
+from samdesk_engine.mcp.face import read_face
 
 pytestmark = pytest.mark.canvas
 
@@ -149,6 +150,13 @@ def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     # A label change remembers the target. It does not fetch.
     harness.pump(2)
     assert driver.get("status_text") == "WORK_ORDER mode · needs REPO"
+    assert driver.shown("status_text") is False
+    tip = str(dpg.get_value(f"{driver.tag_prefix}::mux::tip_text"))
+    assert "WORK_ORDER mode · needs REPO" in tip
+    assert "click switches" in tip
+    face = read_face(driver.tag_prefix)
+    assert face["status"]["text"] == "WORK_ORDER mode · needs REPO"
+    assert all("needs REPO" not in item["text"] for item in face["texts"])
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:

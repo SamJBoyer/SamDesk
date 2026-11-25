@@ -420,6 +420,22 @@ def cable_mux(
     return str(tag)
 
 
+def set_mux_tooltip(tag: str, text: str) -> None:
+    """Hover line for a multiplexer. Empty restores the generated line.
+
+    A click still rewrites the tip from this text, so the line survives a step.
+    """
+    state = _MUXES.get(str(tag))
+    if state is None:
+        return
+    state.custom_tooltip = str(text).strip() or None
+    import dearpygui.dearpygui as dpg
+
+    tip = f"{state.tag}::tip_text"
+    if dpg.does_item_exist(tip):
+        dpg.set_value(tip, state.tooltip_text())
+
+
 def mux_click(tag: str) -> str:
     """What a click on the body does. Returns the newly selected name."""
     state = _MUXES.get(str(tag))

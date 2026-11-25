@@ -87,6 +87,7 @@ def test_node_is_a_command_output_with_one_prompt(harness) -> None:
     assert not node.exists("command.in")
     assert node.get("prompt") == ""
     assert node.get("mark") == WORD_COMMITTED
+    assert node.shown("mark") is False
     assert _fill(node)[:3] == STATUS_OFF[:3]
 
 

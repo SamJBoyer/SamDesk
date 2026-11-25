@@ -215,7 +215,13 @@ class MergeResolver(PollBoard):
                     self._tag("conn_light"),
                     STATUS_FAIL,
                 )
-                layout.status_line(self._tag("status_row"), self._tag("status_text"), "Idle")
+                # The sentence used to sit beside the lamp. The value stays.
+                layout.status_line(
+                    self._tag("status_row"),
+                    self._tag("status_text"),
+                    "Idle",
+                    show=False,
+                )
                 self._apply_status_tips()
             controls = dpg.add_group(parent=work_order_pin)
             dpg.bind_item_theme(controls, layout.node_body_theme())
@@ -293,7 +299,14 @@ class MergeResolver(PollBoard):
         return base
 
     def _lamp_tip(self) -> str:
-        return f"{CONNECTION_LAMP_TIP} · {self._base_phrase()}"
+        legend = f"{CONNECTION_LAMP_TIP} · {self._base_phrase()}"
+        tag = self._tag("status_text")
+        status = ""
+        if dpg.does_item_exist(tag):
+            status = str(dpg.get_value(tag) or "").strip()
+        if status and status not in ("Idle", "No Git connection"):
+            return f"{legend} · {status}"
+        return legend
 
     def _paint_connection(self) -> None:
         """Connection lamp only. Row lamps stay on their own colors."""

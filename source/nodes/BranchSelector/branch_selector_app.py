@@ -221,12 +221,13 @@ class BranchSelector(PollBoard):
                     STATUS_FAIL,
                     tooltip=CONNECTION_LAMP_TIP,
                 )
+                # The sentence used to sit beside the lamp. The value stays.
                 layout.status_line(
                     self._tag("status_row"),
                     self._tag("status_text"),
                     "Idle",
                     color=MUTED,
-                    tooltip="branches on the cabled repo",
+                    show=False,
                 )
 
             controls = dpg.add_group(parent=target_pin, tag=self._tag("controls"))

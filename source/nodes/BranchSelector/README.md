@@ -8,6 +8,6 @@ The header has three boxes and a depth field. **PR** off lists every branch; Gre
 
 `PR`, `GREEN`, `RED`, and `MAX_DEPTH` are the saved parameters. `MAX_DEPTH` matches the other boards (default 2, limit 20). The well reserves that many rows, then scrolls.
 
-GitHub reads live in `samdesk_contracts.human_gate`: `list_branches` and `list_open_prs` (with `resolve_mergeable`, because the list endpoint leaves `mergeable` null). Both send the stored ETag. A 304 keeps the list. A rate limit keeps the list and says so; it does not clear the board.
+GitHub reads live in `samdesk_contracts.human_gate`: `list_branches` and `list_open_prs` (with `resolve_mergeable`, because the list endpoint leaves `mergeable` null). Both send the stored ETag. A 304 keeps the list. A rate limit keeps the list and the log says so; it does not clear the board.
 
 This node used to be Test Dispatcher. It sent a selected local skill as a work order per pull and held the row while that order was in hand. That path is gone. The same job is composed: Branch Selector broadcasts the branch on TARGET, a Cursor Skill node supplies COMMAND, and those feed Work Stage, then Task Stage. A graph saved as `TestDispatcher` loads as `BranchSelector`. `SKILL` is no longer a parameter and is dropped on load.

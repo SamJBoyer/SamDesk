@@ -448,12 +448,38 @@ def tooltip(tag: str, text: str) -> str:
     return _attach_tooltip(tag, text)
 
 
+def set_tooltip(tag: str, text: str) -> str:
+    """Replace the hover line on ``tag``. Creates it when it is missing."""
+    import dearpygui.dearpygui as dpg
+
+    tip = f"{tag}::tip"
+    text_tag = f"{tip}_text"
+    if dpg.does_item_exist(text_tag):
+        dpg.set_value(text_tag, text)
+        return tip
+    if dpg.does_item_exist(tip):
+        for child in dpg.get_item_children(tip, 1) or []:
+            try:
+                kind = str(dpg.get_item_type(child))
+            except Exception:
+                continue
+            if kind.endswith("mvText"):
+                dpg.set_value(child, text)
+                return tip
+        dpg.delete_item(tip)
+    if not dpg.does_item_exist(tag):
+        return tip
+    with dpg.tooltip(parent=tag, tag=tip):
+        dpg.add_text(text, wrap=W_XL, tag=text_tag)
+    return tip
+
+
 def _attach_tooltip(tag: str, text: str) -> str:
     import dearpygui.dearpygui as dpg
 
     tip = f"{tag}::tip"
     with dpg.tooltip(parent=tag, tag=tip):
-        dpg.add_text(text, wrap=W_XL)
+        dpg.add_text(text, wrap=W_XL, tag=f"{tip}_text")
     return tip
 
 
@@ -464,11 +490,16 @@ def status_line(
     *,
     color=MUTED,
     tooltip: Optional[str] = None,
+    show: bool = True,
 ) -> str:
-    """One muted line of text."""
+    """One muted line of text.
+
+    ``show=False`` keeps the value for tests and the face reader, and does
+    not draw it. The lamp, or a multiplexer tooltip, carries the words.
+    """
     import dearpygui.dearpygui as dpg
 
-    dpg.add_text(text, parent=parent, tag=tag, color=color)
+    dpg.add_text(text, parent=parent, tag=tag, color=color, show=show)
     if tooltip:
         _attach_tooltip(tag, tooltip)
     return tag

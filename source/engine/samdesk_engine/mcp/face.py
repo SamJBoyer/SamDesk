@@ -189,6 +189,26 @@ def is_well(item: Any) -> bool:
     return kind_of(item) == "mvChildWindow" and alias_of(item) in layout._WELL_INNER
 
 
+# Status words that stay off the face. The lamp or the multiplexer tooltip
+# shows them. ``read_face`` still reports the value as the status line.
+_HIDDEN_STATUS = ("status_text", "mark")
+
+
+def _hidden_status(node_tag: str) -> Optional[dict[str, str]]:
+    """The off-face status line, when this node keeps one."""
+    for suffix in _HIDDEN_STATUS:
+        tag = f"{node_tag}::{suffix}"
+        if not dpg.does_item_exist(tag):
+            continue
+        if _config(tag).get("show") is not False:
+            continue
+        text = _clip(_value(tag) or "")
+        if not text.strip():
+            continue
+        return {"text": text, "tone": tone_of(_config(tag).get("color"))}
+    return None
+
+
 def read_face(node_tag: str) -> dict[str, Any]:
     """Structured snapshot of the node hosted at ``node_tag``.
 
@@ -295,6 +315,11 @@ def read_face(node_tag: str) -> dict[str, Any]:
                 "inputs",
                 {"name": suffix, "value": _clip(value) if isinstance(value, str) else value},
             )
+    if not status_found:
+        hidden = _hidden_status(node_tag)
+        if hidden is not None:
+            face["status"] = hidden
+            status_found = True
     if not status_found and face["texts"]:
         # A node with one line of text and no tag called "status": that line is its status.
         first = face["texts"][0]
