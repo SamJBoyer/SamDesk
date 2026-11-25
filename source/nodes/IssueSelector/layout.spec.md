@@ -1,6 +1,6 @@
 # Issue Selector layout spec
 
-Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET input holds the label and the depth beside the output ring, and the ticket well under that row. WHEN shares the title so the empty pin does not open a band.
+Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET input holds the label and the depth beside the output ring. The ticket well rides on `target.out`, so that pin sits on the list. WHEN shares the title so the empty pin does not open a band. The other three outputs are one `_PIN_SLOT` each: under the status, between the controls and the list, and under the list.
 
 | Element | Tag | Width | Height |
 |---|---|---|---|
@@ -16,11 +16,11 @@ Tokens from `samdesk_ui.layout`. The REPO input holds the status row. The TARGET
 | REPO in | `repo.in` | pin | pin |
 | TARGET in | `target.in` | pin | pin |
 | WHEN in | `when.in` | pin | pin |
-| WORK_ORDER out | `work_order.out` | pin | pin |
-| COMMAND out | `command.out` | pin | pin |
-| TARGET out | `target.out` | pin | pin |
-| WHEN out | `when.out` | pin | pin |
+| WORK_ORDER out | `work_order.out` | pin | `_PIN_SLOT` (13) |
+| COMMAND out | `command.out` | pin | `_PIN_SLOT` (13) |
+| TARGET out | `target.out` | pin | the ticket well |
+| WHEN out | `when.out` | pin | `_PIN_SLOT` (13) |
 
-The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name. WHEN out is the pin under the ring. It fires after a press that sent.
+The ring is `layout.cable_mux`. Positions, clockwise from the top: `work_order`, `command`, `target`. One is live. `MUX` saves that name. WHEN out fires after a press that sent. Its pin is the slot under the list.
 
 Preview states: `empty` (no tickets), `one`, `many`, `long`.

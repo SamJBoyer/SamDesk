@@ -45,9 +45,11 @@ from samdesk_contracts.human_gate import (
     parse_github_repo,
 )
 from samdesk_ui.cables import (
+    add_command_pin,
     add_repo_pin,
     add_target_pin,
     add_when_pin,
+    add_work_order_pin,
     broadcast_command,
     broadcast_target,
     connected_repo,
@@ -91,6 +93,12 @@ _MODE_LABEL = {
 }
 
 ROW_H = layout.ROW_H
+# Center distance for two pins on one edge. A triangle extends half of
+# PinTriangleSideLength (11 → 5.5). A quad extends half of PinQuadSideLength
+# (8.5 → 4.25). A circle extends PinCircleRadius (6.5). 13px clears a circle
+# against a triangle, and it clears PinHoverRadius (12) so the next pin's
+# center sits outside this pin's hover. One slot is under a row height.
+_PIN_SLOT = 13
 # Same cap as Merge Resolver: default 2, hard limit 20.
 # The well grows with the tickets up to this many rows, then scrolls.
 DEFAULT_DEPTH = 2
@@ -101,6 +109,7 @@ DEFAULT_HEIGHT = (
     layout.ROW_H
     + MUX
     + layout.well_height(DEFAULT_DEPTH)
+    + 3 * _PIN_SLOT
     + 4 * layout.ITEM_SPACING[1]
     + 2 * layout.NODE_PADDING[1]
 )
@@ -161,9 +170,10 @@ class IssueSelector(PollBoard):
         self._root_tag = tag_prefix
         _ = width, height
 
-        # layout.png: REPO and TARGET inputs on the left of the header, WHEN
-        # under them, the label and depth beside the output ring. WHEN shares
-        # the title row so the empty pin does not open a blank band.
+        # A node attribute is a row, and a bare one has no height. The four
+        # outputs used to share one point. Create them between the rows that
+        # already exist, each tooltip immediately after its pin: a later move
+        # leaves the tooltip behind, and Dear PyGui will not reparent one.
         when_pin = add_when_pin(
             tag_prefix,
             role="in",
@@ -171,18 +181,45 @@ class IssueSelector(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
+        hide_pin_spacers(when_pin)
+        self._seat_poll_pin(when_pin)
+        layout.tooltip(when_pin, "poll the remote")
+
         repo_pin = add_repo_pin(
             tag_prefix, role="in", node="IssueSelector", caption=""
         )
+        hide_pin_spacers(repo_pin)
+        layout.tooltip(repo_pin, "repo input")
+
+        # Under the status row.
+        work_out = add_work_order_pin(
+            tag_prefix, role="out", node="IssueSelector", caption=""
+        )
+        self._seat_output_pin(
+            work_out, "work order — the issue, on the target branch", slot=True
+        )
+
         target_pin = add_target_pin(
             tag_prefix, role="in", node="IssueSelector", caption=""
         )
-        for pin in (when_pin, repo_pin, target_pin):
-            hide_pin_spacers(pin)
-        self._seat_poll_pin(when_pin)
-        layout.tooltip(repo_pin, "repo input")
+        hide_pin_spacers(target_pin)
         layout.tooltip(target_pin, "target input — branch a work order acts on")
-        layout.tooltip(when_pin, "poll the remote")
+
+        # Between the controls and the list.
+        command_out = add_command_pin(
+            tag_prefix, role="out", node="IssueSelector", caption=""
+        )
+        self._seat_output_pin(
+            command_out, "command — the issue title and body", slot=True
+        )
+
+        # The list rides on this pin, so the quad sits on the list.
+        target_out = add_target_pin(
+            tag_prefix, role="out", node="IssueSelector", caption=""
+        )
+        self._seat_output_pin(
+            target_out, "target — the issue reference", slot=False
+        )
 
         with self._layout:
             head = dpg.add_group(parent=repo_pin)
@@ -242,9 +279,12 @@ class IssueSelector(PollBoard):
             )
             # Reserved at MAX_DEPTH in _apply_layout so the node does not
             # resize as tickets arrive. Extra tickets scroll. The well is not
-            # on self._layout; depth changes its height by hand.
+            # on self._layout; depth changes its height by hand. It lives on
+            # the TARGET output so that pin is not a second empty slot.
+            well_host = dpg.add_group(parent=target_out, tag=self._tag("well_host"))
+            dpg.bind_item_theme(well_host, layout.node_body_theme())
             layout.list_well(
-                column,
+                well_host,
                 self._tag("ticket_scroll"),
                 self._max_depth,
                 scope=layout.LayoutScope(),
@@ -296,19 +336,29 @@ class IssueSelector(PollBoard):
         attr = f"{mux}::attr"
         if dpg.does_item_exist(attr):
             dpg.delete_item(attr)
-        tips = {
-            "work_order": "work order — the issue, on the target branch",
-            "command": "command — the issue title and body",
-            "target": "target — the issue reference",
-        }
+        # Pins are created before this runs. cable_mux leaves them in place
+        # and would have added a name on the left of a fresh pin.
         for name, _kind in _OUTPUTS:
-            pin = pin_tag(self._root_tag, name, "out")
-            label = f"{pin}::label"
+            label = f"{pin_tag(self._root_tag, name, 'out')}::label"
             if dpg.does_item_exist(label):
-                # The name would sit on the left of a wide row, away from the pin.
                 dpg.configure_item(label, show=False)
-            if dpg.does_item_exist(pin):
-                layout.tooltip(pin, tips[name])
+
+    def _seat_output_pin(self, pin: str, tip: str, *, slot: bool) -> None:
+        """Hide the bare spacer, then the tooltip, so the tooltip follows the pin."""
+        hide_pin_spacers(pin)
+        if slot:
+            self._open_pin_slot(pin)
+        layout.tooltip(pin, tip)
+
+    def _open_pin_slot(self, pin: str) -> None:
+        """A band under a bare pin so it does not share a point with the next one.
+
+        A spacer publishes no rect, so the row would not hold its place in the
+        layout check. The drawlist is the band.
+        """
+        slot = f"{pin}::slot"
+        dpg.add_drawlist(parent=pin, tag=slot, width=1, height=_PIN_SLOT)
+        self._layout.record(slot, 1, _PIN_SLOT)
 
     def _seat_when_out(self, pin: str) -> None:
         """WHEN out sits under the ring. A label would land on the left."""
@@ -317,6 +367,7 @@ class IssueSelector(PollBoard):
         if dpg.does_item_exist(label):
             dpg.configure_item(label, show=False)
         if dpg.does_item_exist(pin):
+            self._open_pin_slot(pin)
             layout.tooltip(pin, "fires after a ticket is sent")
 
     def _on_label_changed(self, sender, app_data, user_data=None) -> None:
