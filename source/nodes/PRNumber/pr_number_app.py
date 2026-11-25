@@ -6,7 +6,7 @@ from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import add_json_pin, current_graph, pin_tag
+from samdesk_ui.cables import add_json_pin, connected_json, current_graph
 from samdesk_contracts.chrome import GATE, MUTED, STATUS_OK
 from samdesk_contracts.json_cable import json_at
 from samdesk_contracts.parameters import coerce_parameters
@@ -20,8 +20,12 @@ _LIVE: dict[str, "PRNumber"] = {}
 def pull_number(packet: Mapping[str, Any] | None) -> str:
     """Pull-request number on a packet, or ``""`` when that field is absent.
 
-    ``body.number`` is the field. ``body.pull_request.number`` is the fallback.
+    A flat cable dict carries ``number``. A nested packet uses ``body.number``,
+    then ``body.pull_request.number``.
     """
+    if isinstance(packet, Mapping) and "body" not in packet:
+        flat = str(packet.get("number") or "").strip()
+        return flat if flat.isdigit() else ""
     number = json_at(packet, "body.number")
     if number is None:
         number = json_at(packet, "body.pull_request.number")
@@ -62,7 +66,6 @@ class PRNumber:
             tag_prefix,
             role="in",
             node="PRNumber",
-            on_packet=self._on_packet,
             caption="",
         )
         for spacer in dpg.get_item_children(pin, 1) or ():
@@ -111,9 +114,6 @@ class PRNumber:
                 apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
-            bind = getattr(bus, "bind_json", None)
-            if callable(bind):
-                bind(pin_tag(key, "json", "in"), self._on_packet)
 
         def close() -> None:
             _LIVE.pop(self._root_tag, None)
@@ -124,9 +124,17 @@ class PRNumber:
         return close
 
     def evaluate(self, dt: float) -> None:
-        if self._flash <= 0.0:
-            return
-        self._flash = max(0.0, self._flash - dt / 0.45)
+        seated = connected_json(self._root_tag)
+        if isinstance(seated, dict):
+            delivery = str(seated.get("delivery") or "").strip()
+            number = pull_number(seated)
+            if delivery and delivery != self._delivery:
+                self._delivery = delivery
+                self._flash = 1.0
+            if number:
+                self._number = number
+        if self._flash > 0.0:
+            self._flash = max(0.0, self._flash - dt / 0.45)
         self._paint()
 
     def _on_packet(self, packet: Mapping[str, Any]) -> None:

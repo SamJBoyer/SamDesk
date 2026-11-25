@@ -344,7 +344,11 @@ class ModelNode:
         bus = current_graph()
         if bus is None:
             return
-        bus.write(pin_tag(self._root_tag, "model", "out"), self._chosen)
+        chosen = str(self._chosen or "").strip()
+        bus.write(
+            pin_tag(self._root_tag, "model", "out"),
+            {"model": chosen} if chosen else {},
+        )
 
     def _sync_queue(self) -> None:
         if self._chosen not in self._short:

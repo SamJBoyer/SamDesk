@@ -94,7 +94,7 @@ def test_work_order_mode_writes_the_target_as_ref(
 
     _order_id, fields = wait_delivered(harness, workorders, factory)
     assert fields["ref"] == branch
-    assert fields["instructions"] == "Do the thing."
+    assert fields["instructions"] == "Act on #41.\n\nDo the thing."
     assert fields["repo_url"] == REPO_URL
     assert not gate.exists("ticket_btn_41")
 
@@ -144,7 +144,8 @@ def test_command_mode_delivers_the_issue_text(fake_gh, harness, redis_client, wo
     assert ok, note
     gate.click("ticket_btn_41")
 
-    assert connected_command(input) == "queued-ticket\n\nDo the thing."
+    assert connected_command(input)["instructions"] == "queued-ticket\n\nDo the thing."
+    assert connected_command(input)["issue"] == "41"
     assert gate.exists("ticket_btn_41")
     assert workorders() == []
     assert _LIVE[gate.tag_prefix]._sessions.sent == {}
@@ -175,7 +176,7 @@ def test_target_mode_delivers_the_issue_reference(
     assert ok, note
     gate.click("ticket_btn_41")
 
-    assert connected_target(input) == "#41"
+    assert connected_target(input) == {"issue": "41"}
     assert gate.exists("ticket_btn_41")
     assert workorders() == []
     assert _LIVE[gate.tag_prefix]._sessions.sent == {}
@@ -281,7 +282,7 @@ def test_work_order_mode_fires_when_after_the_order(fake_gh, harness, workorders
     assert seen == [True]
     assert harness.board.cables.values.get(pin_tag(gate.tag_prefix, "when", "out")) == 1.0
     _order_id, fields = wait_delivered(harness, workorders, factory)
-    assert fields["instructions"] == "Do the thing."
+    assert fields["instructions"] == "Act on #41.\n\nDo the thing."
 
 
 @pytest.mark.redis
@@ -298,7 +299,8 @@ def test_command_mode_fires_when_after_the_text(fake_gh, harness) -> None:
     seen: list[str | None] = []
     _cable_when(harness, gate, lambda: seen.append(connected_command(input)))
     gate.click("ticket_btn_41")
-    assert seen == ["queued-ticket\n\nDo the thing."]
+    assert seen[0]["instructions"] == "queued-ticket\n\nDo the thing."
+    assert seen[0]["issue"] == "41"
 
 
 @pytest.mark.redis
@@ -316,7 +318,7 @@ def test_target_mode_fires_when_after_the_reference(fake_gh, harness) -> None:
     seen: list[str | None] = []
     _cable_when(harness, gate, lambda: seen.append(connected_target(input)))
     gate.click("ticket_btn_41")
-    assert seen == ["#41"]
+    assert seen == [{"issue": "41"}]
 
 
 @pytest.mark.redis
@@ -337,4 +339,5 @@ def test_send_tickets_fires_when_after_the_output(fake_gh, harness) -> None:
     assert send_tickets(gate.tag_prefix, 999) is False
     assert seen == []
     assert send_tickets(gate.tag_prefix, "41") is True
-    assert seen == ["queued-ticket\n\nDo the thing."]
+    assert seen[0]["instructions"] == "queued-ticket\n\nDo the thing."
+    assert seen[0]["issue"] == "41"

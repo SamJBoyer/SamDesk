@@ -2,11 +2,11 @@
 
 A WORK_ORDER output. The catalog name is `WorkOrderStage`. The title is WORK STAGE.
 
-REPO, TARGET, and COMMAND arrive on cables. When all three are non-empty, and that trio is not the one already published, the node posts one WORK hash for each cabled task stage. The same three values again publish nothing. COMMAND outputs commit their text, so a keystroke does not publish.
+REPO, TARGET, and COMMAND arrive as flat string dicts. The face reads them every frame. A WHEN merges them and, when that merge is new, posts one WORK hash for each cabled task stage. The same merge again posts nothing. Typing on a producer does not post. A repeated key is refused, and the status names it (`blocked — ref`).
 
-The hash uses the Issue Selector contract. `what` and `repo_url` are the REPO (a GitHub URL is stored as `https://github.com/owner/repo`). A branch TARGET is `ref`. A TARGET that is `#N` or an issue URL is the issue to act on: `issue` is the number, and the instructions start with `Act on #N` before the command. `title` is the command's first line. `instructions` are the command.
+`repo_url` is the REPO (a GitHub URL is stored as `https://github.com/owner/repo`). A branch TARGET is `ref`. An issue TARGET is `issue`, the number without a `#`. `title` is the command's first line when the command did not set one. `instructions` are the command. `auto_pr` is `"true"` when nobody set it. `Act on #N` is added later, by Task Stage, when the order carries `issue`.
 
-The face shows each input in short form, or `missing`, and the time of the last publish. One empty input names itself on the status (`needs command`). Several empty inputs say `waiting`; each row still says which one is missing.
+The face says `unplugged` when a required pin has no cable, and `empty` when the seated dict is `{}` or lacks its key. One gap names that input (`unplugged command`). Several say `waiting`. A publish shows `sent HH:MM`.
 
 There is no public call. The cables are the interface.
 

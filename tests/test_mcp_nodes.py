@@ -153,7 +153,9 @@ def test_branch_selector_filters_pulls_and_broadcasts_the_branch(
     assert mcp.action(board, "SEND_TICKETS", {"ticket_id": "main"}) is False
     assert mcp.action(board, "SEND_TICKETS", {"ticket_id": "feature/exporter"}) is True
     tag = hosted_node_tag(board)
-    assert mcp_harness.board.cables.values.get(pin_tag(tag, "target", "out")) == "feature/exporter"
+    assert mcp_harness.board.cables.values.get(pin_tag(tag, "target", "out")) == {
+        "ref": "feature/exporter"
+    }
     # WHEN is a pulse. Frames after the send fade it, so the value is not still 1.
 
 
@@ -236,9 +238,11 @@ def test_cursor_skill_lists_and_selects_through_call_action(mcp_harness, mcp, fa
     assert mcp.action(skill, "SELECT_SKILL", {"skill": "no-such"}) is False
     assert mcp.action(skill, "SELECT_SKILL", {"skill": "setup-node"}) is True
     assert member(mcp, skill)["parameters"]["SKILL"] == "setup-node"
-    assert mcp_harness.board.cables.values.get(pin_tag(f"samdesk::{skill}", "command", "out")) == command_for(
-        "setup-node", body
-    )
+    sent = command_for("setup-node", body).strip()
+    assert mcp_harness.board.cables.values.get(pin_tag(f"samdesk::{skill}", "command", "out")) == {
+        "instructions": sent,
+        "title": sent.splitlines()[0],
+    }
 
 
 def test_gh_access_node_sets_its_url_and_reports_the_lamp(mcp_harness, mcp, fake_gh) -> None:

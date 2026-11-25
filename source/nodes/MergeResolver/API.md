@@ -11,8 +11,8 @@ the row button. False when the id is absent, already fixing, or the dispatch
 does not land.
 
 POLL_REMOTE(tag_prefix)
-Fetch conflicting pulls once. The cabled TARGET branch is the base. With no
-TARGET, a blank one, or a TARGET that is `#N` or an issue URL, the fetch lists
+Fetch conflicting pulls once. The cabled TARGET `ref` is the base. With no
+TARGET, an empty dict, or an `issue` key, the fetch lists
 every base. Callers own the schedule. A WHEN cable is the usual caller; an
 orchestrator may call `poll_remote(tag_prefix)` directly.
 

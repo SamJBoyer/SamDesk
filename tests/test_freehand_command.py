@@ -1,4 +1,4 @@
-"""Freehand Command: a prompt commits onto COMMAND. Typing does not."""
+"""Freehand Command: the box is the COMMAND. Typing updates it."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from samdesk_canvas.testing import invoke_callback
-from samdesk_contracts.chrome import COMMAND, STATUS_OFF, STATUS_OK, STATUS_WARN, costume_for
+from samdesk_contracts.chrome import COMMAND, costume_for
 from samdesk_ui.cables import add_command_pin, connected_command, pin_tag
 
-from freehand_command_app import WORD_COMMITTED, WORD_EDITED, insert_prompt
+from freehand_command_app import insert_prompt
 
 pytestmark = pytest.mark.canvas
 
@@ -39,24 +39,13 @@ def _seat(harness, output) -> str:
     return input
 
 
-def _commit_key(node, monkeypatch: pytest.MonkeyPatch, *, ctrl: bool) -> None:
-    """Fire the node's Enter handler with the box hot, ctrl held or not."""
-    hot = node.tag("prompt")
-
-    def down(key) -> bool:
-        return bool(ctrl) and key == dpg.mvKey_LControl
-
-    monkeypatch.setattr(dpg, "is_key_down", down)
-    monkeypatch.setattr(dpg, "is_item_focused", lambda item: item == hot)
-    monkeypatch.setattr(dpg, "is_item_active", lambda item: item == hot)
-    callback = dpg.get_item_callback(node.tag("commit_key"))
-    assert callback is not None
-    invoke_callback(callback, node.tag("commit_key"), dpg.mvKey_Return, None)
-
-
-def _fill(node) -> tuple[int, ...]:
-    color = node.user_data("lamp") or ()
-    return tuple(int(channel) for channel in color)
+def _command(text: str) -> dict[str, str]:
+    body = str(text or "").strip()
+    title = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    payload = {"instructions": body} if body else {}
+    if title:
+        payload["title"] = title
+    return payload
 
 
 def test_costume_reads_as_a_command_output() -> None:
@@ -81,55 +70,38 @@ def test_node_is_a_command_output_with_one_prompt(harness) -> None:
 
     node = harness.drop("FreehandCommand")
     assert node.exists("prompt")
-    assert node.exists("mark")
-    assert node.exists("lamp")
     assert node.exists("command.out")
     assert not node.exists("command.in")
+    assert not node.exists("mark")
+    assert not node.exists("lamp")
     assert node.get("prompt") == ""
-    assert node.get("mark") == WORD_COMMITTED
-    assert _fill(node)[:3] == STATUS_OFF[:3]
 
 
-def test_typing_does_not_broadcast_and_ctrl_enter_does(harness, monkeypatch) -> None:
+def test_typing_updates_the_command(harness) -> None:
     node = harness.drop("FreehandCommand")
     input = _seat(harness, node)
     assert insert_prompt(node.tag_prefix, "alpha") is True
-    assert connected_command(input) == "alpha"
-    assert node.get("mark") == WORD_COMMITTED
-    assert _fill(node)[:3] == STATUS_OK[:3]
+    assert connected_command(input) == _command("alpha")
 
     node.set("prompt", "alpha\nstill typing")
     node.fire("prompt")
-    harness.pump(2)
-    assert connected_command(input) == "alpha"
-    assert node.get("mark") == WORD_EDITED
-    assert _fill(node)[:3] == STATUS_WARN[:3]
-
-    _commit_key(node, monkeypatch, ctrl=False)
     harness.pump(1)
-    assert connected_command(input) == "alpha"
-    assert node.get("mark") == WORD_EDITED
-
-    _commit_key(node, monkeypatch, ctrl=True)
-    assert connected_command(input) == "alpha\nstill typing"
+    assert connected_command(input) == _command("alpha\nstill typing")
     assert node.get("prompt") == "alpha\nstill typing"
-    assert node.get("mark") == WORD_COMMITTED
-    assert _fill(node)[:3] == STATUS_OK[:3]
 
 
-def test_insert_prompt_commits_and_misses_an_unhosted_tag(harness) -> None:
+def test_insert_prompt_replaces_the_box_and_misses_an_unhosted_tag(harness) -> None:
     node = harness.drop("FreehandCommand")
     input = _seat(harness, node)
     node.set("prompt", "draft")
-    harness.pump(1)
-    assert connected_command(input) == ""
+    node.fire("prompt")
+    assert connected_command(input) == _command("draft")
 
     assert insert_prompt(node.tag_prefix, PROMPT) is True
     assert node.get("prompt") == PROMPT
-    assert node.get("mark") == WORD_COMMITTED
-    assert connected_command(input) == PROMPT
+    assert connected_command(input) == _command(PROMPT)
     assert insert_prompt("samdesk::not-hosted", "nope") is False
-    assert connected_command(input) == PROMPT
+    assert connected_command(input) == _command(PROMPT)
 
 
 def test_prompt_persists_across_save_and_load(harness, tmp_path: Path) -> None:
@@ -138,6 +110,7 @@ def test_prompt_persists_across_save_and_load(harness, tmp_path: Path) -> None:
     node = harness.drop("FreehandCommand")
     assert insert_prompt(node.tag_prefix, PROMPT) is True
     node.set("prompt", "uncommitted draft")
+    node.fire("prompt")
     harness.pump(1)
 
     callback = dpg.get_item_callback(SAVE_TAG)
@@ -145,11 +118,10 @@ def test_prompt_persists_across_save_and_load(harness, tmp_path: Path) -> None:
     invoke_callback(callback, SAVE_TAG, None, None)
 
     saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
-    assert saved["members"][node.member_id]["parameters"]["PROMPT"] == PROMPT
+    assert saved["members"][node.member_id]["parameters"]["PROMPT"] == "uncommitted draft"
 
     harness.load_graph(tmp_path / "graph.json")
     again = harness.driver_for("FreehandCommand")
-    assert again.get("prompt") == PROMPT
-    assert again.get("mark") == WORD_COMMITTED
+    assert again.get("prompt") == "uncommitted draft"
     input = _seat(harness, again)
-    assert connected_command(input) == PROMPT
+    assert connected_command(input) == _command("uncommitted draft")

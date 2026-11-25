@@ -29,7 +29,6 @@ from samdesk_contracts.chrome import (
     SIGNAL,
     TARGET,
     WORK,
-    as_rgb,
     mix_rgba,
     scale_rgb,
 )
@@ -94,19 +93,16 @@ _KIND_COLOR = {
     "when": GATE,
 }
 
-# String cables: lit while the latest value is non-empty. Each keeps its accent.
-_STRING_KINDS = {
-    "model": COLOR,
-    "repo": REPO,
-    "target": TARGET,
-    "command": COMMAND,
-}
-
-# Discrete cables: emitting on the output calls the input's bound method.
+# WHEN is the only event. Emitting on the output calls the input's handler.
+# The stored magnitude is paint. It is not a cable value.
 _PULSE_KINDS = frozenset({"when"})
-# Cables that carry a name (a folder grant): lit while it is set.
-# A repo URL is a string cable (``_STRING_KINDS``).
-_NAME_KINDS = frozenset({"folder"})
+
+
+def _dict_lit(value: object) -> bool:
+    """A DATA cable is lit while any field is non-blank."""
+    if not isinstance(value, dict):
+        return False
+    return any(str(item).strip() for item in value.values())
 
 
 @dataclass
@@ -140,7 +136,6 @@ class CableGraph:
     hooks: dict[str, MemberHooks] = field(default_factory=dict)
     pin_themes: dict = field(default_factory=dict)
     pulse_handlers: dict = field(default_factory=dict)
-    json_handlers: dict = field(default_factory=dict)
     last_note: str = "drag a pin · cables are typed"
     editor: str = NODE_EDITOR
     # DisplayEngine.on_delink: widget delete plus the graph model. Unset
@@ -156,6 +151,12 @@ class CableGraph:
     # once and faults when the copy is still empty.
     _frame_thread: Optional[int] = None
     _inputs_snapshot: dict = field(default_factory=dict)
+    # DATA values and which output is seated on each input. Worker threads
+    # (Task Stage reads MODEL while it forwards) take these copies and do not
+    # walk ``values`` or ``links``. A reference swap: a reader sees the old
+    # map or the new one.
+    _values_snapshot: dict = field(default_factory=dict)
+    _seated_snapshot: dict = field(default_factory=dict)
     _publishing_snapshot: bool = False
 
     def graph_name(self) -> str:
@@ -204,16 +205,39 @@ class CableGraph:
         return theme
 
     def write(self, pin: str, value: Any) -> None:
-        self.values[pin] = value
+        """Store one DATA value. A value ``check`` refuses is logged and dropped."""
+        from samdesk_contracts.cable_value import check
+
+        try:
+            checked = check(value)
+        except (TypeError, ValueError) as exc:
+            log.warning("cable value refused on %s: %s", pin, exc)
+            return
+        self.values[str(pin)] = checked
+        self._publish_reader_snapshot()
 
     def connected(self, dst: str) -> bool:
         return bool(self.incoming.get(dst))
 
     def read(self, dst: str, default: Any) -> Any:
-        src = self._output_of(dst)
-        if src is None:
-            return default
-        return self.values.get(src, default)
+        """The dict on the output seated on ``dst``, or ``default`` when none is.
+
+        On the frame thread this is the live value. A worker thread reads the
+        snapshot published by ``write`` and by link changes.
+        """
+        if not self._on_frame_thread():
+            src = self._seated_snapshot.get(str(dst))
+            if src is None:
+                return default
+            value = self._values_snapshot.get(src, default)
+        else:
+            src = self._output_of(dst)
+            if src is None:
+                return default
+            value = self.values.get(src, default)
+        if isinstance(value, dict):
+            return dict(value)
+        return default if value is None else value
 
     def work_inputs(self, src_pin: str) -> list[dict[str, str]]:
         """Addressed inputs cabled from ``src_pin``. Kept for older callers."""
@@ -298,49 +322,6 @@ class CableGraph:
     def bind_when(self, pin: str, handler) -> None:
         """Call ``handler`` when a WHEN output emits into ``pin``."""
         self.pulse_handlers[str(pin)] = handler
-
-    def bind_json(self, pin: str, handler) -> None:
-        """Call ``handler(packet)`` when a JSON output delivers into ``pin``."""
-        self.json_handlers[str(pin)] = handler
-
-    def deliver(self, pin: str, packet: Any) -> None:
-        """Store one JSON packet and call every cabled input with its own copy.
-
-        A packet needs a ``delivery`` id. Without one, nothing is stored and
-        no input is called. Re-entry on the same output is ignored.
-        """
-        import copy
-
-        if not isinstance(packet, dict):
-            return
-        delivery = str(packet.get("delivery") or "").strip()
-        if not delivery:
-            return
-        body = packet.get("body")
-        stored = {
-            "event": str(packet.get("event") or ""),
-            "delivery": delivery,
-            "body": body if isinstance(body, dict) else {},
-        }
-        src = str(pin)
-        if src in self._emitting:
-            return
-        self.values[src] = stored
-        self._emitting.add(src)
-        try:
-            for item in list(self.outgoing.get(src, ())):
-                link = self.links.get(item)
-                if link is None or link.kind != "json":
-                    continue
-                handler = self.json_handlers.get(str(link.dst))
-                if handler is None:
-                    continue
-                try:
-                    handler(copy.deepcopy(stored))
-                except Exception:
-                    log.exception("json handler failed for %s", link.dst)
-        finally:
-            self._emitting.discard(src)
 
     def emit(self, pin: str) -> None:
         """Fire a WHEN pulse from ``pin`` into every cabled input.
@@ -463,6 +444,7 @@ class CableGraph:
         self.links[item] = link
         self.incoming.setdefault(dst, []).append(item)
         self.outgoing.setdefault(src, []).append(item)
+        self._publish_reader_snapshot()
         if kind in ADDRESSING_KINDS:
             self._publish_inputs_snapshot()
 
@@ -507,6 +489,7 @@ class CableGraph:
             outs.remove(item)
         if dpg.does_item_exist(link.theme):
             dpg.delete_item(link.theme)
+        self._publish_reader_snapshot()
         if kind in ADDRESSING_KINDS:
             self._publish_inputs_snapshot()
 
@@ -535,9 +518,7 @@ class CableGraph:
         for pin in list(self.pulse_handlers):
             if str(pin).startswith(prefix):
                 self.pulse_handlers.pop(pin, None)
-        for pin in list(self.json_handlers):
-            if str(pin).startswith(prefix):
-                self.json_handlers.pop(pin, None)
+        self._publish_reader_snapshot()
 
     def export_connections(self) -> list[dict]:
         """Snapshot live cables as graph ``connections`` records."""
@@ -621,7 +602,24 @@ class CableGraph:
             except Exception:
                 log.exception("node %s failed", key)
         self.paint_links()
+        self._publish_reader_snapshot()
         self._publish_inputs_snapshot()
+
+    def _publish_reader_snapshot(self) -> None:
+        """Swap in copies of DATA values and of which output feeds each input."""
+        values: dict[str, dict[str, str]] = {}
+        for pin, value in self.values.items():
+            if isinstance(value, dict):
+                values[str(pin)] = dict(value)
+        seated: dict[str, str] = {}
+        for dst, items in self.incoming.items():
+            if not items:
+                continue
+            link = self.links.get(items[0])
+            if link is not None:
+                seated[str(dst)] = str(link.src)
+        self._values_snapshot = values
+        self._seated_snapshot = seated
 
     def _publish_inputs_snapshot(self) -> None:
         """Swap in a new input copy for worker threads.
@@ -669,37 +667,16 @@ class CableGraph:
 
         for link in list(self.links.values()):
             value = self.values.get(link.src)
-            if link.kind == "signal":
-                mag = clamp(abs(float(value or 0.0)))
-                color = mix_rgba(scale_rgb(SIGNAL, 0.35), SIGNAL, 0.25 + 0.75 * mag)
-            elif link.kind == "gate":
-                on = 1.0 if (value or 0) > 0.5 else 0.0
-                color = mix_rgba(scale_rgb(GATE, 0.28), GATE, on)
-            elif link.kind in ADDRESSING_KINDS:
-                color = WORK
-            elif link.kind in _STRING_KINDS:
-                live = 1.0 if str(value or "").strip() else 0.0
-                accent = _STRING_KINDS[link.kind]
-                color = mix_rgba(scale_rgb(accent, 0.32), accent, live)
-            elif link.kind == "json":
-                live = (
-                    1.0
-                    if isinstance(value, dict) and str(value.get("delivery") or "").strip()
-                    else 0.0
-                )
-                color = mix_rgba(scale_rgb(COLOR, 0.32), COLOR, live)
-            elif link.kind in _NAME_KINDS:
-                live = 1.0 if str(value or "").strip() else 0.0
-                color = mix_rgba(scale_rgb(SIGNAL, 0.32), SIGNAL, live)
-            elif link.kind in _PULSE_KINDS:
+            if link.kind in _PULSE_KINDS:
                 try:
                     mag = clamp(abs(float(value or 0.0)))
                 except (TypeError, ValueError):
                     mag = 0.0
                 color = mix_rgba(scale_rgb(GATE, 0.32), GATE, mag)
             else:
-                rgb = value if isinstance(value, tuple) else COLOR
-                color = (*as_rgb(rgb), 255)
+                accent = _KIND_COLOR.get(link.kind, SIGNAL)
+                live = 1.0 if _dict_lit(value) else 0.0
+                color = mix_rgba(scale_rgb(accent, 0.32), accent, live)
             if dpg.does_item_exist(link.color_item):
                 dpg.set_value(link.color_item, color)
             if dpg.does_item_exist(link.hover_item):
@@ -717,8 +694,9 @@ class CableGraph:
         self.values.clear()
         self.hooks.clear()
         self.pulse_handlers.clear()
-        self.json_handlers.clear()
         self._emitting.clear()
         self._inputs_snapshot = {}
+        self._values_snapshot = {}
+        self._seated_snapshot = {}
         self.clock = 0.0
         self.last_note = "drag a pin · cables are typed"

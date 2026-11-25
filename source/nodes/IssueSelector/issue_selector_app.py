@@ -48,8 +48,9 @@ from samdesk_ui.cables import (
     add_repo_pin,
     add_target_pin,
     add_when_pin,
-    broadcast_command,
-    broadcast_target,
+    broadcast_issue,
+    cable_field,
+    write_cable,
     connected_repo,
     connected_target,
     current_graph,
@@ -117,6 +118,17 @@ class IssueTicket:
     url: str
     failed: bool = False
     reason: str = ""
+
+
+def _target_text(seated: object) -> str:
+    """Branch from ``ref``, or ``#N`` from ``issue``. A bare string is kept."""
+    if isinstance(seated, dict):
+        ref = str(seated.get("ref") or "").strip()
+        if ref:
+            return ref
+        issue = str(seated.get("issue") or "").strip().lstrip("#")
+        return f"#{issue}" if issue else ""
+    return str(seated or "").strip()
 
 
 class IssueSelector(PollBoard):
@@ -351,13 +363,13 @@ class IssueSelector(PollBoard):
         """True when a repo URL is on the cable, or already copied onto the board."""
         if current_graph() is None:
             return bool((self._current_repo_url or "").strip())
-        return bool((connected_repo(self._root_tag) or "").strip())
+        return bool(cable_field(connected_repo(self._root_tag), "repo_url"))
 
     def _cabled_target(self) -> str:
         """The TARGET cable's branch, or empty when that pin is open or blank."""
         if current_graph() is None:
             return ""
-        return (connected_target(self._root_tag) or "").strip()
+        return _target_text(connected_target(self._root_tag))
 
     def _resting_line(self) -> str:
         """The mode, and the input a row press still needs."""
@@ -715,7 +727,7 @@ class IssueSelector(PollBoard):
             with self._state_lock:
                 fallback = self._current_repo_url
             return (ticket.url or fallback or "").strip()
-        return (connected_repo(self._root_tag) or "").strip()
+        return cable_field(connected_repo(self._root_tag), "repo_url")
 
     def _ref_for(self) -> str:
         """The cabled TARGET, or empty when that pin is open or blank.
@@ -756,13 +768,20 @@ class IssueSelector(PollBoard):
 
     def _broadcast_issue_command(self, ticket: IssueTicket) -> bool:
         """COMMAND mode. The issue text leaves on the command pin. No claim."""
-        broadcast_command(self._root_tag, self._issue_command(ticket))
+        text = self._issue_command(ticket).strip()
+        title = (ticket.name or "").strip()
+        payload: dict[str, str] = {"issue": str(ticket.id)}
+        if text:
+            payload["instructions"] = text
+        if title:
+            payload["title"] = title
+        write_cable(self._root_tag, "command", payload)
         self._set_status(f"sent #{ticket.id}", STATUS_OK)
         return True
 
     def _broadcast_issue_target(self, ticket: IssueTicket) -> bool:
-        """TARGET mode. The issue reference leaves on the target pin. No claim."""
-        broadcast_target(self._root_tag, f"#{ticket.id}")
+        """TARGET mode. The issue number leaves on the target pin. No claim."""
+        broadcast_issue(self._root_tag, str(ticket.id))
         self._set_status(f"sent #{ticket.id}", STATUS_OK)
         return True
 

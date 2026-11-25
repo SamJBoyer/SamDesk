@@ -16,6 +16,18 @@ BETA = ".cursor/skills/beta/SKILL.md"
 NESTED = ".cursor/skills/pack/visual-qa/SKILL.md"
 
 
+def _command_value(text: str) -> dict[str, str]:
+    """The COMMAND dict ``broadcast_command`` holds for ``text``."""
+    body = str(text or "").strip()
+    if not body:
+        return {}
+    title = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    payload = {"instructions": body}
+    if title:
+        payload["title"] = title
+    return payload
+
+
 def _content_calls(fake_gh) -> list[tuple[str, str]]:
     found = []
     for method, path, query, _body in fake_gh.calls:
@@ -163,8 +175,8 @@ def test_changing_target_relists_and_drops_a_skill_that_is_gone(fake_gh, harness
     )
     assert select_skill(skill.tag_prefix, "alpha") is True
     assert "from dev" in (
-        harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or ""
-    )
+        harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or {}
+    ).get("instructions", "")
 
     git.select("branch", "topic")
     harness.wait_until(
@@ -172,8 +184,10 @@ def test_changing_target_relists_and_drops_a_skill_that_is_gone(fake_gh, harness
         message="skills to follow the branch",
     )
     assert skill.get("skill") == ""
-    assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == ""
-    text = harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or ""
+    assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == {}
+    text = (
+        harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or {}
+    ).get("instructions", "")
     assert "from dev" not in text
 
 
@@ -189,7 +203,7 @@ def test_the_same_skill_on_the_new_branch_broadcasts_that_text(fake_gh, harness)
     assert select_skill(skill.tag_prefix, "alpha") is True
 
     git.select("branch", "topic")
-    want = command_for("alpha", "from topic\n")
+    want = _command_value(command_for("alpha", "from topic\n"))
     harness.wait_until(
         lambda: harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == want,
         message="the command to follow the branch",
@@ -215,11 +229,10 @@ def test_select_broadcasts_the_skill_file_to_a_command_input(fake_gh, harness) -
 
     assert select_skill(skill.tag_prefix, "nope") is False
     assert select_skill(skill.tag_prefix, "alpha") is True
-    sent = command_for("alpha", body)
+    sent = _command_value(command_for("alpha", body))
     assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == sent
-    # String cables strip when an input reads them. The file text is still the command.
-    assert connected_command(input) == sent.strip()
-    assert "Do the thing." in connected_command(input)
+    assert connected_command(input) == sent
+    assert "Do the thing." in connected_command(input)["instructions"]
     assert skill.get("skill") == "alpha"
 
 
@@ -240,7 +253,7 @@ def test_the_selected_skill_persists_on_the_graph(fake_gh, harness) -> None:
     harness.board.save_graph()
     harness.load_graph(harness.model.path)
     restored = harness.driver_for("CursorSkill")
-    want = command_for("alpha", body)
+    want = _command_value(command_for("alpha", body))
     harness.wait_until(
         lambda: restored.get("skill") == "alpha"
         and harness.board.cables.values.get(pin_tag(restored.tag_prefix, "command", "out")) == want,

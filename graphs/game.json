@@ -151,6 +151,25 @@
         "height": 141.0,
         "node_name": "MergeResolver"
       }
+    },
+    "a19e6d1b-d628-49c7-b4b4-03018986f04a": {
+      "member_id": "a19e6d1b-d628-49c7-b4b4-03018986f04a",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        703.780405098685,
+        -217.0162959781425
+      ],
+      "parameters": {
+        "TIMER_SEC": "5.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
     }
   },
   "connections": [
@@ -283,6 +302,19 @@
         "role": "in"
       },
       "kind": "gh"
+    },
+    {
+      "src": {
+        "member_id": "a19e6d1b-d628-49c7-b4b4-03018986f04a",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "a89d4650-5901-4ff5-94ea-5f9223638f29",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
     }
   ]
 }

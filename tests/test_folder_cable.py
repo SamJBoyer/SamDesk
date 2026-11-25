@@ -76,14 +76,14 @@ def test_an_unconnected_or_empty_input_has_no_folder(bus, granted) -> None:
 
 
 def test_an_input_resolves_the_name_on_this_computer(bus, granted) -> None:
-    bus.links[pin_tag("input", "folder", "in")] = "notes"
+    bus.links[pin_tag("input", "folder", "in")] = {"name": "notes"}
     grant = connected_folder("input")
     assert grant is not None
     assert (grant.name, grant.path, grant.writable) == ("notes", granted.resolve(), True)
 
 
 def test_a_name_this_computer_lacks_is_refused_by_name(bus, granted) -> None:
-    bus.links[pin_tag("input", "folder", "in")] = "research"
+    bus.links[pin_tag("input", "folder", "in")] = {"name": "research"}
     with pytest.raises(FolderNotGranted) as caught:
         connected_folder("input")
     assert caught.value.name == "research"
@@ -123,20 +123,20 @@ def test_folder_node_broadcasts_the_picked_grant(bus, granted) -> None:
 
         set_folder(tag, "notes")
         node.evaluate(0.0)
-        assert bus.values[out] == "notes"
+        assert bus.values[out] == {"name": "notes"}
         assert dpg.get_value(f"{tag}::folder") == "notes"
         assert dpg.get_item_user_data(f"{tag}::grant_light") == COLOR_OK
         assert read_parameters(tag) == {"FOLDER": "notes"}
 
         set_folder(tag, "research")
         node.evaluate(0.0)
-        assert bus.values[out] == "research"
+        assert bus.values[out] == {"name": "research"}
         assert dpg.get_item_configuration(f"{tag}::folder")["items"][-1] == "research"
         assert dpg.get_item_user_data(f"{tag}::grant_light") == COLOR_MISSING
 
         set_folder(tag, "")
         node.evaluate(0.0)
-        assert bus.values[out] == ""
+        assert bus.values[out] == {}
         assert dpg.get_item_user_data(f"{tag}::grant_light") == COLOR_DIM
 
         with pytest.raises(ValueError):

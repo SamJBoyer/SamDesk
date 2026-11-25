@@ -83,7 +83,7 @@ def test_assemble_package_drops_a_model_the_gate_no_longer_sends() -> None:
     assert package["repo_url"] == package["what"]
     assert package["when"] == WHEN_NOW
     assert package["where"] == "CursorCloudFactory"
-    assert package["why"] == "Cover the widget."
+    assert package["why"] == "Act on #41.\n\nCover the widget."
     assert package["instructions"] == package["why"]
     assert package["pictures"] == fields["pictures"]
     assert package["order_id"] == "o-1"

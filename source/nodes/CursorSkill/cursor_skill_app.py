@@ -42,6 +42,7 @@ from samdesk_ui.cables import (
     add_repo_pin,
     add_target_pin,
     broadcast_command,
+    cable_field,
     connected_repo,
     connected_target,
     current_graph,
@@ -598,8 +599,8 @@ class CursorSkill:
     def _cables(self) -> tuple[str, str]:
         repo = connected_repo(self._root_tag)
         target = connected_target(self._root_tag)
-        url = (repo or "").strip() if repo is not None else ""
-        ref = (target or "").strip() if target is not None else ""
+        url = "" if repo is None else cable_field(repo, "repo_url")
+        ref = "" if target is None else cable_field(target, "ref")
         return url, ref
 
     def list_skills(self) -> list[str]:

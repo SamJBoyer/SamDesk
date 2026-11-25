@@ -21,7 +21,7 @@ from typing import Mapping, NamedTuple, Optional, Sequence
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import clear_fe_error, log_fe_error
 from samdesk_ui import layout
-from samdesk_ui.cables import add_repo_pin, connected_repo, current_graph
+from samdesk_ui.cables import add_repo_pin, cable_field, connected_repo, current_graph
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
 from samdesk_contracts.human_gate import (
     github_request,
@@ -889,7 +889,7 @@ class IssueBuilder:
         request = _request_to_send(text, self._shown, self._pending, len(self._photos))
         if not request:
             return
-        url = (connected_repo(self._root_tag) or "").strip()
+        url = cable_field(connected_repo(self._root_tag), "repo_url")
         self._pending = request
         self._shown = _norm(text)
         if not url:

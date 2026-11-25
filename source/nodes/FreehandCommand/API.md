@@ -1,7 +1,7 @@
 <API>
 
 INSERT_PROMPT(tag_prefix, prompt) → bool
-Replace the text with `prompt` and commit it as the COMMAND. False when that tag is not hosted. Typing does not broadcast. Enter adds a line. Ctrl+Enter commits the same way this call does.
+Replace the box with `prompt`. The COMMAND pin holds that text: `instructions`, and `title` as the first line. False when that tag is not hosted. Typing updates the pin. Enter adds a line.
 
 </API>
 <connections>

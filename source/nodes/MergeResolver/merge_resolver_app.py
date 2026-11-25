@@ -78,6 +78,17 @@ _ISSUE_URL = re.compile(
 _BASE_UNSET = object()
 
 
+def _target_text(seated: object) -> str:
+    """Branch name, or ``#N`` when the TARGET dict names an issue."""
+    if isinstance(seated, dict):
+        ref = str(seated.get("ref") or "").strip()
+        if ref:
+            return ref
+        issue = str(seated.get("issue") or "").strip().lstrip("#")
+        return f"#{issue}" if issue else ""
+    return str(seated or "").strip()
+
+
 def _branch_base(raw: str | None) -> tuple[str, str]:
     """Return ``(branch, note)`` for a TARGET cable.
 
@@ -259,7 +270,7 @@ class MergeResolver(PollBoard):
 
     def _sync_target_from_connection(self) -> None:
         """Follow the TARGET cable. A new branch clears rows; the next WHEN polls."""
-        list_base, note = _branch_base(connected_target(self._root_tag))
+        list_base, note = _branch_base(_target_text(connected_target(self._root_tag)))
         with self._state_lock:
             first = not self._target_synced
             previous = self._list_base

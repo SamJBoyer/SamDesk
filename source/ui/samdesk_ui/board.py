@@ -32,7 +32,7 @@ from samdesk_contracts.chrome import FRAME, MUTED, STATUS_FAIL
 from samdesk_contracts.supervisor_client import redis_connect, resolve_redis_url
 
 from samdesk_ui import layout
-from samdesk_ui.cables import connected_repo, current_graph
+from samdesk_ui.cables import cable_field, connected_repo, current_graph
 from samdesk_ui.zoom import scaled_size, snap_style
 
 PARAM_MAX_DEPTH = "MAX_DEPTH"
@@ -229,7 +229,7 @@ class PollBoard:
     # --- the REPO cable and the poll ---
 
     def _sync_url_from_connection(self) -> None:
-        url = connected_repo(self._root_tag) or ""
+        url = cable_field(connected_repo(self._root_tag), "repo_url")
         with self._state_lock:
             previous = self._current_repo_url
             self._current_repo_url = url

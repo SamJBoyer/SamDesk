@@ -4,38 +4,37 @@ The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
 
-WORK_ORDER, WHY, TASK, and WORK pins are addressing, not a live value. Cabling
-an output to an input tells the output to publish on that input's member id. The
-input accepts every cabled output. Each cable is an output that can publish a
-contract there. Dragging that same pair again does not add a second cable.
-WORK_ORDER is what IssueSelector and MergeResolver send
-to TaskStage: a REPO, a TARGET in that repo, and a COMMAND. Branch Selector
-broadcasts the branch on TARGET and fires WHEN; it does not publish a work
-order. WHY remains so
-older graphs still load; a saved WHY end, and a saved WHATWHY end, seat on
-WORK_ORDER. TASK is the package TaskStage sends to a factory and that Switch
-routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.
+Every cable except WHEN carries one flat ``dict[str, str]`` (``docs/policies/cable-value.md``).
+The producer holds the current dict. A consumer reads it. WHEN carries nothing:
+``emit_when`` calls each cabled input.
 
-REPO, TARGET, and COMMAND pins carry one string, the same way MODEL does.
-An output broadcasts the latest value; every cabled input reads it. REPO is a
-repository URL. TARGET is a branch name, or a git issue (``#123`` or the issue
-URL). COMMAND is the prompt and context that transforms the target. A saved
+WORK_ORDER, WHY, TASK, and WORK pins are also that dict, and they still address
+a Redis publish. Cabling an output to an input tells the output to publish on
+that input's member id. The input accepts every cabled output. Each cable is an
+output that can publish a contract there. Dragging that same pair again does not
+add a second cable. WORK_ORDER is what IssueSelector and MergeResolver send to
+TaskStage. Branch Selector holds the highlighted branch on TARGET and fires WHEN.
+WHY remains so older graphs still load; a saved WHY end, and a saved WHATWHY end,
+seat on WORK_ORDER. TASK is the package TaskStage sends to a factory and that
+Switch routes. A saved WHERE end seats on TASK. WORK remains so older graphs still load.
+
+REPO is ``{"repo_url": ...}``. TARGET is ``{"ref": ...}`` or ``{"issue": "123"}``.
+COMMAND is ``{"instructions": ..., "title": ...}``. MODEL is ``{"model": ...}``.
+FOLDER is ``{"name": ...}``, a grant name, never a path. JSON is the flat fields
+of a pull request plus ``packet_path``. An empty dict means the producer has
+nothing right now. ``None`` from a reader means the pin is unplugged. A saved
 pin named ``git`` or ``gh``, and a saved kind ``git`` or ``gh``, seat on REPO.
 New links store kind ``repo``. No node offers ``gh``.
 
-MODEL pins carry a model string (the who), including parameter text such as
-``effort=xhigh``. A MODEL output writes it; a MODEL input reads it.
-
-FOLDER pins carry the name of a folder grant (``notes``), never a path. A
-FOLDER output writes the name; an input resolves it on the computer it runs on
+FOLDER pins carry the name of a folder grant (``notes``), never a path. An
+input resolves it on the computer it runs on
 with ``connected_folder``. No cable carries a raw path, because one would let
 any output point an input anywhere (``docs/robots/ROBOTS.md``, Host secrets).
 
-JSON pins carry one packet: ``event``, ``delivery``, and ``body``. The body
-is the whole object. An output writes it with ``deliver_json``; that write is
-the arrival, and every cabled input is called with the packet. An input reads
-the latest packet with ``connected_json``. The packet is not saved on the
-graph. WHEN stays an empty tap.
+JSON pins carry ``delivery``, ``action``, ``number``, ``title``, ``merged``, and
+``packet_path`` (the full packet on disk). ``deliver_json`` writes that dict.
+An input reads it with ``connected_json``. A consumer that must act once per
+arrival dedupes on ``delivery``. WHEN stays an empty tap.
 
 WHEN pins are discrete events. Emitting on an output calls the API method
 bound to every cabled input. A WHEN output feeds only a WHEN input. What the
@@ -440,40 +439,33 @@ def add_json_pin(
 ) -> str:
     """Attach a JSON output (out) or input (in).
 
-    An input may bind ``on_packet``. The canvas calls it with the packet when a
-    cabled output delivers. The packet is the whole delivery, not one field.
+    The value is the flat pull-request dict. ``on_packet`` is ignored: a
+    consumer reads ``connected_json`` when it paints, and dedupes on
+    ``delivery``.
     """
-    tag = _add_kind_pin(
+    _ = on_packet
+    return _add_kind_pin(
         node_tag, name="json", role=role, kind="json", node=node, caption=caption
     )
-    if role == "in" and on_packet is not None:
-        bus = current_graph()
-        bind = getattr(bus, "bind_json", None)
-        if callable(bind):
-            bind(tag, on_packet)
-    return tag
 
 
 def deliver_json(output_node_tag: str, packet: Mapping[str, Any]) -> None:
-    """Write ``packet`` on this node's ``json.out`` and call every cabled input."""
-    bus = current_graph()
-    deliver = getattr(bus, "deliver", None)
-    if callable(deliver):
-        deliver(pin_tag(output_node_tag, "json", "out"), packet)
+    """Hold the flat fields of ``packet`` on this node's ``json.out``.
+
+    A packet with no ``delivery`` is not stored. The full packet is written
+    beside the ingress log, and ``packet_path`` points at that file.
+    """
+    from samdesk_contracts.json_cable import cable_value
+
+    value = cable_value(packet)
+    if value is None:
+        return
+    write_cable(output_node_tag, "json", value)
 
 
-def connected_json(input_node_tag: str) -> dict[str, Any] | None:
-    """Latest packet on this node's ``json.in``, or ``None`` when nothing is there."""
-    bus = current_graph()
-    pin = pin_tag(input_node_tag, "json", "in")
-    if bus is None or not bus.connected(pin):
-        return None
-    value = bus.read(pin, None)
-    if not isinstance(value, dict):
-        return None
-    if not str(value.get("delivery") or "").strip():
-        return None
-    return value
+def connected_json(input_node_tag: str) -> dict[str, str] | None:
+    """Latest JSON dict on ``json.in``, or ``None`` when that pin is unplugged."""
+    return read_cable(input_node_tag, "json")
 
 
 def add_when_pin(
@@ -534,60 +526,100 @@ def connected_addressed_inputs(
     return list(getter(pin))
 
 
-def connected_model(input_node_tag: str) -> str:
-    """Cabled MODEL string into this node's ``model.in``, or ``""`` if unset."""
+def cable_field(seated: object, key: str) -> str:
+    """One string from a DATA value.
+
+    A dict is read at ``key``. A bare string is that string, so a test double
+    that still returns the old cable text keeps working. ``None`` and a missing
+    key are ``""``.
+    """
+    if isinstance(seated, dict):
+        return str(seated.get(key) or "").strip()
+    return str(seated or "").strip()
+
+
+def write_cable(output_node_tag: str, name: str, value: Mapping[str, str]) -> None:
+    """Hold ``value`` on ``name.out``. The bus refuses a value that is not flat strings."""
     bus = current_graph()
-    pin = pin_tag(input_node_tag, "model", "in")
-    if bus is None or not bus.connected(pin):
-        return ""
-    return str(bus.read(pin, "") or "").strip()
+    if bus is None:
+        return
+    bus.write(pin_tag(output_node_tag, name, "out"), dict(value))
 
 
-def _connected_string(input_node_tag: str, name: str) -> str | None:
-    """Latest string on ``name.in``, or ``None`` when that pin is unconnected."""
+def read_cable(input_node_tag: str, name: str) -> dict[str, str] | None:
+    """The dict on ``name.in``, or ``None`` when that pin is unplugged.
+
+    An empty dict means the producer has nothing right now.
+    """
     bus = current_graph()
     pin = pin_tag(input_node_tag, name, "in")
     if bus is None or not bus.connected(pin):
         return None
-    return str(bus.read(pin, "") or "").strip()
+    value = bus.read(pin, None)
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(key): item
+        for key, item in value.items()
+        if isinstance(key, str) and isinstance(item, str)
+    }
 
 
-def _broadcast_string(output_node_tag: str, name: str, value: str) -> None:
-    """Write ``value`` on ``name.out``. Every cabled input reads the latest string."""
-    bus = current_graph()
-    if bus is None:
-        return
-    bus.write(pin_tag(output_node_tag, name, "out"), str(value or ""))
+def connected_model(input_node_tag: str) -> dict[str, str] | None:
+    """Cabled MODEL dict into ``model.in``, or ``None`` when unplugged."""
+    return read_cable(input_node_tag, "model")
 
 
-def connected_repo(input_node_tag: str) -> str | None:
-    """Cabled REPO string into this node's ``repo.in``, or ``None`` when unconnected."""
-    return _connected_string(input_node_tag, "repo")
+def connected_repo(input_node_tag: str) -> dict[str, str] | None:
+    """Cabled REPO dict into ``repo.in``, or ``None`` when unplugged."""
+    return read_cable(input_node_tag, "repo")
 
 
 def broadcast_repo(output_node_tag: str, value: str) -> None:
-    """Broadcast a repository URL on this node's ``repo.out``."""
-    _broadcast_string(output_node_tag, "repo", value)
+    """Hold ``{"repo_url": value}`` on ``repo.out``. A blank URL is ``{}``."""
+    text = str(value or "").strip()
+    write_cable(output_node_tag, "repo", {"repo_url": text} if text else {})
 
 
-def connected_target(input_node_tag: str) -> str | None:
-    """Cabled TARGET string into this node's ``target.in``, or ``None`` when unconnected."""
-    return _connected_string(input_node_tag, "target")
+def connected_target(input_node_tag: str) -> dict[str, str] | None:
+    """Cabled TARGET dict into ``target.in``, or ``None`` when unplugged."""
+    return read_cable(input_node_tag, "target")
 
 
 def broadcast_target(output_node_tag: str, value: str) -> None:
-    """Broadcast a branch or git-issue reference on this node's ``target.out``."""
-    _broadcast_string(output_node_tag, "target", value)
+    """Hold ``{"ref": value}`` on ``target.out``. A blank branch is ``{}``."""
+    text = str(value or "").strip()
+    write_cable(output_node_tag, "target", {"ref": text} if text else {})
 
 
-def connected_command(input_node_tag: str) -> str | None:
-    """Cabled COMMAND string into this node's ``command.in``, or ``None`` when unconnected."""
-    return _connected_string(input_node_tag, "command")
+def broadcast_issue(output_node_tag: str, number: str) -> None:
+    """Hold ``{"issue": number}`` on ``target.out``. The number has no ``#``."""
+    text = str(number or "").strip()
+    if text.startswith("#") and text[1:].isdigit():
+        text = text[1:]
+    write_cable(output_node_tag, "target", {"issue": text} if text else {})
 
 
-def broadcast_command(output_node_tag: str, value: str) -> None:
-    """Broadcast the prompt and context on this node's ``command.out``."""
-    _broadcast_string(output_node_tag, "command", value)
+def connected_command(input_node_tag: str) -> dict[str, str] | None:
+    """Cabled COMMAND dict into ``command.in``, or ``None`` when unplugged."""
+    return read_cable(input_node_tag, "command")
+
+
+def broadcast_command(output_node_tag: str, value: str, *, title: str = "") -> None:
+    """Hold the prompt on ``command.out``. ``title`` defaults to the first line."""
+    text = str(value or "").strip()
+    payload: dict[str, str] = {}
+    if text:
+        payload["instructions"] = text
+        head = str(title or "").strip()
+        if not head:
+            for line in text.splitlines():
+                head = line.strip()
+                if head:
+                    break
+        if head:
+            payload["title"] = head
+    write_cable(output_node_tag, "command", payload)
 
 
 def connected_folder(input_node_tag: str) -> FolderGrant | None:
@@ -597,11 +629,10 @@ def connected_folder(input_node_tag: str) -> FolderGrant | None:
     Raises ``FolderNotGranted`` (it carries ``.name``) when this computer does
     not grant that name.
     """
-    bus = current_graph()
-    pin = pin_tag(input_node_tag, "folder", "in")
-    if bus is None or not bus.connected(pin):
+    seated = read_cable(input_node_tag, "folder")
+    if seated is None:
         return None
-    name = str(bus.read(pin, "") or "").strip()
+    name = cable_field(seated, "name")
     if not name:
         return None
     return resolve_folder(name)
@@ -635,11 +666,7 @@ class GraphBus(Protocol):
 
     def bind_when(self, pin: str, handler: WhenFn) -> None: ...
 
-    def bind_json(self, pin: str, handler: JsonFn) -> None: ...
-
     def emit(self, pin: str) -> None: ...
-
-    def deliver(self, pin: str, packet: Mapping[str, Any]) -> None: ...
 
 
 def current_graph() -> GraphBus | None:

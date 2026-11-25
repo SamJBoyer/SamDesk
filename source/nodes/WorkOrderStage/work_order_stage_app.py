@@ -1,22 +1,18 @@
 """Work stage — a repo, a target, and a command leave as one work order.
 
-The three strings arrive on cables. COMMAND outputs commit their text, so
-this does not see keystrokes. When all three are non-empty, and that trio is
-not the one already published, the node posts one WORK hash on each cabled
-task stage. The hash is the contract Issue Selector publishes: ``what``
-and ``repo_url`` are the repo, a branch target is ``ref``, and the command
-is ``instructions``. An issue reference on TARGET (``#123`` or the issue
-URL) is the issue to act on, not the branch.
+Each input is a flat string dict. The face reads them every frame. A WHEN
+merges them and, when that merge is new, posts one WORK hash on each cabled
+task stage. A repeated key is refused. Typing on a producer does not post.
 
-The face shows each input in short form, or that it is missing, and the
-time of the last publish.
+The face says ``unplugged`` when a required pin has no cable, and ``empty``
+when the seated dict is ``{}`` or lacks its key.
 """
 
 from __future__ import annotations
 
 import re
 import time
-from typing import Any, Mapping
+from typing import Mapping
 
 import dearpygui.dearpygui as dpg
 import redis
@@ -36,10 +32,12 @@ from samdesk_contracts.chrome import (
 )
 from samdesk_contracts.human_gate import normalize_repo_url, parse_github_repo
 from samdesk_ui import layout
+from samdesk_contracts.cable_value import CableCollision, merge
 from samdesk_ui.cables import (
     add_command_pin,
     add_repo_pin,
     add_target_pin,
+    add_when_pin,
     add_work_order_pin,
     connected_addressed_inputs,
     connected_command,
@@ -47,13 +45,16 @@ from samdesk_ui.cables import (
     connected_target,
     current_graph,
     dispatch_to_connected_inputs,
+    pin_tag,
 )
 from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 
-# Face words. The wire fields stay repo_url / what / ref / instructions.
+# Face words. The wire fields stay repo_url / ref / issue / instructions.
 ROLES = ("repo", "target", "command")
-WORD_MISSING = "missing"
+WORD_UNPLUGGED = "unplugged"
+WORD_EMPTY = "empty"
 WORD_WORK = "work_order"
+_GAP_WORDS = frozenset({WORD_UNPLUGGED, WORD_EMPTY, ""})
 NOTE_NO_INPUT = "no input"
 NOTE_REDIS = "redis down"
 NOTE_UNDELIVERED = "not delivered"
@@ -65,15 +66,17 @@ _ISSUE_URL = re.compile(
 )
 
 # Width follows the longest resting label. A longer value falls back to a
-# shorter word; the tooltip keeps the rest. The all-missing status is
-# ``waiting`` so this list is not the three names spelled out.
+# shorter word; the tooltip keeps the rest. Several gaps say ``waiting``.
 _FACE_WORDS = (
-    "repo  missing",
-    "target  missing",
-    "command  missing",
-    "needs repo",
-    "needs target",
-    "needs command",
+    "repo  unplugged",
+    "target  unplugged",
+    "command  unplugged",
+    "repo  empty",
+    "target  empty",
+    "command  empty",
+    "unplugged repo",
+    "empty command",
+    "blocked — instructions",
     "waiting",
     "acme/widgets",
     "fix the lamp",
@@ -87,8 +90,8 @@ _FACE_WORDS = (
 # Fallback before a font is loaded. build_ui measures the live face.
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = (
-    5 * layout.ROW_H
-    + 4 * layout.ITEM_SPACING[1]
+    6 * layout.ROW_H
+    + 5 * layout.ITEM_SPACING[1]
     + 2 * layout.NODE_PADDING[1]
 )
 
@@ -96,7 +99,7 @@ _LIVE: dict[str, "WorkOrderStage"] = {}
 _CLEAR = (0, 0, 0, 0)
 _ROWS = (
     ("repo", add_repo_pin, "repository url"),
-    ("target", add_target_pin, "branch, or an issue — #123 or the issue url"),
+    ("target", add_target_pin, "branch ref, or an issue number"),
     ("command", add_command_pin, "prompt"),
 )
 
@@ -165,48 +168,59 @@ def short_value(role: str, value: str) -> str:
     return command_title(value)
 
 
-def missing_names(repo: str, target: str, command: str) -> tuple[str, ...]:
-    values = {"repo": repo, "target": target, "command": command}
-    return tuple(role for role in ROLES if not str(values[role] or "").strip())
+def shown_value(role: str, seated: object) -> str:
+    """Short source for one row: a field, ``unplugged``, or ``empty``."""
+    if seated is None:
+        return WORD_UNPLUGGED
+    if not isinstance(seated, dict):
+        text = str(seated or "").strip()
+        return text or WORD_EMPTY
+    if role == "repo":
+        return str(seated.get("repo_url") or "").strip() or WORD_EMPTY
+    if role == "target":
+        ref = str(seated.get("ref") or "").strip()
+        if ref:
+            return ref
+        issue = str(seated.get("issue") or "").strip().lstrip("#")
+        return f"#{issue}" if issue else WORD_EMPTY
+    return str(seated.get("instructions") or "").strip() or WORD_EMPTY
 
 
-def needs_line(missing: tuple[str, ...] | list[str]) -> str:
+def gap_names(seated: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """``(role, unplugged|empty)`` for each input that cannot dispatch."""
+    found: list[tuple[str, str]] = []
+    for role in ROLES:
+        word = shown_value(role, seated.get(role))
+        if word in _GAP_WORDS:
+            found.append((role, word or WORD_UNPLUGGED))
+    return tuple(found)
+
+
+def needs_line(missing: tuple[tuple[str, str], ...] | list[tuple[str, str]]) -> str:
     """One gap names that input. Several say ``waiting``; each row names itself."""
     names = tuple(missing)
     if len(names) == 1:
-        return f"needs {names[0]}"
+        role, word = names[0]
+        return f"{word} {role}"
     return "waiting"
 
 
-def build_contract(repo: str, target: str, command: str) -> dict[str, Any]:
-    """The WORK hash Issue Selector would post for this trio.
+def order_fields(merged: Mapping[str, str]) -> dict[str, str]:
+    """The work order from a merged input dict.
 
-    ``what`` and ``repo_url`` are the repo. A branch is ``ref``. An issue
-    reference is ``issue``, and the instructions name it before the command.
-    ``title`` is the command's first line. ``auto_pr`` matches the dispatcher.
+    ``title`` is the command's first line when the command did not set one.
+    ``auto_pr`` is ``"true"`` when nobody set it. ``repo_url`` is canonical.
+    An issue number stays ``issue``. This does not parse a target string.
     """
-    number = issue_number(target)
-    body = str(command or "").strip()
-    title = command_title(body)
-    if number:
-        instructions = f"Act on #{number}.\n\n{body}"
-    else:
-        instructions = body
-    place = canonical_repo(repo)
-    contract: dict[str, Any] = {
-        "repo_url": place,
-        "what": place,
-        "title": title,
-        "instructions": instructions,
-        "auto_pr": True,
-    }
-    if number:
-        contract["issue"] = number
-    else:
-        ref = str(target or "").strip()
-        if ref:
-            contract["ref"] = ref
-    return contract
+    order = {key: value for key, value in merged.items() if str(value).strip()}
+    if "repo_url" in order:
+        order["repo_url"] = canonical_repo(order["repo_url"])
+    if "title" not in order:
+        title = command_title(order.get("instructions", ""))
+        if title:
+            order["title"] = title
+    order.setdefault("auto_pr", "true")
+    return order
 
 
 def _fits(text: str, width: int) -> bool:
@@ -216,33 +230,32 @@ def _fits(text: str, width: int) -> bool:
 
 
 def face_label(role: str, value: str, *, width: int) -> str:
-    """Short value for one row. The full string stays in the tooltip.
-
-    A string that does not fit the row becomes the role word. The row never
-    clips it.
-    """
+    """``role  value`` when it fits. A gap stays a word; a value shortens."""
     text = str(value or "").strip()
-    if not text:
-        paired = f"{role}  {WORD_MISSING}"
-        return paired if _fits(paired, width) else WORD_MISSING
-    short = short_value(role, text)
-    paired = f"{role}  {short}" if short else role
+    if text in _GAP_WORDS:
+        word = text or WORD_UNPLUGGED
+        paired = f"{role}  {word}"
+        return paired if _fits(paired, width) else word
+    short = short_value(role, text) or WORD_EMPTY
+    paired = f"{role}  {short}"
     if _fits(paired, width):
         return paired
-    if short and _fits(short, width):
+    if _fits(short, width):
         return short
-    return role
+    return WORD_EMPTY
 
 
 def face_tip(role: str, value: str) -> str:
     text = str(value or "").strip()
-    if not text:
+    if text == WORD_EMPTY:
+        return f"{role} · empty"
+    if text in _GAP_WORDS:
         return f"no {role} on the cable"
     return f"{role} · {text}"
 
 
 def status_tip(note: str, sent: str, fault: str) -> str:
-    if note.startswith("needs"):
+    if note.startswith(("needs", "unplugged", "empty", "blocked", "waiting")):
         text = note
     elif note == NOTE_NO_INPUT:
         text = "cable work_order into a task stage"
@@ -271,26 +284,22 @@ def face_width() -> int:
     )
 
 
-def _cable(value: str | None) -> str:
-    return str(value or "").strip()
-
-
 class WorkOrderStage:
     def __init__(self) -> None:
         self._root_tag = "primary"
         self._layout = layout.LayoutScope()
         self._face_w = 0
         self._redis = None
-        self._note = needs_line(ROLES)
+        self._note = "waiting"
         self._sent_line = ""
         self._fault = ""
         self._logged = ""
-        # Last trio that reached a listener. The same trio publishes nothing.
-        self._published: tuple[str, str, str] | None = None
-        # Posted, but nothing was listening. Do not post that trio again.
-        self._undelivered: tuple[str, str, str] | None = None
-        # Redis refused this trio. Do not dial again until the inputs change.
-        self._redis_gave_up: tuple[str, str, str] | None = None
+        # Last merge that reached a listener. The same merge publishes nothing.
+        self._published: tuple[tuple[str, str], ...] | None = None
+        # Posted, but nothing was listening. Do not post that merge again.
+        self._undelivered: tuple[tuple[str, str], ...] | None = None
+        # Redis refused this merge. Do not dial again until the inputs change.
+        self._redis_gave_up: tuple[tuple[str, str], ...] | None = None
         # Preview latch. evaluate keeps this face and does not publish.
         self._preview: tuple[str, str, str, str] | None = None
         self._paper_theme = None
@@ -322,6 +331,15 @@ class WorkOrderStage:
         self._work_theme = self._flat_theme(WORK, 1.0)
 
         with self._layout:
+            when_pin = add_when_pin(
+                tag_prefix,
+                role="in",
+                node="WorkOrderStage",
+                on_pulse=self._on_when,
+                caption="",
+            )
+            self._hide_spacer(when_pin)
+            layout.tooltip(when_pin, "act now")
             for role, adder, pin_tip in _ROWS:
                 pin = adder(tag_prefix, role="in", node="WorkOrderStage", caption="")
                 self._hide_spacer(pin)
@@ -402,6 +420,9 @@ class WorkOrderStage:
                 apply_zoom=self._layout.apply_zoom,
                 zoomable=self.zoomable_items(),
             )
+            bind = getattr(bus, "bind_when", None)
+            if callable(bind):
+                bind(pin_tag(key, "when", "in"), self._on_when)
 
         def close() -> None:
             self.shutdown()
@@ -418,75 +439,152 @@ class WorkOrderStage:
             self._note = note
             self._paint(repo, target, command)
             return
-        repo, target, command = self._read_inputs()
-        self._consider(repo, target, command)
-        self._paint(repo, target, command)
+        seated = self._seated()
+        self._paint_note(seated)
+        self._paint_seated(seated)
 
-    def _read_inputs(self) -> tuple[str, str, str]:
-        return (
-            _cable(connected_repo(self._root_tag)),
-            _cable(connected_target(self._root_tag)),
-            _cable(connected_command(self._root_tag)),
-        )
+    def _seated(self) -> dict[str, object]:
+        if current_graph() is None:
+            return {role: None for role in ROLES}
+        return {
+            "repo": connected_repo(self._root_tag),
+            "target": connected_target(self._root_tag),
+            "command": connected_command(self._root_tag),
+        }
 
-    def _consider(self, repo: str, target: str, command: str) -> None:
-        missing = missing_names(repo, target, command)
-        if missing or not command_title(command):
-            self._note = needs_line(missing or ("command",))
+    def _merge(
+        self, seated: Mapping[str, object]
+    ) -> tuple[dict[str, str] | None, str]:
+        """The raw merge, or ``(None, key)`` when a key repeats."""
+        parts: list[dict[str, str]] = []
+        for role in ROLES:
+            value = seated.get(role)
+            if not isinstance(value, dict):
+                return None, ""
+            parts.append({str(key): str(item) for key, item in value.items()})
+        try:
+            return merge(*parts), ""
+        except CableCollision as exc:
+            return None, exc.key
+
+    def _paint_note(self, seated: Mapping[str, object]) -> None:
+        hole = gap_names(seated)
+        if hole:
+            self._note = needs_line(hole)
             return
-        triple = (repo, target, command)
-        if triple == self._published:
-            self._note = self._sent_line
-            self._remember_fault("")
+        merged, collision = self._merge(seated)
+        if collision:
+            blocked = f"blocked — {collision}"
+            if self._note != blocked:
+                self._note = "waiting"
             return
-        if triple == self._undelivered:
+        if merged is None:
+            self._note = "waiting"
+            return
+        identity = tuple(sorted(merged.items()))
+        if identity == self._published:
+            self._note = self._sent_line or "waiting"
+            return
+        if identity == self._undelivered:
             self._note = NOTE_UNDELIVERED
             return
-        self._publish(triple)
-
-    def _publish(self, triple: tuple[str, str, str]) -> None:
-        if not connected_addressed_inputs(self._root_tag, "work_order"):
-            self._note = NOTE_NO_INPUT
-            return
-        if not self._ensure_redis(triple):
+        if identity == self._redis_gave_up:
             self._note = NOTE_REDIS
             return
-        contract = build_contract(*triple)
+        self._note = "waiting"
+
+    def _paint_seated(self, seated: Mapping[str, object]) -> None:
+        self._paint(
+            shown_value("repo", seated.get("repo")),
+            shown_value("target", seated.get("target")),
+            shown_value("command", seated.get("command")),
+        )
+
+    def _on_when(self) -> None:
+        """Merge the seated dicts and post when that merge is new."""
+        if self._preview is not None:
+            return
+        seated = self._seated()
+        hole = gap_names(seated)
+        if hole:
+            self._note = needs_line(hole)
+            self._remember_fault("")
+            self._paint_seated(seated)
+            return
+        merged, collision = self._merge(seated)
+        if collision or merged is None:
+            self._note = f"blocked — {collision}" if collision else "waiting"
+            self._remember_fault("")
+            self._paint_seated(seated)
+            return
+        identity = tuple(sorted(merged.items()))
+        if identity == self._published:
+            self._note = self._sent_line or "waiting"
+            self._remember_fault("")
+            self._paint_seated(seated)
+            return
+        if identity == self._undelivered:
+            self._note = NOTE_UNDELIVERED
+            self._paint_seated(seated)
+            return
+        self._publish(merged, identity)
+        self._paint_seated(seated)
+
+    def _publish(
+        self,
+        merged: Mapping[str, str],
+        identity: tuple[tuple[str, str], ...],
+    ) -> None:
+        if not connected_addressed_inputs(self._root_tag, "work_order"):
+            self._note = NOTE_NO_INPUT
+            self._remember_fault(NOTE_NO_INPUT)
+            return
+        if not self._ensure_redis(identity):
+            self._note = NOTE_REDIS
+            return
+        order = order_fields(merged)
         try:
-            dispatch_to_connected_inputs(
-                self._redis, self._root_tag, contract, pin="work_order"
+            order_ids = dispatch_to_connected_inputs(
+                self._redis, self._root_tag, order, pin="work_order"
             )
         except WorkUndelivered as exc:
-            self._undelivered = triple
+            self._undelivered = identity
             self._note = NOTE_UNDELIVERED
             self._remember_fault(f"not delivered — {exc}")
             return
         except WorkUnrouted:
             self._note = NOTE_NO_INPUT
+            self._remember_fault(NOTE_NO_INPUT)
             return
         except (redis.RedisError, OSError) as exc:
             self._drop_redis()
-            self._redis_gave_up = triple
+            self._redis_gave_up = identity
             self._note = NOTE_REDIS
             self._remember_fault(f"redis down — {exc}")
             return
-        self._published = triple
+        if len(order_ids) == 1:
+            order = {**order, "order_id": order_ids[0]}
+        bus = current_graph()
+        if bus is not None:
+            bus.write(pin_tag(self._root_tag, "work_order", "out"), order)
+        self._published = identity
         self._undelivered = None
+        self._redis_gave_up = None
         self._sent_line = f"sent {publish_stamp()}"
         self._note = self._sent_line
         self._remember_fault("")
 
-    def _ensure_redis(self, triple: tuple[str, str, str]) -> bool:
+    def _ensure_redis(self, identity: tuple[tuple[str, str], ...]) -> bool:
         if self._redis is not None:
             return True
-        if self._redis_gave_up == triple:
+        if self._redis_gave_up == identity:
             return False
         try:
             client = redis_connect(socket_connect_timeout=2)
             client.ping()
         except Exception as exc:  # noqa: BLE001 — the face says redis is down
             self._redis = None
-            self._redis_gave_up = triple
+            self._redis_gave_up = identity
             self._remember_fault(f"redis down — {exc}")
             return False
         self._redis = client
@@ -521,7 +619,7 @@ class WorkOrderStage:
             value = values[role]
             self._set_label(role, face_label(role, value, width=self._face_w))
             self._set_tip(role, face_tip(role, value))
-            theme = self._paper_theme if value else self._muted_theme
+            theme = self._muted_theme if value in _GAP_WORDS else self._paper_theme
             self._bind(role, theme)
         self._set_label("status", self._note)
         self._set_tip("status", status_tip(self._note, self._sent_line, self._fault))
@@ -531,10 +629,15 @@ class WorkOrderStage:
         if self._note.startswith("sent"):
             return self._ok_theme
         if self._note in (NOTE_REDIS, NOTE_UNDELIVERED) or (
-            self._fault and not self._note.startswith("needs") and self._note != NOTE_NO_INPUT
+            self._fault
+            and not self._note.startswith(("needs", "unplugged", "empty", "blocked", "waiting"))
+            and self._note != NOTE_NO_INPUT
         ):
             return self._fail_theme
-        if self._note.startswith("needs") or self._note == NOTE_NO_INPUT:
+        if (
+            self._note.startswith(("needs", "unplugged", "empty", "blocked", "waiting"))
+            or self._note == NOTE_NO_INPUT
+        ):
             return self._warn_theme
         return self._muted_theme
 

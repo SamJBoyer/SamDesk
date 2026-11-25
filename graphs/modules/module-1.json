@@ -90,6 +90,25 @@
         "height": 140.0,
         "node_name": "TaskStage"
       }
+    },
+    "4067dd78-d2d2-4045-bda7-12a6b1cf3674": {
+      "member_id": "4067dd78-d2d2-4045-bda7-12a6b1cf3674",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        473.9260267768593,
+        159.81915785123965
+      ],
+      "parameters": {
+        "TIMER_SEC": "5.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
     }
   },
   "connections": [
@@ -144,6 +163,19 @@
         "role": "in"
       },
       "kind": "gh"
+    },
+    {
+      "src": {
+        "member_id": "4067dd78-d2d2-4045-bda7-12a6b1cf3674",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "2acfdc02-0df1-4def-a20a-fe1ce985669c",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
     }
   ]
 }

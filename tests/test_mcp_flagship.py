@@ -129,7 +129,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert order["repo_url"] == REPO and order["what"] == REPO
     assert order["issue"] == "41"
     assert order["title"] == "Crash when the list is empty"
-    assert order["instructions"] == "Open the app with no items."
+    assert order["instructions"] == "Act on #41.\n\nOpen the app with no items."
     assert order["model"] == MODEL and order["who"] == MODEL
     assert order["graph"] == "bug-intake"
     assert order["graphtype"] == "CursorCloudFactory"

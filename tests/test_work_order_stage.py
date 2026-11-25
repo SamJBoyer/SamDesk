@@ -1,8 +1,8 @@
-"""Work Stage: REPO + TARGET + COMMAND become one WORK_ORDER.
+"""Work Stage: REPO + TARGET + COMMAND become one WORK_ORDER when WHEN fires.
 
-A complete trio publishes one hash. A missing input publishes nothing and the
-face names it. The same trio again publishes nothing. A new TARGET publishes
-again. A TaskStage cabled downstream holds the order.
+A seated cable is never "missing". An open pin is unplugged. A blank dict is
+empty. The same merge publishes once. A new TARGET publishes on the next WHEN.
+A repeated key blocks and names itself.
 """
 
 from __future__ import annotations
@@ -22,13 +22,13 @@ from samdesk_ui.cables import (
 
 from work_order_stage_app import (
     _LIVE,
-    build_contract,
     canonical_repo,
     command_title,
     face_label,
+    gap_names,
     issue_number,
-    missing_names,
     needs_line,
+    order_fields,
 )
 
 REPO = "https://github.com/acme/widgets"
@@ -53,6 +53,7 @@ def test_the_node_is_front_end_only_with_no_public_call() -> None:
     assert spec.backends == ()
     assert spec.actions == ()
     assert [(pin.name, pin.kind, pin.role, pin.required) for pin in spec.pins] == [
+        ("when", "when", "in", True),
         ("repo", "repo", "in", True),
         ("target", "target", "in", True),
         ("command", "command", "in", True),
@@ -62,48 +63,61 @@ def test_the_node_is_front_end_only_with_no_public_call() -> None:
 
 def test_a_branch_target_is_the_ref_and_the_title_is_the_first_line() -> None:
     assert command_title("\n  fix the lamp\nkeep the tests") == "fix the lamp"
-    contract = build_contract(
-        "git@github.com:acme/widgets.git",
-        "dev",
-        "\n  fix the lamp\nkeep the tests",
+    contract = order_fields(
+        {
+            "repo_url": "git@github.com:acme/widgets.git",
+            "ref": "dev",
+            "instructions": "fix the lamp\nkeep the tests",
+        }
     )
     assert contract["repo_url"] == REPO
-    assert contract["what"] == REPO
+    assert "what" not in contract
     assert contract["ref"] == "dev"
     assert contract["title"] == "fix the lamp"
     assert contract["instructions"] == "fix the lamp\nkeep the tests"
     assert "issue" not in contract
-    assert contract["auto_pr"] is True
+    assert contract["auto_pr"] == "true"
     assert canonical_repo("https://gitlab.com/acme/widgets") == "https://gitlab.com/acme/widgets"
 
 
-def test_an_issue_target_goes_into_the_instructions() -> None:
+def test_an_issue_key_stays_on_the_order_and_a_ref_is_not_parsed() -> None:
     assert issue_number("#41") == "41"
     assert issue_number("https://github.com/acme/widgets/issues/41") == "41"
-    assert issue_number("https://github.com/acme/widgets/issues/41#issuecomment-9") == "41"
     assert issue_number("feature/issues/41") == ""
-    hashed = build_contract(REPO, "#41", "fix the lamp\nkeep the tests")
+    hashed = order_fields(
+        {
+            "repo_url": REPO,
+            "issue": "41",
+            "instructions": "fix the lamp\nkeep the tests",
+            "title": "fix the lamp",
+        }
+    )
     assert hashed["issue"] == "41"
     assert "ref" not in hashed
-    assert hashed["title"] == "fix the lamp"
-    assert hashed["instructions"] == "Act on #41.\n\nfix the lamp\nkeep the tests"
-    url = build_contract(REPO, "https://github.com/acme/widgets/issues/41/", "fix it")
-    assert url["issue"] == "41"
-    assert url["instructions"].startswith("Act on #41.")
-    branch = build_contract(REPO, "feature/issues/41", "fix it")
+    assert hashed["instructions"] == "fix the lamp\nkeep the tests"
+    branch = order_fields(
+        {"repo_url": REPO, "ref": "feature/issues/41", "instructions": "fix it", "title": "fix it"}
+    )
     assert branch["ref"] == "feature/issues/41"
     assert "issue" not in branch
-    assert branch["instructions"] == "fix it"
 
 
-def test_a_missing_input_is_named_and_is_not_a_contract() -> None:
-    assert missing_names("", "dev", "fix it") == ("repo",)
-    assert missing_names("  ", "dev", "fix it") == ("repo",)
-    assert missing_names(REPO, "", "") == ("target", "command")
-    assert missing_names(REPO, "dev", "  \n") == ("command",)
-    assert needs_line(("command",)) == "needs command"
-    assert needs_line(("target", "command")) == "waiting"
-    assert needs_line(("repo", "target", "command")) == "waiting"
+def test_a_gap_is_named_unplugged_or_empty() -> None:
+    seated = {
+        "repo": None,
+        "target": {"ref": "dev"},
+        "command": {"instructions": "fix it", "title": "fix it"},
+    }
+    assert gap_names(seated) == (("repo", "unplugged"),)
+    seated["repo"] = {}
+    assert gap_names(seated) == (("repo", "empty"),)
+    seated["repo"] = {"repo_url": "  "}
+    assert gap_names(seated) == (("repo", "empty"),)
+    seated["target"] = {}
+    seated["command"] = {}
+    assert gap_names(seated) == (("repo", "empty"), ("target", "empty"), ("command", "empty"))
+    assert needs_line((("command", "unplugged"),)) == "unplugged command"
+    assert needs_line((("target", "empty"), ("command", "empty"))) == "waiting"
     assert command_title("  \n") == ""
 
 
@@ -127,33 +141,64 @@ def _cable(harness, src: str, src_pin: str, dst: str, dst_pin: str) -> None:
     assert ok, note
 
 
-def _write(name: str, value: str) -> None:
+def _value(name: str, value: object) -> dict[str, str]:
+    if isinstance(value, dict):
+        return {str(key): str(item) for key, item in value.items()}
+    text = str(value or "").strip()
+    if name == "repo":
+        return {"repo_url": text} if text else {}
+    if name == "target":
+        if text.startswith("#") and text[1:].isdigit():
+            return {"issue": text[1:]}
+        return {"ref": text} if text else {}
+    if not text:
+        return {}
+    title = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    payload = {"instructions": text}
+    if title:
+        payload["title"] = title
+    return payload
+
+
+def _write(name: str, value: object) -> None:
     bus = current_graph()
     assert bus is not None
-    bus.write(pin_tag(_output(name), name, "out"), value)
+    bus.write(pin_tag(_output(name), name, "out"), _value(name, value))
 
 
-def _bind(harness, input: str, **values: str) -> None:
+def _bind(harness, input: str, **values: object) -> None:
     bus = current_graph()
     assert bus is not None
     for name, value in values.items():
         src = _output(name)
-        bus.write(pin_tag(src, name, "out"), value)
+        bus.write(pin_tag(src, name, "out"), _value(name, value))
         if not bus.connected(pin_tag(input, name, "in")):
             _cable(harness, src, name, input, name)
 
 
 def _seat(harness):
-    """Work stage cabled into a task stage that holds for WHEN."""
+    """Work stage cabled into a task stage that holds for its own WHEN.
+
+    A second pulse feeds only the work stage, so firing it posts the order
+    without releasing the task stage.
+    """
     from task_stage_app import ensure_listen
 
     wo = harness.drop("WorkOrderStage")
     stage = harness.drop("TaskStage")
-    pulse = harness.drop("Pulse")
-    _cable(harness, pulse.tag_prefix, "when", stage.tag_prefix, "when")
+    hold = harness.drop("Pulse")
+    act = harness.drop("Pulse")
+    _cable(harness, hold.tag_prefix, "when", stage.tag_prefix, "when")
+    _cable(harness, act.tag_prefix, "when", wo.tag_prefix, "when")
     _cable(harness, wo.tag_prefix, "work_order", stage.tag_prefix, "work_order")
     assert ensure_listen(stage.tag_prefix)
-    return wo, stage
+    return wo, stage, act
+
+
+def _fire(pulse) -> None:
+    from samdesk_ui.cables import emit_when
+
+    emit_when(pulse.tag_prefix)
 
 
 def _held(tag_prefix: str):
@@ -169,20 +214,21 @@ def _orders(workorders, input_id: str) -> list[dict]:
 
 
 @pytest.mark.canvas
-def test_a_missing_input_publishes_nothing_and_names_it(harness, workorders) -> None:
-    wo, stage = _seat(harness)
+def test_an_open_pin_is_unplugged_and_publishes_nothing(harness, workorders) -> None:
+    wo, stage, act = _seat(harness)
     harness.pump(2)
     assert wo.label("status") == "waiting"
-    assert wo.label("repo") == "repo  missing"
-    assert wo.label("target") == "target  missing"
-    assert wo.label("command") == "command  missing"
+    assert wo.label("repo") == "repo  unplugged"
+    assert wo.label("target") == "target  unplugged"
+    assert wo.label("command") == "command  unplugged"
     assert workorders() == []
     assert _held(stage.tag_prefix) is None
 
     _bind(harness, wo.tag_prefix, repo=REPO, target="dev")
+    _fire(act)
     harness.pump(4)
-    assert wo.label("status") == "needs command"
-    assert "missing" in wo.label("command")
+    assert wo.label("status") == "unplugged command"
+    assert "unplugged" in wo.label("command")
     assert "acme/widgets" in wo.label("repo")
     assert "dev" in wo.label("target")
     assert workorders() == []
@@ -191,8 +237,11 @@ def test_a_missing_input_publishes_nothing_and_names_it(harness, workorders) -> 
 
 @pytest.mark.canvas
 def test_a_complete_trio_publishes_one_order_and_the_stage_holds_it(harness, workorders) -> None:
-    wo, stage = _seat(harness)
+    wo, stage, act = _seat(harness)
     _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command=COMMAND)
+    harness.pump(2)
+    assert workorders() == []
+    _fire(act)
     harness.wait_until(
         lambda: _held(stage.tag_prefix) is not None
         and _held(stage.tag_prefix).get("title") == "fix the lamp",
@@ -202,7 +251,7 @@ def test_a_complete_trio_publishes_one_order_and_the_stage_holds_it(harness, wor
     assert len(rows) == 1
     fields = rows[0]
     assert fields["repo_url"] == REPO
-    assert fields["what"] == REPO
+    assert "what" not in fields
     assert fields["ref"] == "dev"
     assert fields["title"] == "fix the lamp"
     assert fields["instructions"] == "fix the lamp\nkeep the tests"
@@ -216,14 +265,15 @@ def test_a_complete_trio_publishes_one_order_and_the_stage_holds_it(harness, wor
     assert "fix the lamp" in wo.label("command")
     held = _held(stage.tag_prefix)
     assert held["ref"] == "dev"
-    assert held["what"] == REPO
+    assert held["repo_url"] == REPO
     assert held["instructions"] == "fix the lamp\nkeep the tests"
 
 
 @pytest.mark.canvas
-def test_the_same_trio_publishes_nothing_again(harness, workorders) -> None:
-    wo, stage = _seat(harness)
+def test_the_same_merge_publishes_nothing_again(harness, workorders) -> None:
+    wo, stage, act = _seat(harness)
     _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command=COMMAND)
+    _fire(act)
     harness.wait_until(
         lambda: len(_orders(workorders, stage.member_id)) == 1
         and (_held(stage.tag_prefix) or {}).get("title") == "fix the lamp",
@@ -233,6 +283,7 @@ def test_the_same_trio_publishes_nothing_again(harness, workorders) -> None:
     _write("repo", REPO)
     _write("target", "dev")
     _write("command", COMMAND)
+    _fire(act)
     harness.pump(6)
     assert len(_orders(workorders, stage.member_id)) == 1
     assert wo.label("status") == stamp
@@ -240,14 +291,18 @@ def test_the_same_trio_publishes_nothing_again(harness, workorders) -> None:
 
 
 @pytest.mark.canvas
-def test_a_new_target_publishes_again(harness, workorders) -> None:
-    wo, stage = _seat(harness)
+def test_a_new_target_publishes_on_the_next_when(harness, workorders) -> None:
+    wo, stage, act = _seat(harness)
     _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command="fix the lamp")
+    _fire(act)
     harness.wait_until(
         lambda: len(_orders(workorders, stage.member_id)) == 1,
         message="the first order",
     )
     _write("target", "feature")
+    harness.pump(4)
+    assert len(_orders(workorders, stage.member_id)) == 1
+    _fire(act)
     harness.wait_until(
         lambda: len(_orders(workorders, stage.member_id)) == 2
         and (_held(stage.tag_prefix) or {}).get("ref") == "feature",
@@ -262,9 +317,10 @@ def test_a_new_target_publishes_again(harness, workorders) -> None:
 
 
 @pytest.mark.canvas
-def test_an_issue_target_is_held_as_the_issue_to_act_on(harness, workorders) -> None:
-    wo, stage = _seat(harness)
+def test_an_issue_target_is_held_as_the_issue_number(harness, workorders) -> None:
+    wo, stage, act = _seat(harness)
     _bind(harness, wo.tag_prefix, repo=REPO, target="#41", command=COMMAND)
+    _fire(act)
     harness.wait_until(
         lambda: _held(stage.tag_prefix) is not None,
         message="the task stage to hold the issue order",
@@ -273,9 +329,26 @@ def test_an_issue_target_is_held_as_the_issue_to_act_on(harness, workorders) -> 
     assert fields["issue"] == "41"
     assert fields.get("ref", "") == ""
     assert fields["title"] == "fix the lamp"
-    assert fields["instructions"] == "Act on #41.\n\nfix the lamp\nkeep the tests"
+    assert fields["instructions"] == "fix the lamp\nkeep the tests"
     assert fields["repo_url"] == REPO
     held = _held(stage.tag_prefix)
     assert held["issue"] == "41"
     assert held.get("ref", "") == ""
     assert "#41" in wo.label("target")
+
+
+@pytest.mark.canvas
+def test_a_repeated_key_blocks_and_names_the_key(harness, workorders) -> None:
+    wo, stage, act = _seat(harness)
+    _bind(
+        harness,
+        wo.tag_prefix,
+        repo={"repo_url": REPO, "ref": "main"},
+        target={"ref": "dev"},
+        command=COMMAND,
+    )
+    _fire(act)
+    harness.pump(2)
+    assert wo.label("status") == "blocked — ref"
+    assert _orders(workorders, stage.member_id) == []
+    assert _held(stage.tag_prefix) is None

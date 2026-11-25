@@ -90,57 +90,48 @@ def test_opening_onto_a_log_does_not_replay_it(tmp_path: Path) -> None:
     assert json_at(fresh[0], "body.action") == "closed"
 
 
-def test_deliver_calls_each_input_with_the_whole_packet() -> None:
+def test_deliver_holds_the_flat_fields_and_a_packet_path() -> None:
     from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
     src = pin_tag("output", "json", "out")
     first = pin_tag("one", "json", "in")
-    second = pin_tag("two", "json", "in")
-    bus.outgoing[src] = ["a", "b"]
+    bus.outgoing[src] = ["a"]
     bus.links["a"] = _link(src, first, "a")
-    bus.links["b"] = _link(src, second, "b")
     bus.incoming[first] = ["a"]
-    seen: list[tuple[str, object]] = []
-
-    def take(name: str):
-        def handler(packet: dict) -> None:
-            seen.append((name, json_at(packet, "body.pull_request.title")))
-            packet["body"]["pull_request"]["title"] = "changed"
-
-        return handler
-
-    bus.bind_json(first, take("one"))
-    bus.bind_json(second, take("two"))
     bind_graph(bus)
     try:
         deliver_json("output", _packet("abc", "opened", 356, "JSON cable"))
-        assert seen == [("one", "JSON cable"), ("two", "JSON cable")]
-        assert connected_json("one")["body"]["pull_request"]["title"] == "JSON cable"
+        held = connected_json("one")
+        assert held["delivery"] == "abc"
+        assert held["action"] == "opened"
+        assert held["number"] == "356"
+        assert held["title"] == "JSON cable"
+        assert held["merged"] == "false"
+        assert held["packet_path"].endswith("abc.json")
         deliver_json("output", {"event": "pull_request", "body": {}})
-        assert len(seen) == 2
+        assert connected_json("one")["delivery"] == "abc"
     finally:
         bind_graph(None)
 
 
-def test_a_delivery_from_the_same_output_does_not_reenter() -> None:
+def test_a_nested_packet_is_refused_and_does_not_replace_the_value() -> None:
     from samdesk_canvas.board.cables import CableGraph
 
     bus = CableGraph()
     src = pin_tag("output", "json", "out")
-    dst = pin_tag("input", "json", "in")
-    bus.outgoing[src] = ["a"]
-    bus.links["a"] = _link(src, dst, "a")
-    calls: list[str] = []
-
-    def handler(packet: dict) -> None:
-        calls.append(packet["delivery"])
-        bus.deliver(src, _packet("inner", "edited", 1, "nope"))
-
-    bus.bind_json(dst, handler)
-    bus.deliver(src, _packet("outer", "opened", 1, "yes"))
-    assert calls == ["outer"]
-    assert bus.values[src]["delivery"] == "outer"
+    deliver_json("output", _packet("outer", "opened", 1, "yes"))
+    # CableGraph.write is what deliver_json uses once a graph is bound.
+    bind_graph(bus)
+    try:
+        deliver_json("output", _packet("outer", "opened", 1, "yes"))
+        assert bus.values[src]["delivery"] == "outer"
+        assert bus.values[src]["title"] == "yes"
+        bus.write(src, _packet("inner", "edited", 1, "nope"))
+        assert bus.values[src]["delivery"] == "outer"
+        assert "body" not in bus.values[src]
+    finally:
+        bind_graph(None)
 
 
 def test_recorded_sample_faces_as_an_opened_pull() -> None:

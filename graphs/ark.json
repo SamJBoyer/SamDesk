@@ -136,6 +136,25 @@
         "height": 141.0,
         "node_name": "IssueSelector"
       }
+    },
+    "1a690d79-1415-4bfb-9a71-267d18b3a0af": {
+      "member_id": "1a690d79-1415-4bfb-9a71-267d18b3a0af",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        593.1324428499996,
+        -200.94275496000023
+      ],
+      "parameters": {
+        "TIMER_SEC": "5.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
     }
   },
   "connections": [
@@ -255,6 +274,32 @@
         "role": "in"
       },
       "kind": "target"
+    },
+    {
+      "src": {
+        "member_id": "1a690d79-1415-4bfb-9a71-267d18b3a0af",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "1a690d79-1415-4bfb-9a71-267d18b3a0af",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "87667e9d-d547-45c6-a503-4a9c495338ea",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
     }
   ]
 }

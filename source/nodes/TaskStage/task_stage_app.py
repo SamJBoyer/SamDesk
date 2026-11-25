@@ -37,6 +37,7 @@ from samdesk_ui.cables import (
     add_task_pin,
     add_work_order_pin,
     add_when_pin,
+    cable_field,
     connected_addressed_inputs,
     connected_model,
     current_graph,
@@ -164,6 +165,11 @@ def assemble_package(
     """
     payload = {key: value for key, value in dict(fields).items() if key != "model"}
     why = str(payload.get("why") or payload.get("instructions") or "")
+    issue = str(payload.get("issue") or "").strip().lstrip("#")
+    if issue:
+        prefix = f"Act on #{issue}."
+        if not why.startswith(prefix):
+            why = f"{prefix}\n\n{why}" if why else prefix
     repo = str(payload.get("what") or payload.get("repo_url") or "").strip()
     place = (where or graphtype or "").strip()
     payload["who"] = str(who or "").strip()
@@ -308,7 +314,7 @@ class TaskStage:
     def evaluate(self, dt: float) -> None:
         self._flash = max(0.0, self._flash - dt / 0.16)
         self._refresh_face()
-        who = connected_model(self._root_tag)
+        who = cable_field(connected_model(self._root_tag), "model")
         self._set_tip("model", who or MODEL_TIP)
 
     def _holds_for_when(self) -> bool:
@@ -626,7 +632,7 @@ class TaskStage:
                 f"no TASK input — order {fields.get('order_id') or 'order'} not forwarded"
             )
             return
-        who = connected_model(self._root_tag)
+        who = cable_field(connected_model(self._root_tag), "model")
         first, *rest = inputs
         payload = assemble_package(
             fields,

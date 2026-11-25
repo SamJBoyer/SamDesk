@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 
-SUMMARY = "Broadcasts a prompt the operator commits, on a COMMAND pin."
+SUMMARY = "Holds the prompt box on a COMMAND pin."
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec(
@@ -17,7 +17,7 @@ PINS: tuple[PinSpec, ...] = (
         "command",
         "out",
         required=False,
-        description="The committed prompt.",
+        description="The prompt in the box.",
     ),
 )
 

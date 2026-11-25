@@ -280,22 +280,16 @@ Cables are the most visible element — treat them as the brand.
 
 A cable is one of two classes. DATA is every kind except WHEN: one flat `dict[str, str]`, held live by the producer and read when a WHEN fires or when the face paints. WHEN carries nothing. `emit()` is the event, and it is the only event. A seated DATA cable is supplied. The face says `unplugged` when a required pin has no cable, and `empty` when the seated value is `{}` or lacks a required key. It does not say `missing` for a seated pin.
 
-Keys, the work-order merge, `cable_value.check`, and the tickets that land this are `docs/policies/cable-value.md`.
+Keys, the work-order merge, and `cable_value.check` are `docs/policies/cable-value.md`. `CableGraph.write` stores a value only when `check` accepts it.
 
-`CableGraph.write` still stores the value a producer passes. The brightness table below is what `paint_links` does. The engine ticket is what makes write, read, and that table follow the policy. A node moves onto the new value in its own ticket from that file.
-
-Brightness follows energy. Idle cables are their hue at roughly 0.28–0.35:
+Brightness follows energy. A DATA cable is its accent at 0.32 until any field is non-blank, then full. WHEN still fades by pulse magnitude. That magnitude is paint. It is not a payload.
 
 | Kind | Rule |
 |---|---|
-| signal | `SIGNAL × 0.35` → full, by `0.25 + 0.75 * \|v\|` (interpolates) |
-| gate | `GATE × 0.28` → full when value > 0.5 (snaps) |
-| color | The RGB on the wire, full alpha |
-| work, why, work_order, task | Always full `WORK` — addressing has no magnitude |
-| gh, folder | `SIGNAL × 0.32` → full when the name is non-empty |
-| model, repo, target, command | That kind's accent × 0.32 → full when the string is non-empty |
-| json | `COLOR × 0.32` → full when the packet has a delivery |
+| every DATA kind | that kind's accent × 0.32 → full when any field is non-blank |
 | when | `GATE × 0.32` → full, by pulse magnitude |
+
+`signal`, `gate`, and `color` stay as kinds. No catalog node writes them. They light by the same non-empty-dict rule. They no longer interpolate a float or a color tuple.
 
 Hover a pin or cable by scaling RGB ×1.20–1.25. Selected cables are `#FFFFFF` — the only time a cable leaves its type color.
 

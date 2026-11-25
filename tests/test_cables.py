@@ -182,13 +182,18 @@ def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> N
         broadcast_repo("output", " https://github.com/acme/widgets ")
         broadcast_target("output", " #12 ")
         broadcast_command("output", " fix the gate ")
-        assert bus.values[pin_tag("output", "repo", "out")] == " https://github.com/acme/widgets "
+        assert bus.values[pin_tag("output", "repo", "out")] == {
+            "repo_url": "https://github.com/acme/widgets"
+        }
         bus.links[pin_tag("input", "repo", "in")] = pin_tag("output", "repo", "out")
         bus.links[pin_tag("input", "target", "in")] = pin_tag("output", "target", "out")
         bus.links[pin_tag("input", "command", "in")] = pin_tag("output", "command", "out")
-        assert connected_repo("input") == "https://github.com/acme/widgets"
-        assert connected_target("input") == "#12"
-        assert connected_command("input") == "fix the gate"
+        assert connected_repo("input") == {"repo_url": "https://github.com/acme/widgets"}
+        assert connected_target("input") == {"ref": "#12"}
+        assert connected_command("input") == {
+            "instructions": "fix the gate",
+            "title": "fix the gate",
+        }
     finally:
         cables.bind_graph(None)
 
@@ -231,16 +236,19 @@ def test_a_worker_sees_an_addressing_cable_before_the_next_frame(harness) -> Non
     assert seen == [[]]
 
 
-def test_forgetting_a_node_drops_its_json_and_pulse_handlers_too() -> None:
+def test_forgetting_a_node_drops_its_pulse_handlers_and_values() -> None:
     from samdesk_canvas.board.cables import CableGraph
 
     graph = CableGraph()
     graph.pulse_handlers.update({"samdesk::gone::when.in": print, "samdesk::stay::when.in": print})
-    graph.json_handlers.update({"samdesk::gone::json.in": print, "samdesk::stay::json.in": print})
-    graph.values.update({"samdesk::gone::json.out": {"delivery": "1"}, "samdesk::stay::x.out": 1})
+    graph.values.update(
+        {
+            "samdesk::gone::json.out": {"delivery": "1"},
+            "samdesk::stay::x.out": {"name": "stay"},
+        }
+    )
 
     graph.forget_node("samdesk::gone")
 
     assert list(graph.pulse_handlers) == ["samdesk::stay::when.in"]
-    assert list(graph.json_handlers) == ["samdesk::stay::json.in"]
     assert list(graph.values) == ["samdesk::stay::x.out"]

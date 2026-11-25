@@ -174,3 +174,65 @@ class DeliveryWatch:
         if packets:
             self.latest = packets[-1]
         return packets
+
+
+def _text(value: object) -> str:
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def flat_fields(pkt: Mapping[str, Any] | None) -> dict[str, str]:
+    """The pull-request fields a cable carries. The body stays on disk."""
+    if not isinstance(pkt, Mapping):
+        return {}
+    number = json_at(pkt, "body.number")
+    if number is None:
+        number = json_at(pkt, "body.pull_request.number")
+    merged = json_at(pkt, "body.pull_request.merged")
+    out: dict[str, str] = {}
+    delivery = str(pkt.get("delivery") or "").strip()
+    if delivery:
+        out["delivery"] = delivery
+    action = _text(json_at(pkt, "body.action"))
+    if action:
+        out["action"] = action
+    number_text = _text(number)
+    if number_text:
+        out["number"] = number_text
+    title = _text(json_at(pkt, "body.pull_request.title"))
+    if title:
+        out["title"] = title
+    if isinstance(merged, bool):
+        out["merged"] = "true" if merged else "false"
+    return out
+
+
+def packet_path_for(delivery: str) -> Path:
+    """File that holds one full packet. The delivery id is the file name."""
+    token = "".join(
+        ch if ch.isalnum() or ch in "-_" else "_" for ch in str(delivery or "").strip()
+    )[:120]
+    return resolve_logs_root() / "ingress" / "packets" / f"{token or 'packet'}.json"
+
+
+def store_packet(pkt: Mapping[str, Any]) -> str:
+    """Write ``pkt`` as JSON and return that path."""
+    path = packet_path_for(str(pkt.get("delivery") or ""))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(pkt), ensure_ascii=False), encoding="utf-8")
+    return str(path)
+
+
+def cable_value(pkt: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """Flat cable dict for ``pkt``, or ``None`` when it has no delivery id.
+
+    ``None`` means "do not replace the value the producer already holds."
+    """
+    fields = flat_fields(pkt)
+    if "delivery" not in fields or not isinstance(pkt, Mapping):
+        return None
+    fields["packet_path"] = store_packet(pkt)
+    return fields

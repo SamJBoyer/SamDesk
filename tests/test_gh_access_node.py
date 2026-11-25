@@ -73,7 +73,9 @@ def test_git_output_feeds_every_cabled_input(fake_gh, harness, redis_client) -> 
 
     assert not dispatcher.exists("git_url")
     assert not splice.exists("git_url")
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == {
+        "repo_url": GIT_URL
+    }
 
     def _fed() -> bool:
         return (
@@ -110,7 +112,9 @@ def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness) -> None:
     set_gh_url(git.tag_prefix, f"  {GIT_URL}  ")
     assert git.get("git_url") == GIT_URL
     assert get_remote_status(git.tag_prefix) == "checking"
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == {
+        "repo_url": GIT_URL
+    }
 
     set_gh_url(git.tag_prefix, "   ")
     assert git.get("git_url") == ""
@@ -175,7 +179,9 @@ def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -
     assert fake_gh.branch_lists >= 1
 
     git.select("branch", "dev")
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == {
+        "ref": "dev"
+    }
     assert read_parameters(git.tag_prefix) == {"GIT_URL": GIT_URL, "BRANCH": "dev"}
 
     harness.board.save_graph()
@@ -183,7 +189,9 @@ def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -
     restored = harness.driver_for("GhAccessNode")
     assert restored.get("git_url") == GIT_URL
     assert restored.get("branch") == "dev"
-    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == "dev"
+    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == {
+        "ref": "dev"
+    }
 
     fake_gh.branches = ["topic"]
     restored.type_into("git_url", "https://github.com/acme/other")
@@ -192,7 +200,7 @@ def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -
         lambda: _items(restored, "branch") == ["topic"],
         message="branch list to follow the new url",
     )
-    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == ""
+    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == {}
 
 
 def test_repo_broadcast_reaches_every_former_gh_input(fake_gh, harness, redis_client) -> None:
@@ -209,7 +217,7 @@ def test_repo_broadcast_reaches_every_former_gh_input(fake_gh, harness, redis_cl
         _link_git(harness, git, input)
     harness.pump(1)
     for input in (dispatcher, splice, tests, builder):
-        assert connected_repo(input.tag_prefix) == GIT_URL
+        assert connected_repo(input.tag_prefix) == {"repo_url": GIT_URL}
 
     signal_poll(dispatcher)
     signal_poll(splice)
@@ -271,4 +279,6 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
     assert harness.board.cables.connected(pin_tag(input.tag_prefix, "repo", "in"))
     assert harness.model.connections[0]["kind"] == "repo"
     assert git.get("branch") == "dev"
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == {
+        "ref": "dev"
+    }

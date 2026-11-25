@@ -21,7 +21,6 @@ from conftest import (
     signal_poll,
     wire_pins,
 )
-from samdesk_canvas.testing import invoke_callback
 from samdesk_contracts.wire import work as work_wire
 from samdesk_ui.layout import mux_click
 
@@ -138,20 +137,11 @@ def _target_mode(gate) -> None:
     assert _click_mux(gate.tag_prefix) == "target"
 
 
-def _commit(node, monkeypatch: pytest.MonkeyPatch, prompt: str) -> None:
-    """Ctrl+Enter on the prompt box, the way the key handler commits."""
+def _type(harness, node, prompt: str) -> None:
+    """The box is the command. The next frame holds it. Nothing dispatches."""
     node.set("prompt", prompt)
-    hot = node.tag("prompt")
-
-    def down(key) -> bool:
-        return key == dpg.mvKey_LControl
-
-    monkeypatch.setattr(dpg, "is_key_down", down)
-    monkeypatch.setattr(dpg, "is_item_focused", lambda item: item == hot)
-    monkeypatch.setattr(dpg, "is_item_active", lambda item: item == hot)
-    callback = dpg.get_item_callback(node.tag("commit_key"))
-    assert callback is not None
-    invoke_callback(callback, node.tag("commit_key"), dpg.mvKey_Return, None)
+    node.fire("prompt")
+    harness.pump(1)
 
 
 def _repo(harness):
@@ -178,6 +168,7 @@ def _skill_chain(fake_gh, harness, manager):
     _cable(harness, branch, "target", skill, "target")
     _cable(harness, branch, "target", work, "target")
     _cable(harness, skill, "command", work, "command")
+    _cable(harness, branch, "when", work, "when")
     _cable(harness, branch, "when", stage, "when")
     harness.pump(2)
 
@@ -217,6 +208,7 @@ def _issue_chain(fake_gh, harness, manager):
     _cable(harness, git, "repo", work, "repo")
     _cable(harness, gate, "target", work, "target")
     _cable(harness, prompt, "command", work, "command")
+    _cable(harness, gate, "when", work, "when")
     _cable(harness, gate, "when", stage, "when")
     harness.pump(2)
     signal_poll(gate)
@@ -252,54 +244,52 @@ def test_a_skill_on_a_branch_reaches_the_factory_once(
     assert _held(stage) is None
 
 
-def test_skill_clicks_release_one_task_in_either_order(
+def test_skill_clicks_release_one_task_per_new_command(
     fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
 ) -> None:
-    """The work order can be held already, or arrive inside the armed window."""
+    """Selecting a skill does not dispatch. The next branch click does, once."""
     branch, skill, stage, factory, button = _skill_chain(
         fake_gh, harness, CursorCloudFactory
     )
     input = factory.member_id
     branch.click(button)
-    # The pulse expires before a skill is chosen, so the order waits.
-    _let_the_arm_close()
     _select_skill(harness, skill, "alpha")
-    harness.wait_until(
-        lambda: (_held(stage) or {}).get("instructions") == _skill_text("alpha"),
-        message="the skill order to be held",
-    )
+    harness.pump(2)
+    assert _held(stage) is None
     assert fake_cloud_factory.launches == []
 
     branch.click(button)
     found, launches = _receive(
         harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
-        "the held skill task",
+        "the skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
     assert _held(stage) is None
 
-    # WHEN first: the click arms, then the new skill arrives inside the window.
     branch.click(button)
+    harness.pump(2)
+    CursorCloudFactory.poll_orders()
+    assert len(fake_cloud_factory.launches) == 1
+
     _select_skill(harness, skill, "beta")
+    harness.pump(2)
+    assert len(fake_cloud_factory.launches) == 1
+    branch.click(button)
     found, launches = _receive(
         harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 2,
-        "the armed skill task",
+        "the next skill task",
     )
     _assert_task(found, launches[1], instructions=_skill_text("beta"), ref="topic")
     assert _held(stage) is None
-    _let_the_arm_close()
-    harness.pump(2)
-    CursorCloudFactory.poll_orders()
-    assert len(fake_cloud_factory.launches) == 2
 
 
 def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
-    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory, monkeypatch
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
 ) -> None:
-    """Commit a prompt, click an issue. One task names the issue."""
+    """Type a prompt, click an issue. One task names the issue."""
     gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
     input = factory.member_id
-    _commit(prompt, monkeypatch, PROMPT)
+    _type(harness, prompt, PROMPT)
     gate.click("ticket_btn_41")
 
     found, launches = _receive(
@@ -313,21 +303,18 @@ def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
     assert gate.exists("ticket_btn_41")
 
 
-def test_issue_clicks_release_one_task_in_either_order(
-    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory, monkeypatch
+def test_issue_clicks_release_one_task_per_new_issue(
+    fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
 ) -> None:
-    """One task per issue click, whether WHEN or the work order arrives first."""
+    """Typing does not dispatch. Each new issue click posts one task."""
     gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
     input = factory.member_id
 
-    # Order first. The pulse expires before the prompt exists, so the order waits.
     gate.click("ticket_btn_41")
     _let_the_arm_close()
-    _commit(prompt, monkeypatch, PROMPT)
-    harness.wait_until(
-        lambda: (_held(stage) or {}).get("issue") == "41",
-        message="the issue order to be held",
-    )
+    _type(harness, prompt, PROMPT)
+    harness.pump(2)
+    assert _held(stage) is None
     assert fake_cloud_factory.launches == []
     gate.click("ticket_btn_41")
     found, launches = _receive(
@@ -371,6 +358,6 @@ def test_the_classic_work_order_path_still_reaches_the_factory(
         harness, CursorCloudFactory, redis_client, fake_cloud_factory, factory.member_id, 1,
         "the classic task",
     )
-    _assert_task(found, launches[0], instructions=body, issue="41")
+    _assert_task(found, launches[0], instructions=f"Act on #41.\n\n{body}", issue="41")
     assert _held(stage) is None
     assert not gate.exists("ticket_btn_41")

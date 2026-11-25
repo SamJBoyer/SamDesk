@@ -109,6 +109,25 @@
         "height": 152.0,
         "node_name": "CursorCloudFactory"
       }
+    },
+    "f99384cb-17b0-4c9e-9066-bf8e800177c8": {
+      "member_id": "f99384cb-17b0-4c9e-9066-bf8e800177c8",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        1024.0,
+        196.0
+      ],
+      "parameters": {
+        "TIMER_SEC": "5.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
     }
   },
   "connections": [
@@ -176,6 +195,19 @@
         "role": "in"
       },
       "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "f99384cb-17b0-4c9e-9066-bf8e800177c8",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd9b2e73-973e-4f5b-838e-86853d653efd",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
     }
   ]
 }

@@ -96,7 +96,7 @@ def test_a_click_broadcasts_target_then_when(fake_gh, monkeypatch) -> None:
         bind_graph(None)
 
     assert bus.events == [
-        ("write", pin_tag("gate", "target", "out"), "green-b"),
+        ("write", pin_tag("gate", "target", "out"), {"ref": "green-b"}),
         ("emit", pin_tag("gate", "when", "out")),
     ]
 
@@ -240,7 +240,7 @@ def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
         if suffix.startswith("branch_btn_") and board.user_data(suffix) == "green-b"
     )
     board.click(button)
-    assert order[0] == ("target", "green-b")
+    assert order[0] == ("target", {"ref": "green-b"})
     assert order[1] == ("when",)
     assert [row["branch"] for row in list_tickets(board.tag_prefix)][0] == "green-b"
 

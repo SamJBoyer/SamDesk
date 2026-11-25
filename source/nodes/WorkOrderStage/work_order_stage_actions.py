@@ -9,36 +9,43 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import NodeAction, PinSpec
 
-SUMMARY = "Joins a repo, a target, and a command into one work order when all three are present."
+SUMMARY = "Merges a repo, a target, and a command when WHEN fires, and posts that work order."
 
 PINS: tuple[PinSpec, ...] = (
     PinSpec(
+        "when",
+        "when",
+        "in",
+        required=True,
+        description="Act now. Merge the inputs and post when that merge is new.",
+    ),
+    PinSpec(
         "repo",
         "repo",
         "in",
         required=True,
-        description="Repository URL. A branch target does not name the repo.",
+        description='Repository. The dict carries "repo_url".',
     ),
     PinSpec(
         "target",
         "target",
         "in",
         required=True,
-        description="Branch name, or an issue reference: #123 or the issue URL.",
+        description='Branch "ref", or issue number "issue".',
     ),
     PinSpec(
         "command",
         "command",
         "in",
         required=True,
-        description="The prompt. Outputs commit this text; a keystroke does not publish.",
+        description='Prompt. The dict carries "instructions".',
     ),
     PinSpec(
         "work_order",
         "work_order",
         "out",
         required=True,
-        description="The task stage that receives the work order.",
+        description="The posted work order, the same flat dict Redis holds.",
     ),
 )
 

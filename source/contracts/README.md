@@ -11,7 +11,7 @@ Central registry of SamDesk cross-module contracts:
 
 DATA cables carry one flat `dict[str, str]`. WHEN is the only event and carries nothing. Producers hold the current dict. Consumers read it on a WHEN, or when painting. A seated cable is supplied: `unplugged` is no cable, `empty` is `{}` or a missing required key. The rule, the work-order keys, and the tickets are [`docs/policies/cable-value.md`](../../docs/policies/cable-value.md).
 
-The engine ticket adds `samdesk_contracts/cable_value.py`:
+`samdesk_contracts/cable_value.py`:
 
 | Call | Behavior |
 |---|---|
@@ -19,7 +19,7 @@ The engine ticket adds `samdesk_contracts/cable_value.py`:
 | `encode(value) -> str` / `decode(text) -> dict[str, str]` | JSON round-trip of that object |
 | `merge(*values) -> dict[str, str]` | Raises `CableCollision(key)` when a key repeats |
 
-`CableGraph.write` will refuse a value `check` rejects. Until that ticket, `broadcast_repo`, `broadcast_target`, and `broadcast_command` still write a bare string, and `deliver` / `bind_json` still carry a nested JSON packet.
+`CableGraph.write` refuses a value `check` rejects and logs the producer pin. `read` returns the stored dict. A worker thread reads the snapshot published with each write and each link change. `broadcast_repo`, `broadcast_target`, `broadcast_command`, and `broadcast_issue` write those dicts. A JSON cable is the same kind of dict: `delivery`, `action`, `number`, `title`, `merged`, and `packet_path`.
 
 ## Import
 

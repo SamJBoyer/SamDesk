@@ -61,13 +61,13 @@ def test_t1_dispatch_writes_the_work_contract(
     assert fields["repo_url"] == REPO_URL
     assert fields["auto_pr"] == "true"
     assert fields["title"] == "add-widget-tests"
-    assert fields["instructions"] == "Cover the widget module with tests."
+    assert fields["instructions"] == "Act on #41.\n\nCover the widget module with tests."
     assert fields["who"] == "grok-4.7"
     assert fields["model"] == "grok-4.7"
     assert fields["what"] == REPO_URL
     assert fields["when"] == "now"
     assert fields["where"] == "CursorCloudFactory"
-    assert fields["why"] == "Cover the widget module with tests."
+    assert fields["why"] == "Act on #41.\n\nCover the widget module with tests."
     assert fields["issue"] == "41"
     # Nothing is written to the issue. The WORK hash is the claim.
     issued = next(item for item in fake_gh.issues if item.number == 41)

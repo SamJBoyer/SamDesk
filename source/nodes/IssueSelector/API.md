@@ -10,7 +10,7 @@ Act on one id from LIST_TICKETS. Same path as the row button, in the live
 output mode. WORK_ORDER publishes a work hash (the issue is the instructions,
 and the cabled TARGET is `ref`). A missing TARGET, or a blank one, leaves
 the ref empty; the factory chooses the base branch. The row drops. COMMAND
-broadcasts the title and body. TARGET broadcasts `#<number>`. Those two
+broadcasts `{"instructions", "title", "issue"}`. TARGET broadcasts `{"issue": "<number>"}`. Those two
 leave the row and do not claim it.
 After that output is sent, the WHEN output fires once. A press that does not
 send — a missing REPO, an unknown id, or a dispatch that does not land —

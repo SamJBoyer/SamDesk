@@ -13,8 +13,8 @@ Add `model` to the depth queue. Picking it again moves it to the newest end.
 False when `model` is blank. Past the depth cap, the oldest entry leaves.
 
 USE_MODEL(tag_prefix, model) → bool
-Broadcast `model` on the MODEL output. A click on that row in the queue does
-this. False when it is not on the queue.
+Hold `{"model": model}` on the MODEL output. A click on that row in the queue
+does this. An empty choice holds `{}`. False when it is not on the queue.
 
 </API>
 <connections>

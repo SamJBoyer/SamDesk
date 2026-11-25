@@ -119,7 +119,11 @@ class FolderNode:
         _ = dt
         bus = current_graph()
         if bus is not None:
-            bus.write(pin_tag(self._root_tag, "folder", "out"), self._name)
+            name = str(self._name or "").strip()
+            bus.write(
+                pin_tag(self._root_tag, "folder", "out"),
+                {"name": name} if name else {},
+            )
 
     def list_folders(self) -> list[dict[str, object]]:
         """LIST_FOLDERS. This computer's grants: name and writable, never the path."""
