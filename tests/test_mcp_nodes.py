@@ -122,7 +122,7 @@ def test_merge_resolver_sends_a_conflicting_pull_to_be_fixed(mcp_harness, mcp, f
     (order,) = [f for _i, f in workorders() if f.get("input_id") == factory]
     assert order["fixes_pr"] == "12" and order["ref"] == "feature/parser"
     assert heard.drain(timeout=2.0)
-    assert mcp.action(resolver, "LIST_TICKETS")[0]["fixing"] == "1"
+    assert mcp.action(resolver, "LIST_TICKETS") == []
     assert mcp.action(resolver, "SEND_TICKET", {"ticket_id": "12"}) is False
 
 

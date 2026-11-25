@@ -664,30 +664,31 @@ class IssueSelector(PollBoard):
         self._add_ticket_row(ticket)
         self._paint_ticket(ticket)
 
+    def _ticket_tip(self, ticket: IssueTicket) -> str:
+        """The issue name. A failed run adds the reason. There is no lamp."""
+        name = ticket.name or ""
+        if not ticket.failed:
+            return name
+        reason = ticket.reason or "agent failed"
+        return f"{name}\n{reason}" if name else reason
+
+    def _fit_row_widths(self) -> None:
+        """The ticket is the body alone."""
+        flex = layout.fitted_flex_width((), layout.W_XL, self._zoom)
+        for ticket_id in self._rows:
+            btn = self._tag(f"ticket_btn_{ticket_id}")
+            if dpg.does_item_exist(btn):
+                dpg.configure_item(btn, width=flex)
+
     def _add_ticket_row(self, ticket: IssueTicket) -> None:
         parent = self._tag("ticket_scroll")
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
-        lamp_tip = (
-            (ticket.reason or "agent failed")
-            if ticket.failed
-            else "orange: waiting · red: failed"
-        )
         layout.list_row(
             parent,
             self._tag(f"ticket_row_{ticket.id}"),
             [
-                (
-                    "lamp",
-                    layout.LAMP,
-                    self._tag(f"ticket_lamp_{ticket.id}"),
-                    {
-                        "dot": self._tag(f"ticket_lamp_dot_{ticket.id}"),
-                        "color": self._lamp_color(ticket),
-                        "tooltip": lamp_tip,
-                    },
-                ),
                 (
                     "button",
                     layout.FLEX,
@@ -703,8 +704,8 @@ class IssueSelector(PollBoard):
         )
         btn = self._tag(f"ticket_btn_{ticket.id}")
         dpg.bind_item_theme(btn, row_theme("IssueSelector"))
-        self._add_tip(btn, ticket.name)
-        # Failure marker for the canvas harness (layout-kit lamp is the visible dot).
+        self._add_tip(btn, self._ticket_tip(ticket))
+        # Hidden marker so a test can see a failed run. The row has no lamp.
         if ticket.failed:
             fail_tag = self._tag(f"ticket_fail_{ticket.id}")
             if not dpg.does_item_exist(fail_tag):
@@ -719,20 +720,9 @@ class IssueSelector(PollBoard):
             scope.apply_zoom(self._zoom)
             self._fit_row_widths()
 
-    def _lamp_color(self, ticket: IssueTicket) -> tuple[int, int, int, int]:
-        if ticket.failed:
-            return STATUS_FAIL
-        if ticket.id in self._rows:
-            return STATUS_WARN
-        return MUTED
-
     def _paint_ticket(self, ticket: IssueTicket) -> None:
         self._label_row(ticket)
-        dot = self._tag(f"ticket_lamp_dot_{ticket.id}")
-        if dpg.does_item_exist(dot):
-            color = self._lamp_color(ticket)
-            dpg.configure_item(dot, fill=color, color=color)
-        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), ticket.name)
+        self._set_tip(self._tag(f"ticket_btn_{ticket.id}"), self._ticket_tip(ticket))
         fail_tag = self._tag(f"ticket_fail_{ticket.id}")
         if ticket.failed:
             if not dpg.does_item_exist(fail_tag) and dpg.does_item_exist(

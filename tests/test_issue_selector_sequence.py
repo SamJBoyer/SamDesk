@@ -106,8 +106,8 @@ def _settle(redis_client, issue: int, status: str, *, input: str = "test-factory
 
 
 @pytest.mark.canvas
-def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
-    """A ticket whose run failed stays on the board, marked, and can be clicked again."""
+def test_failed_row_stays_and_names_the_reason(fake_gh, harness, redis_client) -> None:
+    """A failed run comes back as the same issue. The tooltip names why. No lamp."""
     fake_gh.add_issue(41, "ready-one", "Do it.")
     fake_gh.add_issue(9, "broke", "Did not.")
     _settle(redis_client, 9, cloud_wire.STATUS_STARTUP_ERROR)
@@ -119,7 +119,11 @@ def test_failed_row_shows_a_failure_dot(fake_gh, harness, redis_client) -> None:
     harness.wait_for_widget(gate, "ticket_btn_41")
     harness.wait_for_widget(gate, "ticket_fail_9")
     assert gate.exists("ticket_btn_9")
+    assert not gate.exists("ticket_lamp_9")
+    assert not gate.exists("ticket_lamp_41")
     assert not gate.exists("ticket_fail_41")
+    assert "could not start" in gate.get("ticket_btn_9::tip_text")
+    assert "broke" in gate.get("ticket_btn_9::tip_text")
 
 
 def _node_on(redis_client) -> IssueSelector:
