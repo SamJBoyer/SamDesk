@@ -26,7 +26,7 @@ from samdesk_contracts.exec_spec import (
     BeSpec,
     FeSpec,
 )
-from samdesk_contracts import pubsub, wire
+from samdesk_contracts import pubsub, runner, wire
 from samdesk_contracts.node_logging import (
     clear_fe_error,
     configure_node_logging,
@@ -168,6 +168,7 @@ __all__ = [
     "parse_github_clone_url",
     "pid_is_alive",
     "pubsub",
+    "runner",
     "refresh_clone",
     "repo_name_from_url",
     "request_shutdown",

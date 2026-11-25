@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from samdesk_contracts import discover_frontends, iter_node_manifests
+from samdesk_contracts.runner import PIN_KINDS
 from samdesk_contracts.actions import (
     ActionError,
     ActionParam,
@@ -23,10 +24,6 @@ from samdesk_contracts.actions import (
 
 NODE_DIRS = {name: directory for name, _module, directory in iter_node_manifests()}
 NODES = sorted(NODE_DIRS)
-PIN_KINDS = {
-    "signal", "color", "gate", "work", "why", "work_order", "task", "model",
-    "repo", "target", "command", "folder", "json", "when",
-}
 
 
 @pytest.fixture(scope="module")

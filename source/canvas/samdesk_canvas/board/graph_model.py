@@ -26,9 +26,9 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 from uuid import uuid4
 
-from samdesk_ui.cables import PIN_KINDS
-
 from samdesk_contracts.paths import resolve_worktree_root
+from samdesk_contracts.runner.cables import canonical_kind
+from samdesk_contracts.runner.errors import ProtocolError
 
 from samdesk_canvas.board.samdesk_member import TYPE_DISCRIMINATOR, SamDeskMember
 from samdesk_canvas.board.samdesk_registry import get_fe_spec
@@ -328,21 +328,12 @@ def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
     kind = item.get("kind")
     if kind is None:
         raise GraphError(f"{label}: connection {index} has no kind")
-    kind_text = str(kind).strip()
-    # Clock cables that are no longer kinds. The live link is WHEN.
-    if kind_text in {"wildcard", "poll"}:
-        kind_text = "when"
-    # The repo cable used to be kind git, then kind gh. The live link is REPO.
-    if kind_text in {"git", "gh"}:
-        kind_text = "repo"
-    # The request cable used to be kind whatwhy. The live link is WORK_ORDER.
-    if kind_text == "whatwhy":
-        kind_text = "work_order"
-    # The factory cable used to be kind where. The live link is TASK.
-    if kind_text == "where":
-        kind_text = "task"
-    if kind_text not in PIN_KINDS:
-        raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
+    try:
+        kind_text = canonical_kind(kind)
+    except ProtocolError:
+        raise GraphError(
+            f"{label}: connection {index} has unknown kind {str(kind).strip()!r}"
+        ) from None
     return {"src": src, "dst": dst, "kind": kind_text}
 
 

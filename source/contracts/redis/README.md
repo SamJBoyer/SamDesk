@@ -12,10 +12,11 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 
 `DEV_FLUSH_MODE` flushes the live bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1. Pytest's `redis_client` fixture flushes a separate server (fenced port `6390`, or an explicit `REDIS_URL` that is not the compose bus) and does not FLUSHDB the live compose Redis.
 
-Two families share the bus database:
+Three families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — the Supervisor inside the Engine process and the BE nodes it launches
 2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<input_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the input; leftover hashes do not start work
+3. **Runner** (lifecycle, design, and action streams; graph and member snapshot hashes; heartbeat; event stream) — one graph runner process per running graph, and the canvas when it is only a viewer. Defined in [runner.md](runner.md). It does not replace family 1 or 2, and it adds no Redis ACL and no persistence.
 
 ## Connection
 
@@ -53,6 +54,16 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | `AGENTTRACE` (db 1) | stream | `AGENTTRACE` | [Agent traces](#agent-traces-db-1) |
 | `AGENTLOG` (db 1) | stream | `AGENTLOG` | [Agent traces](#agent-traces-db-1) |
 | Trace meta (db 1) | hash (TTL) | `TRACEMETA:<agent_id>` | [Agent traces](#agent-traces-db-1) |
+| `RUNNER:LIFECYCLE` | stream | `RUNNER:LIFECYCLE` | [runner.md](runner.md#runnerlifecycle) |
+| Lifecycle reply | stream | `RUNNER:LIFECYCLE:REPLY` | [runner.md](runner.md#runnerlifecyclereply) |
+| `RUNNER:CONTROL` | stream | `RUNNER:CONTROL:<graph>` | [runner.md](runner.md#runnercontrolgraph) |
+| `RUNNER:BACKEND` | stream | `RUNNER:BACKEND` | [runner.md](runner.md#runnerbackend) |
+| `RUNNER:DESIGN` | stream | `RUNNER:DESIGN:<graph>` | [runner.md](runner.md#runnerdesigngraph) |
+| `RUNNER:ACTION` | stream | `RUNNER:ACTION:<graph>` | [runner.md](runner.md#runneractiongraph) |
+| `RUNNER:EVENT` | stream | `RUNNER:EVENT:<graph>` | [runner.md](runner.md#runnereventgraph) |
+| Runner graph | hash | `RUNNER:GRAPH:<graph>` | [runner.md](runner.md#runnergraphgraph) |
+| Runner member | hash | `RUNNER:MEMBER:<graph>:<member>` | [runner.md](runner.md#runnermembergraphmember) |
+| Runner heartbeat | hash (TTL) | `RUNNER:HB:<graph>` | [runner.md](runner.md#runnerhbgraph) |
 
 ## WORK delivery
 

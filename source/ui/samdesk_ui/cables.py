@@ -1,5 +1,8 @@
 """Typed graph cables: signal / color / gate / work / why / work_order / task / model / repo / target / command / folder / json / when.
 
+The kind list and ``kinds_compatible`` live in ``samdesk_contracts.runner.cables``
+so the headless runner uses the same words. This module draws them.
+
 The canvas host implements ``GraphBus``. Pin-bearing FEs read and write
 through ``current_graph()``.
 The host must not import a node package by name to rewire a patch.
@@ -48,33 +51,18 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
 
+from samdesk_contracts.folders import FolderGrant, resolve_folder
+from samdesk_contracts.runner.cables import (
+    ADDRESSING_KINDS,
+    PIN_KINDS,
+    kinds_compatible,
+)
 from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
     dispatch_work,
     new_order_id,
 )
-from samdesk_contracts.folders import FolderGrant, resolve_folder
-
-PIN_KINDS = (
-    "signal",
-    "color",
-    "gate",
-    "work",
-    "why",
-    "work_order",
-    "task",
-    "model",
-    "repo",
-    "target",
-    "command",
-    "folder",
-    "json",
-    "when",
-)
-
-# Addressing cables name an input. They do not carry a live value.
-ADDRESSING_KINDS = frozenset({"work", "why", "work_order", "task"})
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
@@ -178,14 +166,6 @@ def orient_ends(
     if meta_a.get("role") == "in" and meta_b.get("role") == "out":
         return b, a, dict(meta_b), dict(meta_a)
     return None
-
-
-def kinds_compatible(src_meta: dict[str, Any], dst_meta: dict[str, Any]) -> bool:
-    src = src_meta.get("kind")
-    dst = dst_meta.get("kind")
-    if src not in PIN_KINDS or dst not in PIN_KINDS:
-        return False
-    return src == dst
 
 
 def pin_meta(*, node: str, name: str, role: str, kind: str) -> dict[str, str]:

@@ -22,6 +22,7 @@ from samdesk_contracts.chrome import canonical_node_name, costume_for
 from samdesk_contracts.discovery import iter_node_manifests
 from samdesk_contracts.node_logging import last_fe_error
 from samdesk_contracts.parameters import coerce_parameters, normalize_parameters
+from samdesk_contracts.runner.cables import LEGACY_PIN_NAMES
 from samdesk_ui import capture
 from samdesk_ui.cables import kinds_compatible, pin_tag
 
@@ -34,16 +35,8 @@ FRAME_TIMEOUT = 10.0
 SLOW_FRAME_TIMEOUT = 60.0
 BACKUP_DIR = ".mcp-backup"
 NODE_PREFIX = "samdesk::"
-# Saved pin names and kinds that seat on their replacement at load.
-_SEATS_ON = {
-    "why": "work_order",
-    "whatwhy": "work_order",
-    "where": "task",
-    "wildcard": "when",
-    "poll": "when",
-    "git": "repo",
-    "gh": "repo",
-}
+# Saved pin names that seat on their replacement at load. Shared with the runner.
+_SEATS_ON = LEGACY_PIN_NAMES
 
 
 class ToolError(Exception):

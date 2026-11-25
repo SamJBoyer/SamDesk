@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import dearpygui.dearpygui as dpg
+from samdesk_contracts.runner.cables import LEGACY_PIN_NAMES
 from samdesk_ui.cables import (
     ADDRESSING_KINDS,
     EvaluateFn,
@@ -44,15 +45,8 @@ NODE_EDITOR = "graph_editor"
 
 
 # A saved end whose pin is gone seats on the pin that replaced it.
-_SEAT_ON = {
-    "why": "work_order",
-    "whatwhy": "work_order",
-    "where": "task",
-    "wildcard": "when",
-    "poll": "when",
-    "git": "repo",
-    "gh": "repo",
-}
+# The map is the runner contract's, so a headless load seats the same names.
+_SEAT_ON = LEGACY_PIN_NAMES
 
 
 def _saved_pin(end: dict, default_role: str) -> str:

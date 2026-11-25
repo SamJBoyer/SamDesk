@@ -30,7 +30,8 @@ from samdesk_contracts import (
 | [`samdesk_contracts/parameters.py`](samdesk_contracts/parameters.py) | Graph parameter names (`parameters.yaml`) and the Redis/env JSON packet |
 | [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_source_root()` / `resolve_logs_root()` — the source tree and worktree `output/` follow the running checkout. Session transcripts are `output/logs` |
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
-| [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
+| [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers. The runner protocol does not replace these |
+| [`samdesk_contracts/runner/`](samdesk_contracts/runner/) | Runner messages, the headless `NodeModel`, and the one cable-kind list |
 | [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish (`dispatch_to_connected_inputs`) |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
@@ -40,6 +41,7 @@ from samdesk_contracts import (
 | [`../canvas/samdesk_canvas/testing/`](../canvas/samdesk_canvas/testing/) | `CanvasHarness`, `NodeDriver`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, encoding rules, package index |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams, `RUNNINGNODES` / singleton / alive |
+| [`redis/runner.md`](redis/runner.md) | Graph-runner streams, snapshots, actions, design commands, node model |
 
 ## Modules that speak Redis
 
