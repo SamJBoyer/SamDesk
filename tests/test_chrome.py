@@ -3,6 +3,7 @@
 from samdesk_contracts.chrome import (
     BLUE,
     CHERRY,
+    CONNECTION_LAMP_TIP,
     COLOR,
     GATE,
     GREEN,
@@ -72,6 +73,22 @@ def test_node_classes_share_one_hue() -> None:
     assert pulse[0] > pulse[1] and pulse[0] > pulse[2]
     assert costume_for("Pulse").title_color != costume_for("IssueSelector").title_color
     assert costume_for("Folder").hover_color != git
+
+
+def test_connecting_lamp_pulses_blue() -> None:
+    """A remote that is still opening is blue, never grey or orange."""
+    from samdesk_contracts.chrome import connecting_lamp
+
+    assert CONNECTION_LAMP_TIP == "green: connected · blue: connecting · red: error"
+    assert "git sink" not in CONNECTION_LAMP_TIP
+    seen = set()
+    for step in range(12):
+        color = connecting_lamp(step * 0.1)
+        assert color[2] > color[0] and color[2] > color[1]
+        assert color[3] == 255
+        assert color[2] >= int(BLUE[2] * 0.35)
+        seen.add(color)
+    assert len(seen) > 1
 
 
 def test_unknown_node_still_gets_a_costume() -> None:

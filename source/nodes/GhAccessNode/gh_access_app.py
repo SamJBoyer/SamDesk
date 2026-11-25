@@ -23,11 +23,11 @@ from samdesk_ui.cables import (
     current_graph,
 )
 from samdesk_contracts.chrome import (
-    MUTED,
+    CONNECTION_LAMP_TIP,
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
-    STATUS_WARN,
+    connecting_lamp,
 )
 from samdesk_contracts.human_gate import check_repo, list_branches, parse_github_repo
 from samdesk_contracts.parameters import coerce_parameters
@@ -52,8 +52,6 @@ DEFAULT_HEIGHT = (
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
 COLOR_PENDING = STATUS_PENDING
-COLOR_WARN = STATUS_WARN
-COLOR_DIM = MUTED
 
 _LIVE: dict[str, "GhAccessNode"] = {}
 
@@ -219,11 +217,8 @@ class GhAccessNode:
                             self._tag("conn_light_dl"),
                             {
                                 "dot": self._tag("conn_light"),
-                                "color": COLOR_DIM,
-                                "tooltip": (
-                                    "green: repo reachable · blue: checking · "
-                                    "orange: rate limited · red: unreachable · grey: no url"
-                                ),
+                                "color": COLOR_ERR,
+                                "tooltip": CONNECTION_LAMP_TIP,
                             },
                         ),
                     ],
@@ -255,6 +250,10 @@ class GhAccessNode:
                 )
 
         dpg.set_item_user_data(parent, self.attach())
+        if (self._current_repo_url or "").strip():
+            self._set_conn_light(COLOR_PENDING)
+        else:
+            self._set_conn_light(COLOR_ERR, "idle")
         self._start_services()
         _LIVE[tag_prefix] = self
 
@@ -284,6 +283,7 @@ class GhAccessNode:
         _ = dt
         self._drain_ui_queue()
         self._publish()
+        self._pulse_connection()
 
     def _field(self, suffix: str) -> str:
         tag = self._tag(suffix)
@@ -328,11 +328,17 @@ class GhAccessNode:
                 dpg.set_value(branch_tag, "")
         self._publish()
         self._wake.set()
-        # Pending until this check returns. An empty field stays idle.
-        self._set_conn_light(COLOR_DIM if not text else COLOR_PENDING)
+        # Pending until this check returns. An empty field is red, and still idle.
+        if text:
+            self._set_conn_light(COLOR_PENDING)
+        else:
+            self._set_conn_light(COLOR_ERR, "idle")
 
     def get_remote_status(self) -> str:
-        """get_remote_status. The connection lamp: idle, checking, reachable, rate_limited, unreachable."""
+        """get_remote_status. The connection lamp: idle, checking, reachable, unreachable.
+
+        A rate limit is unreachable. The canvas log names it.
+        """
         return self._remote_status
 
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
@@ -349,18 +355,31 @@ class GhAccessNode:
             self._branch = text
         self._publish()
 
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        self._remote_status = {
-            COLOR_OK: "reachable",
-            COLOR_ERR: "unreachable",
-            COLOR_PENDING: "checking",
-            COLOR_WARN: "rate_limited",
-            COLOR_DIM: "idle",
-        }.get(tuple(color), "idle")
+    def _set_conn_light(
+        self, color: tuple[int, int, int, int], status: Optional[str] = None
+    ) -> None:
+        if status is None:
+            status = {
+                COLOR_OK: "reachable",
+                COLOR_ERR: "unreachable",
+                COLOR_PENDING: "checking",
+            }.get(tuple(color), "idle")
+        self._remote_status = status
+        self._paint_dot(color, remember=True)
+
+    def _paint_dot(self, color: tuple[int, int, int, int], *, remember: bool) -> None:
         tag = self._tag("conn_light")
-        if dpg.does_item_exist(tag):
-            dpg.configure_item(tag, fill=color, color=color)
+        if not dpg.does_item_exist(tag):
+            return
+        dpg.configure_item(tag, fill=color, color=color)
+        if remember:
             dpg.set_item_user_data(tag, color)
+
+    def _pulse_connection(self) -> None:
+        """Checking is pulsing blue. The stored color stays the full blue."""
+        if self._lamp_locked or self._remote_status != "checking":
+            return
+        self._paint_dot(connecting_lamp(time.monotonic()), remember=False)
 
     def _start_services(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():
@@ -381,7 +400,7 @@ class GhAccessNode:
                 )
             if not url:
                 clear_fe_error("GhAccessNode", instance=self._root_tag)
-                self._ui_queue.put(("conn", COLOR_DIM, ""))
+                self._ui_queue.put(("conn", COLOR_ERR, "", "idle"))
                 self._wait(POLL_INTERVAL_SEC)
                 continue
             parsed = parse_github_repo(url)
@@ -412,7 +431,7 @@ class GhAccessNode:
         elif rate_limited:
             message = "Rate limit exceeded"
             log_fe_error("GhAccessNode", message, instance=self._root_tag)
-            color = COLOR_WARN
+            color = COLOR_ERR
         else:
             message = err or "Connection failed"
             log_fe_error("GhAccessNode", message, instance=self._root_tag)
@@ -423,7 +442,7 @@ class GhAccessNode:
         if branch_result is not None:
             b_ok, branch_rate, b_fresh, b_names, b_err = _branch_view(branch_result)
             if branch_rate:
-                color = COLOR_WARN
+                color = COLOR_ERR
                 log_fe_error("GhAccessNode", "Rate limit exceeded", instance=self._root_tag)
             elif not b_ok:
                 branch_failed = True
@@ -533,7 +552,11 @@ class GhAccessNode:
             if len(item) > 2 and item[2] != current:
                 continue
             if kind == "conn":
-                self._set_conn_light(item[1])
+                status = item[3] if len(item) > 3 else None
+                if status is None:
+                    self._set_conn_light(item[1])
+                else:
+                    self._set_conn_light(item[1], status)
             elif kind == "branches":
                 self._show_branches(list(item[1] or []))
 

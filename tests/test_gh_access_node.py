@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 from conftest import signal_poll
 from samdesk_ui.cables import pin_tag
-from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING
+from samdesk_contracts.chrome import (
+    CONNECTION_LAMP_TIP,
+    STATUS_FAIL,
+    STATUS_OK,
+    STATUS_PENDING,
+)
 
 pytestmark = pytest.mark.canvas
 
@@ -16,6 +21,45 @@ def _link_git(harness, output, input) -> None:
     src = pin_tag(output.tag_prefix, "repo", "out")
     dst = pin_tag(input.tag_prefix, "repo", "in")
     harness.board.on_link("graph_editor", (src, dst))
+
+
+def _tip_text(tag: str) -> str:
+    import dearpygui.dearpygui as dpg
+
+    named = f"{tag}::tip_text"
+    if dpg.does_item_exist(named):
+        return str(dpg.get_value(named))
+    parent = f"{tag}::tip"
+    for child in dpg.get_item_children(parent, 1) or []:
+        value = dpg.get_value(child)
+        if value:
+            return str(value)
+    raise AssertionError(f"no tooltip on {tag}")
+
+
+def test_connection_lamps_share_one_legend(harness) -> None:
+    """Git, the dispatcher, merge, and branch use one lamp language. No git sink, no grey."""
+    git = harness.drop("GhAccessNode")
+    dispatcher = harness.drop("IssueSelector")
+    merge = harness.drop("MergeResolver")
+    branch = harness.drop("BranchSelector")
+
+    git_tip = _tip_text(f"{git.tag_prefix}::conn_light_dl::hover")
+    dispatcher_tip = _tip_text(f"{dispatcher.tag_prefix}::conn_light_dl::hover")
+    merge_tip = _tip_text(f"{merge.tag_prefix}::conn_light_dl::hover")
+    branch_tip = _tip_text(f"{branch.tag_prefix}::conn_light_dl::hover")
+
+    assert git_tip == CONNECTION_LAMP_TIP
+    assert dispatcher_tip == CONNECTION_LAMP_TIP
+    assert merge_tip.startswith(CONNECTION_LAMP_TIP)
+    assert branch_tip == CONNECTION_LAMP_TIP
+    for tip in (git_tip, dispatcher_tip, merge_tip, branch_tip):
+        assert "git sink" not in tip.lower()
+        assert "grey" not in tip.lower()
+        assert "orange" not in tip.lower()
+    # A fresh node has no remote yet. The lamp is red, not missing.
+    for node in (git, dispatcher, merge, branch):
+        assert tuple(node.user_data("conn_light") or ())[:3] == STATUS_FAIL[:3]
 
 
 def test_catalog_offers_git(harness) -> None:
@@ -131,7 +175,7 @@ def test_git_enter_paints_pending_before_the_check(harness) -> None:
     assert get_remote_status(git.tag_prefix) == "checking"
 
     git.type_into("git_url", "   ")
-    assert color()[:3] == MUTED[:3]
+    assert color()[:3] == STATUS_FAIL[:3]
     assert get_remote_status(git.tag_prefix) == "idle"
 
 
