@@ -76,6 +76,8 @@ def test_cabled_target_is_the_list_base_and_a_main_conflict_appears(
     harness.wait_for_widget(gate, "issue_btn_15")
     assert not gate.exists("issue_btn_16")
     assert seen == ["main"]
+    assert _lamp_tip(gate).startswith("green: connected · blue: connecting · red: error")
+    assert "grey" not in _lamp_tip(gate)
     assert "base main" in _lamp_tip(gate)
     assert "base main" in _status_tip(gate)
     assert _base_face(gate) == "main"

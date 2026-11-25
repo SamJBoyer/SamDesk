@@ -71,6 +71,11 @@ STATUS_COLORS = {
     "warning": STATUS_WARNING,
 }
 
+# A lamp for the link between SamDesk and a remote. Three colors, one meaning:
+# green connected, pulsing blue connecting, red error. No url and no cable are
+# red, the same as any other failure. The dot is always visible.
+CONNECTION_LAMP_TIP = "green: connected · blue: connecting · red: error"
+
 
 def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return lo if value < lo else hi if value > hi else value
@@ -97,6 +102,17 @@ def scale_rgb(color, amount: float, alpha: int | None = None):
         int(clamp(color[2] * amount, 0, 255)),
         color[3] if alpha is None else alpha,
     )
+
+
+def connecting_lamp(now: float, period: float = 1.1):
+    """Pulsing blue while a remote connection is still opening.
+
+    Brightness moves. The hue stays blue, so the lamp does not fade to grey
+    or to a second status color.
+    """
+    phase = (float(now) / period) % 1.0
+    tri = 1.0 - abs(2.0 * phase - 1.0)
+    return scale_rgb(BLUE, 0.35 + 0.65 * tri)
 
 
 def as_rgb(color) -> tuple[int, int, int]:

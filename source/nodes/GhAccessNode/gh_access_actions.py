@@ -30,7 +30,7 @@ ACTIONS: tuple[NodeAction, ...] = (
         name="get_remote_status",
         fn="gh_access_app.get_remote_status",
         summary="The connection lamp as a word.",
-        returns="idle, checking, reachable, rate_limited, or unreachable",
+        returns="idle, checking, reachable, or unreachable. Idle is a blank URL and the lamp is red. A rate limit is unreachable; the canvas log names it.",
         read_only=True,
     ),
 )
