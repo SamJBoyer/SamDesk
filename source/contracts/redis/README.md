@@ -12,10 +12,11 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 
 `DEV_FLUSH_MODE` flushes the live bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1. Pytest's `redis_client` fixture flushes a separate server (fenced port `6390`, or an explicit `REDIS_URL` that is not the compose bus) and does not FLUSHDB the live compose Redis.
 
-Two families share the bus database:
+Three families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — the Supervisor inside the Engine process and the BE nodes it launches
 2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<input_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the input; leftover hashes do not start work
+3. **Runner** (`RUNNER:LIFECYCLE`, `RUNNER:CONTROL:<graph>`, `RUNNER:BACKEND`, `RUNNER:DESIGN:<graph>`, `RUNNER:ACTION:<graph>`, `RUNNER:REPLY:<correlation_id>`, `RUNNER:STATE:*`, `RUNNER:EVENT:<graph>`, `RUNNER:ERROR:<graph>`, `RUNNER:HB:<graph>`) — one runner per graph. Nothing writes these keys until a runner process exists. The protocol is [runner.md](runner.md). No Redis ACLs and no persistence are added for it.
 
 ## Connection
 
@@ -40,6 +41,16 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
 | Package | Redis type | Key / pattern | Doc |
 |---------|------------|---------------|-----|
+| `RUNNER:LIFECYCLE` | stream | `RUNNER:LIFECYCLE` | [runner.md](runner.md#lifecycle) |
+| `RUNNER:CONTROL` | stream | `RUNNER:CONTROL:<graph>` | [runner.md](runner.md#lifecycle) |
+| `RUNNER:BACKEND` | stream | `RUNNER:BACKEND` | [runner.md](runner.md#back-end-requests) |
+| `RUNNER:DESIGN` | stream | `RUNNER:DESIGN:<graph>` | [runner.md](runner.md#design) |
+| `RUNNER:ACTION` | stream | `RUNNER:ACTION:<graph>` | [runner.md](runner.md#actions) |
+| `RUNNER:REPLY` | stream | `RUNNER:REPLY:<correlation_id>` | [runner.md](runner.md#request-and-reply) |
+| `RUNNER:STATE` | hash | `RUNNER:STATE:<graph>` and `RUNNER:STATE:<graph>:<member_id>` | [runner.md](runner.md#state) |
+| `RUNNER:EVENT` | stream | `RUNNER:EVENT:<graph>` | [runner.md](runner.md#events) |
+| `RUNNER:ERROR` | stream | `RUNNER:ERROR:<graph>` | [runner.md](runner.md#errors) |
+| `RUNNER:HB` | hash (TTL) | `RUNNER:HB:<graph>` | [runner.md](runner.md#heartbeat) |
 | `SUPERVISOR:LAUNCHREQUEST` | stream | `SUPERVISOR:LAUNCHREQUEST` | [supervisor.md](supervisor.md#supervisorlaunchrequest) |
 | `SUPERVISOR:KILLREQUEST` | stream | `SUPERVISOR:KILLREQUEST` | [supervisor.md](supervisor.md#supervisorkillrequest) |
 | `NODEEXIT` | stream | `NODEEXIT` | [supervisor.md](supervisor.md#nodeexit) |
@@ -96,6 +107,7 @@ there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 - `contracts/samdesk_contracts/wire/factory.py` — status vocabulary
 - `contracts/samdesk_contracts/wire/work.py` — `WORK` hash + input PUBLISH
 - `contracts/samdesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
+- `contracts/samdesk_contracts/runner/` — runner protocol v1 ([runner.md](runner.md)). Nothing writes those keys yet
 
 Supervisor keys/streams (Canvas-owned BE):
 

@@ -48,33 +48,14 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
 
+from samdesk_contracts.folders import FolderGrant, resolve_folder
+from samdesk_contracts.runner import ADDRESSING_KINDS, PIN_KINDS
 from samdesk_contracts.wire.work import (
     WorkUndelivered,
     WorkUnrouted,
     dispatch_work,
     new_order_id,
 )
-from samdesk_contracts.folders import FolderGrant, resolve_folder
-
-PIN_KINDS = (
-    "signal",
-    "color",
-    "gate",
-    "work",
-    "why",
-    "work_order",
-    "task",
-    "model",
-    "repo",
-    "target",
-    "command",
-    "folder",
-    "json",
-    "when",
-)
-
-# Addressing cables name an input. They do not carry a live value.
-ADDRESSING_KINDS = frozenset({"work", "why", "work_order", "task"})
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,

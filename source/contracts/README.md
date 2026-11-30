@@ -39,6 +39,8 @@ from samdesk_contracts import (
 | [`samdesk_contracts/human_gate.py`](samdesk_contracts/human_gate.py) | GitHub REST reads shared by Issue Selector and Merge Resolver (issues, labels, mergeable PRs) |
 | [`../canvas/samdesk_canvas/testing/`](../canvas/samdesk_canvas/testing/) | `CanvasHarness`, `NodeDriver`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, encoding rules, package index |
+| [`samdesk_contracts/runner/`](samdesk_contracts/runner/) | Runner protocol v1: messages, cable kinds, `NodeModel`. Pure. No Redis client |
+| [`redis/runner.md`](redis/runner.md) | Runner streams, state hashes, heartbeat, and the headless bus. Nothing writes the keys yet |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams, `RUNNINGNODES` / singleton / alive |
 
 ## Modules that speak Redis
