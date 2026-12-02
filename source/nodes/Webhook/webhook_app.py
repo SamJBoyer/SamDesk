@@ -1,4 +1,8 @@
-"""Git Webhook — a JSON output. One pull-request packet on the JSON pin."""
+"""Git Webhook view — the last pull request's action, number and title. Logic lives in ``webhook_model``.
+
+The view renders the model's state (``action``, ``line``, ``lit``). It has no
+input: the model follows the delivery log by itself.
+"""
 
 from __future__ import annotations
 
@@ -6,10 +10,11 @@ from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import add_json_pin, current_graph, deliver_json, pin_tag
+from samdesk_ui.cables import add_json_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import MUTED, STATUS_OK
-from samdesk_contracts.json_cable import DeliveryWatch, delivery_log, face, face_line
-from samdesk_contracts.parameters import coerce_parameters
+
+from webhook_model import POLL_SEC, WebhookModel  # noqa: F401
 
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = layout.ROW_H + 2 * layout.NODE_PADDING[1]
@@ -17,15 +22,8 @@ DEFAULT_HEIGHT = layout.ROW_H + 2 * layout.NODE_PADDING[1]
 _LIVE: dict[str, "Webhook"] = {}
 
 
-class Webhook:
-    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        _ = coerce_parameters(parameters)
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._watch = DeliveryWatch()
-
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+class Webhook(ModelView):
+    model_class = WebhookModel
 
     def build_ui(
         self,
@@ -36,7 +34,7 @@ class Webhook:
         height: int = DEFAULT_HEIGHT,
         parameters: Optional[Mapping[str, str]] = None,
     ) -> None:
-        _ = parent, width, height, parameters
+        _ = width, height, parameters
         self._root_tag = tag_prefix
         pin = add_json_pin(tag_prefix, role="out", node="Webhook", caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
@@ -79,68 +77,36 @@ class Webhook:
                     ),
                 ],
             )
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- view ---------------------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            _LIVE.pop(self._root_tag, None)
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
-        _ = dt
-        latest, fresh = self._poll()
-        for pkt in fresh:
-            deliver_json(self._root_tag, pkt)
-        if latest is not None and not fresh:
-            self._write(latest)
-        self._paint(latest)
-
-    def _poll(self) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-        fresh = self._watch.take(delivery_log())
-        return self._watch.latest, fresh
-
-    def _write(self, pkt: Mapping[str, Any]) -> None:
-        bus = current_graph()
-        if bus is not None:
-            bus.write(pin_tag(self._root_tag, "json", "out"), dict(pkt))
-
-    def _paint(self, pkt: Mapping[str, Any] | None) -> None:
-        fields = face(pkt)
+    def render(self, state: dict[str, Any]) -> None:
         action = self._tag("action")
         title = self._tag("title")
         if dpg.does_item_exist(action):
-            dpg.set_value(action, fields["action"])
+            dpg.set_value(action, str(state.get("action") or ""))
         if dpg.does_item_exist(title):
-            dpg.set_value(title, face_line(fields))
+            dpg.set_value(title, str(state.get("line") or ""))
         lamp = self._tag("lamp")
         if dpg.does_item_exist(lamp):
-            color = STATUS_OK if pkt is not None else MUTED
+            color = STATUS_OK if state.get("lit") else MUTED
             dpg.configure_item(lamp, fill=color, color=color)
 
     def show_packet(self, pkt: Mapping[str, Any]) -> None:
-        """Paint and hold one packet. Used by the layout preview."""
-        self._watch.primed = True
-        self._watch.latest = dict(pkt)
-        self._write(pkt)
-        self._paint(pkt)
+        """Show one packet as the latest. Used by the layout preview."""
+
+        def hold(model: WebhookModel) -> None:
+            model._primed = True
+            model._latest = dict(pkt)
+            model.changed()
+
+        self.hosted.poke(hold)
+
+    def shutdown(self) -> None:
+        _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(parent: str, **kwargs: object) -> None:

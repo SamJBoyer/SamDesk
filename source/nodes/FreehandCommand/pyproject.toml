@@ -17,4 +17,4 @@ dependencies = [
 FreehandCommand = "freehand_command_node"
 
 [tool.setuptools]
-py-modules = ["freehand_command_app", "freehand_command_node", "freehand_command_actions"]
+py-modules = ["freehand_command_app", "freehand_command_node", "freehand_command_actions", "freehand_command_model"]

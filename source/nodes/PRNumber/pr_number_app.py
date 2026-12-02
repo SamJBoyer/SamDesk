@@ -1,4 +1,8 @@
-"""Pull Number — a JSON input. The face is the last pull-request number."""
+"""Pull Number view — the last pull-request number and a lamp. Logic lives in ``pr_number_model``.
+
+The view renders the model's state (``number``, ``arrivals``). A new delivery
+flashes the lamp; the flash is view-only motion.
+"""
 
 from __future__ import annotations
 
@@ -6,46 +10,26 @@ from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import add_json_pin, current_graph, pin_tag
+from samdesk_ui.cables import add_json_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import GATE, MUTED, STATUS_OK
-from samdesk_contracts.json_cable import json_at
-from samdesk_contracts.parameters import coerce_parameters
+
+from pr_number_model import PRNumberModel, pull_number  # noqa: F401 - re-exported for tests
 
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = layout.ROW_H + 2 * layout.NODE_PADDING[1]
+FLASH_SEC = 0.45
 
 _LIVE: dict[str, "PRNumber"] = {}
 
 
-def pull_number(packet: Mapping[str, Any] | None) -> str:
-    """Pull-request number on a packet, or ``""`` when that field is absent.
+class PRNumber(ModelView):
+    model_class = PRNumberModel
 
-    ``body.number`` is the field. ``body.pull_request.number`` is the fallback.
-    """
-    number = json_at(packet, "body.number")
-    if number is None:
-        number = json_at(packet, "body.pull_request.number")
-    if isinstance(number, bool) or number is None:
-        return ""
-    if isinstance(number, int):
-        return str(number)
-    if isinstance(number, float) and number.is_integer():
-        return str(int(number))
-    text = str(number).strip()
-    return text if text.isdigit() else ""
-
-
-class PRNumber:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        _ = coerce_parameters(parameters)
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._number = ""
-        self._delivery = ""
+        super().__init__(parameters)
         self._flash = 0.0
-
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+        self._arrivals_seen: Optional[int] = None
 
     def build_ui(
         self,
@@ -58,13 +42,7 @@ class PRNumber:
     ) -> None:
         _ = width, height, parameters
         self._root_tag = tag_prefix
-        pin = add_json_pin(
-            tag_prefix,
-            role="in",
-            node="PRNumber",
-            on_packet=self._on_packet,
-            caption="",
-        )
+        pin = add_json_pin(tag_prefix, role="in", node="PRNumber", caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
         with self._layout, dpg.group(parent=pin, tag=self._tag("body")) as body:
@@ -95,60 +73,31 @@ class PRNumber:
                     ),
                 ],
             )
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- view ---------------------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-            bind = getattr(bus, "bind_json", None)
-            if callable(bind):
-                bind(pin_tag(key, "json", "in"), self._on_packet)
+    def render(self, state: dict[str, Any]) -> None:
+        arrivals = int(state.get("arrivals", 0))
+        if self._arrivals_seen is not None and arrivals != self._arrivals_seen:
+            self._flash = 1.0
+        self._arrivals_seen = arrivals
+        self._paint(str(state.get("number") or ""))
 
-        def close() -> None:
-            _LIVE.pop(self._root_tag, None)
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
+    def frame(self, dt: float) -> None:
         if self._flash <= 0.0:
             return
-        self._flash = max(0.0, self._flash - dt / 0.45)
-        self._paint()
+        self._flash = max(0.0, self._flash - dt / FLASH_SEC)
+        self._paint(str(self.state().get("number") or ""))
 
-    def _on_packet(self, packet: Mapping[str, Any]) -> None:
-        if str(packet.get("event") or "") != "pull_request":
-            return
-        delivery = str(packet.get("delivery") or "").strip()
-        if not delivery:
-            return
-        number = pull_number(packet)
-        if delivery != self._delivery:
-            self._delivery = delivery
-            self._flash = 1.0
-        self._number = number
-        self._paint()
-
-    def _paint(self) -> None:
+    def _paint(self, number: str) -> None:
         field = self._tag("number")
         if dpg.does_item_exist(field):
-            dpg.set_value(field, self._number)
+            dpg.set_value(field, number)
         lamp = self._tag("lamp")
         if dpg.does_item_exist(lamp):
-            if not self._number:
+            if not number:
                 color = MUTED
             elif self._flash > 0.12:
                 color = GATE
@@ -157,10 +106,14 @@ class PRNumber:
             dpg.configure_item(lamp, fill=color, color=color)
 
     def show_packet(self, packet: Mapping[str, Any]) -> None:
-        """Paint one packet. Used by the layout preview."""
-        self._on_packet(packet)
+        """Paint one packet with no flash. Used by the layout preview."""
+        self.hosted.poke(lambda model: model.on_value("json", dict(packet)))
         self._flash = 0.0
-        self._paint()
+        self._paint(str(self.state().get("number") or ""))
+
+    def shutdown(self) -> None:
+        _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(parent: str, **kwargs: object) -> None:

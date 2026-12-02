@@ -1,24 +1,22 @@
-"""Freehand Command — a COMMAND output.
+"""Freehand Command view — the prompt box and its lamp. Logic lives in ``freehand_command_model``.
 
-The box is a prompt. Typing stays local. Ctrl+Enter, and INSERT_PROMPT,
-commit that text onto the COMMAND pin. Enter adds a line. Downstream stages
-react to a COMMAND change, so a broadcast per keystroke would flood them.
-
-The committed text is the PROMPT graph parameter. On load it is shown and
-broadcast. The lamp says whether the pin still matches the box.
+The box is a prompt. Typing stays in the view. Ctrl+Enter sends the box's
+text as ``INSERT_PROMPT``; Enter adds a line. The view draws the model's
+committed text into the box after each commit, and the lamp says whether the
+box still matches what the pin carries.
 """
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import broadcast_command, add_command_pin, current_graph
+from samdesk_ui.cables import add_command_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import MUTED, STATUS_OFF, STATUS_OK, STATUS_WARN
-from samdesk_contracts.parameters import coerce_parameters
 
-PARAM_PROMPT = "PROMPT"
+from freehand_command_model import PARAM_PROMPT, FreehandCommandModel  # noqa: F401
 
 TEXT_W = layout.W_XL
 TEXT_ROWS = 10
@@ -70,15 +68,16 @@ def _field_hot(tag: str) -> bool:
         return False
 
 
-class FreehandCommand:
-    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._committed = values.get(PARAM_PROMPT, "")
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
+class FreehandCommand(ModelView):
+    model_class = FreehandCommandModel
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
+        super().__init__(parameters)
+        self._commits_drawn: Optional[int] = None
+
+    @property
+    def _committed(self) -> str:
+        return str(self.state()["committed"])
 
     def build_ui(
         self,
@@ -90,6 +89,7 @@ class FreehandCommand:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
+        committed = self._committed
 
         # The pin attribute is the status row, so the COMMAND pin sits at the
         # top of the body. The prompt fills the attribute under it.
@@ -107,7 +107,7 @@ class FreehandCommand:
                     self._tag("mark_row"),
                     self._tag("lamp_dl"),
                     self._tag("lamp"),
-                    self._lamp_color(True),
+                    self._lamp_color(committed, True),
                     tooltip=self._mark_tip(True),
                 )
                 # The word used to sit beside the lamp. The value stays.
@@ -128,7 +128,7 @@ class FreehandCommand:
                     multiline=True,
                     width=TEXT_W,
                     height=TEXT_H,
-                    default_value=self._committed,
+                    default_value=committed,
                     hint="prompt",
                     callback=self._on_edit,
                     on_enter=False,
@@ -153,45 +153,27 @@ class FreehandCommand:
                     callback=self._on_commit_key,
                 )
 
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
-        self._broadcast()
+        dpg.set_item_user_data(parent, self.attach())
+
+    # --- view ---------------------------------------------------------------
+
+    def render(self, state: dict[str, Any]) -> None:
+        commits = int(state.get("commits", 0))
+        if commits != self._commits_drawn:
+            self._commits_drawn = commits
+            tag = self._tag("prompt")
+            if dpg.does_item_exist(tag):
+                dpg.set_value(tag, str(state.get("committed", "")))
         self._paint()
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
-
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
+    def frame(self, dt: float) -> None:
         _ = dt
         self._paint()
 
     def insert_prompt(self, prompt: str) -> None:
-        """Replace the box and commit that text as the COMMAND."""
-        self._committed = "" if prompt is None else str(prompt)
-        tag = self._tag("prompt")
-        if dpg.does_item_exist(tag):
-            dpg.set_value(tag, self._committed)
-        self._broadcast()
-        self._paint()
+        """INSERT_PROMPT on the hosted model: the box shows it and the pin carries it."""
+        self.request("INSERT_PROMPT", prompt="" if prompt is None else str(prompt))
 
     def _on_edit(self, sender=None, app_data=None, user_data=None) -> None:
         """A keystroke. The lamp moves. The pin does not."""
@@ -206,9 +188,7 @@ class FreehandCommand:
         self._commit_field()
 
     def _commit_field(self) -> None:
-        self._committed = self._field()
-        self._broadcast()
-        self._paint()
+        self.insert_prompt(self._field())
 
     def _field(self) -> str:
         tag = self._tag("prompt")
@@ -217,10 +197,10 @@ class FreehandCommand:
         value = dpg.get_value(tag)
         return "" if value is None else str(value)
 
-    def _lamp_color(self, synced: bool):
+    def _lamp_color(self, committed: str, synced: bool):
         if not synced:
             return STATUS_WARN
-        if self._committed.strip():
+        if committed.strip():
             return STATUS_OK
         return STATUS_OFF
 
@@ -230,27 +210,26 @@ class FreehandCommand:
         return "edited · ctrl+enter sends it"
 
     def _paint(self) -> None:
-        synced = self._field() == self._committed
+        committed = self._committed
+        synced = self._field() == committed
         mark = self._tag("mark")
         if dpg.does_item_exist(mark):
             dpg.set_value(mark, WORD_COMMITTED if synced else WORD_EDITED)
         dot = self._tag("lamp")
         if dpg.does_item_exist(dot):
-            color = self._lamp_color(synced)
+            color = self._lamp_color(committed, synced)
             dpg.configure_item(dot, fill=color, color=color)
             dpg.set_item_user_data(dot, color)
         hover = f"{self._tag('lamp_dl')}::hover"
         if dpg.does_item_exist(hover):
             layout.set_tooltip(hover, self._mark_tip(synced))
 
-    def _broadcast(self) -> None:
-        broadcast_command(self._root_tag, self._committed)
-
     def shutdown(self) -> None:
         registry = self._tag("keys")
         if dpg.does_item_exist(registry):
             dpg.delete_item(registry)
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(
@@ -283,7 +262,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     node = _LIVE.get(tag_prefix)
     if node is None:
         return {}
-    return {PARAM_PROMPT: node._committed}
+    return node.hosted.parameters()
 
 
 def preview_fixtures(state: str) -> Optional[dict]:

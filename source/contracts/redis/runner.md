@@ -12,7 +12,7 @@ The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redi
 
 Tests: `tests/test_runner_contract.py` (headless).
 
-Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; `samdesk_runtime.runner` (#496) is the runner process (`python -m samdesk_runtime.runner`, "The runner process" below). No node has a model yet (wave 3), so every member of a real graph is `no_model` until its node is migrated. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; `samdesk_runtime.runner` (#496) is the runner process (`python -m samdesk_runtime.runner`, "The runner process" below). Wave 3 gives nodes models one issue at a time; a node not migrated yet is `no_model`. Migrated so far (#498): Pulse, Model, Folder, FreehandCommand, PRNumber, Webhook. Until the wave 5 cutover the canvas keeps hosting node logic (through the same model classes, "Hosting a model in the canvas until the cutover" below) and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
 
 Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
 
@@ -349,18 +349,28 @@ Concrete helpers: `emit_value(pin, value)`, `emit_when(pin)`, `emit_json(pin, pa
    - `backends = ("CursorCloudFactory",)` and `backend_parameter_names = (...)` when the node has a back-end: the endpoint names (`BeSpec.name`, the old `FeSpec.backends`) and the subset of parameters the back-end launches with (the old `FeSpec.backend_parameters` keys). The runner `ensure`s them with `MEMBER_ID` added. A back-end-only node is just these declarations plus `state()` returning `{}` and an empty `restore()`.
    - `actions = ACTIONS` (the public tuple, unchanged, still matched to `API.md`), `inputs = (...)` for view-only controls, `address_sink`, `tick_hz`.
 3. **Methods.** `state()` / `restore(state)` are required. Each action or input is served by the method named by the last dotted part of its `fn` (`fn="pulse_app.pulse"` → `def pulse(self)`), with the action's parameters as keyword arguments. Hooks as in the table above; outputs go out with `emit_value` / `emit_when` / `emit_json` / `emit_work`; slow work with `self.ctx.port.submit`, timers with `self.ctx.port.call_later`.
-4. **Entry module** (the `SamDesk.nodes` target) adds, beside `get_fe_spec`:
+4. **Entry module** (the `SamDesk.nodes` target) adds `get_model_spec` beside `get_fe_spec`, and imports the view lazily. The runner imports the entry module to call `get_model_spec`, so loading a model must never import Dear PyGui, `samdesk_ui`, or the `_app` module (`tests/test_simple_source_models.py::test_loading_the_model_specs_imports_no_dear_pygui` checks the migrated nodes; add yours to it):
 
    ```python
+   import importlib
    from samdesk_contracts.runner.model import ModelSpec
+   from pulse_actions import ACTIONS, PINS, SUMMARY
    from pulse_model import PulseModel
+
+   _VIEW = "pulse_app"
 
    def get_model_spec() -> ModelSpec:
        return ModelSpec(name="Pulse", model=PulseModel)
+
+   def get_fe_spec(parameters=None):
+       view = importlib.import_module(_VIEW)  # only the canvas calls this
+       ...  # FeSpec(default_width=view.DEFAULT_WIDTH, build=..., read_parameters=view.read_parameters, ...)
    ```
 
-   The runner imports the entry module to call it, so keep the entry module cheap to import (it already imports the `_app` module for `get_fe_spec`; that is allowed, but a runner pays for it).
+   Names older callers imported from the entry module (`from pulse_node import pulse`) come through a module `__getattr__` that loads the view on first use. A view with `preview_fixtures` gets a one-line forwarder in the entry module, because `tools/scripts/node_preview.py` looks for it beside `build`. Add `<node>_model` to `py-modules` in `pyproject.toml`.
 5. **Check** `check_model_class(PulseModel) == []` in the node's test, and drive the model on a `samdesk_runtime.ModelHost` with no Redis for logic tests (see `tests/test_runtime.py`, `tests/test_graph_runner.py`, and the fixture nodes in `tests/runner_nodes/`).
+6. **View.** Reduce `<node>_app.py` to a view on `samdesk_ui.hosted_model.ModelView` ("Hosting a model in the canvas until the cutover" below). The public `_app` functions the actions name (`pulse_app.pulse(tag_prefix)`) stay and only forward to the view, so `API.md`, `ACTIONS`, and `tests/test_action_parity.py` do not change. Pure helpers that old tests import from `_app` move to the model module and are re-exported from `_app`.
+7. **Tests.** The node's existing canvas tests pass unchanged. Add headless model tests on a `ModelHost` (`tests/test_simple_source_models.py` is the pattern: list the node in `MODELS`, or write a file of the same shape).
 
 Discovery: `samdesk_contracts.discovery.model_spec_of(module)`, `node_module(name)` (imports one node only), `load_model_spec(name)`, `discover_models()`. Reload re-imports the model module (`spec.model.__module__`), then the entry module, then calls `get_model_spec()` again.
 
@@ -372,6 +382,39 @@ A view is the Dear PyGui half. It holds no logic and no state beyond what is on 
 - Every click, keystroke, or slider move becomes an action request (`action_call`) for a public action or a view input. The view does not apply the change itself; the next `member` event does. A reply with `ok=false` goes to the status line.
 - Design edits (drop, delete, cable, drag end, parameter typed in a design field, save) become design commands.
 - Cable brightness comes from `outputs`, WHEN flashes from `when` events.
+
+### Hosting a model in the canvas until the cutover
+
+Until wave 5 the canvas, not a runner, runs the logic of the graph it shows. Logic must still live in one place, so the canvas hosts the **same** model class in-process: `samdesk_ui.hosted_model` (no Dear PyGui; `tests/test_hosted_model.py` runs it on a fake `GraphBus`).
+
+**`HostedModel(model_cls, *, tag_prefix, parameters, render, frame)`** builds the member's model on a `CanvasPort`, the `ModelPort` bridged to today's `GraphBus` (`samdesk_ui.cables.current_graph()`):
+
+| Port call | In the canvas |
+|-----------|---------------|
+| `write` | `GraphBus.write` on `<prefix>::<pin>.out`; every value output is written again each frame, as the old nodes did |
+| `emit` / `deliver` | `GraphBus.emit` / `GraphBus.deliver` |
+| `dispatch` | `samdesk_ui.cables.dispatch_to_connected_inputs` (`WorkUnrouted` / `WorkUndelivered` as before) |
+| `read` / `connected` | `GraphBus.read` / `connected` on `<prefix>::<pin>.in` |
+| `changed` | Marks the state dirty. `render(state)` runs once, after the outermost call into the model returns, and at the end of a frame |
+| `call_later` | A timer on the frame clock (the sum of frame `dt`), fired in `evaluate`, each at its own due time, so a self-re-arming timer fires as often in one long frame as on the scheduler |
+| `submit` | `samdesk_contracts.offload`: a worker, then `on_done` / `on_error` on the frame thread at the next drain; dropped once the model is closed |
+
+Inputs reach the model as on the headless bus: WHEN and JSON inputs through `bind_when` / `bind_json`, value inputs by comparing each frame's `read` with the last value seen (`on_value(pin, None)` on a cut). `tick_hz` models tick from the frame. `address_sink` is **not** served yet: the first node whose WORK input is served in its model (Task Stage, Switch, #501) adds the `WORK:<member_id>` subscription to `HostedModel`.
+
+Methods: `call(name, args)` (errors propagate: `ActionError` for a bad name or bad arguments, otherwise what the method raised), `state()`, `parameters()`, `set_parameters(values)`, `poke(fn)` (runs `fn(model)` as a call; previews and compatibility shims), `attach(apply_zoom=, zoomable=)` (registers the frame hook, binds inputs, calls `start()`, returns the close callable), `evaluate(dt)`, `close()` (calls `stop()`; idempotent), and `error` (the last hook failure, also sent to `log_fe_error`). The model is built in the constructor, so a view made with no board still answers its actions; it starts only on `attach`. Hooks run on the frame thread, as on the runner's loop thread; MCP actions reach `call` there through `Engine.call_on_frame`.
+
+**`ModelView`** is the view base. A view sets `model_class` and builds its widgets in `build_ui`: assign `self._root_tag = tag_prefix` first, register in the node's `_LIVE`, and end with `dpg.set_item_user_data(parent, self.attach())`. It overrides:
+
+- `render(state)`: put `state` on the widgets, guarding each with `dpg.does_item_exist` (it can run before the widgets exist), and keep what was last drawn to skip work. Text and lamp states come from `state`; colors are the view's.
+- `frame(dt)`: view-only motion (a flash decaying), and forwarding a widget edit that fired no callback (a test or a tool's `set_value`), found by comparing the widget with what was last drawn or sent.
+- `shutdown()`: delete what the view made, pop `_LIVE`, then `super().shutdown()`.
+
+Widget callbacks and the public `_app` functions call `self.request(name, **args)` with a public action or a view input. They never change state themselves; the render that follows the call does. `self.state()` and `self.hosted.parameters()` (for `read_parameters`) are the only reads.
+
+- **View-local state** stays in the view: text being typed before a commit (FreehandCommand), a search filter over model data (Model), flashes, zoom, row layout. Anything a reload, a runner, or MCP must see is model state.
+- **Wave 4** replaces `HostedModel` with a binding to the selected runner (member snapshot and `member` events in, `RUNNER:ACTION` requests out) that offers the same `call`, `state`, `parameters`, and `render` callback. A view that uses only `render`, `frame`, `request`, `state()`, and `parameters()` moves over without edits.
+- **Compatibility shims.** Older tests reach into views (`node._chosen`, `node._catalog = [...]`, `node._root_tag = ...`). Keep those names as properties that read `state()` or `poke` the model, never as copies of model state.
+- **Double hosting.** A graph in the running set (`graphs/RUNNING`) also runs in its runner, so until the cutover a migrated node can run twice: in the canvas and headless. The six simple sources have no outside effects (no WORK dispatch, no GitHub or Cursor writes), so that is harmless for them. A migration whose model acts outside the graph (boards dispatching WORK, factories) must decide how the two copies avoid acting twice before it lands.
 
 ---
 
