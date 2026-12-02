@@ -178,6 +178,55 @@ def dispatch_work(
     return order_id
 
 
+def dispatch_to_inputs(
+    redis: Any,
+    inputs: Sequence[Mapping[str, str]],
+    contract: Mapping[str, Any],
+    *,
+    output_id: str,
+    graph: str = "",
+    pin: str = "work_order",
+) -> list[str]:
+    """Post ``contract`` to every addressed input of one output, one order each.
+
+    ``inputs`` are ``{"input_id", "graphtype"}`` maps in cable order (the
+    sink member id and its node name). Each order gets ``graphtype`` and
+    ``graph`` when the contract has none, this ``output_id``, and a fresh
+    ``order_id``. The canvas (``samdesk_ui.cables.dispatch_to_connected_inputs``)
+    and a graph runner's headless bus both send through here, so the two
+    stamp the same fields.
+
+    Raises ``WorkUnrouted`` with no input. When some inputs have no listener
+    the rest are still sent, then ``WorkUndelivered`` names the missed ones
+    and lists the delivered order ids.
+    """
+    if not inputs:
+        raise WorkUnrouted(f"no {pin.upper()} input connected")
+    order_ids: list[str] = []
+    missed: list[WorkUndelivered] = []
+    for target in inputs:
+        payload = dict(contract)
+        payload.setdefault("graphtype", target.get("graphtype") or "")
+        payload.setdefault("graph", graph)
+        payload["output_id"] = output_id
+        payload["order_id"] = new_order_id()
+        try:
+            order_ids.append(dispatch_work(redis, target["input_id"], payload))
+        except WorkUndelivered as exc:
+            # Keep going: one dead input must not strand the others.
+            missed.append(exc)
+    if missed:
+        first = missed[0]
+        raise WorkUndelivered(
+            f"{len(missed)} of {len(inputs)} {pin.upper()} input(s) have no listener "
+            f"({', '.join(m.input_id for m in missed)})",
+            order_id=first.order_id,
+            input_id=first.input_id,
+            delivered=order_ids,
+        )
+    return order_ids
+
+
 def load_work(redis: Any, key: str) -> dict[str, str]:
     fields = redis.hgetall(key)
     if not fields:

@@ -48,9 +48,10 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
 
-from samdesk_contracts.wire.work import (
+from samdesk_contracts.wire.work import (  # noqa: F401 - re-exported for callers
     WorkUndelivered,
     WorkUnrouted,
+    dispatch_to_inputs,
     dispatch_work,
     new_order_id,
 )
@@ -660,30 +661,11 @@ def dispatch_to_connected_inputs(
     ``dispatch_work`` stay in ``samdesk_contracts.wire.work``.
     """
     inputs = connected_addressed_inputs(output_node_tag, pin)
-    if not inputs:
-        raise WorkUnrouted(f"no {pin.upper()} input connected")
-    output_id = member_id_from_node(output_node_tag)
-    graph = current_graph_name()
-    order_ids: list[str] = []
-    missed: list[WorkUndelivered] = []
-    for input in inputs:
-        payload = dict(contract)
-        payload.setdefault("graphtype", input.get("graphtype") or "")
-        payload.setdefault("graph", graph)
-        payload["output_id"] = output_id
-        payload["order_id"] = new_order_id()
-        try:
-            order_ids.append(dispatch_work(redis, input["input_id"], payload))
-        except WorkUndelivered as exc:
-            # Keep going: one dead input must not strand the others.
-            missed.append(exc)
-    if missed:
-        first = missed[0]
-        raise WorkUndelivered(
-            f"{len(missed)} of {len(inputs)} {pin.upper()} input(s) have no listener "
-            f"({', '.join(m.input_id for m in missed)})",
-            order_id=first.order_id,
-            input_id=first.input_id,
-            delivered=order_ids,
-        )
-    return order_ids
+    return dispatch_to_inputs(
+        redis,
+        inputs,
+        contract,
+        output_id=member_id_from_node(output_node_tag),
+        graph=current_graph_name(),
+        pin=pin,
+    )

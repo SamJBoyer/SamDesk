@@ -24,6 +24,7 @@ sys.path[:0] = [
     str(SOURCE / part)
     for part in (
         "contracts",
+        "runtime",
         "ui",
         "engine",
         "canvas",
