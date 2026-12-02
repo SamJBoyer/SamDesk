@@ -33,6 +33,7 @@ from samdesk_contracts.chrome import (
     mix_rgba,
     scale_rgb,
 )
+from samdesk_contracts.graph_file import LEGACY_PIN_NAMES
 from samdesk_ui.layout import _box_height
 
 from samdesk_canvas.board.samdesk_member import hosted_node_tag
@@ -43,16 +44,9 @@ log = logging.getLogger("samdesk.canvas")
 NODE_EDITOR = "graph_editor"
 
 
-# A saved end whose pin is gone seats on the pin that replaced it.
-_SEAT_ON = {
-    "why": "work_order",
-    "whatwhy": "work_order",
-    "where": "task",
-    "wildcard": "when",
-    "poll": "when",
-    "git": "repo",
-    "gh": "repo",
-}
+# A saved end whose pin is gone seats on the pin that replaced it (shared with
+# graph runners: ``samdesk_contracts.graph_file.LEGACY_PIN_NAMES``).
+_SEAT_ON = LEGACY_PIN_NAMES
 
 
 def _saved_pin(end: dict, default_role: str) -> str:

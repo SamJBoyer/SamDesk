@@ -12,7 +12,7 @@ The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redi
 
 Tests: `tests/test_runner_contract.py` (headless).
 
-Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; the runner process (`python -m samdesk_runtime.runner`, #496) is still to come. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; `samdesk_runtime.runner` (#496) is the runner process (`python -m samdesk_runtime.runner`, "The runner process" below). No node has a model yet (wave 3), so every member of a real graph is `no_model` until its node is migrated. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
 
 Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
 
@@ -162,7 +162,7 @@ Written only by the Supervisor; read only by that graph's runner.
 | Op | Runner does | Reply `result` |
 |----|-------------|----------------|
 | `stop` | Status `stopping`; calls `stop()` on every model; deletes `RUNNER:STATE:<graph>`, every `RUNNER:MEMBER:<graph>:*`, and `RUNNER:HB:<graph>`; replies; exits 0. It does not release back-ends: the Supervisor stops them. | `{}` |
-| `reload` | Status `reloading`; for each member `state()`, `stop()`, re-import the node's model module, build the new model, `restore(state)`, `start()`; reseat cables; status `running`. Back-ends are kept and re-`ensure`d (idempotent). A member whose model fails to build becomes `status=error`; the rest run. | `{"members": n, "errors": n}` |
+| `reload` | Status `reloading`; for each member `state()`, `stop()`, re-import the node's model module, build the new model, `restore(state)`, `start()`; reseat cables; status `running`. Back-ends are kept and re-`ensure`d (idempotent); the reply waits for those `ensure` replies, at most 7 s. A member whose model fails to build becomes `status=error`; the rest run. | `{"members": n, "errors": n}` |
 
 ## Back-end requests: `RUNNER:BACKEND`
 
@@ -175,7 +175,8 @@ The runner asks; the Supervisor owns the processes (flat ownership). Back-ends s
 
 When the runner sends them:
 
-- `ensure` for every endpoint in the model's `backends` when the member is built (start, reload, `add_member`), with `model.backend_parameters()`.
+- `ensure` for every endpoint in the model's `backends` when the member is built (start, reload, `add_member`), with `model.backend_parameters()`. A `no_model` member sends none: until its node has a model that declares them, the canvas keeps launching its back-ends with `LAUNCHREQUEST`.
+- On one serial worker, so a `release` never overtakes the `ensure` before it. A refused or unanswered request (`conflict`, `failed`, `timeout`) is an `error` event and the member's `error` text; the runner keeps running.
 - `release` when a member is removed by design, and before re-`ensure` when `set_parameters` changes a back-end parameter (the back-end reads parameters only at launch).
 
 What happens to back-ends:
@@ -256,13 +257,13 @@ Records use the graph-file shapes exactly, so the graph JSON format does not cha
 |----|--------|-------------|
 | `add_member` | `member`: a member record (`member_id` chosen by the requester, `node_name`, `position`; optional `type`, `nickname`, `parameters`, `data`) | Adds it, builds its model, `ensure`s its back-ends |
 | `remove_member` | `member_id` | Cuts its cables, `stop()`s and drops the model, `release`s its back-ends, deletes its member hash |
-| `connect` | `connection`: `{src: {member_id, name, role: out}, dst: {member_id, name, role: in}, kind}` | Same rules as the canvas: kinds must match (`kinds_compatible`), a non-addressing input takes one cable (a new one replaces it), an addressing pair is cabled once. A legacy kind is seated (`canonical_kind`) |
+| `connect` | `connection`: `{src: {member_id, name, role: out}, dst: {member_id, name, role: in}, kind}` | Same rules as the canvas: kinds must match (`kinds_compatible`), a non-addressing input takes one cable (a new one replaces it), an addressing pair is cabled once. A legacy kind is seated (`canonical_kind`), and so is a legacy pin name the model no longer declares (`graph_file.LEGACY_PIN_NAMES`) |
 | `disconnect` | `connection` | Cuts that cable |
-| `set_parameters` | `member_id`, `parameters` (at least one) | `model.set_parameters`; unknown names are `bad_request` |
+| `set_parameters` | `member_id`, `parameters` (at least one) | `model.set_parameters`; unknown names are `bad_request`. A `no_model` or `error` member has nothing to check names against: its graph strings are kept as given (written to the file, and handed to a model built later) |
 | `place` | `member_id`, `position` `[x, y]`, optional `size` `[w, h]` | Updates the member record (`position`, `data.width` / `data.height`). No model sees it |
 | `save` | none | Captures every model's `parameters()` into the document, then writes the file |
 
-Every applied command bumps `rev`, emits a `design` event, and writes the graph file atomically (temp file and rename, as `GraphModel` does), so the file always matches the live design after a reply. `save` exists for parameters: values changed by operator actions and view inputs live in the models and reach the file only on `save` (today's Capture). Reply `result`: `{"rev": n, "changed": bool}`. A module drop is a sequence of `add_member` and `connect` commands.
+Every applied command bumps `rev`, emits a `design` event, and writes the graph file atomically (temp file and rename, as `GraphModel` does), so the file always matches the live design after a reply. A command that changes nothing (`changed: false`) leaves `rev` and the file alone, except `save`, which always writes. When the write fails the change is still live: the reply is `failed` and its detail says so, and an `error` event is emitted. `save` exists for parameters: values changed by operator actions and view inputs live in the models and reach the file only on `save` (today's Capture). Reply `result`: `{"rev": n, "changed": bool}`. A module drop is a sequence of `add_member` and `connect` commands.
 
 Selection, zoom, pan, and the minimap are view-local and never reach the runner.
 
@@ -338,6 +339,31 @@ Concrete helpers: `emit_value(pin, value)`, `emit_when(pin)`, `emit_json(pin, pa
 - **Redis.** A model may read the existing wire keys (factory models read `CLOUDRUN` and `CLOUDQUEUE`) with its own client from `ctx.redis_url`, off the loop. It does not write `RUNNER:*` keys: the runner publishes for it.
 - **Logging.** Logger `samdesk.node.<node_name>`; the runner's session log is `runner-<graph>.md`.
 
+### Recipe: giving a node a model (wave 3)
+
+1. **Model module** beside the entry module, named `<node>_model.py` (`pulse_model.py`). It imports `samdesk_contracts` only: no Dear PyGui, no `samdesk_ui`, no `_app` module. One class, `class PulseModel(NodeModel)`.
+2. **Declarations** as class attributes:
+   - `node_name = "Pulse"`, the catalog name (the manifest entry name).
+   - `pins = PINS`: reuse the `PinSpec` tuple from `<node>_actions.py`; pin names are what cables and `emit_*` use.
+   - `parameter_names = load_parameter_names(__file__)` when the node has a `parameters.yaml` beside it (the same names `get_fe_spec` uses).
+   - `backends = ("CursorCloudFactory",)` and `backend_parameter_names = (...)` when the node has a back-end: the endpoint names (`BeSpec.name`, the old `FeSpec.backends`) and the subset of parameters the back-end launches with (the old `FeSpec.backend_parameters` keys). The runner `ensure`s them with `MEMBER_ID` added. A back-end-only node is just these declarations plus `state()` returning `{}` and an empty `restore()`.
+   - `actions = ACTIONS` (the public tuple, unchanged, still matched to `API.md`), `inputs = (...)` for view-only controls, `address_sink`, `tick_hz`.
+3. **Methods.** `state()` / `restore(state)` are required. Each action or input is served by the method named by the last dotted part of its `fn` (`fn="pulse_app.pulse"` → `def pulse(self)`), with the action's parameters as keyword arguments. Hooks as in the table above; outputs go out with `emit_value` / `emit_when` / `emit_json` / `emit_work`; slow work with `self.ctx.port.submit`, timers with `self.ctx.port.call_later`.
+4. **Entry module** (the `SamDesk.nodes` target) adds, beside `get_fe_spec`:
+
+   ```python
+   from samdesk_contracts.runner.model import ModelSpec
+   from pulse_model import PulseModel
+
+   def get_model_spec() -> ModelSpec:
+       return ModelSpec(name="Pulse", model=PulseModel)
+   ```
+
+   The runner imports the entry module to call it, so keep the entry module cheap to import (it already imports the `_app` module for `get_fe_spec`; that is allowed, but a runner pays for it).
+5. **Check** `check_model_class(PulseModel) == []` in the node's test, and drive the model on a `samdesk_runtime.ModelHost` with no Redis for logic tests (see `tests/test_runtime.py`, `tests/test_graph_runner.py`, and the fixture nodes in `tests/runner_nodes/`).
+
+Discovery: `samdesk_contracts.discovery.model_spec_of(module)`, `node_module(name)` (imports one node only), `load_model_spec(name)`, `discover_models()`. Reload re-imports the model module (`spec.model.__module__`), then the entry module, then calls `get_model_spec()` again.
+
 ### How a view binds
 
 A view is the Dear PyGui half. It holds no logic and no state beyond what is on screen.
@@ -346,6 +372,26 @@ A view is the Dear PyGui half. It holds no logic and no state beyond what is on 
 - Every click, keystroke, or slider move becomes an action request (`action_call`) for a public action or a view input. The view does not apply the change itself; the next `member` event does. A reply with `ok=false` goes to the status line.
 - Design edits (drop, delete, cable, drag end, parameter typed in a design field, save) become design commands.
 - Cable brightness comes from `outputs`, WHEN flashes from `when` events.
+
+---
+
+## The runner process
+
+`python -m samdesk_runtime.runner --graph <name>` (`samdesk_runtime.runner`: `process.main`, `GraphRunner`, `ModelCatalog`, `Liveness`). Started by the Supervisor as in "Lifecycle"; it refuses to start without `SAMDESK_RUNNER_ID` (it never makes up an id) or when `SAMDESK_GRAPH` names another graph. It puts the discovered node directories on `sys.path` (`apply_import_path`) and logs to stderr (the Supervisor appends it to `runner-<graph>.md`).
+
+Start, in order: group `runner` on its three streams at `$`; the heartbeat thread (first beat at once, status `starting`); the graph file (`$SAMDESK_GRAPHS_ROOT/<name>.json`) read through `graph_file`; each member built (`no_model` and `error` are reported, never fatal), with `restore(state)` from a member hash a crashed runner left when its `node_name` matches (canonical names compared); cables seated; member hashes of members no longer in the graph deleted; models started; `RUNNER:STATE` and every member hash written; `ensure` sent; requests read; status `running`.
+
+Threads: the loop (every model hook, publish, and request), the request reader (blocking `XREADGROUP`, deadline check, then hands the request to the loop), the heartbeat, one back-end worker, the scheduler's workers and pub/sub thread.
+
+| Exit code | When |
+|-----------|------|
+| 0 | Control `stop` (after its reply), within 5 s |
+| 1 | A signal (SIGTERM / SIGINT); member hashes kept |
+| 2 | The graph file cannot be read or validated (an `error` event says why), or the environment is wrong |
+| 3 | Redis unreachable for 20 s; member hashes kept |
+| 4 | `SUPERVISOR:ALIVE` absent for 20 s; member hashes kept |
+
+A runner that is asked to exit and has not within 4 s calls `os._exit` with the same code.
 
 ---
 
@@ -364,7 +410,7 @@ A view is the Dear PyGui half. It holds no logic and no state beyond what is on 
 
 Value semantics, replacing the canvas's per-frame polling: a write that changes the value calls `on_value` on every sink; a new cable calls it once with the current value (no call when the output has none yet); a cut cable calls it with `None`. Replacing an input's cable is not a cut: the sink gets the new output's value, or `None` when that output has none and the old one had a value. Values must be JSON-ready, because they are published in `outputs`; the bus stores them as they read back from JSON (a tuple becomes a list), and writing `None` clears the output.
 
-Legacy kinds a saved graph may carry (`LEGACY_KINDS`, `canonical_kind`): `wildcard` and `poll` → `when`; `git` and `gh` → `repo`; `whatwhy` → `work_order`; `where` → `task`. Graph load rewrites them as `graph_model` does now; `why` and `work` stay live kinds so old graphs load.
+Legacy kinds a saved graph may carry (`LEGACY_KINDS`, `canonical_kind`): `wildcard` and `poll` → `when`; `git` and `gh` → `repo`; `whatwhy` → `work_order`; `where` → `task`. Graph load rewrites them; `why` and `work` stay live kinds so old graphs load. Reading and validating a graph file is `samdesk_contracts.graph_file` (`read_graph_document`), which the canvas's `graph_model` and the runner both use. A saved cable end whose pin a model no longer declares seats on its replacement (`LEGACY_PIN_NAMES`, `seat_pin_name`: `why`/`whatwhy` → `work_order`, `where` → `task`, `wildcard`/`poll` → `when`, `git`/`gh` → `repo`), as the canvas seats it on a Dear PyGui pin. A cable the runner cannot seat stays in the file unchanged, and so does a member whose id the protocol refuses.
 
 The cable multiplexer's parked pins (`live=False`, `samdesk_ui.mux`) are view and design state: a parked pin is still declared, and the runner refuses a cable to it as the canvas does today (wave 3, Issue Selector).
 
