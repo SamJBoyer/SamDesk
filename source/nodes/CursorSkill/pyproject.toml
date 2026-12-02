@@ -17,4 +17,4 @@ dependencies = [
 CursorSkill = "cursor_skill_node"
 
 [tool.setuptools]
-py-modules = ["cursor_skill_app", "cursor_skill_node", "cursor_skill_actions"]
+py-modules = ["cursor_skill_app", "cursor_skill_node", "cursor_skill_actions", "cursor_skill_model"]
