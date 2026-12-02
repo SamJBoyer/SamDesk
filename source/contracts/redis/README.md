@@ -12,10 +12,11 @@ SamDesk processes communicate over a shared local Redis. All clients connect via
 
 `DEV_FLUSH_MODE` flushes the live bus DB only, so traces survive. `flush_live_redis` refuses a URL that names db 1. Pytest's `redis_client` fixture flushes a separate server (fenced port `6390`, or an explicit `REDIS_URL` that is not the compose bus) and does not FLUSHDB the live compose Redis.
 
-Two families share the bus database:
+Three families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — the Supervisor inside the Engine process and the BE nodes it launches
 2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<input_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the input; leftover hashes do not start work
+3. **Graph runners** (`RUNNER:*` streams, hashes, and the `RUNNER:GRAPHS` set) — [runner.md](runner.md). Defined in wave 0; nothing writes them until the runner process exists
 
 ## Connection
 
@@ -46,6 +47,7 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | `RUNNINGNODES` | hash | `RUNNINGNODES:<unique_id>` | [supervisor.md](supervisor.md#runningnodesunique_id) |
 | Supervisor singleton | string | `SUPERVISOR:SINGLETON` | [supervisor.md](supervisor.md#supervisorsingleton) |
 | Supervisor alive | string (TTL) | `SUPERVISOR:ALIVE` | [supervisor.md](supervisor.md#supervisoralive) |
+| Graph runners | streams, hashes, set | `RUNNER:LIFECYCLE`, `RUNNER:BACKEND`, `RUNNER:CONTROL:<graph>`, `RUNNER:DESIGN:<graph>`, `RUNNER:ACTION:<graph>`, `RUNNER:REPLY:<id>`, `RUNNER:EVENTS:<graph>`, `RUNNER:STATE:<graph>`, `RUNNER:MEMBER:<graph>:<member_id>`, `RUNNER:HB:<graph>`, `RUNNER:GRAPHS` | [runner.md](runner.md#keys) |
 | `WORK` | hash | `WORK:<order_id>` | `samdesk_contracts.wire.work` |
 | `WORK` | pub/sub | `WORK:<input_id>` | `samdesk_contracts.wire.work` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `samdesk_contracts.wire.cloud` |

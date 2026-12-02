@@ -40,6 +40,8 @@ from samdesk_contracts import (
 | [`../canvas/samdesk_canvas/testing/`](../canvas/samdesk_canvas/testing/) | `CanvasHarness`, `NodeDriver`, and the fakes (`FakeGh`, `FakeCloudFactory`) — imports nothing from any node |
 | [`redis/README.md`](redis/README.md) | Connection defaults, encoding rules, package index |
 | [`redis/supervisor.md`](redis/supervisor.md) | Supervisor streams, `RUNNINGNODES` / singleton / alive |
+| [`redis/runner.md`](redis/runner.md) | Graph runner protocol v1 (design record): lifecycle, back-end, control, design and action streams, snapshots, events, heartbeat, the node-model contract, cable kinds on the headless bus |
+| [`samdesk_contracts/runner/`](samdesk_contracts/runner/) | `protocol` (builders, parsers, validation), `model` (`NodeModel`), `kinds` (the one list of cable kinds) |
 
 ## Modules that speak Redis
 
