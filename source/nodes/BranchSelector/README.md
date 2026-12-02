@@ -11,3 +11,5 @@ The header has three boxes and a depth field. **PR** off lists every branch; Gre
 GitHub reads live in `samdesk_contracts.human_gate`: `list_branches` and `list_open_prs` (with `resolve_mergeable`, because the list endpoint leaves `mergeable` null). Both send the stored ETag. A 304 keeps the list. A rate limit keeps the list and the log says so; it does not clear the board.
 
 This node used to be Test Dispatcher. It sent a selected local skill as a work order per pull and held the row while that order was in hand. That path is gone. The same job is composed: Branch Selector broadcasts the branch on TARGET, a Cursor Skill node supplies COMMAND, and those feed Work Stage, then Task Stage. A graph saved as `TestDispatcher` loads as `BranchSelector`. `SKILL` is no longer a parameter and is dropped on load.
+
+The logic is `branch_selector_model.py` (a graph runner hosts it headless); `branch_selector_app.py` is the view. While the graph is in the running set (`RUNNER:GRAPHS`), the canvas copy of this board is view only: it does not poll or send, and its status says which runner owns it (`source/contracts/redis/runner.md`, "Boards").

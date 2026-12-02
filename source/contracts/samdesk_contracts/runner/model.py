@@ -164,6 +164,18 @@ class NodeModel:
     def on_parameters(self, changed: Mapping[str, str]) -> None:
         """Graph parameters changed by a design command or a view input."""
 
+    def pin_live(self, pin: str, role: str) -> bool:
+        """Whether ``pin`` takes a cable now. A parked multiplexer position does not.
+
+        The default is the declared ``PinSpec.live``; a model with a cable
+        multiplexer (Issue Selector) answers from its live position. Unknown
+        pins are not live.
+        """
+        for spec in self.pins:
+            if spec.name == pin and spec.role == role:
+                return bool(spec.live)
+        return False
+
     # --- parameters -------------------------------------------------------
 
     def parameters(self) -> dict[str, str]:

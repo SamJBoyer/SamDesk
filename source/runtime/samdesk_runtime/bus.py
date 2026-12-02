@@ -319,8 +319,32 @@ class HeadlessBus:
             )
         return spec.kind
 
+    def _check_live(self, member: _Member, pin: str, role: str) -> None:
+        """Refuse a cable to a parked cable-multiplexer pin, as the canvas does.
+
+        The member's model answers (``NodeModel.pin_live``, which follows its
+        live position); with no model yet, the declared ``PinSpec.live``.
+        """
+        spec = member.pin(pin, role)
+        if spec is None:
+            return  # undeclared member: trust the record
+        answer = getattr(member.sink, "pin_live", None)
+        try:
+            live = bool(answer(pin, role)) if callable(answer) else bool(spec.live)
+        except Exception as exc:  # noqa: BLE001 - a model bug refuses the cable, not the bus
+            raise RunnerError(E_CONFLICT, f"{member.node_name}.{pin}: pin_live raised {exc}") from exc
+        if not live:
+            raise RunnerError(
+                E_CONFLICT,
+                f"{member.node_name or member.member_id}.{pin} is a parked multiplexer "
+                f"{'output' if role == 'out' else 'input'}; step the ring to it first",
+            )
+
     def connect(self, connection: Mapping[str, Any] | Cable) -> bool:
-        """Seat a cable. Returns False when it was already there. Raises ``RunnerError``."""
+        """Seat a cable. Returns False when it was already there. Raises ``RunnerError``.
+
+        A cable to a parked multiplexer pin (``pin_live`` false) is refused.
+        """
         cable = connection if isinstance(connection, Cable) else Cable.from_record(connection)
         src = self._member(cable.src_member)
         dst = self._member(cable.dst_member)
@@ -332,6 +356,8 @@ class HeadlessBus:
                 f"{src_kind} cannot feed a {dst_kind} pin "
                 f"({cable.src_member}.{cable.src_pin} → {cable.dst_member}.{cable.dst_pin})",
             )
+        self._check_live(src, cable.src_pin, "out")
+        self._check_live(dst, cable.dst_pin, "in")
         if cable in self._cables:
             return False
         bus = cable.bus

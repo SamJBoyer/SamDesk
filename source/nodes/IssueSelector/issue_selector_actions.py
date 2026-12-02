@@ -34,6 +34,7 @@ PINS: tuple[PinSpec, ...] = (
         "out",
         required=False,
         description="Live in COMMAND mode. The issue title and body.",
+        live=False,
     ),
     PinSpec(
         "target",
@@ -41,6 +42,7 @@ PINS: tuple[PinSpec, ...] = (
         "out",
         required=False,
         description="Live in TARGET mode. The issue reference, #N.",
+        live=False,
     ),
     PinSpec(
         "when",

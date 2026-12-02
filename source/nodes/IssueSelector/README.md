@@ -29,3 +29,5 @@ A ticket whose pull request is closed without merging stays hidden: the run hold
 If nothing is listening on a cabled work-order input (Task Stage or the factory is not running), the dispatch is refused with `WorkUndelivered`: the connection lamp says *Not delivered*, the ticket stays, and nothing is claimed. When only some inputs were reached, those orders are claimed and the ticket leaves. An unexpected error in a poll shows as `Poll failed: …` on the lamp and in the canvas log; the next poll still runs.
 
 GitHub reads live in `samdesk_contracts.human_gate`.
+
+The logic is `issue_selector_model.py` (a graph runner hosts it headless); `issue_selector_app.py` is the view. While the graph is in the running set (`RUNNER:GRAPHS`), the canvas copy of this board is view only: it does not poll, claim, or send, and its status says which runner owns it (`source/contracts/redis/runner.md`, "Boards").

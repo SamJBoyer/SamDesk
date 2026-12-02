@@ -165,6 +165,12 @@ class PinSpec:
 
     ``required`` marks a pin the node cannot do its job without; a graph
     description lists it under "Needs attention" while it is unconnected.
+
+    ``live`` is False for a cable-multiplexer position that is parked when
+    the node is first dropped (``samdesk_ui.mux``): the pin is declared, but
+    it takes no cable. Which position is live can change at run time, so a
+    model answers that with ``NodeModel.pin_live`` (graph runners refuse a
+    cable to a parked pin, as the canvas does). ``describe()`` leaves it out.
     """
 
     name: str
@@ -172,6 +178,7 @@ class PinSpec:
     role: str
     required: bool = False
     description: str = ""
+    live: bool = True
 
     def __post_init__(self) -> None:
         if self.role not in PIN_ROLES:

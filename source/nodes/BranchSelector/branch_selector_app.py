@@ -1,37 +1,18 @@
-"""Branch Selector — the repo's branches, filtered by open pull requests.
+"""Branch Selector view: the lamp, the PR / Green / Red boxes, the depth field, the branch well.
 
-PR off lists every branch. PR on lists branches with an open pull. Green keeps
-the mergeable ones, Red the conflicting ones, and a pull GitHub has not scored
-shows only when neither of those is checked. A row broadcasts the branch name
-on TARGET, then fires WHEN once.
+Logic lives in ``branch_selector_model``: the branches and open pulls, the
+filters, the status, and the press (TARGET, then WHEN). The view renders the
+model's state and forwards input: a box sends ``SET_PR_BOX`` /
+``SET_GREEN_BOX`` / ``SET_RED_BOX``, a row ``SEND_TICKETS``, the depth field
+``set_max_depth``. The pulsing of the lamp while a poll runs is view-only
+motion.
 """
 
 from __future__ import annotations
 
-import hashlib
-import queue
-import re
-import time
-from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import log_fe_error
-from samdesk_ui import layout
-from samdesk_ui.board import (
-    PollBoard,
-    clamp_depth,
-    hide_pin_spacers,
-    plural,
-    row_theme,
-)
-from samdesk_ui.cables import (
-    add_repo_pin,
-    add_target_pin,
-    add_when_pin,
-    broadcast_target,
-    emit_when,
-)
 from samdesk_contracts.chrome import (
     BUTTON,
     CONNECTION_LAMP_TIP,
@@ -39,17 +20,34 @@ from samdesk_contracts.chrome import (
     PAPER,
     STATUS_FAIL,
     STATUS_OK,
-    STATUS_PENDING,
-    connecting_lamp,
     mix_rgba,
 )
-from samdesk_contracts.human_gate import list_branches, list_open_prs, parse_github_repo
+from samdesk_contracts.human_gate import (  # noqa: F401 - the model's GitHub reads resolve here first
+    list_branches,
+    list_open_prs,
+    parse_github_repo,
+)
+from samdesk_ui import layout
+from samdesk_ui.board import (
+    PollBoard,
+    clamp_depth,
+    hide_pin_spacers,
+    row_theme,
+)
+from samdesk_ui.cables import add_repo_pin, add_target_pin, add_when_pin
 
-# Graph parameters this node recognizes; declared in parameters.yaml.
-PARAM_PR = "PR"
-PARAM_GREEN = "GREEN"
-PARAM_RED = "RED"
-PARAM_MAX_DEPTH = "MAX_DEPTH"
+from branch_selector_model import (  # noqa: F401 - re-exported for older callers and tests
+    LAMP_COLORS,
+    PARAM_GREEN,
+    PARAM_MAX_DEPTH,
+    PARAM_PR,
+    PARAM_RED,
+    BranchRow,
+    BranchSelectorModel,
+    _flag,
+    _read_result,
+    _selected,
+)
 
 ROW_H = layout.ROW_H
 DEFAULT_DEPTH = 2
@@ -62,117 +60,32 @@ DEFAULT_HEIGHT = (
 _LIVE: dict[str, "BranchSelector"] = {}
 
 
-def _flag(value: object) -> bool:
-    """A checkbox parameter. ``1`` / ``true`` / ``yes`` / ``on``, or a real bool."""
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-@dataclass
-class BranchRow:
-    """One branch on the board. ``pr`` is None when the branch has no open pull."""
-
-    branch: str
-    pr: Optional[int] = None
-    mergeable: Optional[bool] = None
-
-    @property
-    def token(self) -> str:
-        """A tag-safe id. The branch name itself can contain ``/``."""
-        slug = re.sub(r"[^A-Za-z0-9]+", "_", self.branch).strip("_").lower() or "branch"
-        digest = hashlib.sha1(self.branch.encode("utf-8")).hexdigest()[:8]
-        return f"{slug[:24]}_{digest}"
-
-
-def _selected(
-    branches: list[str],
-    pulls: Mapping[str, tuple[int, Optional[bool]]],
-    *,
-    pr: bool,
-    green: bool,
-    red: bool,
-) -> list[BranchRow]:
-    """Rows for these boxes.
-
-    ``pulls`` maps a head branch to ``(number, mergeable)``. ``mergeable`` is
-    True, False, or None while GitHub is still scoring. With PR off, Green and
-    Red are ignored. With PR on and neither of them checked, every open pull
-    is shown, including the unscored ones. With either checked, an unscored
-    pull stays off.
-    """
-    ordered: list[str] = []
-    seen: set[str] = set()
-    for name in list(branches) + list(pulls):
-        text = str(name or "").strip()
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        ordered.append(text)
-    rows: list[BranchRow] = []
-    for name in ordered:
-        pull = pulls.get(name)
-        if not pr:
-            if pull is None:
-                rows.append(BranchRow(name))
-            else:
-                number, mergeable = pull
-                rows.append(BranchRow(name, number, mergeable))
-            continue
-        if pull is None:
-            continue
-        number, mergeable = pull
-        if not green and not red:
-            rows.append(BranchRow(name, number, mergeable))
-            continue
-        if mergeable is True and green:
-            rows.append(BranchRow(name, number, True))
-        elif mergeable is False and red:
-            rows.append(BranchRow(name, number, False))
-    return rows
-
-
-def _read_result(result: object) -> tuple[bool, object, str, bool, bool, str]:
-    """``(ok, payload, error, rate_limited, not_modified, etag)``."""
-    seq = result if isinstance(result, tuple) else ()
-    ok = bool(seq[0]) if seq else False
-    payload = seq[1] if len(seq) > 1 else None
-    err = str(seq[2]) if len(seq) > 2 and seq[2] else ""
-    limited = bool(getattr(result, "rate_limited", False)) or "rate limit" in err.lower()
-    return (
-        ok,
-        payload,
-        err,
-        limited,
-        bool(getattr(result, "not_modified", False)),
-        str(getattr(result, "etag", "") or ""),
-    )
-
-
 class BranchSelector(PollBoard):
     NODE = "BranchSelector"
     WELL = "branch_scroll"
     ROW_GROUP = "branch_row_{}"
     ROW_BUTTON = "branch_btn_{}"
     live = _LIVE
+    model_class = BranchSelectorModel
+    MODEL_FIELDS = (
+        "_pr",
+        "_green",
+        "_red",
+        "_branches",
+        "_pulls",
+        "_branch_etag",
+        "_branch_etag_url",
+        "_pr_etag",
+        "_pr_etag_url",
+        "_connected",
+    )
+    MODEL_METHODS = ("_visible", "_connected_line", "_on_filter")
+    IMMEDIATE = ("client", "data")
+    REBUILD_ON_ORDER = True
 
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         super().__init__(parameters)
-        self._pr = _flag(self._values.get(PARAM_PR, ""))
-        self._green = _flag(self._values.get(PARAM_GREEN, ""))
-        self._red = _flag(self._values.get(PARAM_RED, ""))
-        self._branches: list[str] = []
-        self._pulls: dict[str, tuple[int, Optional[bool]]] = {}
-        self._branch_etag = ""
-        self._branch_etag_url = ""
-        self._pr_etag = ""
-        self._pr_etag_url = ""
-        self._connected = False
         self._themes = False
-        # Connection lamp: down (red) until a poll, then connecting, connected, or error.
-        # ``_lamp_drawn`` stays false until Dear PyGui exists. A headless fetch must not touch it.
-        self._conn_phase = "down"
-        self._lamp_drawn = False
 
     def build_ui(
         self,
@@ -183,9 +96,9 @@ class BranchSelector(PollBoard):
         height: int = DEFAULT_HEIGHT,
     ) -> None:
         """Fill the hosted node with the branch board."""
-        self._root_tag = tag_prefix
-        self._lamp_drawn = True
+        self._begin_build(tag_prefix)
         _ = width, height
+        state = self.state()
 
         # REPO sits on the status row, WHEN in is parked under the title, and
         # TARGET sits on the filter row. WHEN out sits with the well: the
@@ -198,9 +111,7 @@ class BranchSelector(PollBoard):
             on_pulse=self.poll_remote,
             caption="",
         )
-        target_pin = add_target_pin(
-            tag_prefix, role="out", node="BranchSelector", caption=""
-        )
+        target_pin = add_target_pin(tag_prefix, role="out", node="BranchSelector", caption="")
         when_out = add_when_pin(tag_prefix, role="out", node="BranchSelector", caption="")
         for pin in (repo_pin, when_in, target_pin, when_out):
             hide_pin_spacers(pin)
@@ -225,7 +136,7 @@ class BranchSelector(PollBoard):
                 layout.status_line(
                     self._tag("status_row"),
                     self._tag("status_text"),
-                    "Idle",
+                    str(state["status"]),
                     color=MUTED,
                     show=False,
                 )
@@ -249,7 +160,7 @@ class BranchSelector(PollBoard):
                     layout.W_XS,
                     tooltip="max depth — rows the board shows before it scrolls",
                     scope=self._layout,
-                    default_value=self._max_depth,
+                    default_value=int(state["max_depth"]),
                     min_value=1,
                     max_value=MAX_DEPTH_LIMIT,
                     min_clamped=True,
@@ -262,17 +173,12 @@ class BranchSelector(PollBoard):
             layout.list_well(
                 body,
                 self._tag("branch_scroll"),
-                self._max_depth,
+                int(state["max_depth"]),
                 scope=layout.LayoutScope(),
             )
             dpg.configure_item(self._tag("branch_scroll"), no_scrollbar=True)
 
-        dpg.set_item_user_data(parent, self._attach())
-        self._paint_boxes()
-        self._apply_layout()
-        self._paint_connection()
-        self._start_services()
-        _LIVE[tag_prefix] = self
+        self._finish_build(parent)
 
     def _box(self, parent: str, suffix: str, label: str, callback) -> None:
         """One filter box. Width follows the label and is recorded for zoom."""
@@ -321,106 +227,28 @@ class BranchSelector(PollBoard):
                     dpg.delete_item(tag)
         super().shutdown()
 
-    def _clear_board(self) -> None:
-        with self._state_lock:
-            self._branches = []
-            self._pulls = {}
-            self._branch_etag = ""
-            self._branch_etag_url = ""
-            self._pr_etag = ""
-            self._pr_etag_url = ""
-        self._connected = False
-        self._conn_phase = "down"
-        super()._clear_board()
-
-    def poll_remote(self) -> None:
-        """POLL_REMOTE. The lamp pulses blue until this fetch lands."""
-        super().poll_remote()
-        url = (self._current_repo_url or "").strip()
-        self._conn_phase = "connecting" if url else "down"
-        self._paint_connection()
-
-    def _set_conn_light(self, color: tuple[int, int, int, int]) -> None:
-        """The status line keeps its own color. The lamp follows the remote."""
-        _ = color
-        self._paint_connection()
-
-    def _paint_connection(self) -> None:
-        if not self._lamp_drawn:
-            return
-        phase = self._conn_phase
-        if phase == "connecting":
-            canonical = STATUS_PENDING
-            shown = connecting_lamp(time.monotonic())
-        elif phase == "connected":
-            canonical = shown = STATUS_OK
-        else:
-            canonical = shown = STATUS_FAIL
-        tag = self._tag("conn_light")
-        if not dpg.does_item_exist(tag):
-            return
-        dpg.configure_item(tag, fill=shown, color=shown)
-        dpg.set_item_user_data(tag, canonical)
-
-    def _on_frame(self) -> None:
-        super()._on_frame()
-        if self._conn_phase == "connecting":
-            self._paint_connection()
-
-    def _visible(self) -> list[BranchRow]:
-        with self._state_lock:
-            branches = list(self._branches)
-            pulls = dict(self._pulls)
-        return _selected(branches, pulls, pr=self._pr, green=self._green, red=self._red)
-
-    def _connected_line(self) -> str:
-        return f"Connected — {plural(len(self._visible()), 'branch')}"
+    # --- public calls (the module functions below forward here) ------------------
 
     def list_tickets(self) -> list[dict[str, object]]:
-        """Branches on the board. ``id`` is the branch name."""
-        return [
-            {
-                "id": row.branch,
-                "branch": row.branch,
-                "pr": row.pr,
-                "mergeable": row.mergeable,
-            }
-            for row in self._visible()
-        ]
+        """LIST_TICKETS on the hosted model."""
+        return list(self.request("LIST_TICKETS"))
 
     def set_pr_box(self, value: object) -> bool:
-        """Check or clear PR. Green and Red follow: disabled while this is off."""
-        self._pr = _flag(value)
-        self._paint_boxes()
-        self._on_filter()
-        return True
+        """SET_PR_BOX on the hosted model."""
+        return bool(self.request("SET_PR_BOX", value=_flag(value)))
 
     def set_green_box(self, value: object) -> bool:
-        """Check or clear Green. False while PR is off; the stored check stays."""
-        if not self._pr:
-            return False
-        self._green = _flag(value)
-        self._paint_boxes()
-        self._on_filter()
-        return True
+        """SET_GREEN_BOX on the hosted model. False while PR is off."""
+        return bool(self.request("SET_GREEN_BOX", value=_flag(value)))
 
     def set_red_box(self, value: object) -> bool:
-        """Check or clear Red. False while PR is off; the stored check stays."""
-        if not self._pr:
-            return False
-        self._red = _flag(value)
-        self._paint_boxes()
-        self._on_filter()
-        return True
+        """SET_RED_BOX on the hosted model. False while PR is off."""
+        return bool(self.request("SET_RED_BOX", value=_flag(value)))
 
     def send_tickets(self, ticket_id: object) -> bool:
-        """Broadcast one branch, then fire WHEN. Same path as the row button."""
-        wanted = str(ticket_id or "").strip()
-        if not wanted or not any(row.branch == wanted for row in self._visible()):
-            return False
-        broadcast_target(self._root_tag, wanted)
-        emit_when(self._root_tag)
-        return True
+        """SEND_TICKETS on the hosted model: the row press."""
+        self._before_press()
+        return bool(self.request("SEND_TICKETS", ticket_id=str(ticket_id or "")))
 
     def _on_pr(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
@@ -428,24 +256,33 @@ class BranchSelector(PollBoard):
 
     def _on_green(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
-        wanted = not self._green if not isinstance(app_data, bool) else app_data
-        self.set_green_box(wanted)
+        self.set_green_box(not self._green if not isinstance(app_data, bool) else app_data)
 
     def _on_red(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
-        wanted = not self._red if not isinstance(app_data, bool) else app_data
-        self.set_red_box(wanted)
+        self.set_red_box(not self._red if not isinstance(app_data, bool) else app_data)
 
-    def _paint_boxes(self) -> None:
+    def _on_pressed(self, sender, app_data, user_data: str) -> None:
+        _ = sender, app_data
+        self.send_tickets(user_data)
+
+    # --- rendering ---------------------------------------------------------------
+
+    def _render_board(self, state: dict[str, Any]) -> None:
+        self._paint_status(str(state.get("status") or ""), state.get("tone"))
+        self._paint_boxes(bool(state.get("pr")), bool(state.get("green")), bool(state.get("red")))
+        self._render_rows(list(state.get("rows") or ()))
+
+    def _paint_boxes(self, pr: bool, green: bool, red: bool) -> None:
         if not dpg.does_item_exist(self._tag("pr_box")):
             return
         themes = self._box_themes()
         chosen = {
-            "pr_box": themes["box_pr"] if self._pr else themes["box_off"],
-            "green_box": themes["box_green"] if self._green else themes["box_off"],
-            "red_box": themes["box_red"] if self._red else themes["box_off"],
+            "pr_box": themes["box_pr"] if pr else themes["box_off"],
+            "green_box": themes["box_green"] if green else themes["box_off"],
+            "red_box": themes["box_red"] if red else themes["box_off"],
         }
-        enabled = {"pr_box": True, "green_box": self._pr, "red_box": self._pr}
+        enabled = {"pr_box": True, "green_box": pr, "red_box": pr}
         for suffix, theme in chosen.items():
             tag = self._tag(suffix)
             if not dpg.does_item_exist(tag):
@@ -453,125 +290,15 @@ class BranchSelector(PollBoard):
             dpg.configure_item(tag, enabled=enabled[suffix])
             dpg.bind_item_theme(tag, theme)
 
-    def _on_filter(self) -> None:
-        self._show(self._visible())
-        if self._connected:
-            self._set_status(self._connected_line(), STATUS_OK)
+    def _flex_cells(self) -> tuple:
+        return (layout.LAMP,)
 
-    def _fetch_once(self) -> None:
-        with self._state_lock:
-            url = self._current_repo_url
-            branch_etag = self._branch_etag if self._branch_etag_url == url else ""
-            pr_etag = self._pr_etag if self._pr_etag_url == url else ""
-            branches = list(self._branches)
-            pulls = dict(self._pulls)
-
-        if not url:
-            self._ui_queue.put(("down", url))
-            return
-
-        parsed = parse_github_repo(url)
-        if not parsed:
-            self._ui_queue.put(("status", "Unsupported URL", STATUS_FAIL, url))
-            return
-        owner, repo = parsed
-
-        branch_result = list_branches(owner, repo, if_none_match=branch_etag)
-        b_ok, b_payload, b_err, b_limited, b_fresh, b_etag = _read_result(branch_result)
-        if b_limited or not (b_ok or b_fresh):
-            self._fail(url, b_limited, b_err or "Failed to list branches")
-            return
-
-        pr_result = list_open_prs(
-            owner, repo, if_none_match=pr_etag, resolve_mergeable=True
-        )
-        p_ok, p_payload, p_err, p_limited, p_fresh, p_etag = _read_result(pr_result)
-        if p_limited or not (p_ok or p_fresh):
-            self._fail(url, p_limited, p_err or "Failed to list pull requests")
-            return
-
-        if not b_fresh:
-            if not isinstance(b_payload, list):
-                self._fail(url, False, "Failed to list branches")
-                return
-            branches = [str(name).strip() for name in b_payload if str(name).strip()]
-        if not p_fresh:
-            if not isinstance(p_payload, list):
-                self._fail(url, False, p_err or "Failed to list pull requests")
-                return
-            pulls = {}
-            for pr in p_payload:
-                branch = str(getattr(pr, "branch", "") or "").strip()
-                if not branch or branch in pulls:
-                    continue
-                flag = getattr(pr, "mergeable", None)
-                mergeable = flag if flag is True or flag is False else None
-                try:
-                    number = int(pr.number)
-                except (TypeError, ValueError, AttributeError):
-                    continue
-                pulls[branch] = (number, mergeable)
-
-        with self._state_lock:
-            if self._current_repo_url != url:
-                return
-            self._branches = branches
-            self._pulls = pulls
-            if b_etag:
-                self._branch_etag = b_etag
-                self._branch_etag_url = url
-            if p_etag:
-                self._pr_etag = p_etag
-                self._pr_etag_url = url
-        self._ui_queue.put(("ready", url))
-
-    def _fail(self, url: str, limited: bool, err: str) -> None:
-        if limited:
-            log_fe_error(self.NODE, "Rate limit exceeded", instance=self._root_tag)
-            self._ui_queue.put(("status", "Rate limit exceeded", STATUS_FAIL, url))
-            return
-        self._ui_queue.put(("status", err or "Connection failed", STATUS_FAIL, url))
-
-    def _drain_ui_queue(self) -> None:
-        while True:
-            try:
-                msg = self._ui_queue.get_nowait()
-            except queue.Empty:
-                return
-            kind = msg[0]
-            fetched = msg[1] if kind in {"ready", "down"} else (msg[3] if len(msg) > 3 else None)
-            if not self._accepts_repo(fetched):
-                continue
-            if kind == "ready":
-                self._connected = True
-                self._conn_phase = "connected"
-                self._on_filter()
-            elif kind == "down":
-                self._connected = False
-                self._conn_phase = "down"
-                self._set_status("No Git connection", MUTED)
-            elif kind == "status":
-                self._connected = False
-                self._conn_phase = "error"
-                self._set_status(msg[1], msg[2])
-
-    def _show(self, rows: list[BranchRow]) -> None:
-        for token in list(self._rows):
-            self._drop_row(token)
-        for row in rows:
-            self._rows[row.token] = row
-            self._add_row(row)
-        self._apply_layout()
-        self._fit_row_widths()
-        for row in rows:
-            self._label_row(row)
-
-    def _add_row(self, row: BranchRow) -> None:
+    def _add_row(self, row: dict[str, Any]) -> None:
         parent = self._tag(self.WELL)
         if not dpg.does_item_exist(parent):
             return
         scope = layout.LayoutScope()
-        token = row.token
+        token = row["key"]
         layout.list_row(
             parent,
             self._tag(f"branch_row_{token}"),
@@ -582,8 +309,8 @@ class BranchSelector(PollBoard):
                     self._tag(f"branch_lamp_{token}"),
                     {
                         "dot": self._tag(f"branch_lamp_dot_{token}"),
-                        "color": self._lamp_color(row),
-                        "tooltip": self._lamp_tip(row),
+                        "color": LAMP_COLORS.get(str(row.get("lamp")), MUTED),
+                        "tooltip": str(row.get("lamp_tip") or ""),
                     },
                 ),
                 (
@@ -593,7 +320,7 @@ class BranchSelector(PollBoard):
                     {
                         "label": "",
                         "callback": self._on_pressed,
-                        "user_data": row.branch,
+                        "user_data": row["branch"],
                     },
                 ),
             ],
@@ -601,50 +328,17 @@ class BranchSelector(PollBoard):
         )
         btn = self._tag(f"branch_btn_{token}")
         dpg.bind_item_theme(btn, row_theme(self.NODE))
-        self._add_tip(btn, self._row_tip(row))
+        self._add_tip(btn, str(row.get("tip") or ""))
         self._row_layouts[token] = scope
-        if self._zoom != 1.0:
-            scope.apply_zoom(self._zoom)
 
-    def _lamp_color(self, row: BranchRow) -> tuple[int, int, int, int]:
-        if row.pr is None:
-            return MUTED
-        if row.mergeable is True:
-            return STATUS_OK
-        if row.mergeable is False:
-            return STATUS_FAIL
-        return STATUS_PENDING
-
-    def _lamp_tip(self, row: BranchRow) -> str:
-        if row.pr is None:
-            return "no pull request"
-        if row.mergeable is True:
-            return f"#{row.pr} mergeable"
-        if row.mergeable is False:
-            return f"#{row.pr} conflicts"
-        return f"#{row.pr} mergeability unknown"
-
-    def _face(self, row: BranchRow) -> str:
-        if row.pr is None:
-            return row.branch
-        return f"#{row.pr}  {row.branch}"
-
-    def _row_tip(self, row: BranchRow) -> str:
-        if row.pr is None:
-            return f"{row.branch}\nno pull request"
-        return f"{row.branch}\n{self._lamp_tip(row)}"
-
-    def _label_row(self, row: BranchRow) -> None:
-        btn = self._tag(f"branch_btn_{row.token}")
-        if not dpg.does_item_exist(btn):
-            return
-        pad = (2 * layout.FRAME_PADDING[0] + 4) * float(self._zoom)
-        btn_w = float(dpg.get_item_configuration(btn).get("width") or 0)
-        dpg.configure_item(btn, label=self._fit(self._face(row), btn, max(1.0, btn_w - pad)))
-
-    def _on_pressed(self, sender, app_data, user_data: str) -> None:
-        _ = sender, app_data
-        self.send_tickets(user_data)
+    def _update_row(self, row: dict[str, Any], previous: dict[str, Any]) -> None:
+        _ = previous
+        key = row["key"]
+        self._drop_row(key)
+        self._drawn[key] = row
+        self._add_row(row)
+        if self._zoom != 1.0 and key in self._row_layouts:
+            self._row_layouts[key].apply_zoom(self._zoom)
 
 
 def build_ui(
@@ -704,19 +398,21 @@ def poll_remote(tag_prefix: str) -> None:
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     """Current box and depth values of the instance hosted under ``tag_prefix``.
 
-    The boxes are buttons, so the check lives on the instance (the theme shows
-    the same bit). The depth field is the widget. The repo URL is not a
-    parameter; it arrives on the REPO input.
+    The boxes are the model's checks (the theme shows the same bit). The depth
+    field is read first, in case a tool set it with no callback. The repo URL
+    is not a parameter; it arrives on the REPO input.
     """
     node = _LIVE.get(tag_prefix)
     depth = f"{tag_prefix}::max_depth"
     if node is None or not dpg.does_item_exist(depth):
         return {}
+    node._sync_depth_widget()
+    values = node.hosted.parameters()
     return {
-        PARAM_PR: "1" if node._pr else "0",
-        PARAM_GREEN: "1" if node._green else "0",
-        PARAM_RED: "1" if node._red else "0",
-        PARAM_MAX_DEPTH: str(clamp_depth(dpg.get_value(depth))),
+        PARAM_PR: values.get(PARAM_PR, "0"),
+        PARAM_GREEN: values.get(PARAM_GREEN, "0"),
+        PARAM_RED: values.get(PARAM_RED, "0"),
+        PARAM_MAX_DEPTH: str(clamp_depth(values.get(PARAM_MAX_DEPTH))),
     }
 
 

@@ -18,4 +18,4 @@ dependencies = [
 IssueSelector = "issue_selector_node"
 
 [tool.setuptools]
-py-modules = ["issue_selector_app", "issue_selector_node", "issue_selector_actions"]
+py-modules = ["issue_selector_app", "issue_selector_node", "issue_selector_actions", "issue_selector_model"]
