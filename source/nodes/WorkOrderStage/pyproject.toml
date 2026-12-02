@@ -18,4 +18,4 @@ dependencies = [
 WorkOrderStage = "work_order_stage_node"
 
 [tool.setuptools]
-py-modules = ["work_order_stage_app", "work_order_stage_node", "work_order_stage_actions"]
+py-modules = ["work_order_stage_app", "work_order_stage_node", "work_order_stage_actions", "work_order_stage_model"]

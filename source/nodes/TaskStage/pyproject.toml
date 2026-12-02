@@ -18,4 +18,4 @@ dependencies = [
 TaskStage = "task_stage_node"
 
 [tool.setuptools]
-py-modules = ["task_stage_app", "task_stage_node", "task_stage_actions"]
+py-modules = ["task_stage_app", "task_stage_node", "task_stage_actions", "task_stage_model"]

@@ -1,26 +1,41 @@
-"""SamDesk.nodes entry point for Task Stage (FE-only)."""
+"""SamDesk.nodes entry point for Task Stage (FE-only).
+
+A graph runner imports this module to call ``get_model_spec``, so it imports
+no Dear PyGui: the view (``task_stage_app``) loads only when ``get_fe_spec``
+is called, which only the canvas does.
+"""
 
 from __future__ import annotations
 
+import importlib
+from typing import Any, Optional
+
 from samdesk_contracts import BeSpec, FeSpec, load_parameter_names
+from samdesk_contracts.runner.model import ModelSpec
 
 from task_stage_actions import ACTIONS, PINS, SUMMARY
-
-from task_stage_app import DEFAULT_HEIGHT, DEFAULT_WIDTH, build_ui, stamp
+from task_stage_model import TaskStageModel
 
 PARAMETERS = load_parameter_names(__file__)
+_VIEW = "task_stage_app"
+_VIEW_NAMES = frozenset({"DEFAULT_HEIGHT", "DEFAULT_WIDTH", "build_ui", "stamp"})
+
+
+def get_model_spec() -> ModelSpec:
+    return ModelSpec(name="TaskStage", model=TaskStageModel)
 
 
 def get_fe_spec(parameters=None) -> FeSpec | None:
     _ = parameters
+    view = importlib.import_module(_VIEW)
 
     return FeSpec(
         name="TaskStage",
         description="Task stage. Joins a work order with the model and hands the task to a factory. A cabled WHEN holds the order until the pulse.",
         icon=None,
-        default_width=DEFAULT_WIDTH,
-        default_height=DEFAULT_HEIGHT,
-        build=build_ui,
+        default_width=view.DEFAULT_WIDTH,
+        default_height=view.DEFAULT_HEIGHT,
+        build=view.build_ui,
         parameters=PARAMETERS,
         native_graph=True,
         actions=ACTIONS,
@@ -33,4 +48,16 @@ def get_be_spec() -> BeSpec | None:
     return None
 
 
-__all__ = ["get_be_spec", "get_fe_spec", "stamp"]
+def preview_fixtures(state: str) -> Optional[dict]:
+    """The view's preview states (``tools/scripts/node_preview.py`` finds them here)."""
+    return importlib.import_module(_VIEW).preview_fixtures(state)
+
+
+def __getattr__(name: str) -> Any:
+    """Older callers import view names from here; load the view for them on first use."""
+    if name in _VIEW_NAMES:
+        return getattr(importlib.import_module(_VIEW), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["get_be_spec", "get_fe_spec", "get_model_spec", "stamp"]

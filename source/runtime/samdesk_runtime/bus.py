@@ -34,6 +34,9 @@ How each bus class travels:
     ``samdesk_contracts.wire.work.dispatch_to_inputs``, the helper the canvas's
     ``dispatch_to_connected_inputs`` also uses, so both stamp ``graphtype``
     (the sink's node name), ``graph``, ``output_id`` and ``order_id`` alike.
+    ``forward`` passes an order that arrived (Task Stage, Switch) on through
+    ``wire.work.forward_to_inputs``, as the canvas's
+    ``forward_to_connected_inputs`` does: the hash keeps its ``order_id``.
 
 Delivery is synchronous and in call order (runner.md, "Order"): a model that
 writes values and then emits WHEN has delivered the values to every sink
@@ -74,7 +77,7 @@ from samdesk_contracts.runner.protocol import (
     check_connection,
     check_member_id,
 )
-from samdesk_contracts.wire.work import dispatch_to_inputs
+from samdesk_contracts.wire.work import dispatch_to_inputs, forward_to_inputs
 
 from samdesk_runtime.errors import RunnerError
 
@@ -550,6 +553,22 @@ class HeadlessBus:
             redis, inputs, contract, output_id=member_id, graph=self.graph, pin=pin
         )
 
+    def forward(self, member_id: str, pin: str, fields: Mapping[str, Any]) -> list[str]:
+        """Pass an order on to each sink of an addressing output, keeping its identity.
+
+        ``wire.work.forward_to_inputs``: the first sink keeps the order id, a
+        sink that is ``member_id`` itself is skipped. Same errors as :meth:`dispatch`.
+        """
+        self._check_thread()
+        self._check_out(member_id, pin, BUS_ADDRESS)
+        inputs = self.addressed_inputs(member_id, pin)
+        redis: Any = None
+        if any(target["input_id"] != member_id for target in inputs):
+            if self._redis is None:
+                raise RuntimeError("this bus has no Redis; addressing cables cannot dispatch")
+            redis = self._redis()
+        return forward_to_inputs(redis, inputs, fields, sender=member_id, pin=pin)
+
     def read(self, member_id: str, pin: str) -> Any:
         """Latest value (or packet) on a cabled input; ``None`` when unconnected.
 
@@ -634,6 +653,10 @@ class MemberPort:
     def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
         self._open()
         return self.bus.dispatch(self.member_id, pin, contract)
+
+    def forward(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
+        self._open()
+        return self.bus.forward(self.member_id, pin, fields)
 
     def read(self, pin: str) -> Any:
         return self.bus.read(self.member_id, pin)
