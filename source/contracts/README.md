@@ -31,7 +31,7 @@ from samdesk_contracts import (
 | [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_source_root()` / `resolve_logs_root()` — the source tree and worktree `output/` follow the running checkout. Session transcripts are `output/logs` |
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
-| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish (`dispatch_to_connected_inputs`) |
+| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish; `dispatch_to_inputs` stamps and sends one order per addressed input for the canvas (`dispatch_to_connected_inputs`) and a runner's headless bus |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`samdesk_contracts/agent_errors.py`](samdesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |

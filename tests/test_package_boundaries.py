@@ -1,6 +1,7 @@
 """Which core package may import which.
 
     samdesk_contracts           no display, no other samdesk package
+    samdesk_runtime             contracts only, no display (graph runners)
     samdesk_ui                  contracts
     samdesk_engine              contracts, ui
     samdesk_engine.supervisor   contracts and itself only (no Dear PyGui, no
@@ -24,13 +25,20 @@ import pytest
 
 SOURCE = Path(__file__).resolve().parent.parent / "source"
 
-CORE = ("samdesk_contracts", "samdesk_ui", "samdesk_engine", "samdesk_canvas")
+CORE = ("samdesk_contracts", "samdesk_runtime", "samdesk_ui", "samdesk_engine", "samdesk_canvas")
 
 SUPERVISOR = SOURCE / "engine" / "samdesk_engine" / "supervisor"
 
 FORBIDDEN = {
-    SOURCE / "contracts": {"dearpygui", "samdesk_ui", "samdesk_engine", "samdesk_canvas"},
-    SOURCE / "ui": {"samdesk_engine", "samdesk_canvas"},
+    SOURCE / "contracts": {
+        "dearpygui",
+        "samdesk_runtime",
+        "samdesk_ui",
+        "samdesk_engine",
+        "samdesk_canvas",
+    },
+    SOURCE / "runtime": {"dearpygui", "samdesk_ui", "samdesk_engine", "samdesk_canvas"},
+    SOURCE / "ui": {"samdesk_runtime", "samdesk_engine", "samdesk_canvas"},
     SOURCE / "engine": {"samdesk_canvas"},
     SUPERVISOR: {"dearpygui", "samdesk_ui", "samdesk_canvas"},
     SOURCE / "nodes": {"samdesk_engine", "samdesk_canvas"},
@@ -79,6 +87,33 @@ def test_contracts_import_without_dear_pygui() -> None:
     out = subprocess.run(
         [sys.executable, "-c", code],
         env={"PYTHONPATH": str(SOURCE / "contracts"), "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == ""
+
+
+def test_runtime_imports_without_dear_pygui() -> None:
+    """A graph runner imports the whole runtime with only contracts and runtime on its path."""
+    import os
+
+    code = (
+        "import importlib, pkgutil, sys\n"
+        "import samdesk_runtime\n"
+        "for mod in pkgutil.walk_packages(samdesk_runtime.__path__, 'samdesk_runtime.'):\n"
+        "    importlib.import_module(mod.name)\n"
+        "leaked = sorted(m for m in sys.modules if m.split('.')[0] in "
+        "{'dearpygui', 'samdesk_ui', 'samdesk_canvas', 'samdesk_engine'})\n"
+        "print(','.join(leaked))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env={
+            "PYTHONPATH": os.pathsep.join([str(SOURCE / "contracts"), str(SOURCE / "runtime")]),
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        },
         capture_output=True,
         text=True,
         timeout=60,

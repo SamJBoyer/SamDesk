@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samdesk-runtime"
+version = "0.1.0"
+description = "SamDesk runtime: headless cable bus, node-model host, and event-loop scheduler for graph runners (no display needed)"
+requires-python = ">=3.10"
+dependencies = [
+    "redis>=5.0.0",
+    "samdesk-contracts",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["samdesk_runtime*"]

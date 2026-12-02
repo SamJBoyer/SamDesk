@@ -30,6 +30,7 @@ SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
     "contracts",
+    "runtime",
     "ui",
     "engine",
     "canvas",

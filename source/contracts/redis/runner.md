@@ -12,7 +12,7 @@ The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redi
 
 Tests: `tests/test_runner_contract.py` (headless).
 
-Status: wave 0. Nothing writes these keys yet. Wave 1 builds the bus and the model base on this contract, wave 2 the runner process and the Supervisor's half. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+Status: wave 1. Nothing writes these keys yet. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler built on this contract; wave 2 adds the runner process and the Supervisor's half. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
 
 Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
 
@@ -360,9 +360,9 @@ A view is the Dear PyGui half. It holds no logic and no state beyond what is on 
 | `folder` | value | A grant name, never a path; the sink resolves it where it runs (`resolve_folder`) |
 | `json` | packet | `deliver` stores the packet (`event`, `delivery`, `body`) and calls `on_value` on each sink with its own copy. A packet with no `delivery` is dropped. A new cable does not replay the last packet; `read` returns it |
 | `when` | when | `emit` calls `on_when` on each sink at once. Re-entry on the same output within one cascade is ignored, as today |
-| `work_order`, `task`, `work`, `why` | address | No value. `dispatch(pin, contract)` posts one `WORK:<order_id>` hash per cabled sink and `PUBLISH`es it on `WORK:<sink member_id>` with `wire.work.dispatch_work`, setting `graphtype` (sink node name), `graph`, `output_id`, and `order_id` exactly as `samdesk_ui.cables.dispatch_to_connected_inputs` does. `WorkUnrouted` / `WorkUndelivered` are raised as today |
+| `work_order`, `task`, `work`, `why` | address | No value. `dispatch(pin, contract)` posts one `WORK:<order_id>` hash per cabled sink and `PUBLISH`es it on `WORK:<sink member_id>` through `wire.work.dispatch_to_inputs`, the helper `samdesk_ui.cables.dispatch_to_connected_inputs` also calls, so both set `graphtype` (sink node name), `graph`, `output_id`, and `order_id` alike. `WorkUnrouted` / `WorkUndelivered` are raised as today |
 
-Value semantics, replacing the canvas's per-frame polling: a write that changes the value calls `on_value` on every sink; a new cable calls it once with the current value; a cut cable calls it with `None`. Values must be JSON-ready, because they are published in `outputs`.
+Value semantics, replacing the canvas's per-frame polling: a write that changes the value calls `on_value` on every sink; a new cable calls it once with the current value (no call when the output has none yet); a cut cable calls it with `None`. Replacing an input's cable is not a cut: the sink gets the new output's value, or `None` when that output has none and the old one had a value. Values must be JSON-ready, because they are published in `outputs`; the bus stores them as they read back from JSON (a tuple becomes a list), and writing `None` clears the output.
 
 Legacy kinds a saved graph may carry (`LEGACY_KINDS`, `canonical_kind`): `wildcard` and `poll` → `when`; `git` and `gh` → `repo`; `whatwhy` → `work_order`; `where` → `task`. Graph load rewrites them as `graph_model` does now; `why` and `work` stay live kinds so old graphs load.
 
