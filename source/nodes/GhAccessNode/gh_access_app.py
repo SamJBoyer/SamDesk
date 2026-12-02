@@ -307,6 +307,9 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     node = _LIVE.get(tag_prefix)
     if node is None:
         return {}
+    # Capture (graph save, module save) takes the field's text as it is now,
+    # even when no Enter or focus loss has applied it yet.
+    node._on_url_left()
     return node.hosted.parameters()
 
 

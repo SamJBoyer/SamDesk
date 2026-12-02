@@ -339,3 +339,12 @@ def test_leaving_the_url_field_after_an_edit_applies_it(fake_gh, harness) -> Non
     node._on_url_left()  # same text: no reset, no new status
     assert get_remote_status(git.tag_prefix) == "reachable"
     assert len(fake_gh.calls) >= etag_calls
+
+
+def test_capture_takes_the_url_field_as_typed(harness) -> None:
+    """Graph and module save read the field's text even when no Enter or blur applied it."""
+    from gh_access_app import read_parameters
+
+    git = harness.drop("GhAccessNode")
+    git.set("git_url", GIT_URL)
+    assert read_parameters(git.tag_prefix)["GIT_URL"] == GIT_URL
