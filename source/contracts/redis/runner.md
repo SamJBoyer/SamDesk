@@ -8,11 +8,12 @@ The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redi
 |--------|-------|
 | `runner/protocol.py` | Key names, `VERSION`, request and reply builders and parsers, snapshots, events, heartbeat, deadlines, validation (`ProtocolError`) |
 | `runner/model.py` | `NodeModel`, `ModelContext`, `ModelPort`, `ModelSpec`, `check_model_class` |
+| `runner/board.py` | `BoardModel`, the shared half of the three list boards (Issue Selector, Branch Selector, Merge Resolver), and their helpers (`clamp_depth`, `row_id`, `plural`) ("Boards" below) |
 | `runner/kinds.py` | The one list of cable kinds (`CABLE_KINDS`, which `samdesk_ui.cables.PIN_KINDS` is) and the bus class of each |
 
 Tests: `tests/test_runner_contract.py` (headless).
 
-Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; `samdesk_runtime.runner` (#496) is the runner process (`python -m samdesk_runtime.runner`, "The runner process" below). Wave 3 gives nodes models one issue at a time; a node not migrated yet is `no_model`. Migrated so far (#498): Pulse, Model, Folder, FreehandCommand, PRNumber, Webhook; (#499): GhAccessNode, CursorSkill. Until the wave 5 cutover the canvas keeps hosting node logic (through the same model classes, "Hosting a model in the canvas until the cutover" below) and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; `samdesk_runtime.runner` (#496) is the runner process (`python -m samdesk_runtime.runner`, "The runner process" below). Wave 3 gives nodes models one issue at a time; a node not migrated yet is `no_model`. Migrated so far (#498): Pulse, Model, Folder, FreehandCommand, PRNumber, Webhook; (#499): GhAccessNode, CursorSkill; (#500): IssueSelector, BranchSelector, MergeResolver. Until the wave 5 cutover the canvas keeps hosting node logic (through the same model classes, "Hosting a model in the canvas until the cutover" below) and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
 
 Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
 
@@ -328,6 +329,7 @@ An action or input is served by the model method named by the last dotted part o
 | `on_address(pin, fields)` | | A `WORK` hash arrived (`address_sink` only); `pin` is the one addressing input |
 | `tick(dt)` | | `tick_hz` times a second with the real elapsed seconds. No frame tick exists |
 | `on_parameters(changed)` | | Parameters changed by `set_parameters` |
+| `pin_live(pin, role) -> bool` | | Whether a declared pin takes a cable now. Default: `PinSpec.live`. A model with a cable multiplexer answers from its live position (Issue Selector's `MUX`) |
 
 Concrete helpers: `emit_value(pin, value)`, `emit_when(pin)`, `emit_json(pin, packet)`, `emit_work(pin, contract) -> order ids`, `read(pin)`, `connected(pin)`, `changed()`, `parameters()`, `set_parameters(values)`, `backend_parameters()`, `find(name)`, `call(name, args)`. The emit helpers refuse a pin the model did not declare as an output of that bus class.
 
@@ -393,15 +395,15 @@ Until wave 5 the canvas, not a runner, runs the logic of the graph it shows. Log
 |-----------|---------------|
 | `write` | `GraphBus.write` on `<prefix>::<pin>.out`; every value output is written again each frame, as the old nodes did |
 | `emit` / `deliver` | `GraphBus.emit` / `GraphBus.deliver` |
-| `dispatch` | `samdesk_ui.cables.dispatch_to_connected_inputs` (`WorkUnrouted` / `WorkUndelivered` as before) |
+| `dispatch` | `samdesk_ui.cables.dispatch_to_connected_inputs` (`WorkUnrouted` / `WorkUndelivered` as before), or the `dispatcher` the view passed (same signature; the boards route it through their view module so tests that patch that name there still intercept it) |
 | `read` / `connected` | `GraphBus.read` / `connected` on `<prefix>::<pin>.in` |
 | `changed` | Marks the state dirty. `render(state)` runs once, after the outermost call into the model returns, and at the end of a frame |
 | `call_later` | A timer on the frame clock (the sum of frame `dt`), fired in `evaluate`, each at its own due time, so a self-re-arming timer fires as often in one long frame as on the scheduler |
 | `submit` | `samdesk_contracts.offload`: a worker, then `on_done` / `on_error` on the frame thread at the next drain; dropped once the model is closed |
 
-Inputs reach the model as on the headless bus: WHEN and JSON inputs through `bind_when` / `bind_json`, value inputs by comparing each frame's `read` with the last value seen (`on_value(pin, None)` on a cut). `tick_hz` models tick from the frame. `address_sink` is **not** served yet: the first node whose WORK input is served in its model (Task Stage, Switch, #501) adds the `WORK:<member_id>` subscription to `HostedModel`.
+Inputs reach the model as on the headless bus: WHEN and JSON inputs through `bind_when` / `bind_json`, value inputs by comparing each frame's `read` with the last value seen (`on_value(pin, None)` on a cut). Value inputs are also read right before a WHEN or a packet is delivered, and by `refresh_inputs()` (a view calls it before forwarding a press), so a value written ahead of an event has reached the model when the event does, as on the headless bus. `tick_hz` models tick from the frame. `address_sink` is **not** served yet: the first node whose WORK input is served in its model (Task Stage, Switch, #501) adds the `WORK:<member_id>` subscription to `HostedModel`.
 
-Methods: `call(name, args)` (errors propagate: `ActionError` for a bad name or bad arguments, otherwise what the method raised), `state()`, `parameters()`, `set_parameters(values)`, `poke(fn)` (runs `fn(model)` as a call; previews and compatibility shims), `attach(apply_zoom=, zoomable=)` (registers the frame hook, binds inputs, calls `start()`, returns the close callable), `evaluate(dt)`, `close()` (calls `stop()`; idempotent), and `error` (the last hook failure, also sent to `log_fe_error`). The model is built in the constructor, so a view made with no board still answers its actions; it starts only on `attach`. Hooks run on the frame thread, as on the runner's loop thread; MCP actions reach `call` there through `Engine.call_on_frame`.
+Methods: `refresh_inputs()`, `runner_owned(max_age=1.0)` (the double-hosting check, "Boards" below) and `remember_owned(owned)`, `call(name, args)` (errors propagate: `ActionError` for a bad name or bad arguments, otherwise what the method raised), `state()`, `parameters()`, `set_parameters(values)`, `poke(fn)` (runs `fn(model)` as a call; previews and compatibility shims), `attach(apply_zoom=, zoomable=)` (registers the frame hook, binds inputs, calls `start()`, returns the close callable), `evaluate(dt)`, `close()` (calls `stop()`; idempotent), and `error` (the last hook failure, also sent to `log_fe_error`). The model is built in the constructor, so a view made with no board still answers its actions; it starts only on `attach`. Hooks run on the frame thread, as on the runner's loop thread; MCP actions reach `call` there through `Engine.call_on_frame`.
 
 **`ModelView`** is the view base. A view sets `model_class` and builds its widgets in `build_ui`: assign `self._root_tag = tag_prefix` first, register in the node's `_LIVE`, and end with `dpg.set_item_user_data(parent, self.attach())`. It overrides:
 
@@ -414,7 +416,28 @@ Widget callbacks and the public `_app` functions call `self.request(name, **args
 - **View-local state** stays in the view: text being typed before a commit (FreehandCommand), a search filter over model data (Model), flashes, zoom, row layout. Anything a reload, a runner, or MCP must see is model state.
 - **Wave 4** replaces `HostedModel` with a binding to the selected runner (member snapshot and `member` events in, `RUNNER:ACTION` requests out) that offers the same `call`, `state`, `parameters`, and `render` callback. A view that uses only `render`, `frame`, `request`, `state()`, and `parameters()` moves over without edits.
 - **Compatibility shims.** Older tests reach into views (`node._chosen`, `node._catalog = [...]`, `node._root_tag = ...`). Keep those names as properties that read `state()` or `poke` the model, never as copies of model state.
-- **Double hosting.** A graph in the running set (`graphs/RUNNING`) also runs in its runner, so until the cutover a migrated node can run twice: in the canvas and headless. The six simple sources have no outside effects (no WORK dispatch, no GitHub or Cursor writes), so that is harmless for them. A migration whose model acts outside the graph (boards dispatching WORK, factories) must decide how the two copies avoid acting twice before it lands.
+- **Double hosting.** A graph in the running set (`graphs/RUNNING`) also runs in its runner, so until the cutover a migrated node can run twice: in the canvas and headless. The simple sources have no outside effects (no WORK dispatch, no GitHub or Cursor writes), so that is harmless for them. A model that acts outside the graph follows **the passive-copy rule** ("Boards", below): the canvas copy stays passive while its graph is in `RUNNER:GRAPHS`. The boards (#500) follow it; the factories (#502) and wave 4 follow it too.
+
+## Boards
+
+Issue Selector, Branch Selector and Merge Resolver are one instrument with different rows (#500). Their shared logic is `samdesk_contracts.runner.board.BoardModel` (contracts only, so a runner and the canvas both import it); each node's model subclasses it (`issue_selector_model.IssueSelectorModel` and so on); the shared view is `samdesk_ui.board.PollBoard`, a `ModelView`.
+
+- **REPO.** `on_value("repo")`: the first URL only records it; a change or a cut clears the board. Nothing fetches until a poll.
+- **The poll.** `POLL_REMOTE` (the WHEN input is the usual caller; there is no timer) takes a snapshot on the loop (`_poll_snapshot`), runs `_fetch(snapshot)` on a worker (`ctx.port.submit`), and applies the messages it returns on the loop (`_apply`). A poll asked for during a fetch runs once more after it; before `start()` it waits for the start. Every message names the URL (and Merge Resolver's base) it was fetched for; one for a repo the board no longer reads is dropped. `("client", c)` hands the worker's Redis client (the claims reader's) back to the model.
+- **Claims, modes, filters, conflict lists, WHEN.** Model state: Issue Selector's labeled tickets, its session claims (`SessionOrders`, 15 minutes; restored after a runner crash from `state()["sent"]`, as seconds since each send) and its ring position (`MUX`, `set_mode`, `pin_live`); Branch Selector's branches, pulls and PR / Green / Red; Merge Resolver's rows, fixes in hand, failed fixes and presses. A press writes its output first, then fires WHEN (Issue Selector, Branch Selector), so every sink holds the value or the WORK hash before a WHEN handler runs. `SEND_TICKETS` / `SEND_TICKET` is that press. Status text, lamp and tooltip text are computed in the model and published in `state()`.
+- **I/O names.** GitHub reads, the claims reader and `redis_connect` resolve through `BoardModel.io_name(name)`: `model.io` first (the canvas sets it to the node's view module, so tests that patch a name there still intercept it), then the model's module.
+- **Views.** `PollBoard` draws `state()` and forwards input (`SEND_TICKETS`, the boxes, `CHANGE_TARGET_LABEL`, `set_max_depth`, `set_mode`). Older names tests reach into (`node._rows`, `node._fetch_labeled`, `node._ui_queue`) are properties and methods that read or poke the model (`MODEL_FIELDS`, `MODEL_METHODS`); the old worker-thread seams (`_ui_queue`, `_poll_loop`, `_fetch_once`) are kept for previews and those tests only.
+
+### The passive-copy rule (double hosting)
+
+Until the wave 5 cutover the canvas hosts the model of every member of the graph it shows, and a graph in the running set also runs in a runner. A canvas copy whose node acts outside the graph (claims or dispatches WORK, launches or aborts agents, writes to GitHub) must not act while a runner hosts the same member:
+
+1. While the member's graph is in `RUNNER:GRAPHS`, the canvas copy is **passive**: it does not poll, claim, dispatch, or fire WHEN. A press returns false, `POLL_REMOTE` and the WHEN input do nothing, and the status reads `view only · runner <graph> runs this board` (`PASSIVE_NOTE`). Read-only actions (`LIST_TICKETS`) still answer from the canvas copy.
+2. The check is `SISMEMBER RUNNER:GRAPHS <graph>` (`samdesk_ui.hosted_model.runner_owns_graph`, `HostedModel.runner_owned`). The view asks synchronously right before every press (cached 1 s) and on a worker every 3 s for the display (`samdesk_ui.board.PASSIVE_CHECK_SEC`). The model only holds the answer (`BoardModel.set_passive`, not an action; a runner never calls it).
+3. No graph name, or a Redis that cannot be read, is not owned: the runner needs the same Redis to dispatch.
+4. When the graph leaves the running set the copy becomes active again on the next check. Orders the runner sent are not in the canvas copy's session claims; until a factory records them (`CLOUDQUEUE`, `CLOUDRUN`) a ticket can be offered again. The window is short and the factories' registry closes it.
+
+The factories (#502) and wave 4 apply the same rule. Wave 4 retires it: once the canvas is a viewer it hosts no model, so there is no second copy.
 
 ---
 
@@ -455,7 +478,7 @@ Value semantics, replacing the canvas's per-frame polling: a write that changes 
 
 Legacy kinds a saved graph may carry (`LEGACY_KINDS`, `canonical_kind`): `wildcard` and `poll` → `when`; `git` and `gh` → `repo`; `whatwhy` → `work_order`; `where` → `task`. Graph load rewrites them; `why` and `work` stay live kinds so old graphs load. Reading and validating a graph file is `samdesk_contracts.graph_file` (`read_graph_document`), which the canvas's `graph_model` and the runner both use. A saved cable end whose pin a model no longer declares seats on its replacement (`LEGACY_PIN_NAMES`, `seat_pin_name`: `why`/`whatwhy` → `work_order`, `where` → `task`, `wildcard`/`poll` → `when`, `git`/`gh` → `repo`), as the canvas seats it on a Dear PyGui pin. A cable the runner cannot seat stays in the file unchanged, and so does a member whose id the protocol refuses.
 
-The cable multiplexer's parked pins (`live=False`, `samdesk_ui.mux`) are view and design state: a parked pin is still declared, and the runner refuses a cable to it as the canvas does today (wave 3, Issue Selector).
+The cable multiplexer's parked pins (`live=False`, `samdesk_ui.mux`): a parked pin is still declared, and the runner refuses a cable to it as the canvas does (`conflict`, "... is a parked multiplexer output"). `PinSpec.live` is the position a fresh drop parks (Issue Selector declares `command` and `target` out with `live=False`); which position is live at run time is the model's answer to `NodeModel.pin_live(pin, role)` (Issue Selector: its `MUX` parameter). `HeadlessBus.connect` asks it for both ends. A step of the ring is a design change: the canvas cuts that position's cables (today in the canvas, from wave 4 as `disconnect` design commands) and then tells the model (`set_mode`). The runner does not cut cables by itself when a model's live position changes.
 
 ## Existing wire contracts
 

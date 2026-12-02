@@ -18,4 +18,4 @@ dependencies = [
 BranchSelector = "branch_selector_node"
 
 [tool.setuptools]
-py-modules = ["branch_selector_app", "branch_selector_node", "branch_selector_actions"]
+py-modules = ["branch_selector_app", "branch_selector_node", "branch_selector_actions", "branch_selector_model"]

@@ -31,7 +31,8 @@ How the port maps onto the canvas:
                 nodes did, so a board ``reset`` or graph switch cannot strand it.
 ``emit``        ``GraphBus.emit`` (WHEN).
 ``deliver``     ``GraphBus.deliver`` (JSON packet).
-``dispatch``    ``samdesk_ui.cables.dispatch_to_connected_inputs`` (WORK hashes).
+``dispatch``    ``samdesk_ui.cables.dispatch_to_connected_inputs`` (WORK hashes),
+                or the ``dispatcher`` a view passed (same signature).
 ``read``        ``GraphBus.read`` on ``<prefix>::<pin>.in``; ``None`` unconnected.
 ``changed``     Marks the state dirty; the view renders once, after the
                 outermost call into the model returns.
@@ -46,7 +47,11 @@ How the port maps onto the canvas:
 Inputs reach the model the way the headless bus delivers them: WHEN and JSON
 inputs through ``bind_when`` / ``bind_json`` handlers, value inputs by
 comparing each frame's ``GraphBus.read`` with the last value seen
-(``on_value(pin, None)`` when the cable is cut). ``tick_hz`` models get
+(``on_value(pin, None)`` when the cable is cut), and again right before a WHEN
+or a packet arrives and on :meth:`HostedModel.refresh_inputs`, so a value
+written ahead of an event has reached the model, as on the headless bus.
+:meth:`HostedModel.runner_owned` is the double-hosting check (runner.md,
+"Boards"). ``tick_hz`` models get
 ``tick(dt)`` from the frame tick. ``address_sink`` is not served here: a node
 whose WORK input is served in its model (Task Stage, Switch, #501) adds that
 subscription when it migrates.
@@ -107,6 +112,18 @@ def _copy(value: Any) -> Any:
     return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
 
 
+def runner_owns_graph(client: Any, graph: str) -> bool:
+    """True when ``graph`` is in ``RUNNER:GRAPHS`` (the running set). False when unreadable."""
+    from samdesk_contracts.runner.protocol import GRAPHS_KEY
+
+    if client is None or not str(graph or "").strip():
+        return False
+    try:
+        return bool(client.sismember(GRAPHS_KEY, str(graph).strip()))
+    except Exception:  # noqa: BLE001 - Redis down: no runner can dispatch either
+        return False
+
+
 def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
@@ -161,9 +178,8 @@ class CanvasPort:
 
     def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
         # Raises WorkUnrouted / WorkUndelivered exactly as the canvas always has.
-        return dispatch_to_connected_inputs(
-            self._hosted.redis(), self._hosted.tag_prefix, contract, pin=pin
-        )
+        dispatch = self._hosted.dispatcher or dispatch_to_connected_inputs
+        return list(dispatch(self._hosted.redis(), self._hosted.tag_prefix, contract, pin=pin))
 
     # --- inputs -----------------------------------------------------------
 
@@ -225,13 +241,19 @@ class HostedModel:
         render: Optional[RenderFn] = None,
         frame: Optional[FrameFn] = None,
         redis_factory: Optional[Callable[[], Any]] = None,
+        dispatcher: Optional[Callable[..., Any]] = None,
     ) -> None:
         self.model_cls = model_cls
         self._tag_prefix = str(tag_prefix)
         self._render = render
         self._frame = frame
         self._redis_factory = redis_factory
+        # ``dispatch_to_connected_inputs``'s signature; a view may route it
+        # through its own module so a test that patches that name there still
+        # intercepts the dispatch. ``None`` is the canvas helper itself.
+        self.dispatcher = dispatcher
         self._redis_client: Any = None
+        self._owned: tuple[float, bool] = (float("-inf"), False)
         self._clock = 0.0
         self._timers: list[tuple[float, int, Timer]] = []
         self._seq = itertools.count()
@@ -333,12 +355,15 @@ class HostedModel:
         return close
 
     def _bind_inputs(self, bus: Any) -> None:
+        # On the headless bus a value written before a WHEN or a packet has
+        # already reached the model when that event arrives. The canvas reads
+        # value inputs once a frame, so catch them up first.
         bind_when = getattr(bus, "bind_when", None)
         if callable(bind_when):
             for pin in self._pins("in", BUS_WHEN):
                 bind_when(
                     pin_tag(self._tag_prefix, pin, "in"),
-                    lambda pin=pin: self._guard(f"on_when({pin!r})", self.model.on_when, pin),
+                    lambda pin=pin: self._guard(f"on_when({pin!r})", self._when_arrived, pin),
                 )
         bind_json = getattr(bus, "bind_json", None)
         if callable(bind_json):
@@ -346,9 +371,52 @@ class HostedModel:
                 bind_json(
                     pin_tag(self._tag_prefix, pin, "in"),
                     lambda packet, pin=pin: self._guard(
-                        f"on_value({pin!r})", self.model.on_value, pin, json_ready(packet)
+                        f"on_value({pin!r})", self._packet_arrived, pin, json_ready(packet)
                     ),
                 )
+
+    def _when_arrived(self, pin: str) -> None:
+        self._poll_inputs()
+        self.model.on_when(pin)
+
+    def _packet_arrived(self, pin: str, packet: Any) -> None:
+        self._poll_inputs()
+        self.model.on_value(pin, packet)
+
+    def refresh_inputs(self) -> None:
+        """Read the value inputs now, not at the next frame.
+
+        A view calls this before forwarding a press, so a cable seated this
+        frame counts, as it would on the headless bus.
+        """
+        self._guard("refresh inputs", self._poll_inputs)
+
+    def runner_owned(self, *, max_age: float = 1.0) -> bool:
+        """True while this member's graph is in the Supervisor's running set.
+
+        The double-hosting rule (runner.md, "Boards"): until the cutover a
+        graph in ``RUNNER:GRAPHS`` also runs in a graph runner, so a canvas
+        copy that would act outside the graph (claim, dispatch, launch) stays
+        passive. The answer is kept ``max_age`` seconds. No graph name, or a
+        Redis that cannot be read, is not owned: without Redis neither copy
+        can dispatch.
+        """
+        import time
+
+        now = time.monotonic()
+        at, owned = self._owned
+        if now - at < max_age:
+            return owned
+        graph = current_graph_name() or str(self.model.ctx.graph or "")
+        owned = bool(graph) and runner_owns_graph(self.redis(), graph)
+        self._owned = (now, owned)
+        return owned
+
+    def remember_owned(self, owned: bool) -> None:
+        """Store an answer read off the frame thread (a view's periodic check)."""
+        import time
+
+        self._owned = (time.monotonic(), bool(owned))
 
     def start(self) -> None:
         if self.started or self.closed:
@@ -367,6 +435,13 @@ class HostedModel:
         for _, _, timer in self._timers:
             timer.cancel()
         self._timers.clear()
+        client, self._redis_client = self._redis_client, None
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - closing is best effort
+                pass
 
     def evaluate(self, dt: float) -> None:
         """One canvas frame: view frame hook, due timers, value inputs, tick, outputs, render."""
@@ -455,10 +530,11 @@ class HostedModel:
         if not pins:
             return
         bus = current_graph()
+        connected = getattr(bus, "connected", None)
         for pin in pins:
             tag = pin_tag(self._tag_prefix, pin, "in")
             value = None
-            if bus is not None and bus.connected(tag):
+            if callable(connected) and connected(tag):
                 try:
                     value = json_ready(bus.read(tag, None))
                 except ValueError:
@@ -530,7 +606,12 @@ class ModelView:
             parameters=parameters,
             render=self.render,
             frame=self.frame,
+            **self._hosted_options(),
         )
+
+    def _hosted_options(self) -> dict[str, Any]:
+        """Extra :class:`HostedModel` arguments (``dispatcher``, ``redis_factory``)."""
+        return {}
 
     @property
     def _root_tag(self) -> str:
