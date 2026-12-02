@@ -1,7 +1,9 @@
 """Center panel: the node_editor board that hosts SamDesk FE nodes.
 
 The board itself is :class:`DisplayEngine` (``self.board``); this panel wires it
-into the engine's frame, input, and menus.
+into the engine's frame, input, and menus. Since #504 the board views the
+selected graph's runner (``board.viewer``); ``CANVAS:VIEW`` (the graphs tab's
+**view**) switches which runner it views and sends nothing.
 """
 
 from __future__ import annotations
@@ -35,12 +37,16 @@ class CanvasPanel(Panel):
     slot = CENTER
     tag = EDITOR_HOST_TAG
 
-    def __init__(self, model: GraphModel, *, save_on_shutdown: bool = False) -> None:
-        """``save_on_shutdown`` writes the open graph when the engine stops.
-        The operator app sets it; harnesses leave it off.
+    def __init__(
+        self, model: GraphModel, *, save_on_shutdown: bool = False, local_logic: bool = False
+    ) -> None:
+        """``save_on_shutdown`` saves the viewed graph when the engine stops (a
+        ``save`` design command to its runner). The operator app sets it;
+        harnesses leave it off. ``local_logic`` is the legacy board that hosts
+        node logic itself (test harness only, until wave 5).
         """
         super().__init__()
-        self.board = DisplayEngine(model)
+        self.board = DisplayEngine(model, local_logic=local_logic)
         self.save_on_shutdown = save_on_shutdown
         # Set once every member is hosted and the cables are seated. A boot
         # that fails earlier shuts down with this False: saving then would
@@ -102,23 +108,34 @@ class CanvasPanel(Panel):
         board.bind()
         self.subscribe(CANVAS_VIEW, self._on_view)
 
-    # --- the viewed graph (#505; #504 replaces the body of view_graph) ---
+    # --- the viewed graph (#505, #504) ---
 
     def viewed_graph(self) -> str:
-        """The graph the canvas views: today, the open graph's name."""
-        return Path(str(self.board.graph_path() or "")).stem
+        """The graph the canvas views."""
+        return self.board.viewed_graph()
 
     def view_graph(self, graph: str, path: Path | None = None) -> bool:
         """Make ``graph`` the viewed graph. True when it is viewed afterwards.
 
-        The one place a view choice lands (``CANVAS:VIEW``). It sends no
-        lifecycle request, so nothing starts or stops in any runner. Until the
-        canvas becomes a viewer (#504) viewing a graph opens it on the board,
-        as the Graph menu does, under the same back-end rules
-        (``DisplayEngine.load_graph``). A refused file is reported on the
-        status line and leaves the open graph in place.
+        The one place a view choice lands (``CANVAS:VIEW``). The board
+        unsubscribes from the old runner and subscribes to this one; it sends
+        nothing on any stream, so nothing starts or stops in any runner. A
+        graph that is not running is viewed anyway: the board says so and
+        builds nothing until its runner publishes (runner.md, "Viewing a graph
+        that is not running"). ``CANVAS:GRAPH`` follows, so the graphs tab and
+        the Graph menu see the switch.
         """
         target = Path(path) if path else graph_path_for_name(graph)
+        if self.board.viewer is not None:
+            if self.board.viewed_graph() == graph and self.board.viewer.link is not None:
+                return True
+            try:
+                self.board.view_graph(graph, target)
+            except Exception as exc:  # noqa: BLE001 - a bad name must not kill the UI
+                self.publish(STATUS, {"text": f"view {graph}: {exc}", "tone": TONE_WARN})
+                return False
+            self.publish(STATUS, {"text": f"viewing {graph}", "tone": TONE_OK})
+            return True
         try:
             if Path(self.board.graph_path()).resolve() == target.resolve():
                 return True
@@ -164,7 +181,11 @@ class CanvasPanel(Panel):
         board = self.board
         try:
             if self.save_on_shutdown and self._board_ready:
-                board.save_graph()
+                if board.viewer is not None:
+                    # Parameters set by actions reach the file on ``save``.
+                    board.viewer.save_now()
+                else:
+                    board.save_graph()
         finally:
             self._board_ready = False
             board.pointer_elsewhere = None
