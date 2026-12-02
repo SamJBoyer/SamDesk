@@ -73,7 +73,7 @@ Twenty-two tools. Names are snake_case and stable. Mutating tools are marked (ch
 - `save_graph` (changes): save the open graph, or save a copy under `name` (`overwrite` replaces an existing file).
 - `get_logs`: tail of a current-session log (`canvas`, `supervisor`, `mcp`, or a back-end name).
 - `get_trace`: one coding agent's trace, newest records first, capped.
-- `supervisor_status`: the Supervisor's state and lock, Redis, and the running back-end processes.
+- `supervisor_status`: the Supervisor's state and lock, Redis, the running back-end processes, and the graph runners (`runners`: graph, status, pid, alive, uptime, heartbeat age, member back-ends).
 
 Resources (read-only):
 

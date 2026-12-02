@@ -167,6 +167,13 @@ def _isolate_samdesk_logs(tmp_path, monkeypatch):
     monkeypatch.delenv("SAMDESK_LOGS_DIR", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_running_set(tmp_path, monkeypatch):
+    """A Supervisor started by a test boots an empty running set, never the
+    developer's ``graphs/RUNNING`` (which would spawn graph runners)."""
+    monkeypatch.setenv("SAMDESK_RUNNING_FILE", str(tmp_path / "RUNNING"))
+
+
 WORK_CONTRACT_FIELDS = frozenset(
     {
         "order_id",

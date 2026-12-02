@@ -317,6 +317,15 @@ class ProcessRegistry:
         entry.close_log()
 
 
+def stop_process_tree(entry: ManagedProcess, grace_seconds: float | None = None) -> None:
+    """Graceful, then forced, stop of ``entry``'s whole process tree (Job
+    Object on Windows, process group on POSIX), with the exit banner. For a
+    process kept outside a :class:`ProcessRegistry` (graph runners)."""
+    if grace_seconds is None:
+        grace_seconds = 1.0 if sys.platform == "win32" else 3.0
+    ProcessRegistry._shutdown_one(entry, grace_seconds=grace_seconds)
+
+
 def launch_spec(
     spec: BeSpec,
     *,
@@ -324,21 +333,7 @@ def launch_spec(
     parameters: str = "",
 ) -> ManagedProcess:
     """Launch a BeSpec argv as a managed subprocess with file-backed logs."""
-    command = list(spec.argv)
-    cwd = spec.cwd or None
-    creationflags = 0
-    job = None
-    posix = sys.platform != "win32"
-    if not posix:
-        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-        job = winproc.ProcessJob.create()
-        if job is not None:
-            # Suspended until it is in the job, so nothing it starts escapes.
-            creationflags |= winproc.CREATE_SUSPENDED
-
     log_path = instance_log_path(spec.name, unique_id)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_handle: TextIO = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
 
     from samdesk_contracts.discovery import apply_import_path
 
@@ -350,6 +345,47 @@ def launch_spec(
     # The graph values the FE asked this BE to start with; read them back with
     # samdesk_contracts.parameters_from_env().
     env[ENV_PARAMETERS] = parameters or ""
+    return launch_process(
+        list(spec.argv),
+        name=spec.name,
+        unique_id=unique_id,
+        env=env,
+        log_path=log_path,
+        cwd=spec.cwd or None,
+        parameters=parameters,
+    )
+
+
+def launch_process(
+    command: list[str],
+    *,
+    name: str,
+    unique_id: str,
+    env: dict[str, str],
+    log_path: Path,
+    cwd: Optional[str] = None,
+    parameters: str = "",
+) -> ManagedProcess:
+    """Start ``command`` as a managed child: its own Job Object (Windows) or
+    process group (POSIX), stdout and stderr appended to ``log_path``.
+
+    Shared by back-ends (``launch_spec``) and graph runners (``runners.py``),
+    so both get the same tree kill and log banners.
+    """
+    command = list(command)
+    creationflags = 0
+    job = None
+    posix = sys.platform != "win32"
+    if not posix:
+        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        job = winproc.ProcessJob.create()
+        if job is not None:
+            # Suspended until it is in the job, so nothing it starts escapes.
+            creationflags |= winproc.CREATE_SUSPENDED
+
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_handle: TextIO = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
 
     popen_kwargs: dict = {}
     if posix:
@@ -388,7 +424,7 @@ def launch_spec(
 
     return ManagedProcess(
         unique_id=unique_id,
-        node_endpoint=spec.name,
+        node_endpoint=name,
         parameters=parameters,
         command=command,
         cwd=cwd or "",

@@ -65,6 +65,9 @@ Logs/*
 
 # Last-open graph pointer (local preference; graphs/*.json stay tracked)
 graphs/CURRENT
+# Running set: graphs the Supervisor starts at Engine boot (local runtime state)
+graphs/RUNNING
+graphs/RUNNING.tmp
 # Copies the MCP server takes before an agent's first change to a graph
 graphs/.mcp-backup/
 
