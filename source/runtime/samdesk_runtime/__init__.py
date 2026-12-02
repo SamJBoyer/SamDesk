@@ -14,11 +14,12 @@ no Dear PyGui, no ``samdesk_ui``, ``samdesk_engine`` or ``samdesk_canvas``
 - :class:`HeadlessBus` and :class:`MemberPort` (``bus``): a graph's cables.
   ``MemberPort`` is the ``ModelPort`` a model gets in its ``ModelContext``.
 - :class:`ModelHost` and :class:`Member` (``host``): build, wire, start, tick,
-  serve actions, reload, stop. Wave 2's runner process wraps it with the
-  Redis protocol.
+  serve actions, reload, stop. The runner process wraps it with the Redis
+  protocol.
 - :class:`RunnerError` (``errors``): a refusal with a protocol error code.
 
-Wave 2 adds ``samdesk_runtime.runner`` (``python -m samdesk_runtime.runner``).
+``samdesk_runtime.runner`` (wave 2) is the graph runner process
+(``python -m samdesk_runtime.runner --graph <name>``); it is not imported here.
 """
 
 from samdesk_runtime.bus import Cable, HeadlessBus, MemberPort, json_ready

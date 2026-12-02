@@ -9,12 +9,11 @@ from uuid import uuid4
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import FeSpec, normalize_parameters
 from samdesk_contracts.chrome import STATUS_FAIL, canonical_node_name, costume_for
+from samdesk_contracts.graph_file import TYPE_DISCRIMINATOR
 
 from samdesk_canvas.board.theme import node_theme_for
 
 log = logging.getLogger("samdesk.canvas")
-
-TYPE_DISCRIMINATOR = "samdesk"
 
 NODE_EDITOR = "graph_editor"
 MIN_CONTENT_W = 160

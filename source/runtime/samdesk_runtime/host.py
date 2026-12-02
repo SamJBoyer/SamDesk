@@ -430,6 +430,28 @@ class ModelHost:
         except ValueError as exc:
             raise RunnerError(E_BAD_REQUEST, str(exc)) from exc
 
+    def set_raw_parameters(self, member_id: str, values: Mapping[str, Any]) -> dict[str, str]:
+        """Keep graph parameter strings for a member with no working model. Returns what changed.
+
+        A ``no_model`` or ``error`` member has no declarations to check names
+        against, so the strings are kept as given (the runner writes them to
+        the graph file, and a model built later gets them in its context).
+        A member with a working model is refused (``conflict``): use
+        :meth:`set_parameters`.
+        """
+        member = self.member(member_id)
+        if member.running:
+            raise RunnerError(E_CONFLICT, f"{member.node_name} has a model; use set_parameters")
+        changed = {
+            str(k): "" if v is None else str(v)
+            for k, v in values.items()
+            if member._given.get(str(k)) != ("" if v is None else str(v))
+        }
+        member._given.update(changed)
+        if changed:
+            self._changed(member_id)
+        return changed
+
     # --- snapshots ----------------------------------------------------------
 
     def snapshot(self, member_id: str) -> dict[str, Any]:

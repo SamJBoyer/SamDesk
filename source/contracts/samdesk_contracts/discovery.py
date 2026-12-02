@@ -1,4 +1,4 @@
-"""Discover SamDesk nodes and resolve FE/BE/tool specs.
+"""Discover SamDesk nodes and resolve FE/BE/model/tool specs.
 
 In-repo nodes are found by reading ``[project.entry-points."SamDesk.nodes"]``
 from ``nodes/**/pyproject.toml`` (stdlib ``tomllib``). Each node directory is
@@ -7,6 +7,12 @@ Supervisor launches import it without ``pip install``.
 
 Installed ``SamDesk.nodes`` entry points are a fallback for a package that is
 not in the tree. A tree entry with the same name wins.
+
+A node's entry module may expose ``get_fe_spec`` (the canvas view),
+``get_be_spec`` (a Supervisor back-end), ``get_model_spec`` (the headless
+model a graph runner hosts, ``samdesk_contracts.runner.model``), and
+``get_tool_spec``. ``SAMDESK_NODES_ROOT`` points discovery at another tree
+(tests use it for fixture nodes).
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 from samdesk_contracts.chrome import canonical_node_name
 from samdesk_contracts.exec_spec import BeSpec, FeSpec
 from samdesk_contracts.paths import core_package_dirs, resolve_source_root
+from samdesk_contracts.runner.model import MODEL_SPEC_FUNCTION, ModelSpec, NodeModel
 
 log = logging.getLogger("samdesk_contracts.discovery")
 
@@ -368,6 +375,68 @@ def discover_backends() -> dict[str, BeSpec]:
             log.exception("BE discovery failed for %s", ref.name)
             continue
         if isinstance(spec, BeSpec):
+            out[spec.name or ref.name] = spec
+    return out
+
+
+def model_spec_of(mod: Optional[ModuleType]) -> ModelSpec | None:
+    """``mod.get_model_spec()`` (``MODEL_SPEC_FUNCTION``), or ``None`` when the node has no model.
+
+    Raises ``TypeError`` when the function returns something that is not a
+    :class:`ModelSpec` naming a ``NodeModel`` subclass, and lets an exception
+    from the function itself through: a broken model is not "no model".
+    """
+    fn = getattr(mod, MODEL_SPEC_FUNCTION, None) if mod is not None else None
+    if not callable(fn):
+        return None
+    spec = fn()
+    if spec is None:
+        return None
+    if not isinstance(spec, ModelSpec):
+        raise TypeError(f"{MODEL_SPEC_FUNCTION}() returned {type(spec).__name__}, not ModelSpec")
+    if not (isinstance(spec.model, type) and issubclass(spec.model, NodeModel)):
+        raise TypeError(f"{MODEL_SPEC_FUNCTION}() names {spec.model!r}, not a NodeModel subclass")
+    return spec
+
+
+def node_module(name: str) -> Optional[ModuleType]:
+    """Import one node's entry module by manifest or entry-point name; no other node is imported.
+
+    An old catalog id resolves to the camel-case name. ``None`` when no node
+    has that name. Import errors are raised.
+    """
+    name = canonical_node_name(name)
+    for ref in _refs():
+        if ref.name == name:
+            return ref.load()
+    return None
+
+
+def load_model_spec(name: str) -> ModelSpec | None:
+    """Resolve one node's model spec by name (``get_model_spec`` beside ``get_fe_spec``).
+
+    The node whose manifest name matches is imported alone. When no manifest
+    has that name, every node is scanned for a ``ModelSpec.name`` that does.
+    ``None`` means the node has no model yet (or does not exist).
+    """
+    name = canonical_node_name(name)
+    mod = node_module(name)
+    if mod is not None:
+        return model_spec_of(mod)
+    spec = _scan(name, model_spec_of)
+    return spec if isinstance(spec, ModelSpec) else None
+
+
+def discover_models() -> dict[str, ModelSpec]:
+    """Return name → ModelSpec for every node that exposes a model."""
+    out: dict[str, ModelSpec] = {}
+    for ref in _refs():
+        try:
+            spec = model_spec_of(ref.load())
+        except Exception:
+            log.exception("model discovery failed for %s", ref.name)
+            continue
+        if spec is not None:
             out[spec.name or ref.name] = spec
     return out
 
