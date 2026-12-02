@@ -12,7 +12,7 @@ The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redi
 
 Tests: `tests/test_runner_contract.py` (headless).
 
-Status: wave 1. Nothing writes these keys yet. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler built on this contract; wave 2 adds the runner process and the Supervisor's half. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+Status: wave 2. The Supervisor's half is built (`samdesk_engine.supervisor.runners` / `runner_server`, #497): it serves `RUNNER:LIFECYCLE` and `RUNNER:BACKEND`, writes `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS`, and keeps the running set. `samdesk_runtime` (`source/runtime/`, wave 1) holds the headless bus, the model host, and the scheduler; the runner process (`python -m samdesk_runtime.runner`, #496) is still to come. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
 
 Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
 
@@ -151,7 +151,7 @@ Human commands to the Supervisor. The Supervisor keeps the **running set**: the 
 | `stop` | none | Removes the graph from the running set, sends control `stop`, waits for the process (grace as for back-ends), then kills its process tree and stops every back-end of that graph. Replies when all are gone. | `{"stopped": bool}` |
 | `reload` | none | Sends control `reload` and replies with the runner's answer. `not_running` when the graph has no live runner. | the control reply's result |
 
-Spawn: env `SAMDESK_RUNNER_ID` (a fresh `uuid4().hex` per process, `ENV_RUNNER_ID`), `SAMDESK_GRAPH`, `REDIS_URL`, `SAMDESK_LOG_PATH` = `output/logs/<session>/runner-<graph>.md`, with the same Job Object / process-group tree as a back-end. A runner is a child of the Engine and dies with it.
+Spawn: env `SAMDESK_RUNNER_ID` (a fresh `uuid4().hex` per process, `ENV_RUNNER_ID`), `SAMDESK_GRAPH`, `REDIS_URL`, `SAMDESK_LOG_PATH` = `output/logs/<session>/runner-<graph>.md`, and `SAMDESK_GRAPHS_ROOT` (the directory the Supervisor found `<graph>.json` in; the runner loads that file), with the same Job Object / process-group tree as a back-end, cwd `source/`, stdout and stderr appended to the log file. The rest of the environment is the Engine's (a runner hosts the logic the canvas hosts today). A runner is a child of the Engine and dies with it.
 
 Switching which graph the canvas shows sends nothing on any stream. Nothing starts or stops.
 
@@ -187,7 +187,7 @@ What happens to back-ends:
 | runner crashes (process exit or heartbeat gone) | **kept**. The graph is still in the running set; the Supervisor starts a new runner, whose `ensure`s find them running. A back-end is never reaped because its runner died, and never because of the view |
 | Engine shutdown | stopped, with every runner (they are children of the Engine) |
 
-The restart policy for a crashed runner (backoff, a give-up count after which the graph shows `failed` and keeps its back-ends) is wave 2's to choose within that rule.
+The restart policy for a crashed runner (wave 2, `runners.RestartPolicy`): the `n`-th crash in a row waits 1, 2, 4, 8, 16 s (at most 30 s) and starts a new runner; a runner that ran 60 s before crashing counts as the first crash again. After 5 restarts the next crash gives up: the graph is `failed`, stays in the running set (the next boot, or a lifecycle `start`, tries again), and keeps its back-ends. A crash is a process exit the Supervisor did not ask for, or a process that still runs while `RUNNER:HB:<graph>` is absent or names another `runner_id` more than 15 s after the spawn (hung, which the heartbeat's own 15 s TTL reveals; its tree is killed). On a crash the Supervisor deletes the dead runner's `RUNNER:HB:<graph>` and keeps `RUNNER:STATE` and the member hashes for the next runner's `restore`. On giving up it appends a `status` event (`status=failed`, the reason in `detail`) to `RUNNER:EVENTS:<graph>` and sets `status=failed` on `RUNNER:STATE:<graph>` when that hash exists: the only `RUNNER:*` keys besides the ones in the table above that the Supervisor writes.
 
 ---
 

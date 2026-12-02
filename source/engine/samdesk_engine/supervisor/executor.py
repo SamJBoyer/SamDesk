@@ -113,6 +113,20 @@ class ExecutionEngine:
         and no second process starts. A launch with no ``MEMBER_ID`` (the
         Supervisor panel's send) is its own singleton per endpoint.
         """
+        return self.ensure(node_endpoint, parameters=parameters)[0]
+
+    def is_running(self, unique_id: str) -> bool:
+        """True when ``unique_id`` is a live process this generation launched."""
+        entry = self.registry.get(unique_id)
+        return entry is not None and entry.alive
+
+    def ensure(self, node_endpoint: str, parameters: str = "") -> tuple[str, bool]:
+        """``launch``, also saying whether a process was started.
+
+        Returns ``(unique_id, launched)``. ``LAUNCHREQUEST`` and a runner's
+        ``RUNNER:BACKEND`` ``ensure`` both come through here, so they share
+        the singleton, the environment, and the log file.
+        """
         node_endpoint = node_endpoint.strip()
         if not node_endpoint:
             raise NodeLaunchError("Empty node_endpoint")
@@ -132,7 +146,7 @@ class ExecutionEngine:
                     node_endpoint,
                     existing,
                 )
-                return existing
+                return existing, False
 
             unique_id = str(uuid.uuid4())
             launched_at = _utc_now_iso()
@@ -170,7 +184,7 @@ class ExecutionEngine:
                 entry.log_path,
                 spec.argv,
             )
-            return unique_id
+            return unique_id, True
 
     def _running_singleton(self, node_endpoint: str, member: str = "") -> Optional[str]:
         """unique_id of a live process this generation launched for this

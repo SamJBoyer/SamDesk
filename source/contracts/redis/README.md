@@ -16,7 +16,7 @@ Three families share the bus database:
 
 1. **Supervisor** (LAUNCHREQUEST / KILLREQUEST / NODEEXIT streams; RUNNINGNODES / singleton / alive / NODEHB hashes) — the Supervisor inside the Engine process and the BE nodes it launches
 2. **WORK** (``WORK:<order_id>`` hash + ``WORK:<input_id>`` pub/sub) and **CursorCloudFactory** (CLOUDFINISHED stream; CLOUDRUN hashes) — a WORK cable addresses the input; leftover hashes do not start work
-3. **Graph runners** (`RUNNER:*` streams, hashes, and the `RUNNER:GRAPHS` set) — [runner.md](runner.md). Defined in wave 0; nothing writes them until the runner process exists
+3. **Graph runners** (`RUNNER:*` streams, hashes, and the `RUNNER:GRAPHS` set) — [runner.md](runner.md). The Supervisor serves the lifecycle and back-end streams and keeps `RUNNER:GRAPHS` (wave 2); the runner process that writes the rest is #496
 
 ## Connection
 

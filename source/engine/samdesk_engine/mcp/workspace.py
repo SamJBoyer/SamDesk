@@ -360,6 +360,40 @@ class Workspace:
             "endpoints": endpoints,
         }
 
+    @staticmethod
+    def _runners_from_redis(client: Any, now: datetime) -> list[dict[str, Any]]:
+        """Runners as Redis shows them (``RUNNER:GRAPHS`` and each
+        ``RUNNER:HB:<graph>``), for an Engine whose Supervisor is not the one
+        running them. No uptime or back-ends: only the owner knows those."""
+        from samdesk_contracts.runner import protocol as rp
+
+        rows: list[dict[str, Any]] = []
+        for graph in sorted(client.smembers(rp.GRAPHS_KEY) or ()):
+            beat = client.hgetall(rp.heartbeat_key(graph)) or {}
+            age = None
+            try:
+                at = datetime.fromisoformat(str(beat.get("beat_at") or ""))
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+                age = max(0.0, round((now - at).total_seconds(), 1))
+            except ValueError:
+                pass
+            pid = str(beat.get("pid") or "")
+            rows.append(
+                {
+                    "graph": graph,
+                    "in_running_set": True,
+                    "status": str(beat.get("status") or "not responding"),
+                    "runner_id": str(beat.get("runner_id") or ""),
+                    "pid": int(pid) if pid.isdigit() else None,
+                    "alive": bool(beat),
+                    "uptime_seconds": None,
+                    "heartbeat_age_seconds": age,
+                    "backends": [],
+                }
+            )
+        return rows
+
     def supervisor_status(self) -> dict[str, Any]:
         supervisor = getattr(self.engine, "supervisor", None)
         status: dict[str, Any] = {
@@ -371,7 +405,16 @@ class Workspace:
             "redis": "unreachable",
             "lock": {"holder": "", "ttl_seconds": None, "alive": False},
             "backends": [],
+            "runners": [],
         }
+        # Graph runners: the in-process Supervisor knows pids, uptimes and
+        # member back-ends; a standby Engine falls back to Redis below.
+        runner_status = getattr(supervisor, "runner_status", None)
+        if callable(runner_status):
+            try:
+                status["runners"] = list(runner_status())
+            except Exception as exc:  # noqa: BLE001 - a status read never fails the tool
+                status["runners_error"] = f"{type(exc).__name__}: {exc}"
         try:
             from samdesk_contracts import SupervisorClient
             from samdesk_contracts.node_runtime import heartbeat_key
@@ -414,6 +457,8 @@ class Workspace:
                         "uptime_seconds": uptime,
                     }
                 )
+            if not status["runners"]:
+                status["runners"] = self._runners_from_redis(client.redis, now)
         except Exception as exc:  # noqa: BLE001 - a status read never fails the tool
             status["redis"] = f"error: {type(exc).__name__}"
         return status

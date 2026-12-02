@@ -14,6 +14,7 @@ Supervisor uses Redis for:
 3. **Singleton** lock so only one Engine per Redis supervises
 4. **Alive** heartbeat key
 5. **Per-node session files** under worktree `output/logs/{session}/` (not Redis)
+6. **Graph runners**: `RUNNER:LIFECYCLE` and `RUNNER:BACKEND` served, `RUNNER:CONTROL:<graph>` and `RUNNER:GRAPHS` written (see [Graph runners](#graph-runners) and [runner.md](runner.md))
 
 Node backends are discovered from `nodes/**/pyproject.toml` (`SamDesk.nodes`
 manifest) via `get_be_spec()` → `BeSpec` (argv + optional cwd). Installed
@@ -40,7 +41,7 @@ an untracked hash, another host's node) lives out its TTL.
 This family is independent of CursorCloudFactory pipeline streams, but shares the same
 Redis server via **`REDIS_URL`**.
 
-There is **no** request/response ack path. Producers `XADD` and move on;
+There is **no** request/response ack path for `LAUNCHREQUEST` / `KILLREQUEST` (the runner streams have one: [runner.md](runner.md#request-and-reply)). Producers `XADD` and move on;
 clients observe `RUNNINGNODES:<unique_id>` (or process state) if they need
 confirmation. Log **bytes** live in files; Redis carries metadata and exit events
 only.
@@ -119,9 +120,26 @@ Holding the lock means no other Supervisor is alive on this Redis, so every
 
 1. Before `start()` returns: for each such `unique_id`, `SET NODE:SHUTDOWN:<unique_id> 1 EX 60`, then delete its `RUNNINGNODES` hash and `NODEHB` key. The board's launch check at graph load therefore does not see the dead generation as running.
 2. On the stream thread, before the first read: for each swept node whose hash names this host (`host`) and whose heartbeat reported a pid that is still alive, wait up to 6 s for it to obey the flag, then kill that pid's tree. A record from another host is only flagged, never killed by pid.
+3. Graph runners (`cleanup.sweep_runner_keys`), in the same two halves: before `start()` returns, every `RUNNER:HB:*`, `RUNNER:STATE:*`, `RUNNER:MEMBER:*` and `RUNNER:GRAPHS` is deleted; then, on the stream thread, a runner whose heartbeat named this host and a pid that is still alive is killed at once (a runner has no shutdown flag). Only after that does the running set boot. Request streams are left alone: their entries expire by deadline.
 
 A lock whose token names a dead pid on this host is taken over at once
 (compare-and-set). A lock from another host is left to expire on its 10 s TTL.
+
+---
+
+## Graph runners
+
+The Supervisor's second process type (#497), keyed by graph name; back-ends stay keyed by `(node_endpoint, MEMBER_ID)`. The wire protocol is [runner.md](runner.md); this is what the Supervisor does with it (`engine/samdesk_engine/supervisor/runners.py`, `runner_server.py`, `running_set.py`). `LAUNCHREQUEST` / `KILLREQUEST` are unchanged and keep serving the canvas until the wave 5 cutover.
+
+- **Spawn.** `python -m samdesk_runtime.runner --graph <graph>` (`Supervisor(runner_command=...)` replaces it in tests), cwd `source/`, through the same `process_registry.launch_process` as a back-end: its own Job Object (Windows) or process group (POSIX), stdout and stderr appended to `output/logs/<session>/runner-<graph>.md` with launch and exit banners. Env: the Engine's, plus `SAMDESK_RUNNER_ID` (fresh `uuid4().hex` per process), `SAMDESK_GRAPH`, `REDIS_URL`, `SAMDESK_LOG_PATH`, `SAMDESK_GRAPHS_ROOT`.
+- **Threads.** `samdesk-supervisor-lifecycle` boots the running set once the start-up cleanup is done, then serves `RUNNER:LIFECYCLE`. `samdesk-supervisor-backend` serves `RUNNER:BACKEND` (its own thread: a lifecycle `reload` waits for the runner, which re-`ensure`s its back-ends meanwhile). `samdesk-supervisor-runners` watches the runners every 0.5 s. Both streams are read as group `supervisor`, pending entries first; each request gets one reply on `RUNNER:REPLY:<id>` (`EXPIRE 60`) and is acknowledged. A request read after its deadline (entry id time + `timeout_ms`, against Redis `TIME`) is answered `expired` and not run.
+- **Running set.** `graphs/RUNNING` (beside the graph files; `SAMDESK_GRAPHS_ROOT` moves both, `SAMDESK_RUNNING_FILE` the file alone): one graph name per line, written atomically, gitignored. Lifecycle `start` adds, `stop` removes; nothing else changes it. At boot it is read, mirrored to `RUNNER:GRAPHS`, and each graph is started; a graph whose file is missing is `failed` at once. Engine shutdown stops every runner and deletes `RUNNER:GRAPHS` but keeps the file, so the next boot starts the same graphs.
+- **Back-ends.** `ensure` goes through `ExecutionEngine.ensure`, the code `LAUNCHREQUEST` uses (same singleton, env, `SAMDESK_PARAMETERS`, log file, `RUNNINGNODES` hash). The Supervisor remembers which graph asked for which `(member_id, endpoint)`; `conflict` when another graph holds a live back-end for that member id. A back-end the canvas launched with `LAUNCHREQUEST` is not owned by any graph, so an `ensure` for the same pair adopts it. Lifecycle `stop` stops the graph's back-ends; a runner crash or reload keeps them; Engine shutdown stops all of them.
+- **Crashes.** Process exit, or a live process without its heartbeat 15 s after the spawn (hung): the tree is killed, the dead runner's `RUNNER:HB` deleted, its `RUNNER:STATE` and member hashes kept for the next runner's `restore`. Restart after 1, 2, 4, 8, 16 s (at most 30 s); a runner that ran 60 s counts as the first crash again. After 5 restarts the next crash gives up: status `failed` (a `status` event on `RUNNER:EVENTS:<graph>` and `status=failed` on `RUNNER:STATE:<graph>` if present), the graph stays in the running set, its back-ends are kept, and a lifecycle `start` retries. Redis errors alone never count as a missing heartbeat.
+- **Status.** `Supervisor.runner_status()` (and the MCP tool `supervisor_status`, field `runners`): graph, status (`starting` / `running` / `reloading` / `stopping` from the runner's heartbeat, `restarting` while backing off, `failed`), runner id, pid, alive, uptime, heartbeat age, restarts, crashes, last detail, log path, and member back-ends (member, endpoint, `unique_id`, alive). An Engine on standby reports what `RUNNER:GRAPHS` and the heartbeats show, without uptime or back-ends.
+- **Lock loss.** Another Engine took the lock: runner trees are killed and nothing is written to `RUNNER:*` (the new holder owns those keys now).
+
+On Windows a venv's `python.exe` is a launcher whose child is the interpreter, so the pid in a runner's heartbeat can differ from the pid the Supervisor spawned; both are in the runner's Job Object.
 
 ---
 

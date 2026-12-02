@@ -19,11 +19,17 @@ A pid is killed only when it is proven to be that node on this host: the
 ``RUNNINGNODES`` hash names this host, and the node's own heartbeat (a few
 seconds old at most) reports that pid. Anything else only gets the shutdown
 flag, which a running ``NodeRuntime`` obeys within one heartbeat.
+
+Graph runners (``sweep_runner_keys``) are treated the same way through
+``RUNNER:HB:*``, except that a runner has no shutdown flag: a live pid on this
+host is killed at once, and ``RUNNER:STATE:*``, ``RUNNER:MEMBER:*`` and
+``RUNNER:GRAPHS`` are deleted with the heartbeats.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Callable, Iterable
@@ -34,6 +40,7 @@ from samdesk_contracts.node_runtime import (
     pid_is_alive,
     request_shutdown,
 )
+from samdesk_contracts.runner import protocol as rp
 from samdesk_contracts.supervisor_client import RUNNINGNODES_PREFIX, running_nodes_key
 
 from samdesk_engine.supervisor.process_registry import kill_pid_tree
@@ -109,6 +116,43 @@ def sweep_stale_keys(client, *, keep: Iterable[str] = ()) -> list[Orphan]:
         )
     if uids:
         log.info("Cleared %d stale node record(s) from an earlier Engine", len(uids))
+    return orphans
+
+
+def sweep_runner_keys(client) -> list[Orphan]:
+    """The graph-runner half of the start-up cleanup (runner.md, orphans).
+
+    Every ``RUNNER:HB:*`` belongs to a dead Engine's runner. One that names
+    this host and a pid that is still alive is returned, to be killed by
+    ``reap_orphans`` (a runner has no shutdown flag, so the caller passes
+    ``grace=0``). Then ``RUNNER:HB:*``, ``RUNNER:STATE:*``,
+    ``RUNNER:MEMBER:*`` and ``RUNNER:GRAPHS`` are deleted. Request streams
+    are left alone: their entries expire by deadline.
+    """
+    host = this_host()
+    me = os.getpid()
+    orphans: list[Orphan] = []
+    doomed: list[str] = []
+    for key in client.scan_iter(match="RUNNER:HB:*", count=100):
+        doomed.append(key)
+        beat = client.hgetall(key) or {}
+        pid = _int(beat.get("pid"))
+        graph = str(beat.get("graph") or _uid_from_key(key, "RUNNER:HB:"))
+        here = (beat.get("host") or "").strip() == host
+        log.info(
+            "Stale graph runner from an earlier Engine: %s runner_id=%s pid=%s host=%s",
+            graph,
+            beat.get("runner_id") or "?",
+            pid or "?",
+            beat.get("host") or "?",
+        )
+        if pid and pid != me and here and pid_is_alive(pid):
+            orphans.append(Orphan(str(beat.get("runner_id") or ""), f"runner-{graph}", pid))
+    for pattern in ("RUNNER:STATE:*", "RUNNER:MEMBER:*"):
+        doomed.extend(client.scan_iter(match=pattern, count=200))
+    doomed.append(rp.GRAPHS_KEY)
+    for start in range(0, len(doomed), 500):
+        client.delete(*doomed[start : start + 500])
     return orphans
 
 
