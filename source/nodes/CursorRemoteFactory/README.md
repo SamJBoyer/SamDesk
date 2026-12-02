@@ -23,8 +23,13 @@ sender (`WorkUndelivered`) and is not recovered.
 
 | Half | What it does |
 |------|----------------|
-| FE (`cloud_remote_frontend/app.py`) | Remote dropdown, depth, queued orders, running agents, and a complete column. `MAX_DEPTH` reserves that many rows in each well |
+| Model (`cloud_remote_model.py`) | The machine list, the target machine (`MACHINE`, written to `CLOUDTARGET`), queued orders in the BE's `CLOUDQUEUE` order, running agents, and a complete column; the actions. No Dear PyGui: a graph runner hosts it, and so does the canvas until the cutover. Declares the BE with `MACHINE` |
+| View (`cloud_remote_frontend/app.py`) | Remote dropdown, depth, and the three wells, drawn from the model. `MAX_DEPTH` reserves that many rows in each well |
 | BE (`CloudRemoteManager/`) | Publish the machine list, launch onto the selected name, follow the run |
+
+While a runner hosts the member, the canvas copy writes no `CLOUDTARGET` and its
+dropdown, abort, and remove are refused; the runner's copy writes them
+(`source/contracts/redis/runner.md`, "Factories").
 
 Launch options are CursorCloudFactory's, plus `env.type = machine` and `env.name`
 set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:

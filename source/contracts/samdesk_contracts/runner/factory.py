@@ -1,0 +1,703 @@
+"""The factory model base: what CursorCloudFactory and CursorRemoteFactory share.
+
+Graph runners project (#492), wave 3 (#502). A factory member is two halves:
+
+- its **back-end** (``CloudFactoryManager`` / ``CloudRemoteManager``) listens
+  on ``WORK:<member_id>``, launches the agents, follows them to a pull
+  request, links the pull to its issue (``Closes #N``) and records the
+  outcome (``CLOUDRUN`` / ``REMOTERUN``, ``CLOUDSETTLED``, ``CLOUDFINISHED``).
+  All the follow-up lives there; this module never does any of it.
+- its **model** (this base, subclassed by ``cloud_factory_model`` and
+  ``cloud_remote_model``) reads those same keys and holds the board: the
+  queued, running and completed lists, what was dismissed, the well depth
+  and, for the remote factory, the machine list and the target machine
+  (``CLOUDTARGET:<member_id>``). It serves the public actions
+  (``ABORT_CLOUD_AGENT``, ``REMOVE_QUEUED_ORDER``, ``DISMISS_COMPLETED_ORDER``
+  and the lists).
+
+The model is not an ``address_sink``: the back-end owns ``WORK:<member_id>``,
+and a second subscriber would be counted by ``PUBLISH`` and hide a dead
+back-end. It declares the back-end instead (``backends`` /
+``backend_parameter_names``), so the graph runner ``ensure``s it with the
+launch parameters the canvas sends in ``SUPERVISOR:LAUNCHREQUEST``.
+
+The poll. On a runner the model polls itself: a timer every
+:data:`POLL_INTERVAL_SEC` takes a snapshot on the loop, reads Redis on a worker
+(``ctx.port.submit``) and applies the result on the loop. The canvas copy
+(until the wave 5 cutover) sets ``auto_poll = False`` and ``blocking_io =
+True``: its view calls :meth:`FactoryModel.poll_now` on the frame thread at its
+own cadence, exactly as the board did before (``docs/bugs/
+blocking_io_on_the_ui_thread.md``). An action that writes (an abort, a remove,
+a machine choice) writes at once on the caller's thread (one ``HSET`` or
+``XADD``, as a WORK dispatch does) and then polls.
+
+The passive-copy rule (``CanvasCopy``, runner.md): while a runner hosts the
+member, the canvas copy writes nothing outside the graph. Abort, remove and a
+machine choice return false, and the poll does not re-assert
+``CLOUDTARGET``. Reading (the lists, the poll) and dismissing (this board
+only) go on.
+
+Pure: no Dear PyGui, no samdesk package but contracts. The Redis exceptions
+are imported for their types only; clients come from ``redis_connect``
+(through :meth:`FactoryModel.io_name`).
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Callable, ClassVar, Mapping, Optional
+
+from redis.exceptions import RedisError
+
+from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
+from samdesk_contracts.runner.board import (
+    DEFAULT_DEPTH,
+    MAX_DEPTH_LIMIT,
+    PARAM_MAX_DEPTH,
+    clamp_depth,
+    depth_input,
+)
+from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.model import ModelContext, NodeModel
+from samdesk_contracts.supervisor_client import redis_connect  # noqa: F401 - an io_name default
+from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import work as work_wire
+from samdesk_contracts.wire.factory import (
+    STATUS_CANCELLED,
+    STATUS_ERROR,
+    STATUS_FINISHED,
+    STATUS_STARTUP_ERROR,
+    TERMINAL_STATUSES,
+    is_terminal,
+)
+
+__all__ = [
+    "DEFAULT_DEPTH",
+    "FactoryModel",
+    "LiveRow",
+    "MAX_DEPTH_LIMIT",
+    "OrderRow",
+    "PARAM_MAX_DEPTH",
+    "POLL_INTERVAL_SEC",
+    "PollResult",
+    "clamp_depth",
+    "depth_input",
+    "lamp_tip",
+]
+
+POLL_INTERVAL_SEC = 1.5
+WORK_RECENT = 12
+FINISHED_RECENT = 12
+HASH_SCAN_COUNT = 100
+# The canvas copy's connect, as the board's: fail fast on the frame thread.
+CONNECT_TIMEOUT_SEC = 1.5
+SOCKET_TIMEOUT_SEC = 2.0
+
+PASSIVE_NOTE = "view only · runner {graph} runs this factory"
+
+FAILURES = frozenset({STATUS_ERROR, STATUS_CANCELLED, STATUS_STARTUP_ERROR})
+BAD = frozenset({STATUS_ERROR, STATUS_STARTUP_ERROR})
+
+_CONNECT_ERRORS = (RedisError, OSError, ValueError)
+
+
+@dataclass
+class OrderRow:
+    order_id: str
+    title: str
+    status: str
+
+
+@dataclass
+class LiveRow:
+    agent_id: str
+    order_id: str
+    title: str
+    status: str
+
+
+def lamp_tip(kind: str, status: str) -> str:
+    """The word a ticket's lamp tooltip shows, by column (``queue``, ``live``, ``complete``)."""
+    if kind == "complete":
+        if status == STATUS_FINISHED:
+            return "finished"
+        if status in BAD:
+            return "failed"
+        if status == STATUS_CANCELLED:
+            return "cancelled"
+        return status or "complete"
+    if kind != "queue":
+        return status or "running"
+    if status in BAD:
+        return "died"
+    if status == STATUS_CANCELLED:
+        return "cancelled"
+    if not status:
+        return "in progress"
+    return "ready"
+
+
+def _order_dict(row: OrderRow) -> dict[str, str]:
+    return {"order_id": row.order_id, "title": row.title, "status": row.status}
+
+
+def _live_dict(row: LiveRow) -> dict[str, str]:
+    return {
+        "agent_id": row.agent_id,
+        "order_id": row.order_id,
+        "title": row.title,
+        "status": row.status,
+    }
+
+
+def _orders_from(raw: Any) -> list[OrderRow]:
+    out: list[OrderRow] = []
+    for item in raw if isinstance(raw, list) else ():
+        if isinstance(item, Mapping) and str(item.get("order_id") or ""):
+            out.append(
+                OrderRow(
+                    str(item.get("order_id") or ""),
+                    str(item.get("title") or ""),
+                    str(item.get("status") or ""),
+                )
+            )
+    return out
+
+
+def _live_from(raw: Any) -> list[LiveRow]:
+    out: list[LiveRow] = []
+    for item in raw if isinstance(raw, list) else ():
+        if isinstance(item, Mapping) and str(item.get("agent_id") or ""):
+            out.append(
+                LiveRow(
+                    str(item.get("agent_id") or ""),
+                    str(item.get("order_id") or ""),
+                    str(item.get("title") or ""),
+                    str(item.get("status") or ""),
+                )
+            )
+    return out
+
+
+@dataclass
+class PollSnapshot:
+    """What one poll needs, read on the loop."""
+
+    client: Any
+    redis_url: str
+    member_id: str
+    # The machine to re-assert on ``CLOUDTARGET`` (remote factory), ``""`` for none.
+    target: str = ""
+
+
+@dataclass
+class PollResult:
+    """What one poll read. Built on a worker (or the canvas frame), applied on the loop."""
+
+    client: Any = None
+    # Connect failed: the rows are cleared.
+    down: str = ""
+    # A read failed after the connect: the rows are kept.
+    read_error: str = ""
+    exc: Optional[BaseException] = None
+    orders: list[OrderRow] = field(default_factory=list)
+    completed: list[OrderRow] = field(default_factory=list)
+    live: list[LiveRow] = field(default_factory=list)
+    has_error: bool = False
+    # Subclass findings (the remote factory: machines, target write).
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class FactoryModel(CanvasCopy, NodeModel):
+    """A factory board: queued, running and completed orders, read from Redis.
+
+    Subclasses set ``node_name``, ``pins``, ``parameter_names``, ``actions``,
+    ``backends`` / ``backend_parameter_names`` and :attr:`wire` (the
+    ``samdesk_contracts.wire`` module whose ``CLOUDRUN_PREFIX`` /
+    ``parse_cloudrun`` name their live registry).
+    """
+
+    wire: ClassVar[Any] = cloud_wire
+    inputs = (depth_input("cloud_factory_frontend.app"),)
+    PASSIVE_NOTE = PASSIVE_NOTE
+
+    def __init__(self, ctx: ModelContext) -> None:
+        super().__init__(ctx)
+        self.redis_url = str(ctx.redis_url or "")
+        self._redis: Any = None
+        self.orders: list[OrderRow] = []
+        self.live: list[LiveRow] = []
+        self.completed: list[OrderRow] = []
+        self.held_completed: list[OrderRow] = []
+        # Dismiss hides a ticket for this board only. The settlement hash stays,
+        # so a new board (or a restarted runner without this state) shows it again.
+        self.dismissed: set[str] = set()
+        self.has_error = False
+        self.link_down = False
+        self.starting = False
+        self.fault = ""
+        self.polls = 0
+        self.max_depth = clamp_depth(self._parameters.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
+        if PARAM_MAX_DEPTH in self.parameter_names:
+            self._parameters[PARAM_MAX_DEPTH] = str(self.max_depth)
+        # The canvas host flips these two (see the module docstring).
+        self.auto_poll = True
+        self.blocking_io = False
+        # ``(text, exc)`` for a failure; the canvas view logs it under its tag.
+        self.report: Optional[Callable[[str, Optional[BaseException]], None]] = None
+        self._started = False
+        self._inflight = False
+        self._again = False
+        self._timer: Any = None
+
+    # --- I/O --------------------------------------------------------------------
+
+    def io_name(self, name: str) -> Any:
+        """A helper by name: on ``io`` (the canvas view module), the model's module, then here."""
+        for source in (self.io, sys.modules.get(type(self).__module__)):
+            found = getattr(source, name, None) if source is not None else None
+            if found is not None:
+                return found
+        return globals()[name]
+
+    def poll_interval(self) -> float:
+        try:
+            return max(0.05, float(self.io_name("POLL_INTERVAL_SEC")))
+        except (KeyError, TypeError, ValueError):
+            return POLL_INTERVAL_SEC
+
+    def _connect(self, url: str) -> Any:
+        """A pinged client for ``url``. Raises when Redis cannot be reached."""
+        client = self.io_name("redis_connect")(
+            url or None,
+            socket_connect_timeout=CONNECT_TIMEOUT_SEC,
+            socket_timeout=SOCKET_TIMEOUT_SEC,
+        )
+        client.ping()
+        return client
+
+    def _live_client(self, client: Any, url: str) -> tuple[Any, str, Optional[BaseException]]:
+        """``client`` if it still answers, else a new one: ``(client, error, exc)``."""
+        if client is not None:
+            try:
+                client.ping()
+                return client, "", None
+            except _CONNECT_ERRORS:
+                client = None
+        try:
+            return self._connect(url), "", None
+        except _CONNECT_ERRORS as exc:
+            return None, f"Redis unavailable: {exc}", exc
+
+    def _report(self, text: str, exc: Optional[BaseException] = None) -> None:
+        if self.report is not None:
+            self.report(text, exc)
+            return
+        log_fe_error(self.node_name, text, exc, instance=self.ctx.member_id)
+
+    def _drop_client(self) -> None:
+        client, self._redis = self._redis, None
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - closing is best effort
+                pass
+
+    # --- state ------------------------------------------------------------------
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "queued": [_order_dict(row) for row in self.orders],
+            "running": [_live_dict(row) for row in self.live],
+            "completed": [_order_dict(row) for row in self.completed],
+            "dismissed": sorted(self.dismissed),
+            "max_depth": self.max_depth,
+            "has_error": self.has_error,
+            "link_down": self.link_down,
+            "starting": self.starting,
+            "fault": self.fault,
+            "passive": self.passive,
+        }
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        self.orders = _orders_from(state.get("queued"))
+        self.live = _live_from(state.get("running"))
+        self.completed = _orders_from(state.get("completed"))
+        self.held_completed = list(self.completed)
+        dismissed = state.get("dismissed")
+        self.dismissed = (
+            {str(item) for item in dismissed if str(item)} if isinstance(dismissed, list) else set()
+        )
+        self.has_error = bool(state.get("has_error"))
+        self.link_down = bool(state.get("link_down"))
+        self.starting = bool(state.get("starting"))
+        self.fault = str(state.get("fault") or "")
+
+    # --- lifecycle --------------------------------------------------------------
+
+    def start(self) -> None:
+        self._started = True
+        if self.auto_poll:
+            self._timer = self.ctx.port.call_later(0.0, self._tick_poll)
+
+    def stop(self) -> None:
+        self._started = False
+        self._again = False
+        timer, self._timer = self._timer, None
+        cancel = getattr(timer, "cancel", None)
+        if callable(cancel):
+            cancel()
+        self._drop_client()
+
+    def on_parameters(self, changed: Mapping[str, str]) -> None:
+        if PARAM_MAX_DEPTH in changed:
+            self.max_depth = clamp_depth(changed[PARAM_MAX_DEPTH])
+            self._parameters[PARAM_MAX_DEPTH] = str(self.max_depth)
+
+    # --- the poll ---------------------------------------------------------------
+
+    def _tick_poll(self) -> None:
+        if not self._started:
+            return
+        self.request_poll()
+        self._timer = self.ctx.port.call_later(self.poll_interval(), self._tick_poll)
+
+    def request_poll(self) -> None:
+        """Read the board again: now on this thread (canvas copy), else on a worker."""
+        if self.blocking_io:
+            self.poll_now()
+            return
+        if self._inflight:
+            self._again = True
+            return
+        snapshot = self._snapshot()
+        self._inflight = True
+        self.ctx.port.submit(
+            lambda: self._fetch(snapshot), on_done=self._landed, on_error=self._crashed
+        )
+
+    def poll_now(self) -> None:
+        """One poll, start to finish, on the calling thread (the canvas frame, a test)."""
+        self._apply_poll(self._fetch(self._snapshot()))
+
+    def _landed(self, result: PollResult) -> None:
+        self._inflight = False
+        self._apply_poll(result)
+        if self._again and self._started:
+            self._again = False
+            self.request_poll()
+
+    def _crashed(self, exc: BaseException) -> None:
+        self._inflight = False
+        self._redis = None
+        self.has_error = True
+        self.link_down = True
+        self.fault = f"Poll failed: {exc}"
+        self._report(self.fault, exc)
+        self.changed()
+
+    def _snapshot(self) -> PollSnapshot:
+        return PollSnapshot(
+            client=self._redis,
+            redis_url=self.redis_url,
+            member_id=str(self.ctx.member_id or ""),
+            target=self._target_to_assert(),
+        )
+
+    def _target_to_assert(self) -> str:
+        """Hook: the machine to re-assert on each poll (remote factory)."""
+        return ""
+
+    def _fetch(self, snap: PollSnapshot) -> PollResult:
+        """The Redis reads of one poll. Touches nothing on ``self`` but helpers and ``wire``."""
+        client, down, exc = self._live_client(snap.client, snap.redis_url)
+        if client is None:
+            return PollResult(client=None, down=down, exc=exc)
+        result = PollResult(client=client)
+        try:
+            self._read_board(client, snap.member_id, result)
+        except RedisError as read_exc:
+            result.client = None
+            result.read_error = f"Redis read failed: {read_exc}"
+            result.exc = read_exc
+            return result
+        self._fetch_more(client, snap, result)
+        return result
+
+    def _fetch_more(self, client: Any, snap: PollSnapshot, result: PollResult) -> None:
+        """Hook: subclass reads after the board (the remote factory's machines and target)."""
+
+    def _read_board(self, client: Any, member_id: str, result: PollResult) -> None:
+        runs = self._scan_runs(client)
+        finished = self._finished_by_order(client)
+        handed_off = {
+            run["order_id"]
+            for run in runs.values()
+            if run["pr_url"] and run["status"] not in FAILURES
+        }
+        live_by_order = {
+            run["order_id"]: run
+            for run in runs.values()
+            if not is_terminal(run["status"])
+            and not run["pr_url"]
+            and (finished.get(run["order_id"]) or {}).get("status") not in TERMINAL_STATUSES
+        }
+        queued, completed = self._split_orders(
+            client, member_id, live_by_order, finished, handed_off
+        )
+        result.orders = self._order_queue(client, member_id, queued)
+        result.completed = completed
+        result.live = self._live_from_runs(runs, finished)
+        result.has_error = any(done.get("status") in BAD for done in finished.values()) or any(
+            run.get("status") in BAD for run in runs.values()
+        )
+
+    def _order_queue(self, client: Any, member_id: str, rows: list[OrderRow]) -> list[OrderRow]:
+        """Hook: the queued rows in the order the back-end holds them (remote factory)."""
+        return rows
+
+    def _scan_runs(self, client: Any) -> dict[str, dict[str, str]]:
+        runs: dict[str, dict[str, str]] = {}
+        for key in client.scan_iter(match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT):
+            try:
+                agent_id = self.wire.agent_id_from_key(key)
+                parsed = self.wire.parse_cloudrun(client.hgetall(key))
+            except ValueError:
+                continue
+            runs[agent_id] = parsed
+        return runs
+
+    def _remembered_outcome(self, client: Any, order_id: str) -> dict[str, str]:
+        """``CLOUDSETTLED`` for this order, or empty when it has not finished."""
+        if not order_id:
+            return {}
+        try:
+            raw = client.hgetall(self.wire.cloudsettled_key(order_id))
+        except RedisError:
+            return {}
+        if not raw:
+            return {}
+        try:
+            return self.wire.parse_cloudfinished(raw)
+        except ValueError:
+            return {}
+
+    def _finished_by_order(self, client: Any) -> dict[str, dict[str, str]]:
+        entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
+        by_order: dict[str, dict[str, str]] = {}
+        for _entry_id, fields in entries:
+            try:
+                parsed = self.wire.parse_cloudfinished(fields)
+            except ValueError:
+                continue
+            by_order.setdefault(parsed["order_id"], parsed)
+        return by_order
+
+    def _split_orders(
+        self,
+        client: Any,
+        member_id: str,
+        live_by_order: dict[str, dict[str, str]],
+        finished_by_order: dict[str, dict[str, str]],
+        handed_off: set[str],
+    ) -> tuple[list[OrderRow], list[OrderRow]]:
+        """Waiting orders, and orders that finished, failed, or were cancelled.
+
+        A pull URL or a terminal status means the order is done and lands on
+        the complete column.
+        """
+        hashes = work_wire.list_work(client, input_id=member_id)
+        if member_id:
+            seen = {str(item.get("order_id") or "") for item in hashes}
+            for fields in work_wire.list_work(client):
+                if str(fields.get("input_id") or "").strip():
+                    continue
+                oid = str(fields.get("order_id") or "")
+                if oid and oid not in seen:
+                    hashes.append(fields)
+                    seen.add(oid)
+        hashes = hashes[:WORK_RECENT]
+        queued: list[OrderRow] = []
+        completed: list[OrderRow] = []
+        for fields in hashes:
+            try:
+                parsed = work_wire.cloud_order_from_work(fields)
+            except ValueError:
+                queued.append(OrderRow(str(fields.get("order_id") or ""), "untitled", ""))
+                continue
+            order_id = parsed["order_id"]
+            if live_by_order.get(order_id):
+                continue
+            # The stream window is short and shared. The hash is the outcome
+            # that remains after that window, including a handoff (PR URL,
+            # no stream entry).
+            done = self._remembered_outcome(client, order_id) or (
+                finished_by_order.get(order_id) or {}
+            )
+            status = str(done.get("status") or "")
+            pr_url = str(done.get("pr_url") or "")
+            success = order_id in handed_off or (bool(pr_url) and status not in FAILURES)
+            if success and status not in TERMINAL_STATUSES:
+                status = STATUS_FINISHED
+            row = OrderRow(order_id=order_id, title=parsed["title"], status=status)
+            if status in TERMINAL_STATUSES or success:
+                completed.append(row)
+                continue
+            queued.append(row)
+        return queued, completed
+
+    def _live_from_runs(
+        self,
+        runs: dict[str, dict[str, str]],
+        finished_by_order: dict[str, dict[str, str]],
+    ) -> list[LiveRow]:
+        rows: list[LiveRow] = []
+        for agent_id, run in runs.items():
+            status = run["status"]
+            done = finished_by_order.get(run["order_id"]) or {}
+            if is_terminal(status) or run["pr_url"]:
+                continue
+            if done.get("status") in TERMINAL_STATUSES:
+                continue
+            rows.append(LiveRow(agent_id, run["order_id"], run["title"], status))
+        rows.sort(key=lambda r: (r.status, r.agent_id))
+        return rows
+
+    def _apply_poll(self, result: PollResult) -> None:
+        """A poll's result, on the loop (or the canvas frame)."""
+        self.polls += 1
+        self._redis = result.client
+        faults: list[tuple[str, Optional[BaseException]]] = []
+        if result.down:
+            self.orders = []
+            self.live = []
+            self.completed = []
+            self.held_completed = []
+            self.has_error = True
+            self.link_down = True
+            self.starting = False
+            faults.append((result.down, result.exc))
+        elif result.read_error:
+            self.has_error = True
+            self.link_down = True
+            self.starting = any(not row.status for row in self.orders)
+            faults.append((result.read_error, result.exc))
+        else:
+            self.orders = list(result.orders)
+            self.held_completed = list(result.completed)
+            self.completed = [
+                row for row in self.held_completed if row.order_id not in self.dismissed
+            ]
+            self.live = list(result.live)
+            self.has_error = bool(result.has_error)
+            self.starting = any(not row.status for row in self.orders)
+            self.link_down = False
+        self._apply_more(result, faults)
+        self.fault = faults[-1][0] if faults else ""
+        for text, exc in faults:
+            self._report(text, exc)
+        if not faults and self.report is None:
+            # Re-arm the log for the next failure (the canvas view clears its own).
+            clear_fe_error(self.node_name, instance=self.ctx.member_id)
+        self.changed()
+
+    def _apply_more(
+        self, result: PollResult, faults: list[tuple[str, Optional[BaseException]]]
+    ) -> None:
+        """Hook: apply a subclass's findings (``result.extra``)."""
+
+    def _after_write(self) -> None:
+        """An action wrote to Redis: read the board again."""
+        if self.blocking_io:
+            self.poll_now()
+        elif self._started:
+            self.request_poll()
+        else:
+            self.changed()
+
+    def _client_now(self) -> Any:
+        """A client that answers, for a write on the caller's thread, or ``None``."""
+        client, down, exc = self._live_client(self._redis, self.redis_url)
+        self._redis = client
+        if client is None:
+            self.link_down = True
+            self.fault = down
+            self._report(down, exc)
+            self.changed()
+        return client
+
+    # --- actions ----------------------------------------------------------------
+
+    def list_queued_orders(self) -> list[dict[str, str]]:
+        return [_order_dict(row) for row in self.orders]
+
+    def list_running_cloud_agents(self) -> list[dict[str, str]]:
+        return [_live_dict(row) for row in self.live]
+
+    def list_completed_orders(self) -> list[dict[str, str]]:
+        return [_order_dict(row) for row in self.completed]
+
+    def dismiss_completed_order(self, order_id: str) -> bool:
+        """Drop one completed ticket from this board. The settlement record stays."""
+        order_id = str(order_id or "").strip()
+        if not order_id or all(row.order_id != order_id for row in self.completed):
+            return False
+        self.dismissed.add(order_id)
+        self.completed = [row for row in self.completed if row.order_id != order_id]
+        self.changed()
+        return True
+
+    def remove_queued_order(self, order_id: str) -> bool:
+        order_id = str(order_id or "").strip()
+        row = next((item for item in self.orders if item.order_id == order_id), None)
+        if row is None or not order_id or row.status in TERMINAL_STATUSES:
+            return False
+        agent_id = next((live.agent_id for live in self.live if live.order_id == order_id), "")
+        return self._cancel(order_id, agent_id)
+
+    def abort_cloud_agent(self, agent_id: str) -> bool:
+        agent_id = str(agent_id or "").strip()
+        row = next((item for item in self.live if item.agent_id == agent_id), None)
+        if row is None:
+            return False
+        return self._cancel(row.order_id, agent_id, STATUS_ERROR)
+
+    def _cancel(self, order_id: str, agent_id: str = "", status: str = "") -> bool:
+        """Write ``CLOUDFINISHED`` (cancelled, or error for an abort). The back-end stops the run."""
+        if self.acting_passive():
+            self.changed()
+            return False
+        client = self._client_now()
+        if client is None:
+            return False
+        try:
+            self.wire.publish_finished(
+                client,
+                self.wire.cloudfinished_fields(
+                    order_id=order_id,
+                    status=status or STATUS_CANCELLED,
+                    agent_id=agent_id,
+                ),
+            )
+        except RedisError as exc:
+            self._redis = None
+            self.has_error = True
+            self.link_down = True
+            self.fault = f"Redis publish failed: {exc}"
+            self._report(self.fault, exc)
+            self.changed()
+            return False
+        self._after_write()
+        return True
+
+    def set_max_depth(self, depth: int) -> int:
+        """View input: the rows each well reserves (``MAX_DEPTH``)."""
+        value = clamp_depth(depth)
+        if value != self.max_depth or self._parameters.get(PARAM_MAX_DEPTH) != str(value):
+            self.max_depth = value
+            if PARAM_MAX_DEPTH in self.parameter_names:
+                self._parameters[PARAM_MAX_DEPTH] = str(value)
+            self.changed()
+        return value

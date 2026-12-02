@@ -1,22 +1,38 @@
-"""CursorCloudFactory canvas board — queued orders, running agents, completed orders."""
+"""CursorCloudFactory canvas view — queued orders, running agents, completed orders.
+
+Logic lives in ``cloud_factory_model`` (on ``samdesk_contracts.runner.factory``):
+the Redis reads, the three lists, dismiss, the depth, and the actions. This
+module draws the model's state and forwards input (runner.md, "Hosting a model
+in the canvas until the cutover", "Factories").
+
+None of the factory's follow-up is here, or in the model: the back-end
+(``CloudFactoryManager``) launches, follows, links the pull to its issue and
+records the outcome. A graph runner keeps that back-end running whether or not
+any view exists.
+
+The canvas copy reads Redis on the frame thread at ``POLL_INTERVAL_SEC``, as
+the board always did (``_poll`` calls the model's ``poll_now``). Older tests
+and previews reach into the board (``node._orders``, ``node._redis``,
+``node._max_depth``, ``node._poll``); those names are properties that read or
+poke the model, never copies of its state.
+"""
 
 from __future__ import annotations
 
+import sys
 import time
-from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-import redis
 from samdesk_contracts import (
     clear_fe_error,
     coerce_parameters,
     log_fe_error,
-    redis_connect,
-    resolve_redis_url,
+    redis_connect,  # noqa: F401 - the model resolves it here (io_name); tests patch it
 )
-from samdesk_ui import frame_pump, layout
-from samdesk_ui.cables import add_task_pin, current_graph, member_id_from_node
+from samdesk_ui import layout
+from samdesk_ui.cables import add_task_pin, current_graph
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import (
     BUTTON,
     FRAME,
@@ -29,25 +45,21 @@ from samdesk_contracts.chrome import (
     STATUS_PENDING,
     mix_rgba,
 )
+from samdesk_contracts.runner.board import clamp_depth
 from samdesk_contracts.wire import cloud as wire
-from samdesk_contracts.wire import work as work_wire
 from samdesk_ui.zoom import scaled_size, snap_style
 from samdesk_contracts.wire.factory import (
-    STATUS_CANCELLED,
     STATUS_ERROR,
-    STATUS_FINISHED,
-    STATUS_STARTUP_ERROR,
-    TERMINAL_STATUSES,
-    is_terminal,
 )
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
-from redis.exceptions import TimeoutError as RedisTimeoutError
+
+from cloud_factory_model import (  # noqa: F401 - re-exported for older callers
+    CursorCloudFactoryModel,
+    LiveRow,
+    OrderRow,
+    lamp_tip as _lamp_tip,
+)
 
 POLL_INTERVAL_SEC = 1.5
-WORK_RECENT = 12
-FINISHED_RECENT = 12
-HASH_SCAN_COUNT = 100
 LAMP_BLINK_SEC = 0.45
 LAMP_PULSE_SEC = 1.1
 PAD = 8
@@ -85,11 +97,7 @@ _LIVE: dict[str, "CursorCloudFactoryFE"] = {}
 
 
 def _clamp_depth(value: object) -> int:
-    try:
-        depth = int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_DEPTH
-    return max(1, min(MAX_DEPTH_LIMIT, depth))
+    return clamp_depth(value, DEFAULT_DEPTH, MAX_DEPTH_LIMIT)
 
 
 def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
@@ -112,71 +120,55 @@ def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
             dpg.add_text(text, wrap=layout.W_XL)
 
 
-def _lamp_tip(kind: str, status: str) -> str:
-    if kind == "complete":
-        if status == STATUS_FINISHED:
-            return "finished"
-        if status in {STATUS_ERROR, STATUS_STARTUP_ERROR}:
-            return "failed"
-        if status == STATUS_CANCELLED:
-            return "cancelled"
-        return status or "complete"
-    if kind != "queue":
-        return status or "running"
-    if status in {STATUS_ERROR, STATUS_STARTUP_ERROR}:
-        return "died"
-    if status == STATUS_CANCELLED:
-        return "cancelled"
-    if not status:
-        return "in progress"
-    return "ready"
+def _model_field(name: str, doc: str) -> property:
+    """A board attribute older callers use, read from (and poked into) the model."""
+
+    def get(self: "CursorCloudFactoryFE") -> Any:
+        return getattr(self.model, name)
+
+    def put(self: "CursorCloudFactoryFE", value: Any) -> None:
+        def apply(model: Any) -> None:
+            setattr(model, name, value)
+            model.changed()
+
+        self.hosted.poke(apply)
+
+    return property(get, put, doc=doc)
 
 
-@dataclass
-class OrderRow:
-    order_id: str
-    title: str
-    status: str
+class CursorCloudFactoryFE(ModelView):
+    """Factory board view: queued work, running agents, completed orders."""
 
+    model_class = CursorCloudFactoryModel
 
-@dataclass
-class LiveRow:
-    agent_id: str
-    order_id: str
-    title: str
-    status: str
-
-
-class CursorCloudFactoryFE:
-    """Factory board: queued work, running agents, completed orders."""
+    # Older names: the model's state, never copies of it.
+    _orders = _model_field("orders", "Queued rows (OrderRow).")
+    _live = _model_field("live", "Running rows (LiveRow).")
+    _completed = _model_field("completed", "Completed rows (OrderRow), dismissed ones left out.")
+    _held_completed = _model_field("held_completed", "Completed rows before dismiss.")
+    _dismissed = _model_field("dismissed", "Order ids dismissed from this board.")
+    _has_error = _model_field("has_error", "A failure the lamp shows.")
+    _link_down = _model_field("link_down", "Redis could not be read or written.")
+    _starting = _model_field("starting", "An order is still booting.")
+    _redis = _model_field("_redis", "The model's Redis client.")
+    redis_url = _model_field("redis_url", "The Redis the model reads.")
 
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        self.redis_url = resolve_redis_url()
-        self._root_tag = "primary"
-        self._content_parent = ""
-        self._frame_registered = False
-        self._last_poll = 0.0
-        self._has_error = False
-        self._link_down = False
-        self._fe_failed = False
-        self._poll_ran = False
-        self._starting = False
-        self._redis: Optional[redis.Redis] = None
-        self._orders: list[OrderRow] = []
-        self._live: list[LiveRow] = []
-        self._completed: list[OrderRow] = []
-        self._held_completed: list[OrderRow] = []
-        # Dismiss hides a ticket for this board only. The settlement hash stays,
-        # so a new front-end instance shows the order again.
-        self._dismissed: set[str] = set()
         # A mapping, even an empty one, opts into depth. CursorRemoteFactory always
         # passes one so the depth control sits on the remote row.
         self._depth_enabled = parameters is not None
-        values = coerce_parameters(parameters)
-        self._max_depth = _clamp_depth(values.get(PARAM_MAX_DEPTH) or DEFAULT_DEPTH)
+        super().__init__(coerce_parameters(parameters))
+        self.model.auto_poll = False
+        self.model.blocking_io = True
+        self.model.report = self._report_error
+        self._content_parent = ""
+        self._last_poll = 0.0
+        self._fe_failed = False
+        self._poll_ran = False
         self._selected_queue = ""
         self._selected_live = ""
         self._selected_complete = ""
+        self._depth_drawn: Optional[int] = None
         self._col_w = COL_W
         self._title_w = layout.fit_width(
             layout.LAMP, total=layout.well_inner_width(COL_W)
@@ -185,19 +177,37 @@ class CursorCloudFactoryFE:
         self._width = DEFAULT_WIDTH
         self._height = DEFAULT_HEIGHT
         self._zoom = 1.0
-        self._layout = layout.LayoutScope()
         self._style_zoom: list[tuple[object, float, float | None]] = []
         self._lamp = layout.LAMP
         self._pad = PAD
         self._ticket_h = layout.ROW_H
         self._abort_h = layout.ROW_H
         self._inner_h = layout.ROW_H
-        self.wire = wire
         self._side_lamp = False
         self._top_parent = ""
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    def _hosted_options(self) -> dict[str, Any]:
+        return {"io": sys.modules[type(self).__module__]}
+
+    # --- older names ---------------------------------------------------------------
+
+    @property
+    def wire(self) -> Any:
+        return self.model.wire
+
+    @property
+    def _max_depth(self) -> int:
+        return int(self.model.max_depth)
+
+    @_max_depth.setter
+    def _max_depth(self, value: object) -> None:
+        self.hosted.poke(lambda model: model.set_max_depth(_clamp_depth(value)))
+
+    def _connect_redis(self) -> bool:
+        """Connect now (older callers). The model owns the client."""
+        return self.hosted.poke(lambda model: model._client_now()) is not None
+
+    # --- drawing helpers -------------------------------------------------------------
 
     def _column_list(self, kind: str) -> str:
         suffix = {
@@ -237,27 +247,6 @@ class CursorCloudFactoryFE:
                     item,
                     [snap_style(x * zoom, x), snap_style(y * zoom, y)],
                 )
-
-    def _connect_redis(self) -> bool:
-        if self._redis is not None:
-            try:
-                self._redis.ping()
-                return True
-            except (RedisConnectionError, RedisTimeoutError, OSError, RedisError):
-                self._redis = None
-        try:
-            client = redis_connect(
-                self.redis_url,
-                socket_connect_timeout=1.5,
-                socket_timeout=2.0,
-            )
-            client.ping()
-            self._redis = client
-            return True
-        except (RedisConnectionError, RedisTimeoutError, OSError, RedisError, ValueError) as exc:
-            self._redis = None
-            self._report_error(f"Redis unavailable: {exc}", exc)
-            return False
 
     def build_ui(
         self,
@@ -335,13 +324,10 @@ class CursorCloudFactoryFE:
             siblings = dpg.get_item_children(tag_prefix, slot=1) or []
             if siblings and siblings[0] != pin:
                 dpg.move_item(pin, parent=tag_prefix, before=siblings[0])
-        dpg.set_item_user_data(parent, self._attach())
+        _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
         self._apply_depth()
         self._poll(force=True)
-        if not self._frame_registered:
-            frame_pump.register(self._on_frame)
-            self._frame_registered = True
-        _LIVE[tag_prefix] = self
 
     def _pin_node(self) -> str:
         return "CursorCloudFactory"
@@ -365,6 +351,7 @@ class CursorCloudFactoryFE:
             parent = self._tag("board")
         if not dpg.does_item_exist(parent):
             parent = self._content_parent
+        self._depth_drawn = self._max_depth
         layout.list_row(
             parent,
             self._tag("depth_row"),
@@ -506,9 +493,6 @@ class CursorCloudFactoryFE:
                 radius=max(1.0, layout.LAMP_RADIUS * self._zoom),
             )
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
-
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         content = self._content_parent
@@ -532,118 +516,80 @@ class CursorCloudFactoryFE:
         self._sync_empty("complete", bool(self._completed))
         self._paint_tickets()
 
-    def _attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                apply_zoom=self._apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
+    # --- the model binding -----------------------------------------------------------
 
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
+    def render(self, state: dict[str, Any]) -> None:
+        """Draw the model's state (rows, depth, link). Runs after every change."""
+        _ = state
+        self._draw_depth_field()
+        self._refresh_widgets()
 
-        return close
-
-    def _on_frame(self) -> None:
+    def frame(self, dt: float) -> None:
+        _ = dt
         if not dpg.does_item_exist(self._root_tag):
             return
+        self._forward_depth_edit()
         self._poll()
         if self._starting or self._live:
             self._paint_lamps()
         if self._poll_ran and not self._fe_failed:
             clear_fe_error(self._pin_node(), instance=self._root_tag)
 
+    def _poll(self, force: bool = False) -> None:
+        """Read the board now (``force``) or when ``POLL_INTERVAL_SEC`` has passed.
+
+        The canvas copy reads on this thread; the model does the reading.
+        """
+        now = time.monotonic()
+        if not force and (now - self._last_poll) < POLL_INTERVAL_SEC:
+            self._poll_ran = False
+            return
+        self._poll_ran = True
+        self._fe_failed = False
+        self._last_poll = now
+        self.hosted.poke(lambda model: model.poll_now())
+
+    def _draw_depth_field(self) -> None:
+        tag = self._tag("max_depth")
+        depth = self._max_depth
+        if depth != self._depth_drawn and dpg.does_item_exist(tag):
+            dpg.set_value(tag, depth)
+        self._depth_drawn = depth
+
+    def _forward_depth_edit(self) -> None:
+        """A depth set on the widget with no callback (a tool's ``set_value``) reaches the model."""
+        tag = self._tag("max_depth")
+        if not self._depth_enabled or not dpg.does_item_exist(tag):
+            return
+        typed = _clamp_depth(dpg.get_value(tag))
+        if typed != self._depth_drawn and typed != self._max_depth:
+            self.request("set_max_depth", depth=typed)
+
     def shutdown(self) -> None:
-        if self._frame_registered:
-            frame_pump.unregister(self._on_frame)
-            self._frame_registered = False
-        self._redis = None
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
-    def list_queued_orders(self) -> list[dict[str, str]]:
-        return [
-            {"order_id": row.order_id, "title": row.title, "status": row.status}
-            for row in self._orders
-        ]
+    # --- actions (forwarded to the model) ----------------------------------------------
 
-    def list_running_cloud_agents(self) -> list[dict[str, str]]:
-        return [
-            {
-                "agent_id": row.agent_id,
-                "order_id": row.order_id,
-                "title": row.title,
-                "status": row.status,
-            }
-            for row in self._live
-        ]
+    def list_queued_orders(self) -> list[Any]:
+        return self.request("list_queued_orders")
 
-    def list_completed_orders(self) -> list[dict[str, str]]:
-        return [
-            {"order_id": row.order_id, "title": row.title, "status": row.status}
-            for row in self._completed
-        ]
+    def list_running_cloud_agents(self) -> list[Any]:
+        return self.request("list_running_cloud_agents")
+
+    def list_completed_orders(self) -> list[Any]:
+        return self.request("list_completed_orders")
 
     def dismiss_completed_order(self, order_id: str) -> bool:
-        """Drop one completed ticket. The settlement record stays put."""
-        order_id = str(order_id or "").strip()
-        if not order_id or all(row.order_id != order_id for row in self._completed):
-            return False
-        self._dismissed.add(order_id)
-        self._completed = [row for row in self._completed if row.order_id != order_id]
-        self._refresh_widgets()
-        return True
+        return bool(self.request("dismiss_completed_order", order_id=str(order_id or "")))
 
     def remove_queued_order(self, order_id: str) -> bool:
-        order_id = str(order_id or "").strip()
-        row = next((item for item in self._orders if item.order_id == order_id), None)
-        if row is None or not order_id:
-            return False
-        if row.status in TERMINAL_STATUSES:
-            return False
-        agent_id = next(
-            (live.agent_id for live in self._live if live.order_id == order_id),
-            "",
-        )
-        return self._cancel(order_id, agent_id)
+        return bool(self.request("remove_queued_order", order_id=str(order_id or "")))
 
     def abort_cloud_agent(self, agent_id: str) -> bool:
-        agent_id = str(agent_id or "").strip()
-        row = next((item for item in self._live if item.agent_id == agent_id), None)
-        if row is None:
-            return False
-        return self._cancel(row.order_id, agent_id, self.wire.STATUS_ERROR)
+        return bool(self.request("abort_cloud_agent", agent_id=str(agent_id or "")))
 
-    def _cancel(self, order_id: str, agent_id: str = "", status: str = "") -> bool:
-        if not self._connect_redis():
-            self._link_down = True
-            self._paint_lamps()
-            return False
-        client = self._redis
-        assert client is not None
-        try:
-            self.wire.publish_finished(
-                client,
-                self.wire.cloudfinished_fields(
-                    order_id=order_id,
-                    status=status or self.wire.STATUS_CANCELLED,
-                    agent_id=agent_id,
-                ),
-            )
-        except RedisError as exc:
-            self._redis = None
-            self._has_error = True
-            self._link_down = True
-            self._paint_lamps()
-            self._report_error(f"Redis publish failed: {exc}", exc)
-            return False
-        self._poll(force=True)
-        return True
+    # --- depth -------------------------------------------------------------------------
 
     def _shown_slots(self) -> int:
         """Rows each well reserves. MAX_DEPTH is claimed up front, then they scroll.
@@ -684,25 +630,31 @@ class CursorCloudFactoryFE:
         depth = _clamp_depth(
             app_data if app_data is not None else dpg.get_value(sender)
         )
-        self._max_depth = depth
+        self.request("set_max_depth", depth=depth)
         if dpg.does_item_exist(sender):
             dpg.set_value(sender, depth)
+        self._depth_drawn = depth
         self._apply_depth()
         self._sync_empty("queue", bool(self._orders))
         self._sync_empty("live", bool(self._live))
         self._sync_empty("complete", bool(self._completed))
 
+    # --- widget callbacks ----------------------------------------------------------------
+
     def _on_remove_queued(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
-        self.remove_queued_order(self._selected_queue)
+        if self._selected_queue:
+            self.remove_queued_order(self._selected_queue)
 
     def _on_abort_live(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
-        self.abort_cloud_agent(self._selected_live)
+        if self._selected_live:
+            self.abort_cloud_agent(self._selected_live)
 
     def _on_dismiss_complete(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
-        self.dismiss_completed_order(self._selected_complete)
+        if self._selected_complete:
+            self.dismiss_completed_order(self._selected_complete)
 
     def _on_ticket_pressed(self, sender, app_data=None, user_data=None) -> None:
         _ = sender, app_data
@@ -717,226 +669,7 @@ class CursorCloudFactoryFE:
             self._selected_complete = str(key)
         self._paint_selection()
 
-    def _scan_runs(self, client: redis.Redis) -> dict[str, dict[str, str]]:
-        runs: dict[str, dict[str, str]] = {}
-        for key in client.scan_iter(
-            match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT
-        ):
-            try:
-                agent_id = self.wire.agent_id_from_key(key)
-                parsed = self.wire.parse_cloudrun(client.hgetall(key))
-            except ValueError:
-                continue
-            runs[agent_id] = parsed
-        return runs
-
-    def _remembered_outcome(self, client: redis.Redis, order_id: str) -> dict[str, str]:
-        """``CLOUDSETTLED`` for this order, or empty when it has not finished."""
-        if not order_id:
-            return {}
-        try:
-            raw = client.hgetall(self.wire.cloudsettled_key(order_id))
-        except RedisError:
-            return {}
-        if not raw:
-            return {}
-        try:
-            return self.wire.parse_cloudfinished(raw)
-        except ValueError:
-            return {}
-
-    def _finished_by_order(self, client: redis.Redis) -> dict[str, dict[str, str]]:
-        entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
-        by_order: dict[str, dict[str, str]] = {}
-        for _entry_id, fields in entries:
-            try:
-                parsed = self.wire.parse_cloudfinished(fields)
-            except ValueError:
-                continue
-            by_order.setdefault(parsed["order_id"], parsed)
-        return by_order
-
-    def _split_orders(
-        self,
-        client: redis.Redis,
-        live_by_order: dict[str, dict[str, str]],
-        finished_by_order: dict[str, dict[str, str]],
-        handed_off: set[str],
-    ) -> tuple[list[OrderRow], list[OrderRow]]:
-        """Waiting orders, and orders that finished, failed, or were cancelled.
-
-        A pull URL or a terminal status means the order is done and lands
-        on the complete column.
-        """
-        input_id = member_id_from_node(self._root_tag)
-        hashes = work_wire.list_work(client, input_id=input_id)
-        if input_id:
-            extras = [
-                fields
-                for fields in work_wire.list_work(client)
-                if not str(fields.get("input_id") or "").strip()
-            ]
-            seen = {str(item.get("order_id") or "") for item in hashes}
-            for fields in extras:
-                oid = str(fields.get("order_id") or "")
-                if oid and oid not in seen:
-                    hashes.append(fields)
-                    seen.add(oid)
-        hashes = hashes[:WORK_RECENT]
-        queued: list[OrderRow] = []
-        completed: list[OrderRow] = []
-        failures = {
-            self.wire.STATUS_ERROR,
-            self.wire.STATUS_CANCELLED,
-            self.wire.STATUS_STARTUP_ERROR,
-        }
-        for fields in hashes:
-            try:
-                parsed = work_wire.cloud_order_from_work(fields)
-            except ValueError:
-                queued.append(
-                    OrderRow(
-                        order_id=str(fields.get("order_id") or ""),
-                        title="untitled",
-                        status="",
-                    )
-                )
-                continue
-            order_id = parsed["order_id"]
-            if live_by_order.get(order_id):
-                continue
-            # The stream window is short and shared. The hash is the outcome
-            # that remains after that window, including a handoff (PR URL,
-            # no stream entry).
-            done = self._remembered_outcome(client, order_id) or (
-                finished_by_order.get(order_id) or {}
-            )
-            status = str(done.get("status") or "")
-            pr_url = str(done.get("pr_url") or "")
-            success = order_id in handed_off or (bool(pr_url) and status not in failures)
-            if success and status not in TERMINAL_STATUSES:
-                status = self.wire.STATUS_FINISHED
-            row = OrderRow(order_id=order_id, title=parsed["title"], status=status)
-            if (status in TERMINAL_STATUSES or success) and self._shows_complete():
-                completed.append(row)
-                continue
-            if success:
-                continue
-            queued.append(row)
-        return queued, completed
-
-    def _queued_from_work(
-        self,
-        client: redis.Redis,
-        live_by_order: dict[str, dict[str, str]],
-        finished_by_order: dict[str, dict[str, str]],
-        handed_off: set[str],
-    ) -> list[OrderRow]:
-        queued, completed = self._split_orders(
-            client, live_by_order, finished_by_order, handed_off
-        )
-        self._held_completed = completed
-        return queued
-
-    def _apply_completed(self) -> None:
-        if not self._shows_complete():
-            self._completed = []
-            return
-        self._completed = [
-            row for row in self._held_completed if row.order_id not in self._dismissed
-        ]
-
-    def _live_from_runs(
-        self,
-        runs: dict[str, dict[str, str]],
-        finished_by_order: dict[str, dict[str, str]],
-    ) -> list[LiveRow]:
-        rows: list[LiveRow] = []
-        for agent_id, run in runs.items():
-            status = run["status"]
-            done = finished_by_order.get(run["order_id"]) or {}
-            if is_terminal(status) or run["pr_url"]:
-                continue
-            if done.get("status") in TERMINAL_STATUSES:
-                continue
-            rows.append(
-                LiveRow(
-                    agent_id=agent_id,
-                    order_id=run["order_id"],
-                    title=run["title"],
-                    status=status,
-                )
-            )
-        rows.sort(key=lambda r: (r.status, r.agent_id))
-        return rows
-
-    def _poll(self, force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and (now - self._last_poll) < POLL_INTERVAL_SEC:
-            self._poll_ran = False
-            return
-        self._poll_ran = True
-        self._fe_failed = False
-        self._last_poll = now
-
-        if not self._connect_redis():
-            self._orders = []
-            self._live = []
-            self._completed = []
-            self._held_completed = []
-            self._has_error = True
-            self._link_down = True
-            self._starting = False
-            self._refresh_widgets()
-            return
-
-        client = self._redis
-        assert client is not None
-
-        try:
-            runs = self._scan_runs(client)
-            finished = self._finished_by_order(client)
-            handed_off = {
-                run["order_id"]
-                for run in runs.values()
-                if run["pr_url"]
-                and run["status"]
-                not in {
-                    self.wire.STATUS_ERROR,
-                    self.wire.STATUS_CANCELLED,
-                    self.wire.STATUS_STARTUP_ERROR,
-                }
-            }
-            live_by_order = {
-                run["order_id"]: run
-                for run in runs.values()
-                if not is_terminal(run["status"])
-                and not run["pr_url"]
-                and (finished.get(run["order_id"]) or {}).get("status")
-                not in TERMINAL_STATUSES
-            }
-            self._orders = self._queued_from_work(
-                client, live_by_order, finished, handed_off
-            )
-            self._apply_completed()
-            self._live = self._live_from_runs(runs, finished)
-            self._has_error = any(
-                done.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
-                for done in finished.values()
-            ) or any(
-                run.get("status") in {self.wire.STATUS_ERROR, self.wire.STATUS_STARTUP_ERROR}
-                for run in runs.values()
-            )
-            self._starting = any(not row.status for row in self._orders)
-            self._link_down = False
-        except RedisError as exc:
-            self._redis = None
-            self._has_error = True
-            self._link_down = True
-            self._starting = any(not row.status for row in self._orders)
-            self._report_error(f"Redis read failed: {exc}", exc)
-
-        self._refresh_widgets()
+    # --- lamps -------------------------------------------------------------------------
 
     def _lamp_state(self) -> object:
         if self._has_error:
@@ -1021,31 +754,32 @@ class CursorCloudFactoryFE:
                 row.status,
             )
 
+    # --- rows --------------------------------------------------------------------------
+
     def _refresh_widgets(self) -> None:
         self._apply_depth()
+        orders, live, completed = self._orders, self._live, self._completed
         self._sync_column(
             "queue",
-            [row.order_id for row in self._orders],
-            [(row.order_id, row.title, row.status) for row in self._orders],
+            [row.order_id for row in orders],
+            [(row.order_id, row.title, row.status) for row in orders],
         )
         self._sync_column(
             "live",
-            [row.agent_id for row in self._live],
-            [(row.agent_id, row.title, row.status) for row in self._live],
+            [row.agent_id for row in live],
+            [(row.agent_id, row.title, row.status) for row in live],
         )
         self._sync_column(
             "complete",
-            [row.order_id for row in self._completed],
-            [(row.order_id, row.title, row.status) for row in self._completed],
+            [row.order_id for row in completed],
+            [(row.order_id, row.title, row.status) for row in completed],
         )
-        if self._selected_queue not in {row.order_id for row in self._orders}:
-            self._selected_queue = self._orders[0].order_id if self._orders else ""
-        if self._selected_live not in {row.agent_id for row in self._live}:
-            self._selected_live = self._live[0].agent_id if self._live else ""
-        if self._selected_complete not in {row.order_id for row in self._completed}:
-            self._selected_complete = (
-                self._completed[0].order_id if self._completed else ""
-            )
+        if self._selected_queue not in {row.order_id for row in orders}:
+            self._selected_queue = orders[0].order_id if orders else ""
+        if self._selected_live not in {row.agent_id for row in live}:
+            self._selected_live = live[0].agent_id if live else ""
+        if self._selected_complete not in {row.order_id for row in completed}:
+            self._selected_complete = completed[0].order_id if completed else ""
         self._paint_tickets()
         self._paint_selection()
         self._paint_lamps()
@@ -1281,6 +1015,12 @@ def dismiss_completed_order(tag_prefix: str, order_id: str) -> bool:
     return False if fe is None else fe.dismiss_completed_order(order_id)
 
 
+def set_max_depth(tag_prefix: str, depth: int) -> int:
+    """The depth field's view input (not public API)."""
+    fe = _fe(tag_prefix)
+    return _clamp_depth(depth) if fe is None else int(fe.request("set_max_depth", depth=depth))
+
+
 def build_ui(
     parent: str,
     *,
@@ -1310,11 +1050,12 @@ def bind_build(parameters: Optional[Mapping[str, str]] = None):
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:
-    """Current MAX_DEPTH of the instance hosted under ``tag_prefix``."""
-    depth_tag = f"{tag_prefix}::max_depth"
-    if not dpg.does_item_exist(depth_tag):
+    """Current MAX_DEPTH of the instance hosted under ``tag_prefix`` (the model's)."""
+    fe = _fe(tag_prefix)
+    if fe is None or not dpg.does_item_exist(f"{tag_prefix}::max_depth"):
         return {}
-    return {PARAM_MAX_DEPTH: str(_clamp_depth(dpg.get_value(depth_tag)))}
+    fe._forward_depth_edit()
+    return {PARAM_MAX_DEPTH: str(fe._max_depth)}
 
 
 def preview_fixtures(state: str):
@@ -1359,13 +1100,13 @@ def preview_fixtures(state: str):
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
+        node._poll = lambda force=False: None
         node._orders = list(queued[state])
         node._live = list(running[state])
         node._completed = list(completed[state])
         node._dismissed = set()
         node._link_down = False
         node._has_error = False
-        node._poll = lambda force=False: None
         node._selected_queue = node._orders[0].order_id if node._orders else ""
         node._selected_live = node._live[0].agent_id if node._live else ""
         node._selected_complete = (
