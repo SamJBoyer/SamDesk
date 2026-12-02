@@ -33,7 +33,11 @@ How the port maps onto the canvas:
 ``deliver``     ``GraphBus.deliver`` (JSON packet).
 ``dispatch``    ``samdesk_ui.cables.dispatch_to_connected_inputs`` (WORK hashes),
                 or the ``dispatcher`` a view passed (same signature).
+``forward``     ``samdesk_ui.cables.forward_to_connected_inputs`` (an arrived
+                order passed on with its ``order_id``), or the ``forwarder`` a
+                view passed (same signature).
 ``read``        ``GraphBus.read`` on ``<prefix>::<pin>.in``; ``None`` unconnected.
+                Or the ``reader`` a view passed (``reader(tag_prefix, pin)``).
 ``changed``     Marks the state dirty; the view renders once, after the
                 outermost call into the model returns.
 ``call_later``  A timer on the canvas frame clock (the sum of frame ``dt``), fired
@@ -51,14 +55,25 @@ comparing each frame's ``GraphBus.read`` with the last value seen
 or a packet arrives and on :meth:`HostedModel.refresh_inputs`, so a value
 written ahead of an event has reached the model, as on the headless bus.
 :meth:`HostedModel.runner_owned` is the double-hosting check (runner.md,
-"Boards"). ``tick_hz`` models get
-``tick(dt)`` from the frame tick. ``address_sink`` is not served here: a node
-whose WORK input is served in its model (Task Stage, Switch, #501) adds that
-subscription when it migrates.
+"Boards"). ``tick_hz`` models get ``tick(dt)`` from the frame tick.
 
-Threading: every model hook runs on the canvas frame thread, as on the
-runner's loop thread. Actions reach :meth:`HostedModel.call` on the frame
-thread too (the MCP server runs them through ``Engine.call_on_frame``).
+``address_sink`` models (Task Stage, Switch, #501) get ``on_address`` from a
+:class:`~samdesk_ui.work_listener.WorkListener`: today's canvas WORK
+subscription, one thread holding ``WORK:<member_id>``, which loads each hash
+and delivers it at once (no frame snapshot to wait for). The listener stays
+unsubscribed while a runner hosts the member (the passive-copy rule for sinks,
+runner.md). A :class:`~samdesk_contracts.runner.canvas_copy.CanvasCopy` model
+gets ``passive_probe`` (:meth:`HostedModel.passive_reason`) and ``io`` (the
+view module), and its passive answer is refreshed every few seconds.
+
+Threading: model hooks run on the canvas frame thread, as on the runner's loop
+thread, except ``on_address``, which runs on the WORK listener thread. Every
+call into the model holds the hosted model's lock, so hooks never overlap, as
+on the runner. ``render`` runs only on the frame thread: a change made on the
+listener thread is drawn at the next frame. ``observe(state)`` (no Dear
+PyGui) runs after every change on whichever thread made it. Actions reach
+:meth:`HostedModel.call` on the frame thread (the MCP server runs them through
+``Engine.call_on_frame``).
 
 No Dear PyGui here: this module and :class:`HostedModel` run under a fake
 ``GraphBus`` in headless tests (``tests/test_hosted_model.py``).
@@ -72,30 +87,45 @@ import heapq
 import itertools
 import json
 import logging
+import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Callable, ClassVar, Iterator, Mapping, Optional
 
 from samdesk_contracts import offload
-from samdesk_contracts.node_logging import log_fe_error
+from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
 from samdesk_contracts.parameters import coerce_parameters
-from samdesk_contracts.runner.kinds import BUS_PACKET, BUS_VALUE, BUS_WHEN, bus_class
+from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.kinds import (
+    ADDRESSING_KINDS,
+    BUS_PACKET,
+    BUS_VALUE,
+    BUS_WHEN,
+    bus_class,
+)
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 
 from samdesk_ui.cables import (
     current_graph,
     current_graph_name,
     dispatch_to_connected_inputs,
+    forward_to_connected_inputs,
     member_id_from_node,
     pin_tag,
 )
+from samdesk_ui.work_listener import WorkListener
 
 log = logging.getLogger("samdesk.ui.hosted_model")
 
 # A timer that re-arms itself with no delay would otherwise spin one frame forever.
 MAX_TIMERS_PER_FRAME = 256
 
+# How often a CanvasCopy model's passive answer is refreshed (on a worker).
+PASSIVE_CHECK_SEC = 3.0
+
 RenderFn = Callable[[dict[str, Any]], None]
 FrameFn = Callable[[float], None]
+ReportFn = Callable[[str, Optional[BaseException]], None]
 
 
 def json_ready(value: Any) -> Any:
@@ -181,11 +211,26 @@ class CanvasPort:
         dispatch = self._hosted.dispatcher or dispatch_to_connected_inputs
         return list(dispatch(self._hosted.redis(), self._hosted.tag_prefix, contract, pin=pin))
 
+    def forward(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
+        forward = self._hosted.forwarder or forward_to_connected_inputs
+        return list(
+            forward(
+                self._hosted.redis(),
+                self._hosted.tag_prefix,
+                dict(fields),
+                pin=pin,
+                sender=self._hosted.member_id,
+            )
+        )
+
     # --- inputs -----------------------------------------------------------
 
     def read(self, pin: str) -> Any:
         if not self._declared(pin, "in") and self._declared(pin, "out"):
             return _copy(self._hosted._outputs.get(pin))
+        reader = self._hosted.reader
+        if reader is not None:
+            return _copy(reader(self._hosted.tag_prefix, pin))
         bus = current_graph()
         tag = self._tag(pin, "in")
         if bus is None or not bus.connected(tag):
@@ -228,8 +273,16 @@ class HostedModel:
     forwarding a widget edit that fired no callback).
 
     The model is built at once, so a view constructed with no board still
-    answers its actions. :meth:`attach` registers it with the canvas and calls
-    ``start()``; :meth:`close` calls ``stop()``.
+    answers its actions. :meth:`attach` registers it with the canvas, calls
+    ``start()`` and, for an ``address_sink`` model, starts its WORK listener
+    (:meth:`listen`); :meth:`close` stops the listener and calls ``stop()``.
+
+    Options a view may pass, each routed through its own module so older tests
+    that patch a name there still intercept it: ``dispatcher`` and
+    ``forwarder`` (the canvas helpers' signatures), ``reader(tag_prefix, pin)``
+    for value inputs, ``io`` (a ``CanvasCopy`` model's helper module),
+    ``observe(state)`` (after every change, any thread, no Dear PyGui) and
+    ``listen_report(text, exc)`` (the WORK listener's faults; ``""`` clears).
     """
 
     def __init__(
@@ -242,16 +295,35 @@ class HostedModel:
         frame: Optional[FrameFn] = None,
         redis_factory: Optional[Callable[[], Any]] = None,
         dispatcher: Optional[Callable[..., Any]] = None,
+        forwarder: Optional[Callable[..., Any]] = None,
+        reader: Optional[Callable[[str, str], Any]] = None,
+        observe: Optional[RenderFn] = None,
+        listen_report: Optional[ReportFn] = None,
+        io: Any = None,
     ) -> None:
         self.model_cls = model_cls
         self._tag_prefix = str(tag_prefix)
         self._render = render
         self._frame = frame
+        self._observe = observe
         self._redis_factory = redis_factory
         # ``dispatch_to_connected_inputs``'s signature; a view may route it
         # through its own module so a test that patches that name there still
         # intercepts the dispatch. ``None`` is the canvas helper itself.
         self.dispatcher = dispatcher
+        # ``forward_to_connected_inputs``'s signature, likewise.
+        self.forwarder = forwarder
+        self.reader = reader
+        self._listen_report = listen_report
+        self.listen_fault = ""
+        # Every call into the model holds this (the frame thread and the WORK
+        # listener thread). Re-entrant: a hook may call back in.
+        self._lock = threading.RLock()
+        self._frame_thread: Optional[int] = None
+        self._redis_lock = threading.Lock()
+        self._passive_due = 0.0
+        self._passive_busy = False
+        self._skipped = 0.0
         self._redis_client: Any = None
         self._owned: tuple[float, bool] = (float("-inf"), False)
         self._clock = 0.0
@@ -276,6 +348,22 @@ class HostedModel:
             redis_url=resolve_redis_url(),
         )
         self.model: NodeModel = model_cls(ctx)
+        if isinstance(self.model, CanvasCopy):
+            self.model.io = io
+            self.model.passive_probe = self.passive_reason
+        self.listener: Optional[WorkListener] = None
+        if model_cls.address_sink:
+            self.listener = WorkListener(
+                member_id=lambda: self.member_id,
+                deliver=self.deliver_address,
+                report=self._report_listen,
+                redis_url=lambda: self.model.ctx.redis_url,
+                owned=self.runner_owned,
+                on_passive=self._apply_passive,
+                # A host that injects its Redis (tests) gives the listener a client of it too.
+                connect=(lambda _url: redis_factory()) if redis_factory is not None else None,
+                name=f"{self.node_name}-work",
+            )
 
     # --- identity ---------------------------------------------------------
 
@@ -296,6 +384,22 @@ class HostedModel:
             member_id=member_id_from_node(self._tag_prefix),
             graph=current_graph_name() or self.model.ctx.graph,
         )
+
+    @property
+    def member_id(self) -> str:
+        return str(self.model.ctx.member_id or "")
+
+    @member_id.setter
+    def member_id(self, value: str) -> None:
+        """Set the member id alone (older tests build a view with no board)."""
+        self.model.ctx = dataclasses.replace(self.model.ctx, member_id=str(value or ""))
+
+    def address_pin(self) -> str:
+        """The one addressing input (``address_sink`` models), or ``""``."""
+        for pin in self.model_cls.pins:
+            if pin.role == "in" and pin.kind in ADDRESSING_KINDS:
+                return pin.name
+        return ""
 
     def _pins(self, role: str, bus: str) -> list[str]:
         return [p.name for p in self.model_cls.pins if p.role == role and bus_class(p.kind) == bus]
@@ -334,17 +438,23 @@ class HostedModel:
         *,
         apply_zoom: Optional[Callable[[float], None]] = None,
         zoomable: Optional[list] = None,
+        listen: bool = True,
     ) -> Callable[[], None]:
         """Register with the canvas (frame tick, WHEN and JSON inputs), then ``start()``.
 
-        Returns the close callable the canvas keeps as the node's user data.
+        With ``listen`` an ``address_sink`` model's WORK listener starts too
+        (a view that starts it itself passes ``False``). Returns the close
+        callable the canvas keeps as the node's user data.
         """
+        self._frame_thread = threading.get_ident()
         bus = current_graph()
         key = self._tag_prefix
         if bus is not None:
             bus.attach(key, evaluate=self.evaluate, apply_zoom=apply_zoom, zoomable=zoomable)
             self._bind_inputs(bus)
         self.start()
+        if listen:
+            self.listen()
 
         def close() -> None:
             self.close()
@@ -401,22 +511,94 @@ class HostedModel:
         Redis that cannot be read, is not owned: without Redis neither copy
         can dispatch.
         """
-        import time
-
         now = time.monotonic()
         at, owned = self._owned
         if now - at < max_age:
             return owned
-        graph = current_graph_name() or str(self.model.ctx.graph or "")
+        graph = self._graph()
         owned = bool(graph) and runner_owns_graph(self.redis(), graph)
         self._owned = (now, owned)
         return owned
 
     def remember_owned(self, owned: bool) -> None:
         """Store an answer read off the frame thread (a view's periodic check)."""
-        import time
-
         self._owned = (time.monotonic(), bool(owned))
+
+    def _graph(self) -> str:
+        return current_graph_name() or str(self.model.ctx.graph or "")
+
+    def passive_reason(self) -> str:
+        """``passive_probe`` of a ``CanvasCopy`` model: the reason it must not act, or ``""``."""
+        if not isinstance(self.model, CanvasCopy) or not self.runner_owned():
+            return ""
+        return self.model.passive_reason(self._graph())
+
+    def _apply_passive(self, owned: bool) -> None:
+        """Hand the model a passive answer (the listener's, or the periodic check's)."""
+        if not isinstance(self.model, CanvasCopy):
+            return
+        reason = self.model.passive_reason(self._graph()) if owned else ""
+        if reason != self.model.passive:
+            self._guard("set_passive", self.model.set_passive, reason)
+
+    def _watch_passive(self) -> None:
+        """Refresh a ``CanvasCopy`` model's passive answer every few seconds, on a worker."""
+        if not isinstance(self.model, CanvasCopy):
+            return
+        graph = current_graph_name()
+        if not graph:
+            if self.model.passive:
+                self._guard("set_passive", self.model.set_passive, "")
+            return
+        now = time.monotonic()
+        if self._passive_busy or now < self._passive_due:
+            return
+        self._passive_busy = True
+        self._passive_due = now + PASSIVE_CHECK_SEC
+        try:
+            client = self.redis()
+        except Exception:  # noqa: BLE001 - no client: not owned (runner.md)
+            self._passive_busy = False
+            return
+
+        def done(owned: bool) -> None:
+            self._passive_busy = False
+            if self.closed:
+                return
+            self.remember_owned(owned)
+            self._apply_passive(owned)
+
+        def failed(_exc: BaseException) -> None:
+            self._passive_busy = False
+
+        offload.submit(
+            lambda: runner_owns_graph(client, graph),
+            on_done=done,
+            on_error=failed,
+            name=f"{self.node_name}.runner_owned",
+        )
+
+    # --- address_sink -------------------------------------------------------
+
+    def listen(self) -> None:
+        """Start the WORK listener of an ``address_sink`` model (idempotent)."""
+        if self.listener is not None and not self.closed:
+            self.listener.start()
+
+    def deliver_address(self, fields: Mapping[str, Any]) -> None:
+        """``on_address`` with a ``WORK`` hash, now, on the calling thread (under the lock)."""
+        pin = self.address_pin()
+        self._guard(f"on_address({pin!r})", self.model.on_address, pin, dict(fields))
+
+    def _report_listen(self, text: str, exc: Optional[BaseException]) -> None:
+        if self._listen_report is not None:
+            self._listen_report(text, exc)
+            return
+        self.listen_fault = text
+        if text:
+            log_fe_error(self.node_name, text, exc, instance=self._tag_prefix)
+        else:
+            clear_fe_error(self.node_name, instance=self._tag_prefix)
 
     def start(self) -> None:
         if self.started or self.closed:
@@ -426,7 +608,10 @@ class HostedModel:
         self._guard("start()", self.model.start)
 
     def close(self) -> None:
-        """``stop()`` the model and drop its timers. Idempotent; renders nothing after."""
+        """Stop the WORK listener, ``stop()`` the model, drop its timers. Idempotent; renders nothing after."""
+        if self.listener is not None:
+            # Outside the lock: the listener thread may be waiting for it.
+            self.listener.close()
         if self.closed:
             return
         if self.started:
@@ -447,7 +632,23 @@ class HostedModel:
         """One canvas frame: view frame hook, due timers, value inputs, tick, outputs, render."""
         if self.closed:
             return
+        self._frame_thread = threading.get_ident()
+        dt = max(0.0, float(dt)) + self._skipped
+        # The WORK listener thread may be inside the model (a forward waiting
+        # on Redis). Do not hold the canvas frame for it: this member catches
+        # up, with the time it missed, next frame.
+        if not self._lock.acquire(blocking=False):
+            self._skipped = dt
+            return
+        self._skipped = 0.0
+        try:
+            self._evaluate(dt)
+        finally:
+            self._lock.release()
+
+    def _evaluate(self, dt: float) -> None:
         dt = max(0.0, float(dt))
+        self._watch_passive()
         if self._frame is not None:
             self._guard("view frame", self._frame, dt)
         target = self._clock + dt
@@ -470,13 +671,14 @@ class HostedModel:
 
     @contextmanager
     def _entered(self) -> Iterator[None]:
-        self._depth += 1
-        try:
-            yield
-        finally:
-            self._depth -= 1
-            if self._depth == 0:
-                self._flush()
+        with self._lock:
+            self._depth += 1
+            try:
+                yield
+            finally:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._flush()
 
     def _guard(self, where: str, fn: Callable[..., Any], *args: Any) -> None:
         if self.closed:
@@ -492,16 +694,31 @@ class HostedModel:
         log.error("%s %s: %s", self.node_name, self._tag_prefix, self.error, exc_info=exc)
         log_fe_error(self.node_name, self.error, exc, instance=self._tag_prefix)
 
+    def _on_frame_thread(self) -> bool:
+        frame = self._frame_thread
+        return frame is None or frame == threading.get_ident()
+
     def _flush(self) -> None:
         if not self._dirty or self.closed:
             return
         self._dirty = False
-        if self._render is None:
+        if self._render is None and self._observe is None:
             return
         try:
             state = self.state()
         except Exception as exc:  # noqa: BLE001
             self._report("state()", exc)
+            return
+        if self._observe is not None:
+            try:
+                self._observe(state)
+            except Exception as exc:  # noqa: BLE001
+                self._report("observe", exc)
+        if self._render is None:
+            return
+        if not self._on_frame_thread():
+            # Drawn by the frame thread at its next flush.
+            self._dirty = True
             return
         try:
             self._render(state)
@@ -529,16 +746,11 @@ class HostedModel:
         pins = self._pins("in", BUS_VALUE)
         if not pins:
             return
-        bus = current_graph()
-        connected = getattr(bus, "connected", None)
         for pin in pins:
-            tag = pin_tag(self._tag_prefix, pin, "in")
-            value = None
-            if callable(connected) and connected(tag):
-                try:
-                    value = json_ready(bus.read(tag, None))
-                except ValueError:
-                    value = None
+            try:
+                value = json_ready(self.port.read(pin))
+            except ValueError:
+                value = None
             if value != self._inputs.get(pin):
                 self._inputs[pin] = value
                 self._guard(f"on_value({pin!r})", self.model.on_value, pin, _copy(value))
@@ -566,15 +778,16 @@ class HostedModel:
         offload.submit(fn, on_done=done, on_error=failed, name=f"{self.node_name}.{name}")
 
     def redis(self) -> Any:
-        """A Redis client for ``dispatch`` (created on first use)."""
-        if self._redis_client is None:
-            if self._redis_factory is not None:
-                self._redis_client = self._redis_factory()
-            else:
-                from samdesk_contracts.supervisor_client import redis_connect
+        """A Redis client for ``dispatch`` and ``forward`` (created on first use, on any thread)."""
+        with self._redis_lock:
+            if self._redis_client is None:
+                if self._redis_factory is not None:
+                    self._redis_client = self._redis_factory()
+                else:
+                    from samdesk_contracts.supervisor_client import redis_connect
 
-                self._redis_client = redis_connect(self.model.ctx.redis_url)
-        return self._redis_client
+                    self._redis_client = redis_connect(self.model.ctx.redis_url)
+            return self._redis_client
 
 
 class ModelView:
@@ -610,8 +823,12 @@ class ModelView:
         )
 
     def _hosted_options(self) -> dict[str, Any]:
-        """Extra :class:`HostedModel` arguments (``dispatcher``, ``redis_factory``)."""
+        """Extra :class:`HostedModel` arguments (``dispatcher``, ``forwarder``, ``reader``, ``observe``, ...)."""
         return {}
+
+    @property
+    def model(self) -> NodeModel:
+        return self.hosted.model
 
     @property
     def _root_tag(self) -> str:
@@ -627,14 +844,24 @@ class ModelView:
     # --- binding ----------------------------------------------------------
 
     def attach(self) -> Callable[[], None]:
-        """Register the hosted model with the canvas; returns the node's close callable."""
-        closer = self.hosted.attach(apply_zoom=self._apply_zoom, zoomable=self.zoomable_items())
+        """Register the hosted model with the canvas; returns the node's close callable.
+
+        An ``address_sink`` model's WORK listener starts through :meth:`listen`.
+        """
+        closer = self.hosted.attach(
+            apply_zoom=self._apply_zoom, zoomable=self.zoomable_items(), listen=False
+        )
+        self.listen()
 
         def close() -> None:
             self.shutdown()
             closer()
 
         return close
+
+    def listen(self) -> None:
+        """Start the WORK listener (``address_sink`` models). A view may override."""
+        self.hosted.listen()
 
     def zoomable_items(self) -> list[tuple[str, float, float | None]]:
         return self._layout.zoomable_items()

@@ -1,22 +1,29 @@
-"""Switch — one task in, two ways out.
+"""Switch view — one task in, two ways out.
+
+Logic lives in ``switch_model`` (the route and the forward). This module
+draws the face and the routing arm, and forwards the tap as ``TOGGLE``.
 
 Work stage hands the package (who, what, when, why) to a factory on TASK.
 This node is that TASK input. UPPER and LOWER are TASK outputs. Tap
 points the input at one of them; the other stays cabled and quiet. The arm
-on the face is that choice.
+on the face is that choice (view only: it is drawn from ``state["route"]``).
+
+The TASK input is served in the model (``address_sink``). In the canvas the
+hosted model's WORK listener (``samdesk_ui.work_listener``) holds the
+``WORK:<member_id>`` subscription and hands each order to ``on_address`` on
+its thread. It stays unsubscribed while a graph runner hosts the member
+(runner.md, the passive-copy rule).
 """
 
 from __future__ import annotations
 
-import threading
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-import redis
 from samdesk_contracts import (
     clear_fe_error,
     log_fe_error,
-    redis_connect,
+    redis_connect,  # noqa: F401 - older callers patch it here
     resolve_redis_url,
 )
 from samdesk_ui import node_select
@@ -25,18 +32,23 @@ from samdesk_ui.cables import (
     add_task_pin,
     connected_addressed_inputs,
     current_graph,
-    member_id_from_node,
 )
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import BUTTON, GATE, INK, PAPER, STATUS_FAIL, costume_for
 from samdesk_ui.hit_test import item_state, screen_rect
-from samdesk_contracts.parameters import coerce_parameters
 from samdesk_contracts.wire import work as work_wire
-from samdesk_contracts.wire.signal import FieldInbox
+from samdesk_contracts.wire.signal import FieldInbox  # noqa: F401 - older callers patch it here
 
-PARAM_ROUTE = "ROUTE"
-PIN_UPPER = "upper"
-PIN_LOWER = "lower"
-PIN_IN = "task"
+from switch_model import (  # noqa: F401 - re-exported for older callers
+    PARAM_ROUTE,
+    PIN_IN,
+    PIN_LOWER,
+    PIN_UPPER,
+    SwitchModel,
+    live_inputs,
+    normalize_route,
+    payloads_for,
+)
 
 TAP = "tap"
 TAP_TIP = "switch the live output"
@@ -44,6 +56,7 @@ TAP_TIP = "switch the live output"
 # The listener reconnects until shutdown. The wait doubles up to the cap.
 LISTEN_RETRY_SEC = 0.5
 LISTEN_RETRY_MAX_SEC = 8.0
+FLASH_SEC = 0.16
 # Fallback before a font is loaded. build_ui measures the live face.
 DEFAULT_WIDTH = layout.label_control_width(8 * 9) + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = 4 * layout.ROW_H + 3 * layout.ITEM_SPACING[1] + 2 * layout.NODE_PADDING[1]
@@ -90,43 +103,6 @@ def arm_shift(
         return (0.0, 0.0)
     return (current[0] - previous[0], current[1] - previous[1])
 
-
-def normalize_route(value: object) -> str:
-    """``lower`` selects the lower output. Anything else is the upper one."""
-    if str(value or "").strip().lower() == PIN_LOWER:
-        return PIN_LOWER
-    return PIN_UPPER
-
-
-def live_inputs(inputs: list[dict[str, str]], *, member_id: str) -> list[dict[str, str]]:
-    """Drop a cable that lands back on this switch."""
-    kept: list[dict[str, str]] = []
-    for input in inputs:
-        input_id = str(input.get("input_id") or "").strip()
-        if input_id and input_id != member_id:
-            kept.append({"input_id": input_id, "graphtype": str(input.get("graphtype") or "")})
-    return kept
-
-
-def payloads_for(
-    fields: Mapping[str, Any], inputs: list[dict[str, str]]
-) -> list[tuple[str, dict[str, Any]]]:
-    """One payload per live input. The first keeps the order id.
-
-    ``where`` becomes the destination node, which is the computer. Further
-    inputs get a fresh order id when they are dispatched.
-    """
-    routed: list[tuple[str, dict[str, Any]]] = []
-    for index, input in enumerate(inputs):
-        payload = {key: value for key, value in dict(fields).items() if key != "input_id"}
-        place = str(input.get("graphtype") or "").strip()
-        if place:
-            payload["where"] = place
-            payload["graphtype"] = place
-        if index:
-            payload.pop("order_id", None)
-        routed.append((str(input["input_id"]), payload))
-    return routed
 
 
 def clip_segment(
@@ -198,37 +174,109 @@ def intersect_rects(
     return left, top, right, bottom
 
 
-class Switch:
+
+def _payloads(fields: Mapping[str, Any], inputs: list[dict[str, str]]) -> list:
+    # Looked up at call time, so a test that patches ``payloads_for`` here sees it.
+    return payloads_for(fields, inputs)
+
+
+def _forward_orders(
+    redis: Any, tag_prefix: str, fields: Mapping[str, Any], *, pin: str, sender: str
+) -> list[str]:
+    """``forward_to_connected_inputs``, with the cable lookup and payloads routed through this module."""
+    return work_wire.forward_to_inputs(
+        redis,
+        connected_addressed_inputs(tag_prefix, pin),
+        fields,
+        sender=sender,
+        pin=pin,
+        payloads=_payloads,
+    )
+
+
+class Switch(ModelView):
+    model_class = SwitchModel
+
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._route = normalize_route(values.get(PARAM_ROUTE, PIN_UPPER))
-        self._root_tag = "primary"
-        self._member_id = ""
-        self._layout = layout.LayoutScope()
-        self._redis = None
-        self._inbox: Optional[FieldInbox] = None
-        self._stop = threading.Event()
-        self._listening = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        super().__init__(parameters)
         self._flash = 0.0
         self._built = False
         self._idle_theme = None
         self._hot_theme = None
         self._fault_theme = None
-        # What the listener thread last failed at. Empty is healthy. The UI
-        # thread paints it on the tap button.
-        self._fault = ""
+        # What the WORK listener last failed at. Empty is healthy.
+        self._listen_fault = ""
+        self._logged = ""
+        self._seen: Optional[tuple[int, int]] = None
         self._face_w = layout.W_XS
         self._origin: tuple[float, float] | None = None
         self._im_ids: dict[int, int] = {}
         self.redis_url = resolve_redis_url()
 
+    def _hosted_options(self) -> dict[str, Any]:
+        return {
+            "forwarder": _forward_orders,
+            "observe": self.observe,
+            "listen_report": self._set_fault,
+        }
+
     @property
     def route(self) -> str:
-        return self._route
+        return str(self.state().get("route") or PIN_UPPER)
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    # --- older names: the model's state and the listener's handles ----------
+
+    @property
+    def _route(self) -> str:
+        return self.route
+
+    @property
+    def _member_id(self) -> str:
+        return self.hosted.member_id
+
+    @_member_id.setter
+    def _member_id(self, value: str) -> None:
+        self.hosted.member_id = value
+
+    @property
+    def _fault(self) -> str:
+        return self._listen_fault or self.model.fault
+
+    @property
+    def _listener(self):
+        return self.hosted.listener
+
+    @property
+    def _stop(self):
+        return self._listener._stop
+
+    @property
+    def _listening(self):
+        return self._listener._listening
+
+    @property
+    def _thread(self):
+        return self._listener._thread
+
+    @property
+    def _inbox(self):
+        return self._listener._inbox
+
+    @property
+    def _redis(self):
+        return self._listener._redis
+
+    @_redis.setter
+    def _redis(self, value: Any) -> None:
+        self._listener._redis = value
+
+    def _pump(self, inbox: Any) -> None:
+        self._listener._pump(inbox)
+
+    def _forward(self, key: str) -> None:
+        self._listener._forward(key)
+
+    # --- build --------------------------------------------------------------
 
     def build_ui(
         self,
@@ -239,7 +287,6 @@ class Switch:
         height: int = DEFAULT_HEIGHT,
     ) -> None:
         self._root_tag = tag_prefix
-        self._member_id = member_id_from_node(tag_prefix)
         _ = width, height
         self._face_w = face_width()
         self._idle_theme = self._button_theme(_CLEAR, PAPER, PAPER)
@@ -274,11 +321,10 @@ class Switch:
             self._face(pin, name)
             layout.tooltip(pin, tip)
 
-        dpg.set_item_user_data(parent, self.attach())
         self._built = True
-        self._start()
-        self._paint()
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
+        self._paint()
 
     def _face(self, pin: str, name: str) -> None:
         """A row the arm can measure. The pin sits on the edge of this row."""
@@ -299,41 +345,61 @@ class Switch:
                 dpg.add_theme_style(dpg.mvStyleVar_FrameBorderSize, 1)
         return theme
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- the WORK listener ----------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
+    def listen(self) -> None:
+        self._start()
 
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
+    def _start(self) -> None:
+        listener = self._listener
+        if listener is None:
+            return
+        listener.retry_sec = LISTEN_RETRY_SEC
+        listener.retry_max_sec = LISTEN_RETRY_MAX_SEC
+        self.hosted.listen()
 
-        return close
+    def ensure_listen(self, timeout: float = 3.0) -> bool:
+        return self._listener.wait_ready(timeout)
 
-    def evaluate(self, dt: float) -> None:
-        self._flash = max(0.0, self._flash - dt / 0.16)
-        self._paint()
+    def _set_fault(self, text: str, exc: BaseException | None = None) -> None:
+        """The listener's fault (or ``""``). Safe from any thread."""
+        self._listen_fault = text
+        if text:
+            log_fe_error("Switch", text, exc, instance=self._root_tag)
+        else:
+            clear_fe_error("Switch", instance=self._root_tag)
+
+    def observe(self, state: dict[str, Any]) -> None:
+        """Send a new model fault to the canvas log (any thread, no Dear PyGui)."""
+        fault = str(state.get("fault") or "")
+        if fault == self._logged:
+            return
+        self._logged = fault
+        if fault:
+            log_fe_error("Switch", fault, instance=self._root_tag)
+        else:
+            clear_fe_error("Switch", instance=self._root_tag)
+
+    # --- view -----------------------------------------------------------------
 
     def toggle(self) -> None:
-        """Flip which output the input feeds."""
-        self._route = PIN_LOWER if self._route == PIN_UPPER else PIN_UPPER
-        self._flash = 1.0
-        self._paint()
+        """TOGGLE on the hosted model: flip which output the input feeds."""
+        self.request("TOGGLE")
 
     def _on_toggle(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
         self.toggle()
+
+    def render(self, state: dict[str, Any]) -> None:
+        seen = (int(state.get("toggles") or 0), int(state.get("forwarded") or 0))
+        if self._seen is not None and seen != self._seen:
+            self._flash = 1.0
+        self._seen = seen
+        self._paint()
+
+    def frame(self, dt: float) -> None:
+        self._flash = max(0.0, self._flash - dt / FLASH_SEC)
+        self._paint()
 
     def _ui(self) -> bool:
         # Dear PyGui segfaults if asked about items before a context exists.
@@ -359,7 +425,7 @@ class Switch:
         children = dpg.get_item_children(tip, 1) or ()
         if not children:
             return
-        text = self._fault or TAP_TIP
+        text = self._fault or str(self.state().get("passive") or "") or TAP_TIP
         if dpg.get_value(children[0]) != text:
             dpg.set_value(children[0], text)
 
@@ -404,7 +470,7 @@ class Switch:
         self, shift: tuple[float, float]
     ) -> tuple[tuple[float, float], tuple[float, float]] | None:
         start = _shift_point(self._pin_point(PIN_IN, "in"), shift)
-        end = _shift_point(self._pin_point(self._route, "out"), shift)
+        end = _shift_point(self._pin_point(self.route, "out"), shift)
         if start is None or end is None:
             return None
         clip = self._clip_rect(shift)
@@ -480,155 +546,10 @@ class Switch:
             return wide
         return intersect_rects(wide, board)
 
-    def _start(self) -> None:
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._listen, name="switch", daemon=True)
-        self._thread.start()
-
-    def _connect(self) -> None:
-        try:
-            client = redis_connect(self.redis_url, socket_connect_timeout=2)
-            client.ping()
-            self._redis = client
-        except Exception:  # noqa: BLE001
-            self._redis = None
-
-    def _drop_connection(self) -> None:
-        """Close the pubsub and the client so the next pass starts clean."""
-        inbox, self._inbox = self._inbox, None
-        if inbox is not None:
-            try:
-                inbox.close()
-            except Exception:  # noqa: BLE001
-                pass
-        client, self._redis = self._redis, None
-        closer = getattr(client, "close", None)
-        if callable(closer):
-            try:
-                closer()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _listen(self) -> None:
-        """Hold the WORK subscription until shutdown.
-
-        A lost connection or a failed subscribe is retried with a growing wait
-        (``LISTEN_RETRY_SEC`` up to ``LISTEN_RETRY_MAX_SEC``). Each failure is
-        shown on the tap button and in the canvas log; the first good
-        subscribe clears it. An order published while the switch is between
-        connections is refused by the sender (``WorkUndelivered``).
-        """
-        wait = LISTEN_RETRY_SEC
-        while not self._stop.is_set():
-            try:
-                self._connect()
-                if self._redis is None:
-                    raise ConnectionError(f"Redis unreachable at {self.redis_url}")
-                if not self._member_id:
-                    return
-                inbox = FieldInbox(self._redis, work_wire.work_channel(self._member_id))
-                inbox.listen()
-                self._inbox = inbox
-                self._listening.set()
-                self._set_fault("")
-                wait = LISTEN_RETRY_SEC
-                self._pump(inbox)
-            except Exception as exc:  # noqa: BLE001 - the loop must outlive Redis
-                self._listening.clear()
-                self._drop_connection()
-                if self._stop.is_set():
-                    return
-                self._set_fault(f"listener down — {exc}", exc)
-                if self._stop.wait(wait):
-                    return
-                wait = min(wait * 2, LISTEN_RETRY_MAX_SEC)
-
-    def _pump(self, inbox: FieldInbox) -> None:
-        """Forward each published reference. One bad message does not end the loop."""
-        while not self._stop.is_set():
-            try:
-                batch = inbox.drain(timeout=0.2)
-            except ValueError as exc:  # an undecodable payload, not a lost link
-                self._set_fault(f"unreadable WORK signal — {exc}", exc)
-                continue
-            for fields in batch:
-                key = str(fields.get("key") or "")
-                if not key:
-                    continue
-                try:
-                    self._forward(key)
-                except Exception as exc:  # noqa: BLE001
-                    self._set_fault(f"could not forward {key} — {exc}", exc)
-                    if isinstance(
-                        exc,
-                        (
-                            redis.exceptions.ConnectionError,
-                            redis.exceptions.TimeoutError,
-                            OSError,
-                        ),
-                    ):
-                        raise
-
-    def _set_fault(self, text: str, exc: BaseException | None = None) -> None:
-        """Show (or clear, with empty text) what is wrong. Safe from any thread."""
-        self._fault = text
-        if text:
-            log_fe_error("Switch", text, exc, instance=self._root_tag)
-        else:
-            clear_fe_error("Switch", instance=self._root_tag)
-
-    def ensure_listen(self, timeout: float = 3.0) -> bool:
-        return self._listening.wait(timeout)
-
-    def _forward(self, key: str) -> None:
-        if self._redis is None or not self._member_id:
-            return
-        try:
-            fields = work_wire.load_work(self._redis, key)
-        except ValueError:
-            return
-        if str(fields.get("input_id") or "") != self._member_id:
-            return
-        inputs = live_inputs(
-            connected_addressed_inputs(self._root_tag, self._route),
-            member_id=self._member_id,
-        )
-        if not inputs:
-            # The order was consumed from the channel; say so instead of
-            # dropping it quietly. The hash stays for inspection.
-            self._set_fault(
-                f"no input on the {self._route} output — "
-                f"order {fields.get('order_id') or key} not forwarded"
-            )
-            return
-        missed: list[work_wire.WorkUndelivered] = []
-        for input_id, payload in payloads_for(fields, inputs):
-            try:
-                work_wire.dispatch_work(self._redis, input_id, payload)
-            except work_wire.WorkUndelivered as exc:
-                missed.append(exc)
-        if missed:
-            raise work_wire.WorkUndelivered(
-                f"input not listening — {', '.join(m.input_id for m in missed)} "
-                f"missed order {fields.get('order_id') or key}",
-                order_id=missed[0].order_id,
-                input_id=missed[0].input_id,
-            )
-        self._flash = 1.0
-        self._set_fault("")
 
     def shutdown(self) -> None:
-        self._stop.set()
-        inbox = self._inbox
-        self._inbox = None
-        if inbox is not None:
-            inbox.close()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
-        self._drop_connection()
+        # The listener leaves before its pub/sub closes (``HostedModel.close``).
+        super().shutdown()
         if self._built:
             layer = self._tag("arm")
             if dpg.does_item_exist(layer):

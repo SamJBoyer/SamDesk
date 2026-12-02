@@ -669,3 +669,29 @@ def dispatch_to_connected_inputs(
         graph=current_graph_name(),
         pin=pin,
     )
+
+
+def forward_to_connected_inputs(
+    redis: Any,
+    output_node_tag: str,
+    fields: Mapping[str, Any],
+    *,
+    pin: str = "task",
+    sender: str = "",
+) -> list[str]:
+    """Pass an arrived order on to each input cabled to ``pin``, keeping its identity.
+
+    ``samdesk_contracts.wire.work.forward_to_inputs`` (Task Stage, Switch):
+    the first input keeps the ``order_id``. ``sender`` (default: the node's
+    member id) is never addressed.
+    """
+    from samdesk_contracts.wire.work import forward_to_inputs
+
+    inputs = connected_addressed_inputs(output_node_tag, pin)
+    return forward_to_inputs(
+        redis,
+        inputs,
+        fields,
+        sender=sender or member_id_from_node(output_node_tag),
+        pin=pin,
+    )

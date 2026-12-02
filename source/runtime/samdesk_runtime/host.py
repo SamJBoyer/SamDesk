@@ -293,6 +293,11 @@ class ModelHost:
             return
 
         def arrived(fields: Mapping[str, str]) -> None:
+            # A hash addressed to another input is not this member's order
+            # (the canvas's WORK listener has always dropped it too).
+            addressed = str(fields.get("input_id") or "")
+            if addressed and addressed != member.member_id:
+                return
             if member.model is model and member.started:
                 self._guard(member, f"on_address({pin!r})", model.on_address, pin, fields)
 

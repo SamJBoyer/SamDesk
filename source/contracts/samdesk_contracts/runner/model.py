@@ -62,6 +62,17 @@ class ModelPort(Protocol):
         ``WorkUndelivered`` when a sink has no listener, as the canvas does.
         """
 
+    def forward(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
+        """Addressing output: pass an arrived order on to each cabled sink.
+
+        The ``WORK`` hash keeps its identity
+        (``samdesk_contracts.wire.work.forward_to_inputs``): the first sink
+        gets the order's own ``order_id``, ``where`` / ``graphtype`` become the
+        sink's node name, and a sink that is this member is skipped. Raises
+        ``WorkUnrouted`` / ``WorkUndelivered`` as :meth:`dispatch` does.
+        Task Stage and Switch use it; an order made here uses :meth:`dispatch`.
+        """
+
     def read(self, pin: str) -> Any:
         """Latest value (or packet) on a cabled input; ``None`` when unconnected."""
 
@@ -229,6 +240,11 @@ class NodeModel:
     def emit_work(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
         self._pin(pin, "out", BUS_ADDRESS)
         return self.ctx.port.dispatch(pin, contract)
+
+    def forward_work(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
+        """Pass an order that arrived in :meth:`on_address` on, keeping its identity."""
+        self._pin(pin, "out", BUS_ADDRESS)
+        return self.ctx.port.forward(pin, fields)
 
     def read(self, pin: str) -> Any:
         return self.ctx.port.read(pin)
