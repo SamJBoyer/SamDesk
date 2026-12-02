@@ -13,8 +13,15 @@ operator cancel only.
 
 | Half | What it does |
 |------|--------------|
-| FE (`cloud_factory_frontend/app.py`) | Queued orders, running agents, and a complete column for finished, failed, and cancelled orders. `MAX_DEPTH` reserves that many rows in each well; further orders scroll |
-| BE (`CloudFactoryManager/`) | Subscribe to `WORK:<input_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM; `CLOUDFINISHED` only on failure / cancel |
+| Model (`cloud_factory_model.py`, on `samdesk_contracts.runner.factory`) | Reads the registry into queued orders, running agents, and a complete column for finished, failed, and cancelled orders; serves the actions (abort, remove, dismiss, the lists). No Dear PyGui: a graph runner hosts it, and so does the canvas until the cutover. Declares the BE, so a runner keeps it running |
+| View (`cloud_factory_frontend/app.py`) | Draws the model's state. `MAX_DEPTH` reserves that many rows in each well; further orders scroll |
+| BE (`CloudFactoryManager/`) | Subscribe to `WORK:<input_id>`, load the `WORK:<order_id>` hash, launch cloud agents, follow them until a PR URL (until Cursor finishes, for a fix on an existing branch), cancel the VM, link the pull to its issue; `CLOUDFINISHED` only on failure / cancel |
+
+All follow-up (the issue link, the completion) is the BE's; the model and the
+view only read what it records and write a cancel or an abort. A graph in the
+running set keeps its BE whatever the canvas shows (`source/contracts/redis/runner.md`,
+"Factories"). While a runner hosts the member, the canvas copy is view only: abort
+and remove return false there.
 
 The column labels turn red when Redis cannot be reached. A read that fails
 after the ping does the same and leaves those rows on the board.

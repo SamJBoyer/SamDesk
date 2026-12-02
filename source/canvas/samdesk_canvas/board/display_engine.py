@@ -599,6 +599,26 @@ class DisplayEngine:
                     break
         return keep
 
+    def _runner_owns_open_graph(self) -> bool:
+        """True when the open graph is in the running set (``RUNNER:GRAPHS``).
+
+        A graph runner then owns the graph's back-ends (runner.md, "Back-end
+        requests"): the view switching away must not stop them. No graph name,
+        or a Redis that cannot be read, is not owned (the old rule applies).
+        """
+        name = Path(str(self.model.path or "")).stem
+        if not name:
+            return False
+        try:
+            from samdesk_contracts import SupervisorClient
+            from samdesk_ui.hosted_model import runner_owns_graph
+
+            client = SupervisorClient()
+            return runner_owns_graph(getattr(client, "redis", None), name)
+        except Exception:
+            log.exception("Could not read the running set on graph switch")
+            return False
+
     def _kill_running_backends(
         self,
         keys: set[BackendKey],
@@ -1039,11 +1059,23 @@ class DisplayEngine:
 
         outgoing = self._backend_keys_for(self.model.members.values())
         wanted = self._backend_launches(prepared.members.values())
-        keep = self._reusable_backends(outgoing, wanted)
+        orphans = self._backend_endpoints_for(self.model.members.values())
+        if outgoing and self._runner_owns_open_graph():
+            # A graph runner owns these back-ends (it ``ensure``d them, or
+            # adopted the ones this canvas launched). Showing another graph
+            # must not stop them: a factory's follow-up would die with them
+            # (#458, #502). Only a lifecycle ``stop`` stops them.
+            log.info(
+                "Graph %s runs in a graph runner; its back-ends stay up across the switch",
+                Path(self.model.path).stem,
+            )
+            keep, orphans = set(outgoing), set()
+        else:
+            keep = self._reusable_backends(outgoing, wanted)
         self.cables.reset()
         force_relaunch = self._kill_running_backends(
             outgoing - keep,
-            orphan_endpoints=self._backend_endpoints_for(self.model.members.values()),
+            orphan_endpoints=orphans,
         )
         self.model.load_from(candidate, prepared=prepared)
         remember_last_graph(self.model.path)
