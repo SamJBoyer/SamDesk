@@ -273,12 +273,12 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import gh_access_app
+    import gh_access_model
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
         cloud_factory_app,
-        gh_access_app,
+        gh_access_model,
     ):
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
 
