@@ -68,6 +68,7 @@ class GhAccessNode(ModelView):
         self._drawn_url: Optional[str] = None
         self._drawn_branch: Optional[str] = None
         self._drawn_items: Optional[list[str]] = None
+        self._url_handlers: int | str | None = None
 
     def build_ui(
         self,
@@ -146,6 +147,13 @@ class GhAccessNode(ModelView):
                     ],
                 )
 
+        # A URL typed and then left by clicking away applies like Enter.
+        url_tag = self._tag("git_url")
+        if dpg.does_item_exist(url_tag):
+            with dpg.item_handler_registry() as handlers:
+                dpg.add_item_deactivated_after_edit_handler(callback=self._on_url_left)
+            dpg.bind_item_handler_registry(url_tag, handlers)
+            self._url_handlers = handlers
         self._drawn_url = str(state["url"])
         self._drawn_branch = saved_branch
         self._drawn_items = [saved_branch] if saved_branch else []
@@ -186,6 +194,16 @@ class GhAccessNode(ModelView):
     def _on_url_changed(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
         self.set_gh_url("" if app_data is None else app_data)
+
+    def _on_url_left(self, sender=None, app_data=None, user_data=None) -> None:
+        """Focus left the URL field after an edit. Apply it unless it is the URL already set."""
+        _ = sender, app_data, user_data
+        tag = self._tag("git_url")
+        if not dpg.does_item_exist(tag):
+            return
+        text = str(dpg.get_value(tag) or "").strip()
+        if text != str(self.state()["url"]):
+            self.set_gh_url(text)
 
     def _on_branch_changed(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
@@ -249,6 +267,9 @@ class GhAccessNode(ModelView):
         dpg.set_value(tag, selected)
 
     def shutdown(self) -> None:
+        if self._url_handlers is not None and dpg.does_item_exist(self._url_handlers):
+            dpg.delete_item(self._url_handlers)
+        self._url_handlers = None
         _LIVE.pop(self._root_tag, None)
         super().shutdown()
 

@@ -316,3 +316,26 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
     assert harness.model.connections[0]["kind"] == "repo"
     assert git.get("branch") == "dev"
     assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"
+
+
+def test_leaving_the_url_field_after_an_edit_applies_it(fake_gh, harness) -> None:
+    """Typed, then clicked away: the URL applies like Enter. An unchanged URL is not re-applied."""
+    import dearpygui.dearpygui as dpg
+    from gh_access_app import _LIVE, get_remote_status
+
+    git = harness.drop("GhAccessNode")
+    node = _LIVE[git.tag_prefix]
+    registry = node._url_handlers
+    assert registry is not None and dpg.does_item_exist(registry)
+
+    git.set("git_url", GIT_URL)  # edited, no Enter
+    assert get_remote_status(git.tag_prefix) == "idle"
+    node._on_url_left()
+    assert get_remote_status(git.tag_prefix) == "checking"
+    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
+
+    harness.wait_until(lambda: get_remote_status(git.tag_prefix) == "reachable", message="lamp green")
+    etag_calls = len(fake_gh.calls)
+    node._on_url_left()  # same text: no reset, no new status
+    assert get_remote_status(git.tag_prefix) == "reachable"
+    assert len(fake_gh.calls) >= etag_calls
