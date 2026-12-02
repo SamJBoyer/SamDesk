@@ -1,0 +1,404 @@
+# Graph runner protocol (version 1)
+
+Design record for the graph runners project (#492, wave 0 #493). One OS process per running graph (a **runner**) holds that graph's node models, its headless cable bus, and its timers. The Engine's Supervisor manages runners and back-ends. The canvas is a **viewer** of one selected runner. Redis is the only protocol between them.
+
+The code half is `samdesk_contracts.runner` (pure Python, no Dear PyGui, no Redis client):
+
+| Module | Holds |
+|--------|-------|
+| `runner/protocol.py` | Key names, `VERSION`, request and reply builders and parsers, snapshots, events, heartbeat, deadlines, validation (`ProtocolError`) |
+| `runner/model.py` | `NodeModel`, `ModelContext`, `ModelPort`, `ModelSpec`, `check_model_class` |
+| `runner/kinds.py` | The one list of cable kinds (`CABLE_KINDS`, which `samdesk_ui.cables.PIN_KINDS` is) and the bus class of each |
+
+Tests: `tests/test_runner_contract.py` (headless).
+
+Status: wave 0. Nothing writes these keys yet. Wave 1 builds the bus and the model base on this contract, wave 2 the runner process and the Supervisor's half. Until the wave 5 cutover the canvas keeps hosting node logic and the Supervisor keeps serving `SUPERVISOR:LAUNCHREQUEST` ([supervisor.md](supervisor.md)) unchanged.
+
+Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may write a stream, and MCP.
+
+---
+
+## Who talks to whom
+
+| Writer → reader | Stream | What |
+|-----------------|--------|------|
+| canvas (human) → Supervisor | `RUNNER:LIFECYCLE` | start, stop, reload a graph |
+| runner → Supervisor | `RUNNER:BACKEND` | keep or release a member's back-end |
+| Supervisor → runner | `RUNNER:CONTROL:<graph>` | stop, reload (in process) |
+| canvas (human) → runner | `RUNNER:DESIGN:<graph>` | add / remove member, connect / disconnect, set parameters, place, save |
+| canvas (operator) → runner | `RUNNER:ACTION:<graph>` | call a node action or a view input |
+| replier → requester | `RUNNER:REPLY:<id>` | the one reply to request `<id>` |
+| runner → viewers | `RUNNER:EVENTS:<graph>` | status, design, member, when, error |
+
+Lifecycle and design commands never share a stream with operator actions, and runner requests never share one with human commands. A later project can therefore restrict who may `XADD` each stream (ACL key patterns) without changing a key, a field, or a reader.
+
+The runner never spawns a process and never writes `SUPERVISOR:LAUNCHREQUEST`. The Supervisor never runs node logic.
+
+---
+
+## Encoding and version
+
+- All values are strings (`decode_responses=True`), as in [README.md](README.md#encoding). Booleans are `"true"` / `"false"`. Structured values (a member record, parameters, action args, state) are one compact JSON string per field.
+- Every stream entry and every hash this protocol writes carries `v` = `"1"` (`VERSION`). A reader refuses any other value, or none, with `bad_version`; a request with the wrong version gets an error reply, not silence.
+- Readers ignore fields they do not know, so a later additive field does not need a new version. Removing or changing the meaning of a field does.
+- Graph names are graph file stems: non-empty, trimmed, at most 128 characters, no `:`, `/`, `\`, or control character (`check_graph`). Member ids: non-empty, at most 128 characters, no `:` or whitespace (`check_member_id`). Correlation ids: `uuid4().hex`, 32 lowercase hex characters.
+
+## Keys
+
+All in the bus database (db 0, `REDIS_URL`).
+
+| Key | Type | Writer | Readers |
+|-----|------|--------|---------|
+| `RUNNER:LIFECYCLE` | stream | canvas | Supervisor (group `supervisor`) |
+| `RUNNER:BACKEND` | stream | runners | Supervisor (group `supervisor`) |
+| `RUNNER:CONTROL:<graph>` | stream | Supervisor | that runner (group `runner`) |
+| `RUNNER:DESIGN:<graph>` | stream | canvas | that runner (group `runner`) |
+| `RUNNER:ACTION:<graph>` | stream | canvas (later: MCP) | that runner (group `runner`) |
+| `RUNNER:REPLY:<id>` | stream (TTL 60 s) | whoever serves request `<id>` | that requester |
+| `RUNNER:GRAPHS` | set | Supervisor | panel, viewers |
+| `RUNNER:HB:<graph>` | hash (TTL 15 s) | runner | Supervisor, panel, viewers |
+| `RUNNER:STATE:<graph>` | hash | runner | viewers |
+| `RUNNER:MEMBER:<graph>:<member_id>` | hash | runner | viewers, the runner after a restart |
+| `RUNNER:EVENTS:<graph>` | stream | runner | viewers (plain `XREAD`, no group) |
+
+Request streams are trimmed with `XADD MAXLEN ~ 1000` (`STREAM_MAXLEN`), the events stream with `MAXLEN ~ 10000` (`EVENTS_MAXLEN`).
+
+---
+
+## Request and reply
+
+### Request fields
+
+Every request entry has the envelope below, plus the op's own fields.
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| `v` | yes | `"1"` |
+| `type` | yes | `request` |
+| `family` | yes | `lifecycle`, `backend`, `control`, `design`, or `action`; must match the stream it is on |
+| `op` | yes | One of the family's ops (`OPS`) |
+| `id` | yes | Correlation id. The reply goes to `RUNNER:REPLY:<id>` |
+| `graph` | yes | The graph the request is about |
+| `timeout_ms` | yes | 1 to 120000. Defaults per family below |
+| `sender` | no | Free text for logs (`canvas`, `supervisor`, `runner:<graph>`) |
+
+| Family | Default `timeout_ms` |
+|--------|----------------------|
+| lifecycle | 30000 (a start spawns a process) |
+| backend | 10000 |
+| control | 10000 |
+| design | 5000 |
+| action | 15000 |
+
+### Reply fields
+
+One entry on `RUNNER:REPLY:<id>`:
+
+| Field | Notes |
+|-------|-------|
+| `v` | `"1"` |
+| `type` | `reply` |
+| `id` | The request's correlation id |
+| `ok` | `true` / `false` |
+| `result` | JSON. `null` when there is nothing to return or `ok` is false |
+| `error` | Error code when `ok` is false, else `""` |
+| `detail` | Human-readable text, written for the person or model that asked |
+
+### The exchange
+
+1. The requester builds the request (`protocol.lifecycle_start(...)` and friends), `XADD`s `request.fields()` to `request.stream` with `MAXLEN ~ 1000`, then `XREAD BLOCK <timeout_ms> STREAMS RUNNER:REPLY:<id> 0`. Reading from `0` on a key nobody else uses means a reply written before the read starts is not missed.
+2. The replier reads the entry, parses it with `parse_request(fields, family)`, and checks the deadline (below). It does the work, then `XADD RUNNER:REPLY:<id>` the reply and `EXPIRE RUNNER:REPLY:<id> 60`, then `XACK`s the request.
+3. The requester parses the reply (`parse_reply`) and deletes the reply key. With no reply inside `timeout_ms`, it reports `timeout_reply(id)` (`ok=false`, `error=timeout`): the outcome is **unknown**, and the requester says so. It then reads the snapshot hashes to find out what happened.
+
+A request that fails to parse still gets a reply when it has a valid `id` (`bad_version` or `bad_request`); with no usable `id` it is logged and acknowledged.
+
+### Deadlines
+
+A request carries no clock reading. Its deadline is the time in its stream entry id (the Redis server clock at `XADD`) plus `timeout_ms`. The replier reads Redis `TIME` and calls `is_expired(entry_id, timeout_ms, now_ms)`. Every party uses the Redis clock, so the canvas, a runner, and Redis may disagree about wall time without effect.
+
+A request read after its deadline is **not executed**. The replier replies `expired` (the requester has usually gone; the reply expires with its key) and acknowledges it. This is what keeps a backlog read by a restarted runner or Supervisor from launching agents nobody is waiting for.
+
+### Consumer groups and redelivery
+
+- The Supervisor reads `RUNNER:LIFECYCLE` and `RUNNER:BACKEND` as group `supervisor` (its existing group name), pending entries first, as it does for `SUPERVISOR:LAUNCHREQUEST`.
+- A runner reads its three streams as group `runner`, consumer `<runner_id>`. On start it creates the group at `$` (`MKSTREAM`; `BUSYGROUP` is fine) and reads only new entries (`>`). An entry a dead runner had taken stays pending and is never retried: its requester has already timed out.
+- There is no automatic retry. A requester that retries sends a new request with a new id, and only for the idempotent ops below.
+
+### Idempotency
+
+| Op | A repeat |
+|----|----------|
+| lifecycle `start` | `ok`, `started: false`, same `runner_id` |
+| lifecycle `stop` | `ok`, `stopped: false` when not running |
+| backend `ensure` | `ok`, the same `unique_id` |
+| backend `release` | `ok` when nothing runs |
+| design `add_member` | `conflict`: the member id is the requester's own, so it can tell its earlier request landed |
+| design `remove_member`, `disconnect` | `unknown_member` / `ok` with `changed: false` |
+| design `connect` | `ok` with `changed: false` for a pair that is already cabled (addressing) or the same cable (others) |
+| action `call` | **not idempotent**. Never retry an action automatically. |
+
+Within one stream, requests are served in order. Design and action streams are read by one loop, but their relative order is not defined.
+
+---
+
+## Lifecycle: `RUNNER:LIFECYCLE`
+
+Human commands to the Supervisor. The Supervisor keeps the **running set**: the graphs it starts at Engine boot, in the file `graphs/RUNNING` (wave 2), mirrored in Redis as the set `RUNNER:GRAPHS` (rebuilt from the file at boot, deleted at Engine shutdown). Only lifecycle commands change it.
+
+| Op | Fields | Supervisor does | Reply `result` |
+|----|--------|-----------------|----------------|
+| `start` | `create` (optional bool) | Adds the graph to the running set, then spawns `python -m samdesk_runtime.runner --graph <graph>` if no live runner holds it. With `create=true` and no graph file, writes an empty graph first; without it, a missing file is `unknown_graph`. Replies once the process is spawned, not once it is ready; readiness is the heartbeat with `status=running`. | `{"runner_id", "pid", "started": bool}` |
+| `stop` | none | Removes the graph from the running set, sends control `stop`, waits for the process (grace as for back-ends), then kills its process tree and stops every back-end of that graph. Replies when all are gone. | `{"stopped": bool}` |
+| `reload` | none | Sends control `reload` and replies with the runner's answer. `not_running` when the graph has no live runner. | the control reply's result |
+
+Spawn: env `SAMDESK_RUNNER_ID` (a fresh `uuid4().hex` per process, `ENV_RUNNER_ID`), `SAMDESK_GRAPH`, `REDIS_URL`, `SAMDESK_LOG_PATH` = `output/logs/<session>/runner-<graph>.md`, with the same Job Object / process-group tree as a back-end. A runner is a child of the Engine and dies with it.
+
+Switching which graph the canvas shows sends nothing on any stream. Nothing starts or stops.
+
+## Control: `RUNNER:CONTROL:<graph>`
+
+Written only by the Supervisor; read only by that graph's runner.
+
+| Op | Runner does | Reply `result` |
+|----|-------------|----------------|
+| `stop` | Status `stopping`; calls `stop()` on every model; deletes `RUNNER:STATE:<graph>`, every `RUNNER:MEMBER:<graph>:*`, and `RUNNER:HB:<graph>`; replies; exits 0. It does not release back-ends: the Supervisor stops them. | `{}` |
+| `reload` | Status `reloading`; for each member `state()`, `stop()`, re-import the node's model module, build the new model, `restore(state)`, `start()`; reseat cables; status `running`. Back-ends are kept and re-`ensure`d (idempotent). A member whose model fails to build becomes `status=error`; the rest run. | `{"members": n, "errors": n}` |
+
+## Back-end requests: `RUNNER:BACKEND`
+
+The runner asks; the Supervisor owns the processes (flat ownership). Back-ends stay keyed as today by endpoint and `MEMBER_ID`, now within a graph.
+
+| Op | Fields | Supervisor does | Reply `result` |
+|----|--------|-----------------|----------------|
+| `ensure` | `member_id`, `endpoint`, `parameters` (JSON object of strings; `backend_ensure` sets `MEMBER_ID`) | Keeps the running back-end for `(graph, member_id, endpoint)`, or launches it exactly as a `LAUNCHREQUEST` would (same env, same `SAMDESK_PARAMETERS`, same log file). `conflict` when another running graph's back-end holds that member id (two graphs copied with *save as* share ids, and so would share `WORK:<member_id>`). `unknown_graph` when the graph is not in the running set. | `{"unique_id", "launched": bool}` |
+| `release` | `member_id` | Stops every back-end of that member in that graph. | `{"stopped": n}` |
+
+When the runner sends them:
+
+- `ensure` for every endpoint in the model's `backends` when the member is built (start, reload, `add_member`), with `model.backend_parameters()`.
+- `release` when a member is removed by design, and before re-`ensure` when `set_parameters` changes a back-end parameter (the back-end reads parameters only at launch).
+
+What happens to back-ends:
+
+| Event | Back-ends of that graph |
+|-------|------------------------|
+| lifecycle `stop` | stopped, including ones with unsettled factory runs: a human asked |
+| lifecycle `reload` | kept |
+| runner crashes (process exit or heartbeat gone) | **kept**. The graph is still in the running set; the Supervisor starts a new runner, whose `ensure`s find them running. A back-end is never reaped because its runner died, and never because of the view |
+| Engine shutdown | stopped, with every runner (they are children of the Engine) |
+
+The restart policy for a crashed runner (backoff, a give-up count after which the graph shows `failed` and keeps its back-ends) is wave 2's to choose within that rule.
+
+---
+
+## Runner state
+
+### `RUNNER:STATE:<graph>` (graph snapshot)
+
+| Field | Notes |
+|-------|-------|
+| `v` | `"1"` |
+| `graph` | |
+| `runner_id` | This process |
+| `status` | `starting`, `running`, `reloading`, `stopping`, `failed` |
+| `rev` | Design revision: 0 at load, +1 per applied design command |
+| `document` | The live graph as JSON, in the graph-file format (`members`, `connections`), so a viewer builds without reading the file |
+| `path` | Graph file path |
+| `started_at` | ISO-8601 UTC |
+
+### `RUNNER:MEMBER:<graph>:<member_id>` (member snapshot)
+
+| Field | Notes |
+|-------|-------|
+| `v`, `graph`, `member_id`, `node_name` | |
+| `status` | `ok`, `no_model` (the node has no model yet: reported, not fatal), `error` |
+| `state` | JSON object: `NodeModel.state()` |
+| `outputs` | JSON object: latest value of each value or packet output, by pin name (cable brightness in the viewer) |
+| `parameters` | JSON object of strings: the live graph parameters |
+| `backends` | JSON object: endpoint → `unique_id` |
+| `error` | Last error text, `""` when none |
+
+The runner writes a member hash when the model calls `changed()`, when an output value changes, and when status or error changes, coalesced to at most one write per member per 100 ms (`MEMBER_PUBLISH_MIN_SEC`); the latest wins. After a runner crash the next runner reads a member hash whose `node_name` matches and passes its `state` to `restore`, so a crash loses at most the last 100 ms. A clean stop deletes them; the Supervisor's start-up cleanup deletes whatever a dead Engine left.
+
+### `RUNNER:EVENTS:<graph>`
+
+| `type` | Fields | Meaning |
+|--------|--------|---------|
+| `status` | `status`, `detail` | The runner's status changed |
+| `design` | `rev` | The design changed; re-read `document` from `RUNNER:STATE:<graph>` |
+| `member` | every member snapshot field | Written with each member hash write. The whole snapshot, so applying it twice is harmless |
+| `when` | `member_id`, `pin` | A WHEN output fired (the viewer flashes the cable). Not stored anywhere else |
+| `error` | `member_id` (`""` for the runner), `code`, `detail` | A failure worth showing: a hook raised, an `ensure` was refused, a save failed |
+
+### Attaching a viewer
+
+1. `XREVRANGE RUNNER:EVENTS:<graph> + - COUNT 1` → the cursor (or `0-0` when empty).
+2. `HGETALL RUNNER:STATE:<graph>`, then `HGETALL` each member hash named in `document`.
+3. `XREAD BLOCK … STREAMS RUNNER:EVENTS:<graph> <cursor>` from then on.
+
+Events between steps 1 and 2 are seen twice; every event is idempotent. Detaching is just stopping the read. Neither step writes anything.
+
+---
+
+## Actions: `RUNNER:ACTION:<graph>`
+
+| Op | Fields | Reply `result` |
+|----|--------|----------------|
+| `call` | `member_id`, `action`, `args` (optional JSON object) | The method's return value as JSON |
+
+The runner finds the action with `model.find(action)` (public `actions` first, then view `inputs`; case ignored), validates `args` with `NodeAction.check_args`, and calls the model method on its loop. Errors: `unknown_member`, `unknown_action`, `bad_request` (arguments; the detail is `ActionError`'s text, which names what is accepted), `failed` (the method raised; detail is the exception text), `not_running` (member `no_model` or `error`).
+
+## Design commands: `RUNNER:DESIGN:<graph>`
+
+Records use the graph-file shapes exactly, so the graph JSON format does not change.
+
+| Op | Fields | Runner does |
+|----|--------|-------------|
+| `add_member` | `member`: a member record (`member_id` chosen by the requester, `node_name`, `position`; optional `type`, `nickname`, `parameters`, `data`) | Adds it, builds its model, `ensure`s its back-ends |
+| `remove_member` | `member_id` | Cuts its cables, `stop()`s and drops the model, `release`s its back-ends, deletes its member hash |
+| `connect` | `connection`: `{src: {member_id, name, role: out}, dst: {member_id, name, role: in}, kind}` | Same rules as the canvas: kinds must match (`kinds_compatible`), a non-addressing input takes one cable (a new one replaces it), an addressing pair is cabled once. A legacy kind is seated (`canonical_kind`) |
+| `disconnect` | `connection` | Cuts that cable |
+| `set_parameters` | `member_id`, `parameters` (at least one) | `model.set_parameters`; unknown names are `bad_request` |
+| `place` | `member_id`, `position` `[x, y]`, optional `size` `[w, h]` | Updates the member record (`position`, `data.width` / `data.height`). No model sees it |
+| `save` | none | Captures every model's `parameters()` into the document, then writes the file |
+
+Every applied command bumps `rev`, emits a `design` event, and writes the graph file atomically (temp file and rename, as `GraphModel` does), so the file always matches the live design after a reply. `save` exists for parameters: values changed by operator actions and view inputs live in the models and reach the file only on `save` (today's Capture). Reply `result`: `{"rev": n, "changed": bool}`. A module drop is a sequence of `add_member` and `connect` commands.
+
+Selection, zoom, pan, and the minimap are view-local and never reach the runner.
+
+---
+
+## Heartbeat, Redis down, orphans
+
+`RUNNER:HB:<graph>`: `v`, `graph`, `runner_id`, `pid`, `host`, `status`, `beat_at` (ISO-8601 UTC). Refreshed every 5 s with `EXPIRE 15` (the same numbers as `NODEHB`). The runner is alive when the key exists and its `runner_id` is the one the Supervisor spawned. A graph in `RUNNER:GRAPHS` with no heartbeat is "runner not responding".
+
+- **Redis down.** A runner that cannot reach Redis logs `Redis down` to its session log and keeps trying; after 20 s (`REDIS_DOWN_EXIT_SEC`) it exits non-zero, as a back-end's `NodeRuntime` does. The canvas and the Supervisor show "Redis down" themselves when they cannot connect; nothing in this protocol can report it.
+- **No Supervisor.** A runner also exits when `SUPERVISOR:ALIVE` has been absent for 20 s: nobody owns it.
+- **Orphans.** The Supervisor's start-up cleanup treats `RUNNER:HB:*` like `NODEHB:*`: it kills a still-live pid on this host and deletes the `RUNNER:HB:*`, `RUNNER:STATE:*`, and `RUNNER:MEMBER:*` keys and the `RUNNER:GRAPHS` set a dead Engine left. Request streams are left alone; their entries expire by deadline.
+
+## Errors
+
+| Code | Meaning |
+|------|---------|
+| `bad_version` | `v` is not `"1"` |
+| `bad_request` | A field is missing or malformed, or action arguments do not fit |
+| `unknown_graph` | No such graph file, or the graph is not in the running set |
+| `unknown_member` | No such member in the graph |
+| `unknown_action` | The member's model has no such action or input |
+| `not_running` | No live runner, or the member has no working model |
+| `conflict` | Already exists, kinds do not match, or a member id is held by another graph |
+| `expired` | Read after its deadline; not executed |
+| `failed` | The work raised; `detail` says what |
+| `timeout` | Requester only: no reply in time; outcome unknown. Never written to Redis |
+| `redis_down` | Requester or log only |
+
+---
+
+## Node model
+
+`samdesk_contracts.runner.model.NodeModel` is the abstract base. It imports nothing but contracts, so it lives there. A node's model is a module beside its entry point (`pulse_model.py`), imports no Dear PyGui, and the entry module exposes `get_model_spec() -> ModelSpec(name, model)` beside `get_fe_spec` (`MODEL_SPEC_FUNCTION`). A node with no `get_model_spec` is reported `no_model`.
+
+### Declarations (class attributes)
+
+| Attribute | Meaning |
+|-----------|---------|
+| `node_name` | Catalog name |
+| `pins` | `PinSpec` tuple: the pins the view draws, by name, kind, and role |
+| `parameter_names` | From `parameters.yaml` (`load_parameter_names(__file__)`) |
+| `backends`, `backend_parameter_names` | Endpoints to `ensure` for this member, and the parameters they launch with |
+| `actions` | The node's existing `ACTIONS` tuple (`API.md`, `tests/test_action_parity.py`), unchanged |
+| `inputs` | Private view inputs (`NodeAction`s not in `API.md`, never offered to MCP): a slider moved, a field typed |
+| `address_sink` | The runner subscribes `WORK:<member_id>` and calls `on_address`. Only for a node whose addressing input is served in the model (Task Stage, Switch). A node whose back-end listens there (the factories) leaves it `False`, or `PUBLISH` would count the runner as a listener and hide a dead back-end |
+| `tick_hz` | `0` (default) for no tick, else at most 10 (`MAX_TICK_HZ`) |
+
+An action or input is served by the model method named by the last dotted part of its `fn` (`"task_stage_app.stamp"` → `self.stamp(**args)`; no `tag_prefix`), so the existing declarations serve the model as they are. `check_model_class(cls)` lists every break of these rules (unknown kinds, two pins with one name and role, more than one addressing input, `address_sink` with a back-end, a missing method, `tick_hz` out of range).
+
+### Hooks
+
+| Hook | Required | Called |
+|------|----------|--------|
+| `__init__(ctx)` | | With `ModelContext(graph, member_id, port, parameters, redis_url)`. Build state; emit nothing yet |
+| `state() -> dict` | yes | Whenever the runner publishes or reloads. JSON-ready; everything a view shows and a reload must keep |
+| `restore(state)` | yes | Before `start()` after a reload or a runner restart. Must accept an older or empty dict: ignore unknown keys, default missing ones |
+| `start()` | | Once, after restore and after cables are seated. Arm timers, start subscriptions, emit initial outputs |
+| `stop()` | | Before removal, reload, or exit. Cancel timers and workers |
+| `on_value(pin, value)` | | A value or packet input changed; `None` means the cable was cut |
+| `on_when(pin)` | | A WHEN input fired |
+| `on_address(pin, fields)` | | A `WORK` hash arrived (`address_sink` only); `pin` is the one addressing input |
+| `tick(dt)` | | `tick_hz` times a second with the real elapsed seconds. No frame tick exists |
+| `on_parameters(changed)` | | Parameters changed by `set_parameters` |
+
+Concrete helpers: `emit_value(pin, value)`, `emit_when(pin)`, `emit_json(pin, packet)`, `emit_work(pin, contract) -> order ids`, `read(pin)`, `connected(pin)`, `changed()`, `parameters()`, `set_parameters(values)`, `backend_parameters()`, `find(name)`, `call(name, args)`. The emit helpers refuse a pin the model did not declare as an output of that bus class.
+
+### Rules
+
+- **One thread.** The runner calls every hook on its loop thread. Nothing blocks it: GitHub, git, and Redis scans go through `ctx.port.submit(fn, on_done, on_error)`, whose callbacks come back on the loop. Timers are `ctx.port.call_later(delay, fn)`.
+- **Order.** Bus delivery is synchronous and in call order. A model that writes outputs and then emits WHEN delivers the values to every sink before any WHEN handler runs.
+- **State vs parameters.** Parameters are graph strings, saved in the file. State is runtime, published in the member hash, never saved in the file. `restore` gets state only; parameters come in `ctx`.
+- **Redis.** A model may read the existing wire keys (factory models read `CLOUDRUN` and `CLOUDQUEUE`) with its own client from `ctx.redis_url`, off the loop. It does not write `RUNNER:*` keys: the runner publishes for it.
+- **Logging.** Logger `samdesk.node.<node_name>`; the runner's session log is `runner-<graph>.md`.
+
+### How a view binds
+
+A view is the Dear PyGui half. It holds no logic and no state beyond what is on screen.
+
+- It is built from the member snapshot and redrawn from `member` events: every label, list, and lamp is a function of `state`, `outputs`, `parameters`, `status`, and `error`. Text a view shows is computed by the model and put in `state`, so a view and an MCP read agree.
+- Every click, keystroke, or slider move becomes an action request (`action_call`) for a public action or a view input. The view does not apply the change itself; the next `member` event does. A reply with `ok=false` goes to the status line.
+- Design edits (drop, delete, cable, drag end, parameter typed in a design field, save) become design commands.
+- Cable brightness comes from `outputs`, WHEN flashes from `when` events.
+
+---
+
+## Cables on the headless bus
+
+`runner/kinds.py` is the one list of kinds; `samdesk_ui.cables.PIN_KINDS` is that tuple and `kinds_compatible` gives the same answers. The rule for a cable is unchanged: same kind at both ends, one cable per non-addressing input, an addressing pair once.
+
+| Kind | Bus class | On the headless bus |
+|------|-----------|---------------------|
+| `signal`, `color`, `gate` | value | Latest number or RGB list. Brightness from `outputs` |
+| `model`, `repo`, `target`, `command` | value | Latest string, broadcast to every sink |
+| `folder` | value | A grant name, never a path; the sink resolves it where it runs (`resolve_folder`) |
+| `json` | packet | `deliver` stores the packet (`event`, `delivery`, `body`) and calls `on_value` on each sink with its own copy. A packet with no `delivery` is dropped. A new cable does not replay the last packet; `read` returns it |
+| `when` | when | `emit` calls `on_when` on each sink at once. Re-entry on the same output within one cascade is ignored, as today |
+| `work_order`, `task`, `work`, `why` | address | No value. `dispatch(pin, contract)` posts one `WORK:<order_id>` hash per cabled sink and `PUBLISH`es it on `WORK:<sink member_id>` with `wire.work.dispatch_work`, setting `graphtype` (sink node name), `graph`, `output_id`, and `order_id` exactly as `samdesk_ui.cables.dispatch_to_connected_inputs` does. `WorkUnrouted` / `WorkUndelivered` are raised as today |
+
+Value semantics, replacing the canvas's per-frame polling: a write that changes the value calls `on_value` on every sink; a new cable calls it once with the current value; a cut cable calls it with `None`. Values must be JSON-ready, because they are published in `outputs`.
+
+Legacy kinds a saved graph may carry (`LEGACY_KINDS`, `canonical_kind`): `wildcard` and `poll` → `when`; `git` and `gh` → `repo`; `whatwhy` → `work_order`; `where` → `task`. Graph load rewrites them as `graph_model` does now; `why` and `work` stay live kinds so old graphs load.
+
+The cable multiplexer's parked pins (`live=False`, `samdesk_ui.mux`) are view and design state: a parked pin is still declared, and the runner refuses a cable to it as the canvas does today (wave 3, Issue Selector).
+
+## Existing wire contracts
+
+None of these change. Who touches them after the cutover:
+
+| Contract | Module | On the headless bus |
+|----------|--------|---------------------|
+| `WORK:<order_id>` hash + `PUBLISH WORK:<input_id>` | `wire.work` | Addressing cables (above). Senders are models (Issue Selector, Merge Resolver, Work Stage, Task Stage, Switch). Listeners are `address_sink` models (Task Stage, Switch) or back-ends (factories). The hash, the channel, `fixes_pr`, and the "orphan hash is kept" rule are as in [README.md](README.md#work-delivery) |
+| `CLOUDRUN:<agent_id>`, `CLOUDFINISHED`, `CLOUDSETTLED:*` | `wire.cloud` | Written by the factory back-ends, unchanged. Read by the factory models (queued / running / completed lists), not by a view |
+| `REMOTERUN:*`, `CLOUDQUEUE:<input_id>`, `CLOUDMACHINES`, `CLOUDTARGET:<input_id>` | `wire.remote` | Same. The target-machine choice is a model input that writes `CLOUDTARGET` |
+| Claims | `wire.claims` | Read by board models on a worker (`submit`) |
+| Status vocabulary | `wire.factory` | Unchanged |
+| JSON packet | `json_cable` | The `json` cable (above). The Webhook model watches the delivery log |
+| `SUPERVISOR:LAUNCHREQUEST` / `KILLREQUEST`, `RUNNINGNODES`, `NODEEXIT` | `supervisor_client` | The canvas keeps using them until the cutover. Runners never write them; the Supervisor serves `RUNNER:BACKEND` with the same launch code |
+| `NODEHB:*`, `NODE:SHUTDOWN*` | `node_runtime` | Back-ends unchanged. Runners use `RUNNER:HB:<graph>` instead |
+| `AGENTTRACE`, `AGENTLOG`, `TRACEMETA` (db 1) | `trace` | Unchanged |
+| Engine pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) | `pubsub` | In-process to the canvas, not Redis. `CANVAS:GRAPH` is fed by `design` events once the canvas is a viewer |
+
+---
+
+## Decisions for owner review
+
+1. **Five request streams, split by writer.** Lifecycle and design (human), action (operator), backend (runner), control (Supervisor). Enforcement later is a key-pattern rule per stream.
+2. **One reply stream per request** (`RUNNER:REPLY:<id>`, read from `0`, 60 s TTL). No shared inbox, so no race and no filtering.
+3. **Deadlines on the Redis clock** (entry id + `timeout_ms` against `TIME`), and an expired request is never executed. A timeout means "unknown", and actions are never retried.
+4. **Back-ends follow the running set, not the runner process.** Stop stops them; reload and a runner crash keep them; the view never matters.
+5. **Design commands persist at once** (atomic write per command); `save` captures model parameters.
+6. **Member snapshots carry full state** and events repeat them, so attaching is "cursor, snapshot, tail" with no sequence numbers.
+7. **Actions reuse the existing `ACTIONS` declarations**; view-only inputs are a separate, non-public list.
+8. **One list of cable kinds in contracts**, imported by `samdesk_ui.cables`.
+
+Open questions, decided here as stated but worth a look:
+
+- Graphs copied with *save as* share member ids and so `WORK:<member_id>` channels. Running both at once is refused at `ensure` (`conflict`). Giving a copy fresh ids is a separate change.
+- Member state is restored after a runner crash from Redis, but not across an Engine restart (Redis has no persistence, and start-up cleanup clears the member hashes).

@@ -55,26 +55,11 @@ from samdesk_contracts.wire.work import (
     new_order_id,
 )
 from samdesk_contracts.folders import FolderGrant, resolve_folder
+from samdesk_contracts.runner.kinds import ADDRESSING_KINDS, CABLE_KINDS
 
-PIN_KINDS = (
-    "signal",
-    "color",
-    "gate",
-    "work",
-    "why",
-    "work_order",
-    "task",
-    "model",
-    "repo",
-    "target",
-    "command",
-    "folder",
-    "json",
-    "when",
-)
-
-# Addressing cables name an input. They do not carry a live value.
-ADDRESSING_KINDS = frozenset({"work", "why", "work_order", "task"})
+# The one list of kinds lives in contracts, so a headless graph runner and the
+# canvas agree on them. Addressing cables name an input; they carry no value.
+PIN_KINDS = CABLE_KINDS
 
 _PIN_SHAPES: dict[str, Any] = {
     "signal": None,
