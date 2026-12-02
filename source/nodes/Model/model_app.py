@@ -1,32 +1,41 @@
-"""Model — a searchable catalog and a depth queue.
+"""Model view — a searchable catalog and a depth queue. Logic lives in ``model_model``.
 
 Left: a search field, then every model the Cursor SDK lists. Picking one
 adds it to the depth queue. Right: the queue length, then the queue. Clicking
 a row broadcasts that model on the MODEL pin. The row that is the output is
 highlighted. A lamp is not a selection.
+
+The view renders the model's state (``catalog``, ``short_list``, ``chosen``,
+``depth``) and forwards input: a dropdown pick sends ``SELECT_MODEL``, a row
+click ``USE_MODEL``, the incrementor ``set_depth``. The search text is
+view-local; it narrows the dropdown with ``matching_models``.
 """
 
 from __future__ import annotations
 
-import queue
 import threading
-from typing import Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import log_fe_error
 from samdesk_ui import layout
-from samdesk_ui.cables import add_model_pin, current_graph, pin_tag
+from samdesk_ui.cables import add_model_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import NODE_SELECTED, PAPER, mix_rgba
-from samdesk_contracts.parameters import coerce_parameters
-from samdesk_contracts.wire.factory import format_model
 from samdesk_ui.zoom import scaled_size, snap_style
 
-PARAM_MAX_DEPTH = "MAX_DEPTH"
-PARAM_SHORT_LIST = "SHORT_LIST"
-PARAM_CHOSEN = "CHOSEN"
+from model_model import (  # noqa: F401 - re-exported for older callers and tests
+    DEFAULT_DEPTH,
+    MAX_DEPTH_LIMIT,
+    PARAM_CHOSEN,
+    PARAM_MAX_DEPTH,
+    PARAM_SHORT_LIST,
+    ModelModel,
+    catalog_entries,
+    clamp_depth,
+    list_sdk_models,
+    matching_models,
+)
 
-DEFAULT_DEPTH = 2
-MAX_DEPTH_LIMIT = 20
 COL = layout.W_XL
 _GAPS = layout.ITEM_SPACING[0]
 DEFAULT_WIDTH = 2 * COL + _GAPS + 2 * layout.NODE_PADDING[0]
@@ -42,103 +51,6 @@ _QUEUE_THEME = "model::queue_row"
 _SELECTED_THEME = "model::queue_selected"
 
 _LIVE: dict[str, "ModelNode"] = {}
-
-
-def _clamp_depth(value: object) -> int:
-    try:
-        depth = int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_DEPTH
-    return max(1, min(MAX_DEPTH_LIMIT, depth))
-
-
-def _field(obj: object, name: str, default: object = "") -> object:
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
-def matching_models(catalog: Sequence[str], query: str) -> list[str]:
-    """Catalog entries whose text contains ``query``. Blank query keeps all."""
-    names = [str(item) for item in catalog if str(item).strip()]
-    text = str(query or "").strip().lower()
-    if not text:
-        return names
-    return [item for item in names if text in item.lower()]
-
-
-def catalog_entries(models: Sequence[object]) -> list[str]:
-    """Wire strings for SDK models, one per variant, parameters included."""
-    seen: list[str] = []
-
-    def add(text: str) -> None:
-        if text and text not in seen:
-            seen.append(text)
-
-    for model in models or []:
-        model_id = str(_field(model, "id") or "").strip()
-        if not model_id:
-            continue
-        variants = list(_field(model, "variants") or [])
-        if variants:
-            for variant in variants:
-                params = []
-                for param in list(_field(variant, "params") or []):
-                    params.append(
-                        (str(_field(param, "id") or ""), str(_field(param, "value") or ""))
-                    )
-                add(format_model(model_id, params))
-            continue
-        add(model_id)
-        parameters = list(_field(model, "parameters") or [])
-        if len(parameters) != 1:
-            continue
-        param = parameters[0]
-        pid = str(_field(param, "id") or "")
-        for value in list(_field(param, "values") or []):
-            raw = str(_field(value, "value") or "").strip()
-            if raw:
-                add(format_model(model_id, [(pid, raw)]))
-    return seen
-
-
-def list_sdk_models() -> list[object]:
-    """Models this account can use. Empty when the SDK cannot be asked."""
-    try:
-        from samdesk_contracts import get_secret
-
-        key = get_secret("CURSOR_API_KEY")
-    except Exception:  # noqa: BLE001
-        return []
-    if not key:
-        return []
-    try:
-        from cursor_sdk import Client
-    except ImportError:
-        return []
-    client = None
-    try:
-        client = Client.launch_bridge(timeout=20)
-        return list(client.models.list(api_key=key) or [])
-    except Exception as exc:  # noqa: BLE001
-        log_fe_error("Model", "could not list models", exc)
-        return []
-    finally:
-        close = getattr(client, "close", None)
-        if callable(close):
-            try:
-                close()
-            except Exception:  # noqa: BLE001
-                pass
-
-
-def _split_saved(value: str) -> list[str]:
-    out: list[str] = []
-    for part in str(value or "").split(_SPLIT):
-        text = part.strip()
-        if text and text not in out:
-            out.append(text)
-    return out
 
 
 def _reserved_pad_height(filled: int, shown: int, zoom: float) -> int:
@@ -187,32 +99,43 @@ def _selected_theme() -> str:
     return _SELECTED_THEME
 
 
-class ModelNode:
+class ModelNode(ModelView):
+    model_class = ModelModel
+
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._depth = _clamp_depth(values.get(PARAM_MAX_DEPTH, "") or DEFAULT_DEPTH)
-        self._short = self._trim(_split_saved(values.get(PARAM_SHORT_LIST, "")))
-        chosen = str(values.get(PARAM_CHOSEN, "") or "").strip()
-        self._chosen = chosen if chosen in self._short else (self._short[-1] if self._short else "")
-        self._catalog: list[str] = []
+        super().__init__(parameters)
         self._query = ""
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
         self._row_scopes: list[layout.LayoutScope] = []
         self._zoom = 1.0
         self._built = False
-        self._ui_queue: queue.Queue = queue.Queue()
+        self._drawn: dict[str, Any] = {}
+        # Kept for older callers that stopped the catalog thread before poking
+        # the catalog. The catalog now loads on the model's worker.
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    # --- reads of the model (older callers use these names) ---------------
 
-    def _trim(self, items: list[str]) -> list[str]:
-        depth = _clamp_depth(self._depth)
-        if len(items) <= depth:
-            return list(items)
-        return list(items[-depth:])
+    @property
+    def _chosen(self) -> str:
+        return str(self.state()["chosen"])
+
+    @property
+    def _depth(self) -> int:
+        return int(self.state()["depth"])
+
+    @property
+    def _short(self) -> list[str]:
+        return list(self.state()["short_list"])
+
+    @property
+    def _catalog(self) -> list[str]:
+        return list(self.state()["catalog"])
+
+    @_catalog.setter
+    def _catalog(self, names: list[str]) -> None:
+        """Hand the model a catalog, as its worker would (previews and tests)."""
+        self.hosted.poke(lambda model: model._catalog_loaded(list(names)))
 
     def _ui_alive(self) -> bool:
         # Dear PyGui segfaults if asked before a context exists. Headless
@@ -234,6 +157,7 @@ class ModelNode:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
+        depth = self._depth
         pin = add_model_pin(tag_prefix, role="out", node="Model", caption="")
         for spacer in dpg.get_item_children(pin, 1) or ():
             dpg.configure_item(spacer, show=False)
@@ -262,7 +186,7 @@ class ModelNode:
                         self._tag("queue_col"),
                         self._tag("max_depth"),
                         COL,
-                        default_value=self._depth,
+                        default_value=depth,
                         min_value=1,
                         max_value=MAX_DEPTH_LIMIT,
                         min_clamped=True,
@@ -275,71 +199,41 @@ class ModelNode:
                     layout.list_well(
                         self._tag("queue_col"),
                         self._tag("queue"),
-                        self._depth,
+                        depth,
                         width=COL,
                         scope=layout.LayoutScope(),
                     )
                     dpg.bind_item_theme(self._tag("queue"), layout.node_body_theme())
                     dpg.configure_item(self._tag("queue"), no_scrollbar=True)
         self._built = True
-        dpg.set_item_user_data(parent, self.attach())
-        self._rebuild_queue()
-        self._apply_layout()
-        self._publish()
-        self._start()
+        self._drawn = {}
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- view ---------------------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            self._zoom = float(getattr(bus, "zoom", 1.0) or 1.0)
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
-        _ = dt
-        self._drain()
-        self._publish()
-
-    def _start(self) -> None:
-        if self._thread and self._thread.is_alive():
+    def render(self, state: dict[str, Any]) -> None:
+        if not self._built:
             return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._load_catalog, name="model-catalog", daemon=True)
-        self._thread.start()
-
-    def _load_catalog(self) -> None:
-        if self._stop.is_set():
-            return
-        names = catalog_entries(list_sdk_models())
-        if names and not self._stop.is_set():
-            self._ui_queue.put(("catalog", names))
-
-    def _drain(self) -> None:
-        while True:
-            try:
-                kind, payload = self._ui_queue.get_nowait()
-            except queue.Empty:
-                return
-            if kind == "catalog":
-                self._catalog = list(payload)
-                self._show_catalog()
+        drawn = self._drawn
+        catalog = list(state.get("catalog") or [])
+        if drawn.get("catalog") != catalog:
+            drawn["catalog"] = catalog
+            self._show_catalog(catalog)
+        depth = int(state.get("depth") or DEFAULT_DEPTH)
+        short = list(state.get("short_list") or [])
+        chosen = str(state.get("chosen") or "")
+        if drawn.get("depth") != depth:
+            tag = self._tag("max_depth")
+            if dpg.does_item_exist(tag):
+                dpg.set_value(tag, depth)
+        if drawn.get("depth") != depth or drawn.get("short") != short:
+            drawn["depth"], drawn["short"], drawn["chosen"] = depth, short, chosen
+            self._rebuild_queue(short, chosen, depth)
+            self._apply_layout(depth, len(short))
+        elif drawn.get("chosen") != chosen:
+            drawn["chosen"] = chosen
+            self._paint_choice(short, chosen)
 
     def _fill(self, suffix: str, items: list[str], value: str) -> None:
         tag = self._tag(suffix)
@@ -352,50 +246,33 @@ class ModelNode:
         else:
             dpg.set_value(tag, "")
 
-    def _show_catalog(self) -> None:
-        shown = matching_models(self._catalog, self._query)
+    def _show_catalog(self, catalog: Optional[list[str]] = None) -> None:
+        if not self._built:
+            return
+        if catalog is None:
+            catalog = list(self.state()["catalog"])
+        shown = matching_models(catalog, self._query)
         current = ""
         tag = self._tag("catalog")
         if dpg.does_item_exist(tag):
             current = str(dpg.get_value(tag) or "")
         self._fill("catalog", shown, current if current in shown else "")
 
-    def _publish(self) -> None:
-        bus = current_graph()
-        if bus is None:
-            return
-        bus.write(pin_tag(self._root_tag, "model", "out"), self._chosen)
-
-    def _sync_queue(self) -> None:
-        if self._chosen not in self._short:
-            self._chosen = self._short[-1] if self._short else ""
-        if self._ui_alive():
-            self._rebuild_queue()
-            self._apply_layout()
-        self._publish()
+    # --- input --------------------------------------------------------------
 
     def select_model(self, model: object) -> bool:
         """Add ``model`` to the depth queue. A repeat moves it to the newest end."""
-        text = str(model or "").strip()
-        if not text:
-            return False
-        items = [item for item in self._short if item != text]
-        items.append(text)
-        self._short = self._trim(items)
-        if not self._chosen or self._chosen not in self._short:
-            self._chosen = text if text in self._short else (self._short[-1] if self._short else "")
-        self._sync_queue()
-        return text in self._short
+        return bool(self.request("SELECT_MODEL", model=str(model or "")))
 
     def use_model(self, model: object) -> bool:
         """Broadcast ``model`` when it is on the depth queue."""
-        text = str(model or "").strip()
-        if text not in self._short:
-            return False
-        self._chosen = text
-        self._paint_choice()
-        self._publish()
-        return True
+        return bool(self.request("USE_MODEL", model=str(model or "")))
+
+    def list_models(self) -> list[str]:
+        return list(self.request("LIST_MODELS"))
+
+    def short_list(self) -> list[str]:
+        return list(self.request("SHORT_LIST"))
 
     def _on_search(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
@@ -412,11 +289,10 @@ class ModelNode:
 
     def _on_depth(self, sender, app_data, user_data=None) -> None:
         _ = user_data
-        self._depth = _clamp_depth(app_data if app_data is not None else dpg.get_value(sender))
-        if dpg.does_item_exist(sender):
-            dpg.set_value(sender, self._depth)
-        self._short = self._trim(self._short)
-        self._sync_queue()
+        value = app_data if app_data is not None else dpg.get_value(sender)
+        self.request("set_depth", depth=clamp_depth(value))
+
+    # --- the queue well ---------------------------------------------------
 
     def _clear_rows(self) -> None:
         parent = self._tag("queue")
@@ -434,12 +310,12 @@ class ModelNode:
             scope.release()
         self._row_scopes.clear()
 
-    def _rebuild_queue(self) -> None:
+    def _rebuild_queue(self, short: list[str], chosen: str, depth: int) -> None:
         if not self._ui_alive():
             return
         self._clear_rows()
         parent = self._tag("queue")
-        for index, model in enumerate(self._short):
+        for index, model in enumerate(short):
             scope = layout.LayoutScope()
             self._row_scopes.append(scope)
             layout.list_row(
@@ -462,41 +338,42 @@ class ModelNode:
             )
             if self._zoom != 1.0:
                 scope.apply_zoom(self._zoom)
-        self._paint_choice()
-        self._label_rows()
-        self._hold_depth()
+        self._paint_choice(short, chosen)
+        self._label_rows(short)
+        self._hold_depth(len(short), depth)
 
-    def _paint_choice(self) -> None:
+    def _paint_choice(self, short: list[str], chosen: str) -> None:
         if not self._ui_alive():
             return
         idle = _queue_theme()
         selected = _selected_theme()
-        for index, model in enumerate(self._short):
+        for index, model in enumerate(short):
             btn = self._tag(f"queue_btn_{index}")
             if not dpg.does_item_exist(btn):
                 continue
-            dpg.bind_item_theme(btn, selected if model == self._chosen else idle)
+            dpg.bind_item_theme(btn, selected if model == chosen else idle)
 
     def _apply_zoom(self, zoom: float) -> None:
         self._zoom = float(zoom)
         self._layout.apply_zoom(self._zoom)
         for scope in self._row_scopes:
             scope.apply_zoom(self._zoom)
-        self._apply_layout()
-        self._label_rows()
+        state = self.state()
+        self._apply_layout(int(state["depth"]), len(state["short_list"]))
+        self._label_rows(list(state["short_list"]))
 
-    def _apply_layout(self) -> None:
+    def _apply_layout(self, depth: int, filled: int) -> None:
         scroll = self._tag("queue")
         if not dpg.does_item_exist(scroll):
             return
         dpg.configure_item(
             scroll,
             width=scaled_size(COL, self._zoom),
-            height=layout.fitted_well_height(self._depth, self._zoom),
+            height=layout.fitted_well_height(depth, self._zoom),
         )
-        self._hold_depth()
+        self._hold_depth(filled, depth)
 
-    def _hold_depth(self) -> None:
+    def _hold_depth(self, filled: int, depth: int) -> None:
         """Fill the rows the depth reserved that no model is using.
 
         A child window publishes no screen rect, so the unused part of the
@@ -506,7 +383,7 @@ class ModelNode:
         pad = self._tag("queue_pad")
         if not dpg.does_item_exist(scroll):
             return
-        height = _reserved_pad_height(len(self._short), self._depth, self._zoom)
+        height = _reserved_pad_height(filled, depth, self._zoom)
         if height <= 0:
             if dpg.does_item_exist(pad):
                 dpg.delete_item(pad)
@@ -519,8 +396,8 @@ class ModelNode:
             return
         dpg.add_drawlist(parent=scroll, tag=pad, width=width, height=height)
 
-    def _label_rows(self) -> None:
-        for index, model in enumerate(self._short):
+    def _label_rows(self, short: list[str]) -> None:
+        for index, model in enumerate(short):
             btn = self._tag(f"queue_btn_{index}")
             if not dpg.does_item_exist(btn):
                 continue
@@ -555,22 +432,14 @@ class ModelNode:
             cut = cut[:-1]
         return cut + ELLIPSIS if cut else ELLIPSIS
 
-    def list_models(self) -> list[str]:
-        return list(self._catalog)
-
-    def short_list(self) -> list[str]:
-        return list(self._short)
-
     def shutdown(self) -> None:
         self._built = False
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=0.2)
-            self._thread = None
         for scope in self._row_scopes:
             scope.release()
         self._row_scopes.clear()
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(
@@ -612,15 +481,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     node = _LIVE.get(tag_prefix)
     if node is None:
         return {}
-    depth_tag = f"{tag_prefix}::max_depth"
-    depth = node._depth
-    if node._built and dpg.does_item_exist(depth_tag):
-        depth = _clamp_depth(dpg.get_value(depth_tag))
-    return {
-        PARAM_MAX_DEPTH: str(depth),
-        PARAM_SHORT_LIST: _SPLIT.join(node.short_list()),
-        PARAM_CHOSEN: node._chosen,
-    }
+    return node.hosted.parameters()
 
 
 def preview_fixtures(state: str) -> Optional[dict]:
@@ -636,23 +497,13 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
-        node._stop.set()
-        thread = node._thread
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=0.2)
-        while True:
-            try:
-                node._ui_queue.get_nowait()
-            except queue.Empty:
-                break
-        node._catalog = list(models) + ["composer-2.5 fast=false", "grok-4.7"]
         if state == "long":
             node._query = "opus"
             search = node._tag("search")
             if dpg.does_item_exist(search):
                 dpg.set_value(search, "opus")
+        node._catalog = list(models) + ["composer-2.5 fast=false", "grok-4.7"]
         node._show_catalog()
-        node._rebuild_queue()
 
     return {
         "parameters": {

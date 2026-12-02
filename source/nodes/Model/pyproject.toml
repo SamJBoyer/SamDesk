@@ -18,4 +18,4 @@ dependencies = [
 Model = "model_node"
 
 [tool.setuptools]
-py-modules = ["model_app", "model_node", "model_actions"]
+py-modules = ["model_app", "model_node", "model_actions", "model_model"]

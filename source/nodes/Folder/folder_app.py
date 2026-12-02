@@ -1,22 +1,27 @@
-"""Folder — a FOLDER output. Broadcasts one folder grant's name on a FOLDER out pin.
+"""Folder view — the grant dropdown and its lamp. Logic lives in ``folder_model``.
 
-The pin carries the name, never the path. Each input resolves the name on the
-computer it runs on (``samdesk_ui.cables.connected_folder``).
+The view renders the model's state (``folder``, ``items``, ``lamp``) and
+forwards input: a dropdown pick sends ``SET_FOLDER``.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import add_folder_pin, current_graph, pin_tag
+from samdesk_ui.cables import add_folder_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import MUTED, STATUS_LIVE, STATUS_WARN
-from samdesk_contracts.folders import FolderGrant, folder_grants, is_folder_name
-from samdesk_contracts.parameters import coerce_parameters
+from samdesk_contracts.folders import FolderGrant
 
-PARAM_FOLDER = "FOLDER"
+from folder_model import (  # noqa: F401 - re-exported for older callers
+    LAMP_GRANTED,
+    LAMP_MISSING,
+    PARAM_FOLDER,
+    FolderModel,
+)
 
 DEFAULT_WIDTH = 280
 DEFAULT_HEIGHT = 72
@@ -25,19 +30,13 @@ COLOR_OK = STATUS_LIVE
 COLOR_MISSING = STATUS_WARN
 COLOR_DIM = MUTED
 
+_LAMP_COLORS = {LAMP_GRANTED: COLOR_OK, LAMP_MISSING: COLOR_MISSING}
+
 _LIVE: dict[str, "FolderNode"] = {}
 
 
-class FolderNode:
-    def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._name = values.get(PARAM_FOLDER, "").strip()
-        self._grants: dict[str, FolderGrant] = folder_grants()
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+class FolderNode(ModelView):
+    model_class = FolderModel
 
     def build_ui(
         self,
@@ -49,6 +48,7 @@ class FolderNode:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
+        state = self.state()
 
         with self._layout, dpg.node_attribute(
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
@@ -63,8 +63,8 @@ class FolderNode:
                         layout.FLEX,
                         self._tag("folder"),
                         {
-                            "items": self._items(),
-                            "default_value": self._name,
+                            "items": list(state["items"]),
+                            "default_value": state["folder"],
                             "callback": self._on_pick,
                             "tooltip": (
                                 "Folder grant broadcast on the FOLDER pin. "
@@ -79,7 +79,7 @@ class FolderNode:
                         self._tag("grant_light_dl"),
                         {
                             "dot": self._tag("grant_light"),
-                            "color": self._lamp_color(),
+                            "color": _LAMP_COLORS.get(state["lamp"], COLOR_DIM),
                             "tooltip": (
                                 "cyan: granted here · amber: not granted on this computer "
                                 "· grey: no folder"
@@ -90,83 +90,36 @@ class FolderNode:
             )
 
         add_folder_pin(tag_prefix, role="out", node="Folder")
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- view ---------------------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
-        _ = dt
-        bus = current_graph()
-        if bus is not None:
-            bus.write(pin_tag(self._root_tag, "folder", "out"), self._name)
-
-    def list_folders(self) -> list[dict[str, object]]:
-        """LIST_FOLDERS. This computer's grants: name and writable, never the path."""
-        return [
-            {"name": name, "writable": grant.writable}
-            for name, grant in sorted(self._grants.items())
-        ]
-
-    def set_folder(self, name: str) -> None:
-        """SET_FOLDER. Broadcast the grant ``name``; ``""`` clears it."""
-        text = str(name or "").strip()
-        if text and not is_folder_name(text):
-            raise ValueError(f"not a folder name: {text!r}")
-        self._name = text
-        self._refresh()
-
-    def _items(self) -> list[str]:
-        names = sorted(self._grants)
-        if self._name and self._name not in self._grants:
-            names.append(self._name)
-        return names
-
-    def _lamp_color(self) -> tuple[int, int, int, int]:
-        if not self._name:
-            return COLOR_DIM
-        return COLOR_OK if self._name in self._grants else COLOR_MISSING
-
-    def _refresh(self) -> None:
+    def render(self, state: dict[str, Any]) -> None:
         combo = self._tag("folder")
         if dpg.does_item_exist(combo):
-            dpg.configure_item(combo, items=self._items())
-            dpg.set_value(combo, self._name)
+            dpg.configure_item(combo, items=list(state["items"]))
+            dpg.set_value(combo, state["folder"])
         dot = self._tag("grant_light")
         if dpg.does_item_exist(dot):
-            color = self._lamp_color()
+            color = _LAMP_COLORS.get(state["lamp"], COLOR_DIM)
             dpg.configure_item(dot, fill=color, color=color)
             dpg.set_item_user_data(dot, color)
 
-    def _set_grants(self, grants: Mapping[str, FolderGrant]) -> None:
-        self._grants = dict(grants)
-        self._refresh()
+    def list_folders(self) -> list[dict[str, object]]:
+        """LIST_FOLDERS. This computer's grants: name and writable, never the path."""
+        return list(self.request("LIST_FOLDERS"))
+
+    def set_folder(self, name: str) -> None:
+        """SET_FOLDER. Broadcast the grant ``name``; ``""`` clears it."""
+        self.request("SET_FOLDER", name=str(name or ""))
 
     def _on_pick(self, sender, app_data, user_data=None) -> None:
         self.set_folder(str(app_data or ""))
 
     def shutdown(self) -> None:
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(
@@ -202,7 +155,7 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     node = _LIVE.get(tag_prefix)
     if node is None:
         return {}
-    return {PARAM_FOLDER: node._name}
+    return node.hosted.parameters()
 
 
 def _preview_grant(name: str, writable: bool = False) -> FolderGrant:
@@ -232,8 +185,7 @@ def preview_fixtures(state: str) -> Optional[dict]:
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
-        node._set_grants(
-            {name: _preview_grant(name, writable) for name, writable in grants.items()}
-        )
+        fake = {name: _preview_grant(name, writable) for name, writable in grants.items()}
+        node.hosted.poke(lambda model: model._set_grants(fake))
 
     return {"parameters": {PARAM_FOLDER: picked}, "feed": feed}
