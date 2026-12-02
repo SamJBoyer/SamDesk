@@ -18,7 +18,8 @@ source/
       catalog.py                 # left: FE palette (drag onto the board)
       file_explorer.py           # top: brand + graph pick / save / save-as / delete
       status.py                  # bottom: status line (ENGINE:STATUS) + keymap
-      supervisor.py              # right: SupervisorPanel (Nodes / Logs tabs)
+      supervisor.py              # right: SupervisorPanel (nodes / graphs / logs tabs)
+      runners.py                 # the graphs tab: running graphs, start / stop / reload, view (#505)
     board/
       display_engine.py          # the board: Catalog drop, node_editor, cables, zoom, Delete, BE launch, graph files
       samdesk_member.py          # native dpg.node host around FeSpec.build
@@ -34,11 +35,15 @@ contracts and ui; `samdesk_engine.supervisor` imports contracts and itself
 only (no Dear PyGui, ui, or canvas); nodes import contracts and ui, never the
 canvas or engine.
 
-The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`) — see `docs/robots/ROBOTS.md` (SamDesk Engine).
+The viewport, menu bar, dock, frame loop, and Supervisor start-up belong to the SamDesk Engine (`engine/samdesk_engine/`); this package supplies its panels. Panels talk over local pub/sub (`ENGINE:STATUS`, `CANVAS:SELECTED`, `CANVAS:GRAPH`, `CANVAS:VIEW`) — see `docs/robots/ROBOTS.md` (SamDesk Engine).
 
 `build_canvas(model, …)` (boot an engine with the default panels) is the construction seam shared by `main()` and the integration harness. `main()` sets `SAMDESK_SOURCE_ROOT` and calls `engine.start_services()`: when `DEV_FLUSH_MODE` is explicitly on (`1` / `true` / `yes` / `on`, case-insensitive; default off) it FLUSHDB's Redis (`flush_live_redis`) so the Supervisor creates its consumer groups and hashes on a fresh database. Before that it begins this Engine's log session (`canvas.md`, `supervisor.md`); after it, it starts the in-process Supervisor, which does not block the first frame. `main()` then loads the graph (empty board on `GraphError`) and calls `engine.run()`; on exit the canvas panel saves the graph and the engine resets `frame_pump`. Enable with `set DEV_FLUSH_MODE=1` (Windows) or `export DEV_FLUSH_MODE=1` before starting canvas — no GUI chrome. Flush failure is logged; canvas continues. Starting the Supervisor alone does not flush. Closing the canvas stops the Supervisor and every back-end it launched. Viewport size prefers the live X display (`xdpyinfo`), then `SAMDESK_SCREEN` / `SAMDESK_VIEWPORT_WIDTH` × `HEIGHT` (defaults 1280×800). `SAMDESK_FILL_DISPLAY=1` or `SAMDESK_VIEWPORT_DECORATED=0` drops OS chrome, pins the window at (0, 0), and sizes it to the framebuffer so Selkies has no letterbox (`maximize_viewport` is a no-op without a window manager). Visual language: [`docs/policies/node-style.md`](../../../docs/policies/node-style.md).
 
 Boot opens the last graph recorded in `graphs/CURRENT` when that file still points at a valid graph; otherwise `graphs/default.json`. Switching or Save As updates the pointer.
+
+**The viewed graph.** The graph the canvas shows is the viewed graph: today, the open graph (`CanvasPanel.viewed_graph()`), so the last viewed one comes back at boot through `graphs/CURRENT`. Choosing a graph to view publishes `CANVAS:VIEW` (`graph`, `path`); `CanvasPanel.view_graph(graph, path=None)` is the one place it lands, and `CANVAS:GRAPH` follows once the board changed. It sends no lifecycle request, so no runner starts or stops. Until #504 it opens the graph on the board (`DisplayEngine.load_graph`, the Graph menu's path and back-end rules); #504 replaces its body with attaching to that graph's runner.
+
+**Running graphs** (the Supervisor panel's graphs tab, `panels/runners.py`, #505): the graphs in `RUNNER:GRAPHS` with state, beat age, members and back-ends, and recent `RUNNER:EVENTS`; `>` marks the viewed graph. start (the combo's graph file), stop, reload and view; "not responding" (in the running set, no heartbeat), "failed" and "redis down" are shown in the summary, the list and the detail. Every Redis read and lifecycle request runs on an `offload` worker. See `source/contracts/redis/runner.md`, "The running-graphs panel".
 
 ## Chrome (DPG tags)
 
@@ -57,7 +62,12 @@ Boot opens the last graph recorded in `graphs/CURRENT` when that file still poin
 | `supervisor_panel_window` | Right panel (`supervisor`); collapsible (not a Catalog entry) |
 | `supervisor_panel_window::toggle` | `supervisor` header — click to collapse / expand; stays visible as a rail |
 | `supervisor_panel_window::body` | Supervisor tab contents |
-| `supervisor_panel_window::tabs` | nodes / logs tab bar |
+| `supervisor_panel_window::tabs` | nodes / graphs / logs tab bar |
+| `supervisor_panel_window::graphs::{redis_dot,summary,viewed}` | Graphs tab: Redis lamp, running count / down states, the viewed graph |
+| `supervisor_panel_window::graphs::{graph,start}` | Graph file combo and start |
+| `supervisor_panel_window::graphs::running` | Running-graph list (`>` = viewed) |
+| `supervisor_panel_window::graphs::{view,reload,stop}` | Act on the selected running graph |
+| `supervisor_panel_window::graphs::{reply,detail}` | Last lifecycle outcome; heartbeat, members, back-ends, activity |
 | `bottom_bar` | Bottom panel (`status`) |
 | `bottom_bar::status` | Status line; any panel sets it by publishing `ENGINE:STATUS` |
 | `bottom_bar::keymap` | Keymap whisper |

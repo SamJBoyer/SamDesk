@@ -1,6 +1,8 @@
 """Supervisor operator panel — the engine's right slot (not a Catalog node).
 
 Selecting a node on the board (``CANVAS:SELECTED``) opens its log in the Logs tab.
+The graphs tab lists the running graphs and their runners
+(:class:`samdesk_canvas.panels.runners.RunnersView`, #505).
 
 The Supervisor itself runs inside the Engine process
 (``samdesk_engine.supervisor``); this panel talks to it over Redis like any
@@ -30,7 +32,9 @@ from samdesk_contracts import (
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OFF, STATUS_OK
 from samdesk_contracts.log_session import session_log_path
 from samdesk_ui.panel import RIGHT, Panel
-from samdesk_contracts.pubsub import CANVAS_SELECTED, Fields
+from samdesk_contracts.pubsub import CANVAS_GRAPH, CANVAS_SELECTED, Fields
+
+from samdesk_canvas.panels.runners import RunnersView
 
 COLOR_DIM = MUTED
 
@@ -87,6 +91,7 @@ class SupervisorPanel(Panel):
         # Frames left to sit the child on the newest kept line. Wrap changes
         # the text height one render late, so the first set_y_scroll can miss.
         self._pending_log_stick = 0
+        self.runners = RunnersView(publish=self.publish)
 
     @property
     def client(self) -> SupervisorClient:
@@ -492,6 +497,13 @@ class SupervisorPanel(Panel):
                     height=-1,
                 )
 
+            with dpg.tab(label="graphs", tag=self._tag("tab_graphs")):
+                self.runners.build(
+                    self._tag("tab_graphs"),
+                    tag_prefix=self._tag("graphs"),
+                    wrap=self._process_log_wrap(),
+                )
+
             with dpg.tab(label="logs", tag=self._tag("tab_logs")):
                 # A multiline input does not wrap, so a 300px pane showed only
                 # the timestamp and the start of the logger name. Wrapped text
@@ -517,6 +529,18 @@ class SupervisorPanel(Panel):
     def build(self, parent: str) -> None:
         self.build_ui(parent, tag_prefix=self.tag)
         self.subscribe(CANVAS_SELECTED, self._on_canvas_selected)
+        self.subscribe(CANVAS_GRAPH, self._on_canvas_graph)
+
+    def ready(self) -> None:
+        # The boot graph (graphs/CURRENT) is the viewed graph until the human
+        # chooses another; CANVAS:GRAPH reports every later change.
+        canvas = self.host.panel("canvas") if self.host is not None else None
+        viewed = getattr(canvas, "viewed_graph", None)
+        if callable(viewed):
+            self.runners.set_viewed_path(viewed())
+
+    def _on_canvas_graph(self, fields: Fields) -> None:
+        self.runners.set_viewed_path(fields.get("path") or "")
 
     def on_frame(self, dt: float) -> None:
         self._on_frame()
@@ -527,6 +551,7 @@ class SupervisorPanel(Panel):
         ):
             return
         self._poll_status()
+        self.runners.on_frame()
         self._sync_process_log_wrap()
         if self._pending_logs_tab > 0:
             self._apply_logs_tab()
@@ -537,8 +562,10 @@ class SupervisorPanel(Panel):
 
     def on_resize(self, width: int, height: int) -> None:
         self._sync_process_log_wrap()
+        self.runners.set_wrap(self._process_log_wrap())
 
     def shutdown(self) -> None:
+        self.runners.shutdown()
         _LIVE.pop(self._root_tag, None)
 
     def _on_canvas_selected(self, fields: Fields) -> None:
