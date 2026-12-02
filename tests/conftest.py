@@ -509,3 +509,155 @@ def read_stream(redis_client):
         return list(redis_client.xrange(stream))
 
     return _read
+
+
+# --- the canvas as a viewer (#504) -------------------------------------------------
+#
+# ``runner_stack`` is a real Supervisor (in this process, as the Engine runs it)
+# that spawns the real runner module (``python -m samdesk_runtime.runner``) for
+# each graph started with ``stack.start(name, document)``, on the test Redis.
+# Factory back-ends are swapped for a sleeping process (no Cursor calls).
+# ``runner_canvas`` boots the operator board (a viewer) on one of those graphs.
+# Both are function-scoped: canvas tests are forked one per process on Linux.
+
+SLEEPER_ARGV = [sys.executable, "-c", "import time; time.sleep(300)"]
+
+
+def wait_for(predicate, timeout: float = 20.0, step: float = 0.05) -> bool:
+    """Poll ``predicate`` (no frames pumped) until it holds or ``timeout`` passes."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(step)
+    return bool(predicate())
+
+
+def ask_runner(client, request):
+    """Send any runner-protocol request and wait for its reply (tests only)."""
+    from samdesk_contracts.runner.requester import send_request
+
+    return send_request(client, request)
+
+
+class RunnerStack:
+    """The Supervisor plus the graphs it runs. See the section comment above."""
+
+    def __init__(self, client, graphs: Path, supervisor) -> None:
+        self.client = client
+        self.graphs = graphs
+        self.supervisor = supervisor
+
+    def write(self, name: str, document: dict | None = None) -> Path:
+        import json
+
+        path = self.graphs / f"{name}.json"
+        path.write_text(
+            json.dumps(document or {"members": {}, "connections": []}, indent=2), encoding="utf-8"
+        )
+        return path
+
+    def start(self, name: str, document: dict | None = None, *, write: bool = True) -> Path:
+        """Write ``graphs/<name>.json`` and ``lifecycle start`` it; return once it runs."""
+        from samdesk_contracts.runner import protocol as rp
+
+        path = self.write(name, document) if write else self.graphs / f"{name}.json"
+        reply = ask_runner(self.client, rp.lifecycle_start(name, sender="test"))
+        assert reply.ok, reply
+        assert self.wait_running(name), f"runner for {name} did not come up"
+        return path
+
+    def wait_running(self, name: str, timeout: float = 30.0) -> bool:
+        from samdesk_contracts.runner import protocol as rp
+
+        def up() -> bool:
+            beat = self.client.hgetall(rp.heartbeat_key(name))
+            return beat.get("status") == rp.GRAPH_RUNNING and bool(
+                self.client.exists(rp.state_key(name))
+            )
+
+        return wait_for(up, timeout)
+
+    def stop(self, name: str) -> None:
+        from samdesk_contracts.runner import protocol as rp
+
+        reply = ask_runner(self.client, rp.lifecycle_stop(name, sender="test"))
+        assert reply.ok, reply
+
+    def state(self, name: str):
+        from samdesk_contracts.runner import protocol as rp
+
+        fields = self.client.hgetall(rp.state_key(name))
+        return rp.parse_graph_snapshot(fields) if fields else None
+
+    def member(self, name: str, member_id: str):
+        from samdesk_contracts.runner import protocol as rp
+
+        fields = self.client.hgetall(rp.member_key(name, member_id))
+        return rp.parse_member_snapshot(fields) if fields else None
+
+
+@pytest.fixture
+def runner_stack(redis_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from samdesk_contracts import BeSpec
+    from samdesk_engine.supervisor import Supervisor
+    from samdesk_engine.supervisor.runners import RestartPolicy
+
+    graphs = tmp_path / "graphs"
+    graphs.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs))
+    sleepers = {
+        name: BeSpec(name=name, argv=list(SLEEPER_ARGV))
+        for name in ("CursorCloudFactory", "CursorRemoteFactory")
+    }
+    monkeypatch.setattr(
+        "samdesk_engine.supervisor.executor.discover_backends", lambda: dict(sleepers)
+    )
+    supervisor = Supervisor(
+        graphs_dir=graphs,
+        running_file=graphs / "RUNNING",
+        runner_stop_grace=3.0,
+        runner_heartbeat_grace=15.0,
+        runner_monitor_interval=0.1,
+        restart_policy=RestartPolicy(
+            backoff_base=0.1, backoff_max=0.5, max_restarts=3, stable_seconds=60
+        ),
+    )
+    assert supervisor.start()
+    assert supervisor.wait_ready(20)
+    try:
+        yield RunnerStack(redis_client, graphs, supervisor)
+    finally:
+        supervisor.stop()
+
+
+@pytest.fixture
+def runner_canvas(runner_stack, artifacts_dir: Path):
+    """``make(name, document=None, start=True)`` boots the viewer board on ``graphs/<name>.json``."""
+    from samdesk_ui import frame_pump
+    from samdesk_canvas.testing import CanvasHarness
+
+    made: list = []
+
+    def make(name: str = "view", document: dict | None = None, *, start: bool = True, **options):
+        if start:
+            path = runner_stack.start(name, document)
+        else:
+            path = runner_stack.write(name, document)
+        frame_pump.reset()
+        options.setdefault("supervisor_panel", False)
+        canvas = CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, viewer=True, **options)
+        made.append(canvas)
+        canvas.boot()
+        if start:
+            canvas.wait_attached()
+        return canvas
+
+    try:
+        yield make
+    finally:
+        for canvas in made:
+            canvas.shutdown()
+        frame_pump.reset()

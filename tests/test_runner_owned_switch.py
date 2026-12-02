@@ -7,6 +7,10 @@ canvas launched with ``LAUNCHREQUEST``). Showing another graph must not send
 follow-up (the ``Closes #N`` link and the completion). A graph that is not in
 the running set keeps the old keep / kill / relaunch rules
 (``tests/test_graph_switch_backends.py``, unchanged).
+
+These are the legacy local board's rules. Since #504 the operator board is a
+viewer: switching the view sends nothing at all, whatever the running set
+holds (``tests/test_canvas_viewer.py::test_switching_the_view_starts_and_stops_nothing``).
 """
 
 from __future__ import annotations

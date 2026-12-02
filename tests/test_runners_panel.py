@@ -314,13 +314,20 @@ def test_tab_starts_and_stops_a_graph(redis_client, supervisor, tab) -> None:
 
 
 @pytest.mark.canvas
-def test_view_selection_opens_the_graph_and_sends_nothing(redis_client, tab) -> None:
+def test_view_selection_switches_the_viewed_runner_and_sends_nothing(
+    runner_canvas, runner_stack, monkeypatch
+) -> None:
+    """The tab's view on the viewer board (#504): real runners, nothing sent."""
     import dearpygui.dearpygui as dpg
 
+    monkeypatch.setattr(runners_mod, "POLL_S", 0.05)
+    pulse = {"type": "samdesk", "node_name": "Pulse", "position": [40, 40], "parameters": {"TIMER_ON": "0"}}
+    runner_stack.start("beta", {"members": {"b1": {**pulse, "member_id": "b1"}}, "connections": []})
+    tab = runner_canvas("alpha", {"members": {"a1": {**pulse, "member_id": "a1"}}, "connections": []}, supervisor_panel=True)
+    client = runner_stack.client
+    lifecycle = client.xlen(rp.LIFECYCLE_STREAM)
     runners = view(tab)
-    seed_runner(redis_client, "alpha")
-    seed_runner(redis_client, "beta")
-    tab.wait_until(lambda: runners.snapshot.row("beta") is not None, timeout=10)
+    tab.wait_until(lambda: runners.snapshot.row("beta") is not None and runners.viewed == "alpha", timeout=10)
     tab.pump(2)
     labels = items(tag("running"))
     assert labels[0].startswith("> alpha") and labels[1].startswith("  beta")
@@ -330,15 +337,19 @@ def test_view_selection_opens_the_graph_and_sends_nothing(redis_client, tab) -> 
     invoke(tag("running"), labels[1], None)
     assert runners.selected == "beta"
     click(tag("view"))
-    tab.pump(3)  # publish, deliver CANVAS:VIEW, deliver CANVAS:GRAPH
-    assert Path(tab.board.graph_path()).stem == "beta"
+    tab.wait_until(
+        lambda: tab.board.viewed_graph() == "beta" and tab.board.viewer.link.document is not None,
+        timeout=10,
+    )
+    tab.pump(3)  # deliver CANVAS:GRAPH to the tab
+    assert set(tab.model.members) == {"b1"}, "the board shows beta's runner"
     assert runners.viewed == "beta"
     assert text(tag("viewed")) == "viewing beta"
     tab.wait_until(lambda: items(tag("running"))[1].startswith("> beta"), timeout=5)
     # Viewing is not a lifecycle command: nothing was sent, nothing stopped.
-    assert not redis_client.exists(rp.LIFECYCLE_STREAM)
-    assert redis_client.smembers(rp.GRAPHS_KEY) == {"alpha", "beta"}
-    assert redis_client.exists(rp.heartbeat_key("alpha"))
+    assert client.xlen(rp.LIFECYCLE_STREAM) == lifecycle
+    assert client.smembers(rp.GRAPHS_KEY) == {"alpha", "beta"}
+    assert client.exists(rp.heartbeat_key("alpha"))
     # The viewed graph is remembered for the next boot (graphs/CURRENT).
     from samdesk_canvas.board.graph_model import read_last_graph_path
 

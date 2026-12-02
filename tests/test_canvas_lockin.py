@@ -293,8 +293,19 @@ def test_the_canvas_panel_saves_on_shutdown_only_after_the_board_is_ready() -> N
 
     panel.shutdown()  # boot failed before ready()
     panel.board.save_graph.assert_not_called()
+    panel.board.viewer.save_now.assert_not_called()
 
+    # The operator board views a runner: the shutdown save is a ``save``
+    # design command to it, sent before the Supervisor stops the runners.
     panel.board = MagicMock()
+    panel.ready()
+    panel.shutdown()
+    panel.board.viewer.save_now.assert_called_once()
+    panel.board.save_graph.assert_not_called()
+
+    # The legacy local board writes the file itself.
+    panel.board = MagicMock()
+    panel.board.viewer = None
     panel.ready()
     panel.shutdown()
     panel.board.save_graph.assert_called_once()
@@ -302,6 +313,7 @@ def test_the_canvas_panel_saves_on_shutdown_only_after_the_board_is_ready() -> N
     panel.board = MagicMock()
     panel.shutdown()  # a second shutdown is not a booted board either
     panel.board.save_graph.assert_not_called()
+    panel.board.viewer.save_now.assert_not_called()
 
 
 class _FailsToBuild(Panel):
