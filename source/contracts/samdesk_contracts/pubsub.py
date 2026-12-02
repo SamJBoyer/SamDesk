@@ -47,6 +47,12 @@ CANVAS_GRAPH = "CANVAS:GRAPH"
 """The open graph changed: load, save, delete, or a member came or went.
 Fields: ``path``, ``members``, ``connections`` (counts)."""
 
+CANVAS_VIEW = "CANVAS:VIEW"
+"""The human chose the graph the canvas views (the running-graphs tab's
+"view"). Fields: ``graph`` (name), ``path`` (its file in the graphs home).
+``CanvasPanel.view_graph`` serves it; ``CANVAS:GRAPH`` follows once the view
+changed. Choosing a view sends no lifecycle request: nothing starts or stops."""
+
 
 @dataclass(eq=False)
 class Subscription:

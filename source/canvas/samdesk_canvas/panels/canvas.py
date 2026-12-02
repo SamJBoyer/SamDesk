@@ -6,7 +6,11 @@ into the engine's frame, input, and menus.
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 import dearpygui.dearpygui as dpg
+from samdesk_contracts.pubsub import CANVAS_VIEW, STATUS, TONE_OK, TONE_WARN, Fields
 from samdesk_ui.panel import CENTER, Panel, Pointer
 
 from samdesk_canvas.board.display_engine import (
@@ -17,8 +21,10 @@ from samdesk_canvas.board.display_engine import (
     REF_NODE,
     DisplayEngine,
 )
-from samdesk_canvas.board.graph_model import GraphModel
+from samdesk_canvas.board.graph_model import GraphError, GraphModel, graph_path_for_name
 from samdesk_canvas.board.theme import reset_node_themes
+
+log = logging.getLogger("samdesk.canvas")
 
 GRAPH_MENU = "Graph"
 VIEW_MENU = "View"
@@ -94,6 +100,48 @@ class CanvasPanel(Panel):
                 dpg.bind_item_theme(REF_NODE, ref_theme)
         board.pointer_elsewhere = self._pointer_elsewhere
         board.bind()
+        self.subscribe(CANVAS_VIEW, self._on_view)
+
+    # --- the viewed graph (#505; #504 replaces the body of view_graph) ---
+
+    def viewed_graph(self) -> str:
+        """The graph the canvas views: today, the open graph's name."""
+        return Path(str(self.board.graph_path() or "")).stem
+
+    def view_graph(self, graph: str, path: Path | None = None) -> bool:
+        """Make ``graph`` the viewed graph. True when it is viewed afterwards.
+
+        The one place a view choice lands (``CANVAS:VIEW``). It sends no
+        lifecycle request, so nothing starts or stops in any runner. Until the
+        canvas becomes a viewer (#504) viewing a graph opens it on the board,
+        as the Graph menu does, under the same back-end rules
+        (``DisplayEngine.load_graph``). A refused file is reported on the
+        status line and leaves the open graph in place.
+        """
+        target = Path(path) if path else graph_path_for_name(graph)
+        try:
+            if Path(self.board.graph_path()).resolve() == target.resolve():
+                return True
+        except OSError:
+            pass
+        try:
+            self.board.load_graph(target)
+        except GraphError as exc:
+            self.publish(STATUS, {"text": str(exc), "tone": TONE_WARN})
+            return False
+        except Exception as exc:  # noqa: BLE001 - a bad graph must not kill the UI
+            log.exception("Viewing graph %s failed", target)
+            self.publish(STATUS, {"text": f"{target.name}: {exc}", "tone": TONE_WARN})
+            return False
+        self.publish(STATUS, {"text": f"viewing {target.stem}", "tone": TONE_OK})
+        return True
+
+    def _on_view(self, fields: Fields) -> None:
+        graph = str(fields.get("graph") or "").strip()
+        if not graph:
+            return
+        path = str(fields.get("path") or "").strip()
+        self.view_graph(graph, Path(path) if path else None)
 
     def ready(self) -> None:
         self.board.host_all_members()
