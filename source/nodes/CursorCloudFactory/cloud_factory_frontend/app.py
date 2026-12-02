@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_contracts import (
@@ -46,6 +46,7 @@ from samdesk_contracts.chrome import (
     mix_rgba,
 )
 from samdesk_contracts.runner.board import clamp_depth
+from samdesk_contracts.runner.factory import _live_from, _orders_from
 from samdesk_contracts.wire import cloud as wire
 from samdesk_ui.zoom import scaled_size, snap_style
 from samdesk_contracts.wire.factory import (
@@ -120,10 +121,18 @@ def _tooltip(parent: str, text: str, *, text_tag: str = "") -> None:
             dpg.add_text(text, wrap=layout.W_XL)
 
 
-def _model_field(name: str, doc: str) -> property:
-    """A board attribute older callers use, read from (and poked into) the model."""
+def _model_field(
+    name: str, doc: str, from_state: Optional[Callable[[dict[str, Any]], Any]] = None
+) -> property:
+    """A board attribute older callers use, read from (and poked into) the model.
+
+    On a viewer (the model runs in the graph runner) ``from_state`` reads it
+    from the member's published state instead.
+    """
 
     def get(self: "CursorCloudFactoryFE") -> Any:
+        if from_state is not None and self.remote:
+            return from_state(self.state())
         return getattr(self.model, name)
 
     def put(self: "CursorCloudFactoryFE", value: Any) -> None:
@@ -142,9 +151,17 @@ class CursorCloudFactoryFE(ModelView):
     model_class = CursorCloudFactoryModel
 
     # Older names: the model's state, never copies of it.
-    _orders = _model_field("orders", "Queued rows (OrderRow).")
-    _live = _model_field("live", "Running rows (LiveRow).")
-    _completed = _model_field("completed", "Completed rows (OrderRow), dismissed ones left out.")
+    _orders = _model_field(
+        "orders", "Queued rows (OrderRow).", lambda state: _orders_from(state.get("queued"))
+    )
+    _live = _model_field(
+        "live", "Running rows (LiveRow).", lambda state: _live_from(state.get("running"))
+    )
+    _completed = _model_field(
+        "completed",
+        "Completed rows (OrderRow), dismissed ones left out.",
+        lambda state: _orders_from(state.get("completed")),
+    )
     _held_completed = _model_field("held_completed", "Completed rows before dismiss.")
     _dismissed = _model_field("dismissed", "Order ids dismissed from this board.")
     _has_error = _model_field("has_error", "A failure the lamp shows.")
@@ -538,8 +555,11 @@ class CursorCloudFactoryFE(ModelView):
     def _poll(self, force: bool = False) -> None:
         """Read the board now (``force``) or when ``POLL_INTERVAL_SEC`` has passed.
 
-        The canvas copy reads on this thread; the model does the reading.
+        The canvas copy reads on this thread; the model does the reading. A
+        viewer reads nothing: the runner's model polls itself.
         """
+        if self.remote:
+            return
         now = time.monotonic()
         if not force and (now - self._last_poll) < POLL_INTERVAL_SEC:
             self._poll_ran = False

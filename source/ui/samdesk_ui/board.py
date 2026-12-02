@@ -325,7 +325,8 @@ class PollBoard(ModelView):
             self._poll_thread.join(timeout=2.0)
             self._poll_thread = None
         super().shutdown()
-        self.hosted.model._drop_client()
+        if not self.remote:
+            self.hosted.model._drop_client()
         self.live.pop(self._root_tag, None)
 
     def _seat_poll_pin(self, pin: str) -> None:
@@ -361,6 +362,8 @@ class PollBoard(ModelView):
     # --- double hosting ---
 
     def _check_passive(self, *, now: bool = False) -> None:
+        if self.remote:
+            return  # a viewer hosts no copy: the runner's model is the only one
         graph = current_graph_name()
         if not graph:
             if self.model.passive:
