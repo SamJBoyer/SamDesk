@@ -30,4 +30,4 @@ If nothing is listening on a cabled work-order input (Task Stage or the factory 
 
 GitHub reads live in `samdesk_contracts.human_gate`.
 
-The logic is `issue_selector_model.py` (a graph runner hosts it headless); `issue_selector_app.py` is the view. While the graph is in the running set (`RUNNER:GRAPHS`), the canvas copy of this board is view only: it does not poll, claim, or send, and its status says which runner owns it (`source/contracts/redis/runner.md`, "Boards").
+The logic is `issue_selector_model.py` (a graph runner hosts it headless); `issue_selector_app.py` is the view. The view sends actions to that runner. Polling and dispatch continue when the canvas switches graphs.
