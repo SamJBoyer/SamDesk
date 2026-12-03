@@ -264,7 +264,13 @@ class CanvasPort:
 
 
 class HostedModel:
-    """One member's model, hosted in the canvas on a :class:`CanvasPort`.
+    """One member's model, hosted in this process on a :class:`CanvasPort`.
+
+    Since #504 the canvas board never builds one: a view on the viewed graph
+    gets a :class:`samdesk_ui.runner_view.RunnerBinding`. ``HostedModel`` is
+    what a view built with no runner link gets (node previews, and the
+    node-logic tests on the legacy local board until wave 5 moves them to the
+    headless job). ``remote`` is ``False`` here.
 
     ``render(state)`` is called on the frame thread after anything changed:
     once after the outermost call into the model returns (an action, a cable
@@ -284,6 +290,8 @@ class HostedModel:
     ``observe(state)`` (after every change, any thread, no Dear PyGui) and
     ``listen_report(text, exc)`` (the WORK listener's faults; ``""`` clears).
     """
+
+    remote = False
 
     def __init__(
         self,
@@ -812,8 +820,23 @@ class ModelView:
 
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
         from samdesk_ui import layout
+        from samdesk_ui.runner_view import RunnerBinding, current_link
 
         self._layout = layout.LayoutScope()
+        link = current_link()
+        if link is not None:
+            # The canvas views a runner (#504): the model runs there, not here.
+            self.hosted: Any = RunnerBinding(
+                self.model_class,
+                link=link,
+                parameters=parameters,
+                render=self.render,
+                frame=self.frame,
+                **self._hosted_options(),
+            )
+            return
+        # No runner viewed: previews (``node_preview.py``) and the node-logic
+        # tests that build a view alone host the model here (deleted in wave 5).
         self.hosted = HostedModel(
             self.model_class,
             parameters=parameters,
@@ -821,6 +844,11 @@ class ModelView:
             frame=self.frame,
             **self._hosted_options(),
         )
+
+    @property
+    def remote(self) -> bool:
+        """True when this view is bound to a graph runner (the canvas is a viewer)."""
+        return bool(getattr(self.hosted, "remote", False))
 
     def _hosted_options(self) -> dict[str, Any]:
         """Extra :class:`HostedModel` arguments (``dispatcher``, ``forwarder``, ``reader``, ``observe``, ...)."""

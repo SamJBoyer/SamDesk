@@ -44,7 +44,8 @@ CANVAS_SELECTED = "CANVAS:SELECTED"
 ``backends`` (comma-separated BE endpoints, may be empty)."""
 
 CANVAS_GRAPH = "CANVAS:GRAPH"
-"""The open graph changed: load, save, delete, or a member came or went.
+"""The viewed graph changed: a view switch, a ``design`` event from its
+runner that changed the board (a member or a cable came or went), a delete.
 Fields: ``path``, ``members``, ``connections`` (counts)."""
 
 CANVAS_VIEW = "CANVAS:VIEW"

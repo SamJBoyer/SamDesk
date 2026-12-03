@@ -264,6 +264,10 @@ class GraphModel:
         # Set when this file failed to load. ``save`` then leaves it alone so
         # an empty board cannot overwrite the graph the operator still has.
         self.saves_blocked: str = ""
+        # Set while the canvas views this graph's runner (#504): the runner
+        # owns the file and writes it after every design command, so the
+        # canvas never writes it (``save`` and the member ops leave it alone).
+        self.runner_owns_file: bool = False
 
     # --- persistence ---
 
@@ -364,6 +368,9 @@ class GraphModel:
         self._member_order = prepared.order
 
     def save(self) -> None:
+        if self.runner_owns_file:
+            log.debug("Not writing %s: its graph runner owns the file", self.path)
+            return
         if self.saves_blocked:
             log.warning("Not saving %s: %s", self.path, self.saves_blocked)
             return

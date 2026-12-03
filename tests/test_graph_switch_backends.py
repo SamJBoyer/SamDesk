@@ -1,4 +1,10 @@
-"""Graph-switch backend kill / force-relaunch (no live Supervisor required)."""
+"""Graph-switch backend kill / force-relaunch (no live Supervisor required).
+
+The legacy local board only (``DisplayEngine(..., local_logic=True)``): since
+#504 the operator board is a viewer that launches and kills no back-end; a
+graph switch there sends nothing (``tests/test_canvas_viewer.py``). Wave 5
+deletes these rules with the local board.
+"""
 
 from __future__ import annotations
 
@@ -105,7 +111,7 @@ def _board(members: dict, *, path: Path = Path("game.json")):
         model.members.pop(member_id, None)
 
     model.delete_node = delete_node
-    engine = DisplayEngine(model)
+    engine = DisplayEngine(model, local_logic=True)
     engine.cables = MagicMock()
     engine.cables.export_connections.return_value = []
     return engine, model
@@ -124,7 +130,7 @@ def test_kill_running_backends_scopes_to_the_named_members(
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
 
     killed = engine._kill_running_backends({("CursorCloudFactory", "m-1")})
 
@@ -138,7 +144,7 @@ def test_a_backend_with_no_member_id_goes_only_with_its_endpoint(
     """A BE started by hand (no MEMBER_ID) dies only when its endpoint is orphaned."""
     client = _FakeSupervisor([{"node_endpoint": "CursorCloudFactory", "unique_id": "cf-0"}])
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
 
     assert engine._kill_running_backends({("CursorCloudFactory", "m-1")}) == set()
     assert client.kills == []
@@ -154,7 +160,7 @@ def test_maybe_launch_skips_alive_unless_force_relaunch(
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
     member = _member()
 
     engine._maybe_launch_backend(member)
@@ -188,7 +194,7 @@ def test_kill_running_backends_logs_and_continues_when_redis_down(
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: _Down()
     )
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
     assert engine._kill_running_backends({("CursorCloudFactory", "m-1")}) == set()
 
 
@@ -199,7 +205,7 @@ def test_two_members_of_one_type_each_get_a_backend_once(
     monkeypatch.setattr(
         "samdesk_contracts.SupervisorClient", lambda *a, **k: client
     )
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
     launched: set = set()
 
     for member_id in ("a", "b", "a"):
@@ -219,7 +225,7 @@ def test_a_re_added_node_gets_a_backend_while_the_old_one_is_still_exiting(
     """Delete then drop again: the old BE is still listed, the new member is not."""
     client = _FakeSupervisor([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-old")])
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
 
     engine._maybe_launch_backend(_member("CursorCloudFactory", "m-new"))
 
@@ -249,7 +255,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
         delete_file=MagicMock(),
         close_all=MagicMock(),
     )
-    engine = DisplayEngine(model)
+    engine = DisplayEngine(model, local_logic=True)
     engine.cables = MagicMock()
 
     engine.delete_graph()
@@ -261,7 +267,7 @@ def test_delete_graph_kills_backends_when_the_board_goes_empty(
 
 
 def test_backend_endpoints_for_reads_member_fespec_only() -> None:
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
     members = [
         _member("CursorCloudFactory", "a"),
         SimpleNamespace(member_id="b", spec=SimpleNamespace(backends=())),
@@ -412,7 +418,7 @@ def _switch(
 
     model.prepare = lambda _path: prepared
     model.load_from = load_from
-    engine = DisplayEngine(model)
+    engine = DisplayEngine(model, local_logic=True)
     engine.cables = MagicMock()
     engine.cables.restore_connections.return_value = 0
     monkeypatch.setattr(engine, "host_member", lambda _member: None)
@@ -510,7 +516,7 @@ def test_switch_with_the_supervisor_down_keeps_nothing(
             return False
 
     client = _Down([_running("CursorCloudFactory", "cf-1", MEMBER_ID="m-1")])
-    engine = DisplayEngine(MagicMock())
+    engine = DisplayEngine(MagicMock(), local_logic=True)
     monkeypatch.setattr("samdesk_contracts.SupervisorClient", lambda *a, **k: client)
 
     key = ("CursorCloudFactory", "m-1")
@@ -554,7 +560,7 @@ def _graph_board(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opened: Path) 
     monkeypatch.setattr("samdesk_canvas.board.display_engine.apply_theme_zoom", lambda _z: None)
     model = gm.GraphModel(opened)
     model.load()
-    engine = DisplayEngine(model)
+    engine = DisplayEngine(model, local_logic=True)
     engine.cables = MagicMock()
     engine.cables.restore_connections.return_value = 0
     engine.cables.export_connections.return_value = []

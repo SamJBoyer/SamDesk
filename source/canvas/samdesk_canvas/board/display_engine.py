@@ -2,9 +2,20 @@
 
 The canvas panel (``panels/canvas.py``) owns one of these as its board. The
 SamDesk Engine owns the viewport, chrome, and frame; this class owns what is
-on the board: drop, delete, cables, zoom / pan, BE launch, and graph files.
-It reports to other panels over local pub/sub (``ENGINE:STATUS``,
-``CANVAS:SELECTED``, ``CANVAS:GRAPH``).
+on the board: drop, delete, cables, zoom / pan, and graph files. It reports to
+other panels over local pub/sub (``ENGINE:STATUS``, ``CANVAS:SELECTED``,
+``CANVAS:GRAPH``).
+
+Since #504 the board is a **viewer** of the selected graph's runner
+(``self.viewer``, :class:`samdesk_canvas.board.viewer.BoardViewer`): it runs
+no node logic and launches no back-end; every design edit is a design command
+and the board follows the runner's document. Selection, zoom, pan, layout and
+the minimap stay here.
+
+``local_logic=True`` is the board as it was before #504 (node logic hosted in
+this process, back-ends launched with ``LAUNCHREQUEST``). Only the test
+harness passes it, for the node-logic tests wave 5 moves to the headless job;
+the operator app never does.
 """
 
 from __future__ import annotations
@@ -200,8 +211,13 @@ def magnet_delta(
 
 
 class DisplayEngine:
-    def __init__(self, model: GraphModel) -> None:
+    def __init__(self, model: GraphModel, *, local_logic: bool = False) -> None:
+        from samdesk_canvas.board.viewer import BoardViewer
+
         self.model = model
+        self.local_logic = bool(local_logic)
+        # The viewer of the selected graph's runner; ``None`` on the legacy local board.
+        self.viewer: Optional[BoardViewer] = None if self.local_logic else BoardViewer(self)
         self._selected_member_id: Optional[str] = None
         self.minimap = True
         self.zoom = 1.0
@@ -338,7 +354,10 @@ class DisplayEngine:
         except Exception:
             selected_links = []
         for item in selected_links:
-            self.cables.on_delink(NODE_EDITOR, item)
+            if self.viewer is not None:
+                self.viewer.cut_cable(item)
+            else:
+                self.cables.on_delink(NODE_EDITOR, item)
         if selected_links:
             self._store_connections()
             self.note(self.cables.last_note)
@@ -369,6 +388,10 @@ class DisplayEngine:
         The Delete key's path once the selection is known; also what an agent
         calls. Returns the ids that were on the board and are now gone.
         """
+        if self.viewer is not None:
+            # ``remove_member``: the runner stops the model and releases its
+            # back-ends; the node leaves the board with the design event.
+            return self.viewer.remove_members(member_ids)
         removed = []
         for member_id in member_ids:
             member = self.model.members.get(member_id)
@@ -445,12 +468,22 @@ class DisplayEngine:
         position: tuple[float, float],
         parameters: Optional[Mapping[str, str]] = None,
         nickname: Optional[str] = None,
-    ) -> SamDeskMember:
+    ) -> Optional[SamDeskMember]:
         """Host one catalog node at a world position and launch its BE.
 
         What a catalog drop does once it knows where the pointer is; also what
         an agent calls. Raises ``KeyError`` when the node is not installed.
+        A viewer sends ``add_member`` and returns ``None``: the node appears
+        with the runner's design event (``viewer.add_node`` returns its id).
         """
+        if self.viewer is not None:
+            self.viewer.add_node(
+                name,
+                position=(float(position[0]), float(position[1])),
+                parameters=parameters,
+                nickname=nickname,
+            )
+            return None
         member = self.model.add_samdesk_node(
             name,
             position=(float(position[0]), float(position[1])),
@@ -492,6 +525,9 @@ class DisplayEngine:
             document = read_module(path)
         except GraphError as exc:
             self.note(str(exc))
+            return
+        if self.viewer is not None:
+            self.viewer.drop_module(document, origin)
             return
         members, cables = self.model.add_module(document, origin)
         launched: set[BackendKey] = set()
@@ -747,7 +783,18 @@ class DisplayEngine:
     def host_all_members(
         self, *, force_relaunch: frozenset[BackendKey] | set[BackendKey] | None = None
     ) -> None:
-        """Host each of the graph's FEs and start the BEs their FeSpecs list."""
+        """Host each of the graph's FEs and start the BEs their FeSpecs list.
+
+        A viewer views the open graph's runner instead (boot: ``graphs/CURRENT``).
+        """
+        if self.viewer is not None:
+            name = Path(str(self.model.path or "")).stem
+            try:
+                self.viewer.view(name, Path(self.model.path))
+            except Exception as exc:  # noqa: BLE001 - a bad name must not stop the boot
+                log.warning("Cannot view %s: %s", self.model.path, exc)
+                self.viewer.view_nothing()
+            return
         force = frozenset(force_relaunch or ())
         launched: set[BackendKey] = set()
         for member in self.model.members.values():
@@ -926,6 +973,10 @@ class DisplayEngine:
         Returns ``(linked, note)``; ``note`` is the status line the drag would
         have shown (``linked  a.out  →  b.in`` or ``blocked — …``).
         """
+        if self.viewer is not None:
+            note = self.viewer.connect_pins((pin_a, pin_b))
+            self.cables.last_note = note
+            return note.startswith(("linked", "already linked")), note
         self.on_link(NODE_EDITOR, (pin_a, pin_b))
         note = str(self.cables.last_note or "")
         return note.startswith(("linked", "already linked")), note
@@ -954,6 +1005,8 @@ class DisplayEngine:
             )
             member.position = [float(world[0]), float(world[1])]
             self.apply_member_view(member)
+            if self.viewer is not None:
+                self.viewer.place(member)
         self.cables.apply_zoom_hooks(self.zoom)
 
     def set_member_parameters(
@@ -968,6 +1021,8 @@ class DisplayEngine:
         launch parameters changed is stopped and launched again. Returns the
         member's parameters afterwards.
         """
+        if self.viewer is not None:
+            return self.viewer.set_parameters(member_id, values)
         member = self.model.members[member_id]
         merged = dict(member.parameters)
         merged.update(member.read_live_parameters())
@@ -1010,7 +1065,12 @@ class DisplayEngine:
         """Create an empty graph file at ``path`` and open it.
 
         Raises ``GraphError`` when the file exists; the open graph is intact then.
+        A viewer sends ``lifecycle start`` with ``create`` (the Supervisor
+        writes the file) and views the graph once it is started.
         """
+        if self.viewer is not None:
+            self.viewer.new_graph(Path(path))
+            return
         self.load_graph(write_empty_graph(path))
 
     # --- graph file operations (driven by the file explorer) ---
@@ -1053,6 +1113,10 @@ class DisplayEngine:
         still listed in ``list_running``.
         """
         candidate = Path(path)
+        if self.viewer is not None:
+            # Opening a graph is a human lifecycle action: start it, then view it.
+            self.viewer.open_graph(candidate)
+            return
         # Validate and build before tearing cables or the board so refusal
         # leaves both intact.
         prepared = self.model.prepare(candidate)
@@ -1088,13 +1152,36 @@ class DisplayEngine:
         self.model.capture_parameters()
         self._store_connections()
 
+    def view_graph(self, graph: str, path: Optional[Path] = None) -> None:
+        """Show ``graph``'s runner. Sends nothing; nothing starts or stops (viewer only)."""
+        if self.viewer is None:
+            self.load_graph(Path(path) if path else graph_path_for_name(graph))
+            return
+        self.viewer.view(graph, Path(path) if path else None)
+
+    def viewed_graph(self) -> str:
+        """The viewed graph's name (the open graph's file stem on the local board)."""
+        if self.viewer is not None:
+            return self.viewer.graph
+        return Path(str(self.model.path or "")).stem
+
     def save_graph(self) -> None:
-        """Write the open graph, including live parameters and cables."""
+        """Write the open graph, including live parameters and cables.
+
+        A viewer sends ``save``: the runner captures the models' parameters
+        and writes its file.
+        """
+        if self.viewer is not None:
+            self.viewer.save()
+            return
         self._prepare_save()
         self.model.save()
         self._notify_graph_changed()
 
     def save_graph_as(self, path: Path) -> None:
+        if self.viewer is not None:
+            self.viewer.save_as(Path(path))
+            return
         self._prepare_save()
         self.model.save_as(path)
         remember_last_graph(self.model.path)
@@ -1111,6 +1198,16 @@ class DisplayEngine:
         Save recreates it.
         """
         doomed = self.model.path
+        if self.viewer is not None:
+
+            def next_graph() -> Optional[Path]:
+                for other in available_graphs():
+                    if other != doomed and is_graph_file(other):
+                        return other
+                return None
+
+            self.viewer.delete_graph(next_graph)
+            return
         refused: Optional[GraphError] = None
         for fallback in available_graphs():
             if fallback == doomed or not is_graph_file(fallback):
@@ -1204,6 +1301,8 @@ class DisplayEngine:
         self.cables.ensure_themes()
 
     def shutdown_bus(self) -> None:
+        if self.viewer is not None:
+            self.viewer.shutdown()
         bind_graph(None)
         self.cables.reset()
 
@@ -1212,17 +1311,29 @@ class DisplayEngine:
         pubsub.publish(pubsub.STATUS, {"text": text, "tone": pubsub.TONE_NOTE})
 
     def on_link(self, sender, app_data, user_data=None) -> None:
+        if self.viewer is not None:
+            # ``connect``: the cable appears with the runner's design event.
+            self.note(self.viewer.connect_pins(app_data))
+            return
         note = self.cables.on_link(sender, app_data)
         self._store_connections()
         if note:
             self.note(note)
 
     def on_delink(self, sender, app_data, user_data=None) -> None:
+        if self.viewer is not None:
+            self.note(self.viewer.cut_cable(app_data))
+            return
         note = self.cables.on_delink(sender, app_data)
         self._store_connections()
         self.note(note)
 
     def clear_cables(self) -> None:
+        if self.viewer is not None:
+            for item in list(self.cables.links):
+                self.viewer.cut_cable(item)
+            self.note("cutting every cable")
+            return
         self.note(self.cables.clear_links())
         self._store_connections()
 
@@ -1553,6 +1664,9 @@ class DisplayEngine:
         ):
             self.apply_member_view(member)
             self.cables.apply_zoom_hooks(self.zoom)
+        if changed and self.viewer is not None:
+            # A settled drag is a design edit: ``place``.
+            self.viewer.place(member)
 
     def _apply_zoom_to_member(self, member: SamDeskMember) -> None:
         apply_theme_zoom(self.zoom)
@@ -1560,7 +1674,12 @@ class DisplayEngine:
         self.cables.apply_zoom_hooks(self.zoom)
 
     def tick(self, dt: float) -> None:
-        """Advance cable animation and arrow-key panning by the frame time."""
+        """Advance cable animation and arrow-key panning by the frame time.
+
+        A viewer first applies what its runner published since the last frame.
+        """
+        if self.viewer is not None:
+            self.viewer.drain()
         self._pan_with_arrows(dt)
         self.cables.tick(dt)
         self._clamp_scroll()

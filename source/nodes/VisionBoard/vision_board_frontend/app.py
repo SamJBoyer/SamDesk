@@ -5,6 +5,13 @@ moves, so there is exactly one place that turns world coordinates into pixels.
 Mouse handlers are thin: they resolve the cursor to drawlist-local pixels and
 hand off to the geometry methods below, which take coordinates as arguments and
 therefore run without a mouse.
+
+The board has no model (runner.md, "VisionBoard"): its notes and containers
+are the graph parameters ``NOTES`` / ``CONTAINERS``. On a canvas that views a
+graph runner (#504) each commit point (a sticky placed, a drag released, an
+edit ended, a frame drawn) sends them to the runner as one ``set_parameters``
+design command, which the runner writes into the graph file. The camera, a
+drag in progress and the open editor stay in the view.
 """
 
 from __future__ import annotations
@@ -14,8 +21,10 @@ import math
 from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
+from samdesk_contracts.runner import protocol as rp
 from samdesk_ui import layout
-from samdesk_ui.cables import current_graph
+from samdesk_ui.cables import current_graph, member_id_from_node
+from samdesk_ui.runner_view import current_link, describe_reply
 
 from vision_board_frontend.board import (
     CONTAINER_HEADER,
@@ -67,6 +76,9 @@ class VisionBoard:
         self._press: tuple[float, float] = (0.0, 0.0)
         self._editing: Optional[tuple[str, str]] = None
         self._registry: Optional[str] = None
+        # The viewed runner (#504), and the parameters it last got from here.
+        self._link = current_link()
+        self._committed = dump_board(self.board)
 
     def _tag(self, suffix: str) -> str:
         return f"{self._root_tag}::{suffix}"
@@ -90,6 +102,7 @@ class VisionBoard:
             return None
         note = self.board.add_note(wx, wy)
         self._redraw()
+        self._commit()
         return note.id
 
     def press(self, sx: float, sy: float) -> None:
@@ -174,6 +187,7 @@ class VisionBoard:
                 ).id
             self._set_container_mode(False)
         self._redraw()
+        self._commit()
         return created
 
     def open_editor(self, sx: float, sy: float) -> Optional[tuple[str, str]]:
@@ -226,6 +240,33 @@ class VisionBoard:
         if dpg.does_item_exist(self._tag("zoom_lbl")):
             dpg.configure_item(self._tag("zoom_lbl"), show=True)
         self._redraw()
+        self._commit()
+
+    def _commit(self) -> None:
+        """A commit point: send ``NOTES`` / ``CONTAINERS`` to the viewed runner when they changed.
+
+        One ``set_parameters`` design command; the runner keeps the strings
+        for this no-model member and writes them into the graph file. Nothing
+        is sent while no runner is viewed (a preview) or nothing changed (a pan).
+        """
+        link = self._link
+        if link is None or link.closed:
+            return
+        values = dump_board(self.board)
+        if values == self._committed:
+            return
+        member_id = member_id_from_node(self._root_tag)
+        if not member_id:
+            return
+        self._committed = dict(values)
+
+        def replied(reply: rp.Reply) -> None:
+            if not reply.ok:
+                link.say(describe_reply("VisionBoard notes", reply))
+
+        link.design(
+            rp.design_set_parameters(link.graph, member_id, values, sender="canvas"), replied
+        )
 
     def _on_edit_changed(self, _sender=None, app_data=None, _user_data=None) -> None:
         if self._editing is None:

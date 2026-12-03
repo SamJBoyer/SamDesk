@@ -18,9 +18,9 @@ Two halves:
 Choosing the viewed graph publishes ``CANVAS:VIEW`` (``graph``, ``path``) and
 changes nothing else: no lifecycle request, nothing starts or stops
 (runner.md: "Switching which graph the canvas shows sends nothing on any
-stream"). :meth:`CanvasPanel.view_graph` serves it; until #504 that opens the
-graph on the board, as the Graph menu does. The view learns which graph is
-viewed from ``CANVAS:GRAPH``.
+stream"). :meth:`CanvasPanel.view_graph` serves it by switching the board's
+runner link (#504). The view learns which graph is viewed from
+``CANVAS:GRAPH``.
 """
 
 from __future__ import annotations
