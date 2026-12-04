@@ -15,7 +15,7 @@ import pytest
 from samdesk_contracts.runner.board import PASSIVE_NOTE
 from samdesk_contracts.runner.protocol import GRAPHS_KEY
 from samdesk_ui.cables import bind_graph, pin_tag
-from samdesk_ui.hosted_model import runner_owns_graph
+from preview_binding import runner_owns_graph
 
 URL = "https://github.com/acme/widgets"
 TAG = "samdesk::gate"
@@ -142,3 +142,11 @@ def test_no_graph_name_is_never_passive() -> None:
         assert node.model.passive == ""
     finally:
         node.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def preview_models():
+    from preview_binding import bind_preview_models
+
+    with bind_preview_models():
+        yield

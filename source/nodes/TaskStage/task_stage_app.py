@@ -41,8 +41,6 @@ from samdesk_ui.cables import (
     connected_model,
 )
 from samdesk_ui.hosted_model import ModelView
-from samdesk_ui.work_listener import is_closed_io as _is_closed_io  # noqa: F401
-from samdesk_ui.work_listener import is_connection_error as _is_connection_error  # noqa: F401
 from samdesk_contracts.chrome import GATE, PAPER, STATUS_FAIL, costume_for
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox  # noqa: F401 - older callers patch it here

@@ -9,15 +9,11 @@ control to ``Engine.run()``.
 ``harness.engine`` is the SamDesk Engine hosting every panel; ``harness.board``
 is the canvas panel's board (``DisplayEngine``): drop, cables, zoom, graph files.
 
-Two boards (#504):
-
-- ``viewer=True``: the operator app's board, a viewer of the graph's runner.
-  The graph must be in the graphs home and running (``runner_canvas`` in
-  ``tests/conftest.py`` starts a Supervisor that runs the real runner module).
-  Design edits are design commands; :meth:`CanvasHarness.settle` pumps until
-  the runner has answered them and the board shows the result.
-- ``viewer=False`` (the default): the legacy board that hosts node logic in
-  this process, for the node-logic tests wave 5 moves to the headless job.
+The board is a viewer of the graph's runner. The graph must be in the graphs
+home and running (``runner_canvas`` in ``tests/conftest.py`` starts a Supervisor
+that runs the real runner module). Design edits are design commands;
+:meth:`CanvasHarness.settle` pumps until the runner answers and the board shows
+the result. This harness never runs node logic in the canvas process.
 
 The viewport is shown on the framebuffer origin (Xvfb). A minimized viewport
 renders nothing and ``output_frame_buffer``
@@ -101,12 +97,9 @@ class CanvasHarness:
         artifacts_dir: Optional[Path] = None,
         warmup_frames: int = 5,
         mcp: bool = False,
-        viewer: bool = False,
     ) -> None:
         self.graph_path = Path(graph_path)
-        # The operator app's board (a viewer of the graph's runner), or the
-        # legacy board that runs node logic here (``viewer=False``).
-        self.viewer = bool(viewer)
+        self.viewer = True
         self.width = width
         self.height = height
         self.viewport_pos = viewport_pos
@@ -153,7 +146,6 @@ class CanvasHarness:
             graph_bar=self.graph_bar,
             start_mcp=self.mcp,
             mcp_port=0 if self.mcp else None,
-            local_logic=not self.viewer,
         )
         self.board = self.engine.panel("canvas").board
         self._booted = True
@@ -164,9 +156,9 @@ class CanvasHarness:
     def shutdown(self) -> None:
         """Tear the board and the engine down, leaving no module state behind.
 
-        Members are deleted first so each FE's cleanup callable runs and its
-        polling thread stops. ``Engine.shutdown`` then shuts every panel down,
-        resets the shared ``frame_pump`` and pub/sub, and destroys the context.
+        Detach the viewer before the Engine shuts down its panels, resets the
+        shared ``frame_pump`` and pub/sub, and destroys the context. Node logic
+        and its polling threads belong to the graph runner, not this process.
         """
         if not self._booted:
             return
@@ -269,9 +261,6 @@ class CanvasHarness:
     def settle(self, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> None:
         """Viewer board: pump until every design command and action has been answered,
         the runner's newest design is on the board, and no view holds back a render."""
-        if not self.viewer:
-            self.pump(2)
-            return
         viewer = self.board.viewer
 
         def quiet() -> bool:
@@ -320,17 +309,16 @@ class CanvasHarness:
         self.board.on_graph_drop(
             self._node_editor, self._palette_key(node_name), None
         )
-        if self.viewer:
-            # ``add_member``: the node arrives with the runner's design event.
-            try:
-                self.wait_until(
-                    lambda: bool(set(self.model.members) - before),
-                    timeout=DEFAULT_TIMEOUT_SEC,
-                    message=f"the runner to add {node_name}",
-                    screenshot=False,
-                )
-            except HarnessTimeout:
-                pass
+        # ``add_member``: the node arrives with the runner's design event.
+        try:
+            self.wait_until(
+                lambda: bool(set(self.model.members) - before),
+                timeout=DEFAULT_TIMEOUT_SEC,
+                message=f"the runner to add {node_name}",
+                screenshot=False,
+            )
+        except HarnessTimeout:
+            pass
         created = set(self.model.members) - before
         if not created:
             raise AssertionError(
@@ -346,8 +334,7 @@ class CanvasHarness:
 
         self._sync_drivers()
         self.pump(settle_frames)
-        if self.viewer:
-            self.settle()
+        self.settle()
         return self._drivers[member_id]
 
     def load_graph(self, path: Path) -> None:
@@ -357,14 +344,13 @@ class CanvasHarness:
         """
         self.graph_path = Path(path)
         self.board.load_graph(self.graph_path)
-        if self.viewer:
-            self.wait_until(
-                lambda: self.board.viewer.graph == self.graph_path.stem
-                and not self.board.viewer.lifecycle_busy,
-                timeout=40.0,
-                message=f"{self.graph_path.stem} to start and be viewed",
-            )
-            self.wait_attached()
+        self.wait_until(
+            lambda: self.board.viewer.graph == self.graph_path.stem
+            and not self.board.viewer.lifecycle_busy,
+            timeout=40.0,
+            message=f"{self.graph_path.stem} to start and be viewed",
+        )
+        self.wait_attached()
         self._sync_drivers()
         self.pump(3)
 
@@ -436,20 +422,7 @@ class CanvasHarness:
             if self._booted:
                 self.pump(2)
             return
-        # Drop cable widgets while the pins still exist. Deleting a node that
-        # still owns a link access-violates inside Dear PyGui.
-        if self.board is not None:
-            try:
-                self.board.cables.clear_links()
-            except Exception:
-                pass
-        try:
-            self.model.close_all()
-        except Exception:
-            pass
         self._drivers.clear()
-        if self._booted:
-            self.pump(2)
 
     # --- observation ---
 

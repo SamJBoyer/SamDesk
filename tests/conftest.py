@@ -271,6 +271,15 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 
 
 @pytest.fixture
+def offline_preview():
+    """Build standalone node views with the developer preview's model binding."""
+    from preview_binding import bind_preview_models
+
+    with bind_preview_models():
+        yield
+
+
+@pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
     import gh_access_model
@@ -290,16 +299,43 @@ def harness(
     fast_polling: None,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A booted canvas on an isolated graph, torn down completely afterwards."""
+    """A viewer canvas attached to an in-process runner on an isolated graph.
+
+    The runner stays on this thread's process so tests can inject node doubles
+    with monkeypatch; the canvas itself still communicates only over Redis.
+    """
+    import json
+    import threading
+    import uuid
+
     from samdesk_ui import frame_pump
     from samdesk_canvas.testing import CanvasHarness
+    from samdesk_runtime.runner import GraphRunner
 
     graphs_root = tmp_path / "graphs"
     graphs_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
     frame_pump.reset()
+    graph_path = graphs_root / "graph.json"
+    graph_path.write_text(json.dumps({"members": {}, "connections": []}), encoding="utf-8")
+    runner = GraphRunner(
+        "graph",
+        runner_id=uuid.uuid4().hex,
+        redis_url=os.environ["REDIS_URL"],
+        graphs_root=graphs_root,
+        supervisor_grace=None,
+        hard_exit=False,
+        heartbeat_interval=0.5,
+    )
+    runner.open()
+    runner_thread = threading.Thread(target=runner.serve, daemon=True)
+    runner_thread.start()
+    assert wait_for(
+        lambda: runner.redis.exists("RUNNER:STATE:graph"), timeout=10
+    ), "in-process graph runner did not publish its initial state"
+
     canvas = CanvasHarness(
-        graph_path=tmp_path / "graph.json",
+        graph_path=graph_path,
         artifacts_dir=artifacts_dir,
         supervisor_panel=False,
     )
@@ -308,43 +344,18 @@ def harness(
         yield canvas
     finally:
         canvas.shutdown()
+        runner.scheduler.stop()
+        runner_thread.join(timeout=5)
+        runner.close()
         frame_pump.reset()
 
 
 @pytest.fixture
-def mcp_harness(
-    tmp_path: Path,
-    artifacts_dir: Path,
-    fast_polling: None,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A booted canvas whose Engine serves MCP on a free port (``engine.mcp.url``).
-
-    The open graph is ``graph.json`` inside the fenced graphs home, so graph
-    names resolve and backups stay under ``tmp_path``.
-    """
-    from samdesk_ui import frame_pump
-    from samdesk_canvas.testing import CanvasHarness
-
-    graphs_root = tmp_path / "graphs"
-    graphs_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
-    monkeypatch.delenv("SAMDESK_MCP", raising=False)
-    monkeypatch.delenv("SAMDESK_MCP_READONLY", raising=False)
-    monkeypatch.delenv("SAMDESK_MCP_BIND", raising=False)
-    frame_pump.reset()
-    canvas = CanvasHarness(
-        graph_path=graphs_root / "graph.json",
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=False,
-        mcp=True,
-    )
-    canvas.boot()
-    try:
-        yield canvas
-    finally:
-        canvas.shutdown()
-        frame_pump.reset()
+def mcp_harness(runner_canvas, monkeypatch):
+    """Serve MCP from the operator viewer attached to a fenced graph runner."""
+    for name in ("SAMDESK_MCP", "SAMDESK_MCP_READONLY", "SAMDESK_MCP_BIND"):
+        monkeypatch.delenv(name, raising=False)
+    return runner_canvas("graph", mcp=True)
 
 
 @pytest.fixture
@@ -600,7 +611,7 @@ class RunnerStack:
 
 
 @pytest.fixture
-def runner_stack(redis_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def runner_stack(redis_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request):
     from samdesk_contracts import BeSpec
     from samdesk_engine.supervisor import Supervisor
     from samdesk_engine.supervisor.runners import RestartPolicy
@@ -612,6 +623,9 @@ def runner_stack(redis_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         name: BeSpec(name=name, argv=list(SLEEPER_ARGV))
         for name in ("CursorCloudFactory", "CursorRemoteFactory")
     }
+    # A test may exercise a real back-end with injected provider doubles.
+    for name, script in getattr(request, "param", {}).items():
+        sleepers[name] = BeSpec(name=name, argv=[sys.executable, str(script)])
     monkeypatch.setattr(
         "samdesk_engine.supervisor.executor.discover_backends", lambda: dict(sleepers)
     )
@@ -648,7 +662,7 @@ def runner_canvas(runner_stack, artifacts_dir: Path):
             path = runner_stack.write(name, document)
         frame_pump.reset()
         options.setdefault("supervisor_panel", False)
-        canvas = CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, viewer=True, **options)
+        canvas = CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, **options)
         made.append(canvas)
         canvas.boot()
         if start:
@@ -661,3 +675,17 @@ def runner_canvas(runner_stack, artifacts_dir: Path):
         for canvas in made:
             canvas.shutdown()
         frame_pump.reset()
+
+@pytest.fixture
+def node_graph(redis_client, monkeypatch):
+    """Node composition without a viewport; only GitHub and the vendor are faked."""
+    import redis
+    import model_model
+    from node_graph import NodeGraph
+
+    monkeypatch.setattr(model_model, "load_catalog", lambda: [])
+    graph = NodeGraph(lambda: redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True))
+    try:
+        yield graph
+    finally:
+        graph.close()

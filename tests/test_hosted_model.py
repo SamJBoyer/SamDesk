@@ -17,7 +17,8 @@ from samdesk_contracts.actions import ActionError, ActionParam, NodeAction, PinS
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_ui import cables
 from samdesk_ui.cables import pin_tag
-from samdesk_ui.hosted_model import HostedModel, ModelView
+from preview_binding import HostedModel
+from samdesk_ui.hosted_model import ModelView
 
 from pulse_model import PulseModel
 
@@ -340,3 +341,11 @@ def test_model_view_binds_renders_and_forwards(bus: FakeBus) -> None:
     assert view.frames == 1
     close()
     assert view.closed and view.hosted.closed and "samdesk::c" not in bus.hooks
+
+
+@pytest.fixture(autouse=True)
+def preview_models():
+    from preview_binding import bind_preview_models
+
+    with bind_preview_models():
+        yield

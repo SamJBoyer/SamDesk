@@ -303,13 +303,6 @@ def test_the_canvas_panel_saves_on_shutdown_only_after_the_board_is_ready() -> N
     panel.board.viewer.save_now.assert_called_once()
     panel.board.save_graph.assert_not_called()
 
-    # The legacy local board writes the file itself.
-    panel.board = MagicMock()
-    panel.board.viewer = None
-    panel.ready()
-    panel.shutdown()
-    panel.board.save_graph.assert_called_once()
-
     panel.board = MagicMock()
     panel.shutdown()  # a second shutdown is not a booted board either
     panel.board.save_graph.assert_not_called()
