@@ -246,6 +246,13 @@ def _vision_board(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     icon.fill_rect(22, 23, 31, 25, NODE_BG)
 
 
+def _sticky_note(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    """One gold square with three text lines."""
+    icon.round_inset(12, 11, 38, 37, 2, accent)
+    for y in (16, 22, 28):
+        icon.fill_rect(18, y, 32, y + 2, mark)
+
+
 def _merge_resolver(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.line(13, 13, 24, 25, mark, 2.4)
     icon.line(35, 13, 24, 25, mark, 2.4)
@@ -329,7 +336,7 @@ _MARKS: dict[str, _Mark] = {
     "MergeResolver": _merge_resolver,
     "IssueBuilder": _issue_builder,
     "VisionBoard": _vision_board,
-    "StickyNote": _vision_board,
+    "StickyNote": _sticky_note,
 }
 
 # Git, the issue builder, and Pulse paint the tile with the class color.
