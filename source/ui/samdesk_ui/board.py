@@ -69,7 +69,7 @@ from samdesk_contracts.supervisor_client import resolve_redis_url
 from samdesk_ui import cables as _cables
 from samdesk_ui import layout
 from samdesk_ui.cables import connected_repo, current_graph, current_graph_name
-from samdesk_ui.hosted_model import ModelView, runner_owns_graph
+from samdesk_ui.hosted_model import ModelView
 from samdesk_ui.zoom import scaled_size, snap_style
 
 ELLIPSIS = "…"
@@ -376,7 +376,6 @@ class PollBoard(ModelView):
             return
         self._passive_busy = True
         self._passive_due = time.monotonic() + PASSIVE_CHECK_SEC
-        client = self.hosted.redis()
 
         def done(owned: bool) -> None:
             self._passive_busy = False
@@ -389,7 +388,7 @@ class PollBoard(ModelView):
             self._passive_busy = False
 
         offload.submit(
-            lambda: runner_owns_graph(client, graph),
+            lambda: self.hosted.runner_owned(max_age=0),
             on_done=done,
             on_error=failed,
             name=f"{self.NODE}.runner_owned",

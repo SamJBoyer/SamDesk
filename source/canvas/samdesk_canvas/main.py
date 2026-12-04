@@ -40,15 +40,10 @@ def default_panels(
     supervisor_panel: bool = True,
     graph_bar: bool = True,
     save_on_shutdown: bool = False,
-    local_logic: bool = False,
 ) -> list[Panel]:
     """Top file explorer, left catalog, center canvas, right supervisor, bottom status.
-
-    ``local_logic`` is the legacy board that hosts node logic in this process
-    (the test harness's node-logic tests, until wave 5); the operator app's
-    board is always a viewer of the selected graph's runner.
     """
-    canvas = CanvasPanel(model, save_on_shutdown=save_on_shutdown, local_logic=local_logic)
+    canvas = CanvasPanel(model, save_on_shutdown=save_on_shutdown)
     panels: list[Panel] = []
     if graph_bar:
         panels.append(FileExplorerPanel(canvas.board))
@@ -72,7 +67,6 @@ def make_engine(
     save_on_shutdown: bool = False,
     start_mcp: bool | None = None,
     mcp_port: int | None = None,
-    local_logic: bool = False,
 ) -> Engine:
     """The operator app's engine, not yet booted."""
     return Engine(
@@ -81,7 +75,6 @@ def make_engine(
             supervisor_panel=supervisor_panel,
             graph_bar=graph_bar,
             save_on_shutdown=save_on_shutdown,
-            local_logic=local_logic,
         ),
         title=TITLE,
         width=width,

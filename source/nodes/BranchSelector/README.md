@@ -12,4 +12,4 @@ GitHub reads live in `samdesk_contracts.human_gate`: `list_branches` and `list_o
 
 This node used to be Test Dispatcher. It sent a selected local skill as a work order per pull and held the row while that order was in hand. That path is gone. The same job is composed: Branch Selector broadcasts the branch on TARGET, a Cursor Skill node supplies COMMAND, and those feed Work Stage, then Task Stage. A graph saved as `TestDispatcher` loads as `BranchSelector`. `SKILL` is no longer a parameter and is dropped on load.
 
-The logic is `branch_selector_model.py` (a graph runner hosts it headless); `branch_selector_app.py` is the view. While the graph is in the running set (`RUNNER:GRAPHS`), the canvas copy of this board is view only: it does not poll or send, and its status says which runner owns it (`source/contracts/redis/runner.md`, "Boards").
+The logic is `branch_selector_model.py` (a graph runner hosts it headless); `branch_selector_app.py` is the view. The view sends actions to that runner. Polling and dispatch continue when the canvas switches graphs.

@@ -447,7 +447,7 @@ def test_the_canvas_copy_stays_passive_while_a_runner_owns_the_graph(redis_clien
 
     from samdesk_contracts import offload
     from samdesk_ui import cables, hosted_model
-    from samdesk_ui.hosted_model import HostedModel
+    from preview_binding import HostedModel
 
     monkeypatch.setattr(hosted_model, "PASSIVE_CHECK_SEC", 0.05)
     cables.bind_graph(_Bus())  # type: ignore[arg-type]

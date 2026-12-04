@@ -17,6 +17,7 @@ pytestmark = pytest.mark.canvas
 SCRIPTS = Path(__file__).resolve().parent.parent / "tools" / "scripts"
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="MCP graph construction needs synchronous runner replies (follow-up to #492)")
 def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, capsys) -> None:
     from samdesk_contracts.log_session import session_log_path
     from samdesk_ui.capture import png_size

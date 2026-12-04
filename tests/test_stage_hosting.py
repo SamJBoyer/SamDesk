@@ -31,7 +31,7 @@ from samdesk_contracts import offload
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 from samdesk_ui import cables
-from samdesk_ui.hosted_model import HostedModel
+from preview_binding import HostedModel
 
 from switch_model import SwitchModel
 from task_stage_model import TaskStageModel
