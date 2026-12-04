@@ -19,6 +19,7 @@ from samdesk_contracts.chrome import (
     NODE_HOVER,
     NODE_SELECTED,
     PAPER,
+    STICKY,
     POPUP,
     SIGNAL,
     costume_for,
@@ -229,6 +230,11 @@ def node_theme_for(name: str):
     if existing is not None and dpg.does_item_exist(existing):
         return existing
     costume = costume_for(name)
+    # A sticky note is the yellow paper. Every other node keeps the ink body.
+    if name == "StickyNote":
+        body, body_hover, body_selected = STICKY, STICKY, STICKY
+    else:
+        body, body_hover, body_selected = NODE_BG, NODE_HOVER, NODE_SELECTED
     with dpg.theme() as theme:
         with dpg.theme_component(dpg.mvAll):
             dpg.add_theme_color(
@@ -245,16 +251,16 @@ def node_theme_for(name: str):
                 category=dpg.mvThemeCat_Nodes,
             )
             dpg.add_theme_color(
-                dpg.mvNodeCol_NodeBackground, NODE_BG, category=dpg.mvThemeCat_Nodes
+                dpg.mvNodeCol_NodeBackground, body, category=dpg.mvThemeCat_Nodes
             )
             dpg.add_theme_color(
                 dpg.mvNodeCol_NodeBackgroundHovered,
-                NODE_HOVER,
+                body_hover,
                 category=dpg.mvThemeCat_Nodes,
             )
             dpg.add_theme_color(
                 dpg.mvNodeCol_NodeBackgroundSelected,
-                NODE_SELECTED,
+                body_selected,
                 category=dpg.mvThemeCat_Nodes,
             )
             dpg.add_theme_color(

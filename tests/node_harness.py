@@ -49,6 +49,7 @@ NODE_SOURCE_DIRS = (
     "nodes/TaskStage",
     "nodes/WorkOrderStage",
     "nodes/Switch",
+    "nodes/StickyNote",
     "nodes/Webhook",
 )
 sys.path.insert(0, str(SOURCE / "engine"))
