@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sticky-note-node"
+version = "0.1.0"
+description = "SamDesk FE node: a yellow sticky square for graph notes"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+StickyNote = "sticky_note_node"
+
+[tool.setuptools]
+py-modules = [
+    "sticky_note_node",
+    "sticky_note_app",
+    "sticky_note_actions",
+    "sticky_note_text",
+]

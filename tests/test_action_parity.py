@@ -50,6 +50,7 @@ def test_the_catalog_is_the_installed_nodes() -> None:
         "PRNumber",
         "Pulse",
         "Switch",
+        "StickyNote",
         "TaskStage",
         "VisionBoard",
         "Webhook",

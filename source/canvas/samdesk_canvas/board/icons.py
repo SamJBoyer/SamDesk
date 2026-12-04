@@ -329,6 +329,7 @@ _MARKS: dict[str, _Mark] = {
     "MergeResolver": _merge_resolver,
     "IssueBuilder": _issue_builder,
     "VisionBoard": _vision_board,
+    "StickyNote": _vision_board,
 }
 
 # Git, the issue builder, and Pulse paint the tile with the class color.
