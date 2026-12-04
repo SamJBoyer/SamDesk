@@ -43,6 +43,7 @@ sys.path[:0] = [
         "nodes/Model",
         "nodes/TaskStage",
         "nodes/WorkOrderStage",
+        "nodes/StickyNote",
         "nodes/Switch",
         "nodes/Webhook",
         "nodes/PRNumber",

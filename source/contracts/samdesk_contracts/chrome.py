@@ -269,6 +269,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         (92, 68, 24, 255),
         (214, 168, 64, 255),
     ),
+    "StickyNote": NodeCostume(
+        "  STICKYNOTE",
+        "08   note",
+        (92, 68, 24, 255),
+        (214, 168, 64, 255),
+    ),
     # Harness demo for the cable multiplexer. Not a catalog node. Blue, with
     # the git and webhook headers — a switch, not a new accent.
     "CableMux": NodeCostume(

@@ -48,6 +48,7 @@ NODE_SOURCE_DIRS = (
     "nodes/Model",
     "nodes/TaskStage",
     "nodes/WorkOrderStage",
+    "nodes/StickyNote",
     "nodes/Switch",
     "nodes/Webhook",
 )

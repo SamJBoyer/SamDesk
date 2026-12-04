@@ -33,6 +33,7 @@ CATALOG = {
     "BranchSelector",
     "Switch",
     "IssueSelector",
+    "StickyNote",
     "VisionBoard",
     "Webhook",
     "TaskStage",
