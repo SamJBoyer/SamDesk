@@ -30,6 +30,7 @@ CATALOG = {
     "Model",
     "PRNumber",
     "Pulse",
+    "StickyNote",
     "BranchSelector",
     "Switch",
     "IssueSelector",
