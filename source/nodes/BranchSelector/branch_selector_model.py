@@ -319,8 +319,6 @@ class BranchSelectorModel(BoardModel):
         wanted = str(ticket_id or "").strip()
         if not wanted or not any(row.branch == wanted for row in self._visible()):
             return False
-        if self._passive_refusal():
-            return False
         self.emit_value("target", wanted)
         self.emit_when("when")
         return True

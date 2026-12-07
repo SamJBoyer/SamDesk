@@ -25,7 +25,7 @@ import pytest
 
 from fake_redis import FakeServer
 from samdesk_contracts.actions import PinSpec
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel, check_model_class
 from samdesk_contracts.wire import work as work_wire
 from samdesk_runtime import ModelHost, Scheduler
@@ -153,7 +153,7 @@ def test_every_model_fits_the_contract(name: str) -> None:
     cls = MODELS[name]
     assert check_model_class(cls) == []
     assert cls.node_name == name
-    assert issubclass(cls, CanvasCopy)
+    assert issubclass(cls, HostIo)
 
 
 @pytest.mark.parametrize("name", sorted(MODELS))
@@ -508,34 +508,3 @@ def test_connect_then_act_at_once_through_the_switch(host: ModelHost, server: Fa
     order_id = _order(server, "sw")
     _wait(host, lambda: upper.orders)
     assert upper.orders[0]["order_id"] == order_id and switch.fault == ""
-
-
-# --- the passive copy (a runner never sets it, the canvas does) ----------------------------
-
-
-def test_a_passive_copy_neither_forwards_nor_publishes(host: ModelHost, server: FakeServer) -> None:
-    _strings, stage, factory = _stage_graph(host, when=True)
-    _order(server, "stage", title="Alpha")
-    _wait(host, lambda: stage.held is not None)
-    stage.set_passive(stage.passive_reason("stages"))
-    assert host.snapshot("stage")["state"]["passive"] == "view only · runner stages runs this stage"
-    host.call("stage", "STAMP")
-    stage.on_address("work_order", {"input_id": "stage", "title": "Beta", "order_id": "b"})
-    host.scheduler.run_for(0.3)
-    assert factory.orders == [] and stage.held["title"] == "Alpha"
-
-    stage.set_passive("")
-    host.call("stage", "STAMP")
-    _wait(host, lambda: factory.orders)
-
-
-def test_the_probe_is_asked_right_before_acting() -> None:
-    class Port:
-        def changed(self) -> None:
-            pass
-
-    model = SwitchModel(ModelContext(graph="g", member_id="sw", port=Port()))  # type: ignore[arg-type]
-    asked: list[int] = []
-    model.passive_probe = lambda: asked.append(1) or "view only · runner g runs this switch"
-    model.on_address("task", {"input_id": "sw", "order_id": "o"})
-    assert asked == [1] and model.passive and model.forwarded == 0

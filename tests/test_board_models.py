@@ -21,7 +21,7 @@ import pytest
 
 from fake_redis import FakeServer
 from samdesk_contracts.actions import PinSpec
-from samdesk_contracts.runner.board import PASSIVE_NOTE, clamp_depth, row_id
+from samdesk_contracts.runner.board import clamp_depth, row_id
 from samdesk_contracts.runner.model import ModelContext, NodeModel, check_model_class
 from samdesk_contracts.runner.protocol import E_CONFLICT
 from samdesk_contracts.wire.claims import CLAIMED, FAILED
@@ -393,33 +393,6 @@ def test_issue_selector_session_claims_survive_a_restore(host) -> None:
     assert set(fresh._sessions.live()) == {"ord-1"}
     fresh.restore({"sent": {"old": 10 * 60 * 60}, "rows": "junk"})
     assert "old" not in fresh._sessions.live()
-
-
-def test_a_passive_board_neither_polls_nor_sends(fake_gh, host, claims) -> None:
-    fake_gh.add_issue(41, "free", "Do it.")
-    model, feed = _issue_board(host)
-    sink = host.add_member("sink", "Recorder", Recorder).model
-    host.call("gate", "set_mode", {"mode": "command"})
-    host.connect(conn("gate", "command", "sink", "command", "command"))
-    host.connect(conn("gate", "when", "sink", "when", "when"))
-    feed.put("repo", URL)
-    host.start()
-    _seat_ticket(model)
-    note = PASSIVE_NOTE.format(graph="boards")
-    model.set_passive(note)
-
-    feed.pulse()
-    host.call("gate", "POLL_REMOTE")
-    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is False
-    host.scheduler.run_for(0.2)
-    assert sink.events == []
-    assert claims[1] == []  # no claims read: no poll ran
-    assert state_of(host, "gate")["status"] == note and state_of(host, "gate")["passive"] == note
-
-    model.set_passive("")
-    assert state_of(host, "gate")["status"] == "COMMAND mode"
-    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is True
-    assert sink.events[-1] == ("when", "when")
 
 
 # --- Branch Selector ----------------------------------------------------------------

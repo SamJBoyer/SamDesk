@@ -23,19 +23,13 @@ launch parameters the canvas sends in ``SUPERVISOR:LAUNCHREQUEST``.
 
 The poll. On a runner the model polls itself: a timer every
 :data:`POLL_INTERVAL_SEC` takes a snapshot on the loop, reads Redis on a worker
-(``ctx.port.submit``) and applies the result on the loop. The canvas copy
-(until the wave 5 cutover) sets ``auto_poll = False`` and ``blocking_io =
-True``: its view calls :meth:`FactoryModel.poll_now` on the frame thread at its
+(``ctx.port.submit``) and applies the result on the loop. The developer
+preview binding (a local copy, tests only) sets ``auto_poll = False`` and
+``blocking_io = True``: its view calls :meth:`FactoryModel.poll_now` on the frame thread at its
 own cadence, exactly as the board did before (``docs/bugs/
 blocking_io_on_the_ui_thread.md``). An action that writes (an abort, a remove,
 a machine choice) writes at once on the caller's thread (one ``HSET`` or
 ``XADD``, as a WORK dispatch does) and then polls.
-
-The passive-copy rule (``CanvasCopy``, runner.md): while a runner hosts the
-member, the canvas copy writes nothing outside the graph. Abort, remove and a
-machine choice return false, and the poll does not re-assert
-``CLOUDTARGET``. Reading (the lists, the poll) and dismissing (this board
-only) go on.
 
 Pure: no Dear PyGui, no samdesk package but contracts. The Redis exceptions
 are imported for their types only; clients come from ``redis_connect``
@@ -58,7 +52,7 @@ from samdesk_contracts.runner.board import (
     clamp_depth,
     depth_input,
 )
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.supervisor_client import redis_connect  # noqa: F401 - an io_name default
 from samdesk_contracts.wire import cloud as cloud_wire
@@ -94,7 +88,6 @@ HASH_SCAN_COUNT = 100
 CONNECT_TIMEOUT_SEC = 1.5
 SOCKET_TIMEOUT_SEC = 2.0
 
-PASSIVE_NOTE = "view only · runner {graph} runs this factory"
 
 FAILURES = frozenset({STATUS_ERROR, STATUS_CANCELLED, STATUS_STARTUP_ERROR})
 BAD = frozenset({STATUS_ERROR, STATUS_STARTUP_ERROR})
@@ -209,7 +202,7 @@ class PollResult:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-class FactoryModel(CanvasCopy, NodeModel):
+class FactoryModel(HostIo, NodeModel):
     """A factory board: queued, running and completed orders, read from Redis.
 
     Subclasses set ``node_name``, ``pins``, ``parameter_names``, ``actions``,
@@ -220,7 +213,6 @@ class FactoryModel(CanvasCopy, NodeModel):
 
     wire: ClassVar[Any] = cloud_wire
     inputs = (depth_input("cloud_factory_frontend.app"),)
-    PASSIVE_NOTE = PASSIVE_NOTE
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
@@ -318,7 +310,6 @@ class FactoryModel(CanvasCopy, NodeModel):
             "link_down": self.link_down,
             "starting": self.starting,
             "fault": self.fault,
-            "passive": self.passive,
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -666,9 +657,6 @@ class FactoryModel(CanvasCopy, NodeModel):
 
     def _cancel(self, order_id: str, agent_id: str = "", status: str = "") -> bool:
         """Write ``CLOUDFINISHED`` (cancelled, or error for an abort). The back-end stops the run."""
-        if self.acting_passive():
-            self.changed()
-            return False
         client = self._client_now()
         if client is None:
             return False

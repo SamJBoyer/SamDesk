@@ -8,9 +8,8 @@ cable that lands back on this switch is skipped
 (``wire.work.forward_to_inputs``). ``TOGGLE`` flips ``ROUTE``; orders already
 sent are not replayed. The routing arm on the face is the view's.
 
-A graph runner hosts this model headless; until the cutover the canvas hosts
-it too (``switch_app``), and that copy follows the passive-copy rule
-(:class:`~samdesk_contracts.runner.canvas_copy.CanvasCopy`).
+A graph runner is the only host of this model; ``switch_app`` is its view on the
+canvas, which draws the published state.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from samdesk_contracts import load_parameter_names
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted, forward_inputs, forward_payloads
 
@@ -28,7 +27,6 @@ PARAM_ROUTE = "ROUTE"
 PIN_UPPER = "upper"
 PIN_LOWER = "lower"
 PIN_IN = "task"
-PASSIVE_NOTE = "view only · runner {graph} runs this switch"
 
 
 def normalize_route(value: object) -> str:
@@ -54,13 +52,12 @@ def payloads_for(
     return forward_payloads(fields, inputs)
 
 
-class SwitchModel(CanvasCopy, NodeModel):
+class SwitchModel(HostIo, NodeModel):
     node_name = "Switch"
     pins = PINS
     parameter_names = load_parameter_names(__file__)
     actions = ACTIONS
     address_sink = True
-    PASSIVE_NOTE = PASSIVE_NOTE
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
@@ -82,7 +79,6 @@ class SwitchModel(CanvasCopy, NodeModel):
             "fault": self.fault,
             "forwarded": self.forwarded,
             "toggles": self.toggles,
-            "passive": self.passive,
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -108,8 +104,6 @@ class SwitchModel(CanvasCopy, NodeModel):
     # --- the route ----------------------------------------------------------
 
     def on_address(self, pin: str, fields: Mapping[str, str]) -> None:
-        if self.acting_passive():
-            return
         addressed = str(fields.get("input_id") or "")
         if addressed and addressed != self.ctx.member_id:
             return

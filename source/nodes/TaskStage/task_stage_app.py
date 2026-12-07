@@ -9,11 +9,9 @@ click. Who arrives on MODEL. The work order arrives on WORK_ORDER. Issue
 Selector, Merge Resolver, and Work Stage publish it. The stage has no repo
 input. TASK names the factory.
 
-The WORK_ORDER input is served in the model (``address_sink``). In the canvas
-the hosted model's WORK listener (``samdesk_ui.work_listener``) holds the
-``WORK:<member_id>`` subscription and hands each order to ``on_address`` on
-its thread. It stays unsubscribed while a graph runner hosts the member
-(runner.md, the passive-copy rule).
+The WORK_ORDER input is served in the model (``address_sink``): the graph
+runner holds the ``WORK:<member_id>`` subscription and hands each order to
+``on_address``.
 
 Older tests reach into the stage (``node._held``, ``node._lock``,
 ``node._pump``, ``node._redis``); those names are properties that read or poke
@@ -408,9 +406,6 @@ class TaskStage(ModelView):
         else:
             self._set_label("order", ORDER_WORD)
             detail = ORDER_TIP
-        passive = str(state.get("passive") or "")
-        if passive:
-            detail = f"{detail} · {passive}"
         self._set_tip("order", detail)
         self._paint()
         self._paint_fault(self._listen_fault or str(state.get("fault") or ""))

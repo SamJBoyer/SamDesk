@@ -1945,7 +1945,10 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     model._connect = lambda url: _ReadDrops()
     model._redis = _ReadDrops()
 
-    harness.wait_until(lambda: _shows_offline(fe), message="the failed read to read offline")
+    # The runner's model polls on its own timer (1.5 s), on a worker; allow a loaded host.
+    harness.wait_until(
+        lambda: _shows_offline(fe), timeout=30.0, message="the failed read to read offline"
+    )
     assert shows_ticket(fe, "queue", TITLE)
     rows = harness.act(fe, "LIST_QUEUED_ORDERS")
     assert order_id in {row["order_id"] for row in rows}

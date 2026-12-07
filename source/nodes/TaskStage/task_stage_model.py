@@ -13,9 +13,8 @@ arms a window of ``ARM_SEC``; the next order inside it is released at once.
 One WHEN releases one order. Cutting the WHEN cable sends what was held (the
 logic tick notices). The package field ``when`` stays ``now``.
 
-A graph runner hosts this model headless; until the cutover the canvas hosts
-it too (``task_stage_app``), and that copy follows the passive-copy rule
-(:class:`~samdesk_contracts.runner.canvas_copy.CanvasCopy`).
+A graph runner is the only host of this model; ``task_stage_app`` is its view on the
+canvas, which draws the published state.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ import time
 from typing import Any, Mapping, Optional
 
 from samdesk_contracts import load_parameter_names
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 
@@ -36,7 +35,6 @@ WHEN_NOW = "now"
 ARM_SEC = 2.0
 
 EMPTY_NOTE = "nothing held"
-PASSIVE_NOTE = "view only · runner {graph} runs this stage"
 
 
 def assemble_package(
@@ -76,7 +74,7 @@ def _order_name(fields: Mapping[str, Any]) -> str:
     return str(fields.get("order_id") or "") or "order"
 
 
-class TaskStageModel(CanvasCopy, NodeModel):
+class TaskStageModel(HostIo, NodeModel):
     node_name = "TaskStage"
     pins = PINS
     parameter_names = load_parameter_names(__file__)
@@ -84,7 +82,6 @@ class TaskStageModel(CanvasCopy, NodeModel):
     address_sink = True
     # Notices a WHEN cable that was cut while an order was held.
     tick_hz = 5.0
-    PASSIVE_NOTE = PASSIVE_NOTE
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
@@ -116,7 +113,6 @@ class TaskStageModel(CanvasCopy, NodeModel):
             "model": self.who,
             "stamps": self.stamps,
             "sent": self.sent,
-            "passive": self.passive,
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -148,8 +144,6 @@ class TaskStageModel(CanvasCopy, NodeModel):
             self.stamp()
 
     def on_address(self, pin: str, fields: Mapping[str, str]) -> None:
-        if self.acting_passive():
-            return
         addressed = str(fields.get("input_id") or "")
         if addressed and addressed != self.ctx.member_id:
             return
@@ -184,9 +178,6 @@ class TaskStageModel(CanvasCopy, NodeModel):
     def stamp(self) -> None:
         """STAMP. Release the held order, or arm the window and say the stage is empty."""
         self.stamps += 1
-        if self.acting_passive():
-            self.changed()
-            return
         if self.held is not None:
             fields = self.held
             self._clear_hold()
@@ -217,9 +208,7 @@ class TaskStageModel(CanvasCopy, NodeModel):
 
     def release_if_open(self) -> None:
         """Send a held order once WHEN is no longer cabled (nothing is left to fire it)."""
-        if self.held is None or self.holds_for_when() or self.passive:
-            return
-        if self.acting_passive():
+        if self.held is None or self.holds_for_when():
             return
         fields = self.held
         self._clear_hold()

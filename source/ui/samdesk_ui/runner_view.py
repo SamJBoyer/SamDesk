@@ -26,7 +26,7 @@ runner. The canvas runs no node logic: it **views** one selected runner.
   unanswered request goes to the status line.
 - :class:`SnapshotModel` is what ``binding.model`` returns: a read-only view of
   the member's ``state`` for the older attribute names views and their
-  compatibility shims read (``model.passive``, ``model._mode``). Calling a
+  compatibility shims read (``model._mode``, ``model.max_depth``). Calling a
   model method through it raises :class:`RemoteBindingError`: the logic runs
   in the runner.
 
@@ -719,16 +719,6 @@ class RunnerBinding:
 
     def listen(self) -> None:
         """The runner holds the WORK subscription."""
-
-    def runner_owned(self, *, max_age: float = 1.0) -> bool:
-        """No second copy exists: the passive-copy rule does not apply to a viewer."""
-        return False
-
-    def remember_owned(self, owned: bool) -> None:
-        pass
-
-    def passive_reason(self) -> str:
-        return ""
 
     def redis(self) -> Any:
         raise RemoteBindingError(f"{self.node_name}: a viewer does not dispatch")

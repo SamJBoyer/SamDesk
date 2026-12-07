@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 
 from samdesk_contracts.runner import protocol as rp
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, check_model_class
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
@@ -132,7 +132,7 @@ def test_every_model_fits_the_contract(name: str) -> None:
     cls = MODELS[name]
     assert check_model_class(cls) == []
     assert cls.node_name == name
-    assert issubclass(cls, CanvasCopy)
+    assert issubclass(cls, HostIo)
 
 
 @pytest.mark.parametrize("name", sorted(MODELS))
@@ -365,61 +365,6 @@ def test_state_survives_a_restore() -> None:
     empty = CursorCloudFactoryModel(ctx)
     empty.restore({})
     assert empty.state()["queued"] == [] and empty.state()["dismissed"] == []
-
-
-# --- the passive canvas copy (a runner never sets it, the canvas does) ------------------
-
-
-def test_a_passive_copy_reads_but_writes_nothing(host: ModelHost, redis_client) -> None:
-    redis_client.hset(
-        remote_wire.CLOUDMACHINES_KEY,
-        mapping={"names": remote_wire.machine_names_json(["devbox", "laptop"])},
-    )
-    queued = store_order(redis_client, "rem", title="queued")
-    running = store_order(redis_client, "rem", title="running")
-    seed_remote_run(redis_client, running)
-    model = host.add_member(
-        "rem", "CursorRemoteFactory", CursorRemoteFactoryModel, parameters={"MACHINE": "devbox"}
-    ).model
-    model.set_passive(model.passive_reason("factories"))
-    host.start()
-    _run(host, lambda: model.polls >= 2 and model.orders and model.live)
-
-    assert host.snapshot("rem")["state"]["passive"] == "view only · runner factories runs this factory"
-    # It reads: the lists answer.
-    assert host.call("rem", "list_queued_orders") == [queued]
-    # It writes nothing outside the graph.
-    assert redis_client.hget(remote_wire.cloudtarget_key("rem"), "machine") is None
-    assert host.call("rem", "remove_queued_order", {"order_id": queued}) is False
-    assert host.call("rem", "abort_cloud_agent", {"order_id": running}) is False
-    assert host.call("rem", "select_available_remote", {"remote_id": "laptop"}) is False
-    assert host.call("rem", "choose_remote", {"name": "laptop"}) is False
-    assert finished(redis_client) == []
-    assert redis_client.hget(remote_wire.cloudtarget_key("rem"), "machine") is None
-    assert model.machine == "devbox"
-
-    model.set_passive("")
-    assert host.call("rem", "remove_queued_order", {"order_id": queued}) is True
-    _run(host, lambda: redis_client.hget(remote_wire.cloudtarget_key("rem"), "machine") == "devbox")
-
-
-def test_the_probe_is_asked_right_before_acting(redis_client) -> None:
-    class Port:
-        def changed(self) -> None:
-            pass
-
-    ctx = ModelContext(graph="g", member_id="fac", port=Port(), redis_url=os.environ["REDIS_URL"])  # type: ignore[arg-type]
-    model = CursorCloudFactoryModel(ctx)
-    model.live = [__import__("cloud_factory_model").LiveRow("bc-1", "o1", "t", "running")]
-    asked: list[int] = []
-    model.passive_probe = lambda: asked.append(1) or "view only · runner g runs this factory"
-    assert model.abort_cloud_agent("bc-1") is False
-    assert asked == [1] and model.passive and finished(redis_client) == []
-
-
-def test_a_runner_never_sets_the_probe() -> None:
-    for cls in MODELS.values():
-        assert cls.passive_probe is None and cls.io is None
 
 
 # --- in a real graph runner -------------------------------------------------------------

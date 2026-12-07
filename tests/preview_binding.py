@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 from samdesk_contracts import offload
 from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
 from samdesk_contracts.parameters import coerce_parameters
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.kinds import (
     ADDRESSING_KINDS,
     BUS_PACKET,
@@ -42,8 +42,6 @@ log = logging.getLogger("samdesk.ui.hosted_model")
 # A timer that re-arms itself with no delay would otherwise spin one frame forever.
 MAX_TIMERS_PER_FRAME = 256
 
-# How often a CanvasCopy model's passive answer is refreshed (on a worker).
-PASSIVE_CHECK_SEC = 3.0
 
 RenderFn = Callable[[dict[str, Any]], None]
 FrameFn = Callable[[float], None]
@@ -62,18 +60,6 @@ def json_ready(value: Any) -> Any:
 
 def _copy(value: Any) -> Any:
     return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
-
-
-def runner_owns_graph(client: Any, graph: str) -> bool:
-    """True when ``graph`` is in ``RUNNER:GRAPHS`` (the running set). False when unreadable."""
-    from samdesk_contracts.runner.protocol import GRAPHS_KEY
-
-    if client is None or not str(graph or "").strip():
-        return False
-    try:
-        return bool(client.sismember(GRAPHS_KEY, str(graph).strip()))
-    except Exception:  # noqa: BLE001 - Redis down: no runner can dispatch either
-        return False
 
 
 def _describe(exc: BaseException) -> str:
@@ -208,7 +194,7 @@ class HostedModel:
     Options a view may pass, each routed through its own module so older tests
     that patch a name there still intercept it: ``dispatcher`` and
     ``forwarder`` (the canvas helpers' signatures), ``reader(tag_prefix, pin)``
-    for value inputs, ``io`` (a ``CanvasCopy`` model's helper module),
+    for value inputs, ``io`` (a ``HostIo`` model's helper module),
     ``observe(state)`` (after every change, any thread, no Dear PyGui) and
     ``listen_report(text, exc)`` (the WORK listener's faults; ``""`` clears).
     """
@@ -251,11 +237,8 @@ class HostedModel:
         self._lock = threading.RLock()
         self._frame_thread: Optional[int] = None
         self._redis_lock = threading.Lock()
-        self._passive_due = 0.0
-        self._passive_busy = False
         self._skipped = 0.0
         self._redis_client: Any = None
-        self._owned: tuple[float, bool] = (float("-inf"), False)
         self._clock = 0.0
         self._timers: list[tuple[float, int, Timer]] = []
         self._seq = itertools.count()
@@ -278,9 +261,8 @@ class HostedModel:
             redis_url=resolve_redis_url(),
         )
         self.model: NodeModel = model_cls(ctx)
-        if isinstance(self.model, CanvasCopy):
+        if isinstance(self.model, HostIo):
             self.model.io = io
-            self.model.passive_probe = self.passive_reason
         self.listener: Optional[WorkListener] = None
         if model_cls.address_sink:
             self.listener = WorkListener(
@@ -288,8 +270,6 @@ class HostedModel:
                 deliver=self.deliver_address,
                 report=self._report_listen,
                 redis_url=lambda: self.model.ctx.redis_url,
-                owned=self.runner_owned,
-                on_passive=self._apply_passive,
                 # A host that injects its Redis (tests) gives the listener a client of it too.
                 connect=(lambda _url: redis_factory()) if redis_factory is not None else None,
                 name=f"{self.node_name}-work",
@@ -431,82 +411,8 @@ class HostedModel:
         """
         self._guard("refresh inputs", self._poll_inputs)
 
-    def runner_owned(self, *, max_age: float = 1.0) -> bool:
-        """True while this member's graph is in the Supervisor's running set.
-
-        The double-hosting rule (runner.md, "Boards"): until the cutover a
-        graph in ``RUNNER:GRAPHS`` also runs in a graph runner, so a canvas
-        copy that would act outside the graph (claim, dispatch, launch) stays
-        passive. The answer is kept ``max_age`` seconds. No graph name, or a
-        Redis that cannot be read, is not owned: without Redis neither copy
-        can dispatch.
-        """
-        now = time.monotonic()
-        at, owned = self._owned
-        if now - at < max_age:
-            return owned
-        graph = self._graph()
-        owned = bool(graph) and runner_owns_graph(self.redis(), graph)
-        self._owned = (now, owned)
-        return owned
-
-    def remember_owned(self, owned: bool) -> None:
-        """Store an answer read off the frame thread (a view's periodic check)."""
-        self._owned = (time.monotonic(), bool(owned))
-
     def _graph(self) -> str:
         return current_graph_name() or str(self.model.ctx.graph or "")
-
-    def passive_reason(self) -> str:
-        """``passive_probe`` of a ``CanvasCopy`` model: the reason it must not act, or ``""``."""
-        if not isinstance(self.model, CanvasCopy) or not self.runner_owned():
-            return ""
-        return self.model.passive_reason(self._graph())
-
-    def _apply_passive(self, owned: bool) -> None:
-        """Hand the model a passive answer (the listener's, or the periodic check's)."""
-        if not isinstance(self.model, CanvasCopy):
-            return
-        reason = self.model.passive_reason(self._graph()) if owned else ""
-        if reason != self.model.passive:
-            self._guard("set_passive", self.model.set_passive, reason)
-
-    def _watch_passive(self) -> None:
-        """Refresh a ``CanvasCopy`` model's passive answer every few seconds, on a worker."""
-        if not isinstance(self.model, CanvasCopy):
-            return
-        graph = current_graph_name()
-        if not graph:
-            if self.model.passive:
-                self._guard("set_passive", self.model.set_passive, "")
-            return
-        now = time.monotonic()
-        if self._passive_busy or now < self._passive_due:
-            return
-        self._passive_busy = True
-        self._passive_due = now + PASSIVE_CHECK_SEC
-        try:
-            client = self.redis()
-        except Exception:  # noqa: BLE001 - no client: not owned (runner.md)
-            self._passive_busy = False
-            return
-
-        def done(owned: bool) -> None:
-            self._passive_busy = False
-            if self.closed:
-                return
-            self.remember_owned(owned)
-            self._apply_passive(owned)
-
-        def failed(_exc: BaseException) -> None:
-            self._passive_busy = False
-
-        offload.submit(
-            lambda: runner_owns_graph(client, graph),
-            on_done=done,
-            on_error=failed,
-            name=f"{self.node_name}.runner_owned",
-        )
 
     # --- address_sink -------------------------------------------------------
 
@@ -578,7 +484,6 @@ class HostedModel:
 
     def _evaluate(self, dt: float) -> None:
         dt = max(0.0, float(dt))
-        self._watch_passive()
         if self._frame is not None:
             self._guard("view frame", self._frame, dt)
         target = self._clock + dt

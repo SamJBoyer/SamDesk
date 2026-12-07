@@ -1,8 +1,7 @@
 """IssueBuilder model: the filing flow, with no display.
 
-A graph runner hosts it headless; until the canvas is a viewer the canvas
-hosts the same class (``samdesk_ui.hosted_model``) and ``issue_builder_app``
-is its view. ``source/contracts/redis/runner.md`` ("Node model") is the
+A graph runner hosts it headless; ``issue_builder_app`` is its view on the
+canvas. ``source/contracts/redis/runner.md`` ("Node model") is the
 contract.
 
 The request text is model state (``draft``, the ``DRAFT`` parameter). The
@@ -19,13 +18,6 @@ the lamp (``idle`` / ``working`` / ``good`` / ``bad``).
 is ``1`` when the draft is the text that was filed or failed. Both are kept in
 step with ``DRAFT`` so Capture saves them, and are read back when a graph opens
 (``_next_request`` / ``_request_to_send``).
-
-**Passive copy.** Opening an issue acts outside the graph, so while a runner
-hosts this member's graph the canvas copy follows the passive-copy rule
-(:class:`~samdesk_contracts.runner.canvas_copy.CanvasCopy`): ``FILE_ISSUE`` on
-the canvas copy files nothing and the lamp tip says
-``view only · runner <graph> runs this node``. Typing, the model picker and
-photos still work. A runner's copy is never passive.
 """
 
 from __future__ import annotations
@@ -49,7 +41,7 @@ from samdesk_contracts.human_gate import (
     parse_github_repo,
     resolve_github_token,
 )
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 
 from issue_builder_actions import ACTIONS, PINS
@@ -74,7 +66,6 @@ LAMP_GOOD = "good"
 LAMP_BAD = "bad"
 
 IDLE_TIP = "blinks while filing · solid when the issue is open"
-PASSIVE_NOTE = "view only · runner {graph} runs this node"
 
 _PROMPT = """\
 Define this request as one GitHub issue. Do not address the user. Reply with text only, in exactly this shape:
@@ -459,7 +450,7 @@ def _request_to_send(text: str, shown: str, pending: str, photos: int) -> str:
 
 
 
-def _tip_for(lamp: str, note: str, passive: str) -> str:
+def _tip_for(lamp: str, note: str) -> str:
     """The lamp's tooltip, computed here so a view and an MCP read agree."""
     if lamp == LAMP_WORKING:
         return "filing"
@@ -467,7 +458,7 @@ def _tip_for(lamp: str, note: str, passive: str) -> str:
         return "issue open"
     if lamp == LAMP_BAD:
         return note or "failed"
-    return passive or IDLE_TIP
+    return IDLE_TIP
 
 
 INPUTS: tuple[NodeAction, ...] = (
@@ -506,7 +497,7 @@ INPUTS: tuple[NodeAction, ...] = (
 )
 
 
-class IssueBuilderModel(CanvasCopy, NodeModel):
+class IssueBuilderModel(HostIo, NodeModel):
     """Holds the request, files it as an issue, and keeps the retry."""
 
     node_name = NODE
@@ -514,7 +505,6 @@ class IssueBuilderModel(CanvasCopy, NodeModel):
     parameter_names = load_parameter_names(__file__)
     actions = ACTIONS
     inputs = INPUTS
-    PASSIVE_NOTE = PASSIVE_NOTE
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
@@ -542,11 +532,10 @@ class IssueBuilderModel(CanvasCopy, NodeModel):
             "model": self._model_choice,
             "lamp": self._lamp,
             "note": self._note,
-            "tip": _tip_for(self._lamp, self._note, self.passive),
+            "tip": _tip_for(self._lamp, self._note),
             "photos": len(self.photos),
             "pending": self._pending,
             "shown": self._shown,
-            "passive": self.passive,
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -642,11 +631,6 @@ class IssueBuilderModel(CanvasCopy, NodeModel):
             return
         request = _request_to_send(self._draft, self._shown, self._pending, len(self.photos))
         if not request:
-            return
-        if self.acting_passive():
-            # Another copy owns this member: nothing is filed, nothing is settled.
-            log.info("FILE_ISSUE not sent: %s", self.passive)
-            self.changed()
             return
         url = str(self.read("repo") or "").strip()
         self._pending = request
