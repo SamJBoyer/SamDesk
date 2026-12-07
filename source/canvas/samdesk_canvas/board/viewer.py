@@ -246,7 +246,8 @@ class BoardViewer:
             self.board._notify_graph_changed()
         elif kind == "when":
             bus = self.board.cables
-            bus.emit(pin_tag(hosted_node_tag(update[1]), update[2], "out"))
+            # The runner delivered this pulse; only the cable flash is ours.
+            bus.flash(pin_tag(hosted_node_tag(update[1]), update[2], "out"))
         elif kind == "error":
             _, member_id, code, detail = update
             member = self.board.model.members.get(member_id)

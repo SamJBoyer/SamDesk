@@ -308,9 +308,14 @@ def read_parameters(tag_prefix: str) -> dict[str, str]:
     if node is None:
         return {}
     # Capture (graph save, module save) takes the field's text as it is now,
-    # even when no Enter or focus loss has applied it yet.
+    # even when no Enter or focus loss has applied it yet. The runner hears it
+    # as set_gh_url; its published parameters lag, so the field wins here.
     node._on_url_left()
-    return node.hosted.parameters()
+    values = dict(node.hosted.parameters())
+    tag = node._tag("git_url")
+    if dpg.does_item_exist(tag):
+        values[PARAM_GIT_URL] = str(dpg.get_value(tag) or "").strip()
+    return values
 
 
 _PREVIEW_URLS = {
