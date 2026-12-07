@@ -100,6 +100,8 @@ class CanvasHarness:
     ) -> None:
         self.graph_path = Path(graph_path)
         self.viewer = True
+        # A GraphRunner on a thread of this process (tests), for live_model.
+        self.runner: Any = None
         self.width = width
         self.height = height
         self.viewport_pos = viewport_pos
@@ -271,6 +273,48 @@ class CanvasHarness:
 
         self.wait_until(quiet, timeout=timeout, message="the runner to answer and the board to follow")
         self.pump(2)
+
+    def act(self, driver: Any, action: str, /, **args: Any) -> Any:
+        """Send one action request to ``driver``'s member and return the runner's result.
+
+        This is the request a click sends, but it waits for the reply the way the
+        protocol's requester does (``send_request``), so a test can read an
+        action's answer. A refused or unanswered request raises ``AssertionError``.
+        The board is settled afterwards.
+        """
+        from samdesk_contracts.runner import protocol as rp
+        from samdesk_contracts.runner.requester import send_request
+
+        member_id = str(getattr(driver, "member_id", driver))
+        graph = self.board.viewer.graph
+        assert graph, "no graph is viewed"
+        request = rp.action_call(graph, member_id, action, dict(args))
+        reply = send_request(self._request_client(), request)
+        if not reply.ok:
+            raise AssertionError(f"{action} on {member_id} refused: {reply.code} {reply.detail}")
+        self.settle()
+        return reply.result
+
+    def live_model(self, driver: Any) -> Any:
+        """The member's model inside the runner, when the test hosts that runner in process.
+
+        Set ``harness.runner`` (a ``GraphRunner``) to use it. Reading the model
+        from the test thread is a test-only shortcut; the canvas never does.
+        """
+        runner = getattr(self, "runner", None)
+        assert runner is not None, "live_model needs an in-process runner (harness.runner)"
+        member_id = str(getattr(driver, "member_id", driver))
+        model = runner.host.model(member_id)
+        assert model is not None, f"the runner hosts no model for {member_id}"
+        return model
+
+    def _request_client(self) -> Any:
+        client = getattr(self, "_requests", None)
+        if client is None:
+            from samdesk_contracts.supervisor_client import redis_connect
+
+            client = self._requests = redis_connect()
+        return client
 
     def wait_attached(self, *, timeout: float = 20.0) -> None:
         """Viewer board: pump until the board shows the viewed graph's runner."""

@@ -9,11 +9,10 @@ widget under a sticky for ``NodeDriver`` to click.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_canvas.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import invoke_callback
 
 from vision_board_frontend import app as vision_board_app
 from vision_board_frontend.board import (
@@ -161,9 +160,7 @@ def _instance(driver):
 
 
 @pytest.mark.canvas
-def test_mb3_places_a_sticky_and_save_writes_it_into_the_graph(
-    harness, tmp_path: Path
-) -> None:
+def test_mb3_places_a_sticky_and_save_writes_it_into_the_graph(harness) -> None:
     from samdesk_canvas.panels.file_explorer import SAVE_TAG
 
     driver = harness.drop(NODE)
@@ -174,9 +171,12 @@ def test_mb3_places_a_sticky_and_save_writes_it_into_the_graph(
     harness.pump(2)
     assert driver.exists(f"note_{note_id}"), "the sticky was never drawn"
 
+    # Placing the sticky sent ``set_parameters``; Save asks the runner to write.
+    harness.settle()
     invoke_callback(dpg.get_item_callback(SAVE_TAG), SAVE_TAG, None, None)
+    harness.settle()
 
-    saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+    saved = json.loads(harness.graph_path.read_text(encoding="utf-8"))
     notes = json.loads(saved["members"][driver.member_id]["parameters"]["NOTES"])
     assert [n["id"] for n in notes] == [note_id]
     assert notes[0]["x"] == pytest.approx(150.0 - NOTE_SIZE / 2)
@@ -279,51 +279,43 @@ def test_dragging_the_board_pans_and_the_wheel_zooms(harness) -> None:
 
 
 @pytest.mark.canvas
-def test_a_saved_board_reopens_with_its_stickies_and_containers(
-    tmp_path: Path, artifacts_dir: Path, fast_polling: None
-) -> None:
-    path = tmp_path / "graph.json"
-    path.write_text(
-        json.dumps(
-            {
-                "members": {
-                    "vb-1": {
-                        "member_id": "vb-1",
-                        "type": "samdesk",
-                        "node_name": NODE,
-                        "position": [40.0, 40.0],
-                        "parameters": {
-                            "NOTES": json.dumps(
-                                [{"id": "n1", "x": 40.0, "y": 60.0, "text": "ship it"}]
-                            ),
-                            "CONTAINERS": json.dumps(
-                                [
-                                    {
-                                        "id": "c1",
-                                        "x": 20.0,
-                                        "y": 20.0,
-                                        "w": 260.0,
-                                        "h": 200.0,
-                                        "name": "Now",
-                                    }
-                                ]
-                            ),
-                        },
-                        "data": {"width": 440.0, "height": 320.0, "node_name": NODE},
-                    }
-                }
+def test_a_saved_board_reopens_with_its_stickies_and_containers(runner_canvas) -> None:
+    """A saved graph started by the Supervisor: the view draws the parameters the runner holds."""
+    document = {
+        "members": {
+            "vb-1": {
+                "member_id": "vb-1",
+                "type": "samdesk",
+                "node_name": NODE,
+                "position": [40.0, 40.0],
+                "parameters": {
+                    "NOTES": json.dumps(
+                        [{"id": "n1", "x": 40.0, "y": 60.0, "text": "ship it"}]
+                    ),
+                    "CONTAINERS": json.dumps(
+                        [
+                            {
+                                "id": "c1",
+                                "x": 20.0,
+                                "y": 20.0,
+                                "w": 260.0,
+                                "h": 200.0,
+                                "name": "Now",
+                            }
+                        ]
+                    ),
+                },
+                "data": {"width": 440.0, "height": 320.0, "node_name": NODE},
             }
-        ),
-        encoding="utf-8",
-    )
+        },
+        "connections": [],
+    }
 
-    with CanvasHarness(
-        graph_path=path, artifacts_dir=artifacts_dir, supervisor_panel=False
-    ) as harness:
-        driver = harness.driver_for(NODE)
-        board = _instance(driver)
+    harness = runner_canvas("board", document)
+    driver = harness.driver_for(NODE)
+    board = _instance(driver)
 
-        assert driver.exists("note_n1")
-        assert driver.exists("container_c1")
-        assert board.board.note("n1").text == "ship it"
-        assert board.board.container("c1").name == "Now"
+    assert driver.exists("note_n1")
+    assert driver.exists("container_c1")
+    assert board.board.note("n1").text == "ship it"
+    assert board.board.container("c1").name == "Now"

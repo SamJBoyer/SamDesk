@@ -7,16 +7,14 @@ import pytest
 from switch_app import (
     PIN_LOWER,
     PIN_UPPER,
-    Switch,
     clip_segment,
     intersect_rects,
     live_inputs,
     normalize_route,
     payloads_for,
-    read_parameters,
-    toggle,
 )
-from switch_app import _LIVE
+from switch_model import SwitchModel
+from test_stage_models import _switch_graph, host, server  # noqa: F401 - fixtures
 
 
 def _order() -> dict[str, str]:
@@ -57,27 +55,23 @@ def test_label_width_keeps_the_whole_word() -> None:
     assert not layout.is_label_width("stage::trigger")
 
 
-def test_route_defaults_to_the_upper_output() -> None:
+def test_route_defaults_to_the_upper_output(host) -> None:
     assert normalize_route(None) == PIN_UPPER
     assert normalize_route("nope") == PIN_UPPER
     assert normalize_route(" LOWER ") == PIN_LOWER
-    assert Switch().route == PIN_UPPER
-    assert Switch({"ROUTE": "lower"}).route == PIN_LOWER
+    assert host.add_member("a", "Switch", SwitchModel).model.route == PIN_UPPER
+    lower = host.add_member("b", "Switch", SwitchModel, parameters={"ROUTE": "lower"}).model
+    assert lower.route == PIN_LOWER
 
 
-def test_toggle_flips_the_live_output() -> None:
-    node = Switch()
-    node.toggle()
-    assert node.route == PIN_LOWER
-    node.toggle()
-    assert node.route == PIN_UPPER
-    _LIVE["samdesk::s"] = node
-    try:
-        assert read_parameters("samdesk::s") == {"ROUTE": PIN_UPPER}
-        toggle("samdesk::s")
-        assert read_parameters("samdesk::s") == {"ROUTE": PIN_LOWER}
-    finally:
-        _LIVE.pop("samdesk::s", None)
+def test_toggle_flips_the_live_output(host) -> None:
+    host.add_member("sw", "Switch", SwitchModel)
+    host.start()
+    assert host.call("sw", "TOGGLE") is None
+    assert host.snapshot("sw")["parameters"] == {"ROUTE": PIN_LOWER}
+    assert host.call("sw", "TOGGLE") is None
+    assert host.snapshot("sw")["parameters"] == {"ROUTE": PIN_UPPER}
+    assert host.snapshot("sw")["state"]["toggles"] == 2
 
 
 def test_payload_keeps_the_order_and_names_the_factory() -> None:
@@ -101,66 +95,18 @@ def test_payload_keeps_the_order_and_names_the_factory() -> None:
     assert routed[1][1]["where"] == "CursorRemoteFactory"
 
 
-def test_forward_reaches_only_the_live_output(monkeypatch) -> None:
-    sent: list[tuple[str, dict]] = []
-    node = Switch()
-    node._member_id = "switch-1"
-    node._root_tag = "samdesk::switch-1"
-    node._redis = object()
+def test_forward_ignores_a_package_for_someone_else(host, server) -> None:
+    switch, upper, lower = _switch_graph(host)
+    from samdesk_contracts.wire import work as work_wire
 
-    def inputs(_tag: str, pin: str) -> list[dict[str, str]]:
-        if pin == PIN_UPPER:
-            return [{"input_id": "factory-a", "graphtype": "CursorCloudFactory"}]
-        return [{"input_id": "factory-b", "graphtype": "CursorRemoteFactory"}]
-
-    monkeypatch.setattr("switch_app.connected_addressed_inputs", inputs)
-    monkeypatch.setattr("switch_app.work_wire.load_work", lambda _redis, _key: _order())
-
-    def dispatch(_redis, input_id, payload):
-        sent.append((input_id, dict(payload)))
-        return payload.get("order_id", "")
-
-    monkeypatch.setattr("switch_app.work_wire.dispatch_work", dispatch)
-    node._forward("WORK:o-1")
-    assert [row[0] for row in sent] == ["factory-a"]
-    assert sent[0][1]["where"] == "CursorCloudFactory"
-    sent.clear()
-    node.toggle()
-    node._forward("WORK:o-1")
-    assert [row[0] for row in sent] == ["factory-b"]
-    assert sent[0][1]["order_id"] == "o-1"
-
-
-def test_forward_ignores_a_package_for_someone_else(monkeypatch) -> None:
-    sent: list[str] = []
-    node = Switch()
-    node._member_id = "switch-1"
-    node._redis = object()
-    fields = _order()
-    fields["input_id"] = "other"
-    monkeypatch.setattr("switch_app.work_wire.load_work", lambda _redis, _key: fields)
-    monkeypatch.setattr(
-        "switch_app.work_wire.dispatch_work",
-        lambda _redis, input_id, _payload: sent.append(input_id),
-    )
-    node._forward("WORK:o-1")
-    assert sent == []
-
-
-def test_forward_drops_a_missing_hash(monkeypatch) -> None:
-    node = Switch()
-    node._member_id = "switch-1"
-    node._redis = object()
-
-    def missing(_redis, _key):
-        raise ValueError("missing")
-
-    monkeypatch.setattr("switch_app.work_wire.load_work", missing)
-    monkeypatch.setattr(
-        "switch_app.work_wire.dispatch_work",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("dispatched")),
-    )
-    node._forward("WORK:gone")
+    client = server.client()
+    fields = work_wire.stringify_work({**_order(), "input_id": "other"})
+    key = work_wire.work_key(fields["order_id"])
+    client.hset(key, mapping=fields)
+    work_wire.publish_fields(client, work_wire.work_channel("sw"), work_wire.work_ref_fields(key=key))
+    host.scheduler.run_for(0.3)
+    assert upper.orders == [] and lower.orders == []
+    assert switch.forwarded == 0 and switch.fault == ""
 
 
 def test_arm_clip_keeps_the_segment_on_the_node() -> None:

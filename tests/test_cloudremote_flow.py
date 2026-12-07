@@ -41,6 +41,20 @@ def CursorRemoteFactory(redis_client, fake_cloud_factory):
     return manager
 
 
+@pytest.fixture
+def factory_host(redis_client, monkeypatch):
+    """A ``ModelHost`` for the board model, headless, with a fast board poll."""
+    import os
+
+    import cloud_remote_model
+    from samdesk_runtime import ModelHost, Scheduler
+
+    monkeypatch.setattr(cloud_remote_model, "POLL_INTERVAL_SEC", 0.05)
+    scheduler = Scheduler(name="remote-board")
+    yield ModelHost("remote-board", scheduler, redis_url=os.environ["REDIS_URL"])
+    scheduler.close()
+
+
 def _target(redis_client, input: str, machine: str) -> None:
     redis_client.hset(remote_wire.cloudtarget_key(input), mapping={"machine": machine})
 
@@ -587,13 +601,25 @@ def test_the_dropdown_picks_a_machine_and_ignores_cursor_vms(
     assert fe.exists("error_lamp")
 
     fe.select("remote_combo", "laptop")
-    assert (
-        redis_client.hget(remote_wire.cloudtarget_key(fe.member_id), "machine")
-        == "laptop"
+    # The pick is an action request; the runner's model writes the target.
+    harness.wait_until(
+        lambda: redis_client.hget(remote_wire.cloudtarget_key(fe.member_id), "machine")
+        == "laptop",
+        message="the picked machine to become the target",
     )
     from cloud_remote_frontend.app import read_parameters
 
-    assert read_parameters(fe.tag_prefix)["MACHINE"] == "laptop"
+    harness.wait_until(
+        lambda: read_parameters(fe.tag_prefix).get("MACHINE") == "laptop",
+        message="the picked machine to reach the graph parameters",
+    )
+
+    # The other way: the action reaches the runner and the dropdown follows.
+    assert harness.act(fe, "select_available_remote", remote_id="devbox") is True
+    harness.wait_until(
+        lambda: fe.get("remote_combo") == "devbox",
+        message="the dropdown to show the machine the action picked",
+    )
 
     harness.wait_until(
         lambda: shows_ticket(fe, "live", "remote ticket"),
@@ -705,7 +731,6 @@ def test_registration_is_queued_until_the_run_id_exists(redis_client) -> None:
 def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) -> None:
     """The board repaints after the machine list is read. A failed read must stay offline."""
     import dearpygui.dearpygui as dpg
-    from cloud_remote_frontend.app import _LIVE
     from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
@@ -729,33 +754,29 @@ def test_a_failed_machine_read_marks_the_column_labels(harness, redis_client) ->
         lambda: fe.items("remote_combo")[:1] == ["devbox"],
         message="the machine dropdown to list the connected worker",
     )
-    board = _LIVE[fe.tag_prefix]
-    board._redis = _MachineReadFails(board._redis)
-    board._poll(force=True)
+    # Every client the runner's model holds or makes from now on fails the machine read.
+    model = harness.live_model(fe)
+    connect = model._connect
+    model._connect = lambda url: _MachineReadFails(connect(url))
+    model._redis = _MachineReadFails(model._redis)
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
+    harness.wait_until(
+        lambda: _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
+        == STATUS_FAIL[:3],
+        message="the failed machine read to read offline",
+    )
     assert dpg.get_value(fe.tag("live_heading_tip")) == "offline"
     assert dpg.get_value(fe.tag("complete_heading_tip")) == "offline"
     assert fe.items("remote_combo")[:1] == ["devbox"]
     assert fe.exists("error_lamp")
 
 
-@pytest.mark.canvas
 @pytest.mark.redis
-def test_remote_api_lists_ids_and_acts_on_them(harness, redis_client, read_stream) -> None:
-    """Public methods take the ids their list calls return."""
-    from cloud_remote_frontend.app import (
-        abort_cloud_agent,
-        dismiss_completed_order,
-        get_completed_order_status,
-        list_available_remote,
-        list_completed_orders,
-        list_queued_orders,
-        list_running_cloud_agents,
-        remove_queued_order,
-        select_available_remote,
-    )
+def test_remote_api_lists_ids_and_acts_on_them(factory_host, redis_client, read_stream) -> None:
+    """Public methods take the ids their list calls return (the runner's model, headless)."""
+    from cloud_remote_model import CursorRemoteFactoryModel
 
+    host = factory_host
     redis_client.hset(
         remote_wire.CLOUDMACHINES_KEY,
         mapping={"names": remote_wire.machine_names_json(["devbox", "laptop"])},
@@ -783,36 +804,47 @@ def test_remote_api_lists_ids_and_acts_on_them(harness, redis_client, read_strea
         ),
         stream=False,
     )
-    fe = harness.drop("CursorRemoteFactory")
+    host.add_member("rem", "CursorRemoteFactory", CursorRemoteFactoryModel)
+    host.start()
 
-    harness.wait_until(
-        lambda: list_queued_orders(fe.tag_prefix) == [queued_id]
-        and list_running_cloud_agents(fe.tag_prefix) == [running_id]
-        and list_completed_orders(fe.tag_prefix) == [done_id]
-        and list_available_remote(fe.tag_prefix) == ["devbox", "laptop"],
-        message="the remote board to list order ids and remote ids",
+    def call(action: str, **args):
+        return host.call("rem", action, args or None)
+
+    def settle(predicate, message: str) -> None:
+        assert host.scheduler.run_until(predicate, timeout=10), message
+
+    settle(
+        lambda: call("list_queued_orders") == [queued_id]
+        and call("list_running_cloud_agents") == [running_id]
+        and call("list_completed_orders") == [done_id]
+        and call("list_available_remote") == ["devbox", "laptop"],
+        "the remote board to list order ids and remote ids",
     )
-    assert get_completed_order_status(fe.tag_prefix, done_id) == remote_wire.STATUS_FINISHED
-    assert get_completed_order_status(fe.tag_prefix, queued_id) == ""
-    assert abort_cloud_agent(fe.tag_prefix, "bc-remote01") is False
-    assert select_available_remote(fe.tag_prefix, "no-such-remote") is False
-    assert select_available_remote(fe.tag_prefix, "laptop") is True
+    assert call("get_completed_order_status", order_id=done_id) == remote_wire.STATUS_FINISHED
+    assert call("get_completed_order_status", order_id=queued_id) == ""
+    # An agent id is not an order id.
+    assert call("abort_cloud_agent", order_id="bc-remote01") is False
+    assert call("select_available_remote", remote_id="no-such-remote") is False
+    assert call("select_available_remote", remote_id="laptop") is True
     assert (
-        redis_client.hget(remote_wire.cloudtarget_key(fe.member_id), "machine")
+        redis_client.hget(remote_wire.cloudtarget_key("rem"), "machine")
         == "laptop"
     )
-    assert fe.get("remote_combo") == "laptop"
 
-    assert remove_queued_order(fe.tag_prefix, queued_id) is True
-    assert abort_cloud_agent(fe.tag_prefix, running_id) is True
-    assert list_queued_orders(fe.tag_prefix) == []
-    assert list_running_cloud_agents(fe.tag_prefix) == []
-    assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id, done_id}
-    assert get_completed_order_status(fe.tag_prefix, queued_id) == remote_wire.STATUS_CANCELLED
-    assert get_completed_order_status(fe.tag_prefix, running_id) == remote_wire.STATUS_ERROR
+    assert call("remove_queued_order", order_id=queued_id) is True
+    assert call("abort_cloud_agent", order_id=running_id) is True
+    settle(
+        lambda: call("list_queued_orders") == []
+        and call("list_running_cloud_agents") == []
+        and set(call("list_completed_orders")) == {queued_id, running_id, done_id},
+        "the removed and aborted orders to land on complete",
+    )
+    assert call("get_completed_order_status", order_id=queued_id) == remote_wire.STATUS_CANCELLED
+    assert call("get_completed_order_status", order_id=running_id) == remote_wire.STATUS_ERROR
     before = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
-    assert dismiss_completed_order(fe.tag_prefix, done_id) is True
-    assert dismiss_completed_order(fe.tag_prefix, done_id) is False
+    assert call("dismiss_completed_order", order_id=done_id) is True
+    assert call("dismiss_completed_order", order_id=done_id) is False
+    host.scheduler.run_for(0.2)
     after = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
     assert after == before
-    assert set(list_completed_orders(fe.tag_prefix)) == {queued_id, running_id}
+    assert set(call("list_completed_orders")) == {queued_id, running_id}

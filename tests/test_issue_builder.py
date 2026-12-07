@@ -253,12 +253,14 @@ def test_file_request_does_not_open_if_the_node_closes_during_upload(
     assert calls == []
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_plain_draft_is_the_request() -> None:
     node = app.IssueBuilder({"DRAFT": "fix the flicker"})
     assert node._shown == ""
     assert app._next_request(node._draft, node._shown, node._pending) == "fix the flicker"
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_settled_failure_retries_and_a_settled_issue_does_not() -> None:
     failed = "fix the flicker\n\nblocked — unplugged"
     node = app.IssueBuilder(
@@ -270,6 +272,7 @@ def test_a_settled_failure_retries_and_a_settled_issue_does_not() -> None:
     assert app._next_request("fix the flicker", done._shown, done._pending) == ""
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_paste_keeps_a_clipboard_photo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         app, "_clipboard_image", lambda: (b"\x89PNG\r\n\x1a\n", "image/png")
@@ -334,9 +337,12 @@ def test_attach_pictures_embeds_the_upload_url(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.canvas
 def test_enter_defines_and_files_on_the_git_input(monkeypatch, harness) -> None:
+    """Enter on the view files on the runner's model; the lamp blinks, then holds."""
     import threading
 
     import dearpygui.dearpygui as dpg
+    import issue_builder_model as ibm
+    from samdesk_contracts.runner.model import ModelContext
 
     git = harness.drop("GhAccessNode")
     node = harness.drop("IssueBuilder")
@@ -348,12 +354,12 @@ def test_enter_defines_and_files_on_the_git_input(monkeypatch, harness) -> None:
             pin_tag(node.tag_prefix, "repo", "in"),
         ),
     )
-    harness.pump(3)
+    harness.settle()
 
     hold = threading.Event()
     calls: list[tuple] = []
 
-    def define(request: str, model: str = app.DEFAULT_MODEL) -> tuple[str, str]:
+    def define(request: str, model: str = ibm.DEFAULT_MODEL) -> tuple[str, str]:
         assert request == "fix the flicker"
         assert model == "grok-4.7"
         hold.wait(timeout=3)
@@ -366,12 +372,14 @@ def test_enter_defines_and_files_on_the_git_input(monkeypatch, harness) -> None:
         assert body["title"] == "Login flicker"
         return True, {"number": 12}, ""
 
+    # The runner's model files the issue: patch its module, not the view's.
     monkeypatch.setenv("GH_TOKEN", "test-token")
-    monkeypatch.setattr(app, "_define_issue", define)
-    monkeypatch.setattr(app, "github_request", github)
+    monkeypatch.setattr(ibm, "_define_issue", define)
+    monkeypatch.setattr(ibm, "github_request", github)
 
     assert "grok-4.7" in node.items("model")
     node.select("model", "grok-4.7")
+    harness.settle()
     node.set("chat", "fix the flicker")
     node.fire("chat")
     harness.wait_until(
@@ -395,16 +403,21 @@ def test_enter_defines_and_files_on_the_git_input(monkeypatch, harness) -> None:
     assert "Login flicker" not in text
     assert "#12" not in text
     node.fire("chat")
-    harness.pump(4)
+    harness.settle()
     assert len(calls) == 1
     saved = app.read_parameters(node.tag_prefix)
     assert saved["MODEL"] == "grok-4.7"
-    restored = app.IssueBuilder(saved)
-    assert app._next_request(saved["DRAFT"], restored._shown, restored._pending) == ""
+    restored = ibm.IssueBuilderModel(
+        ModelContext(graph="g", member_id="b", port=None, parameters=saved)  # type: ignore[arg-type]
+    )
+    assert ibm._next_request(saved["DRAFT"], restored._shown, restored._pending) == ""
 
 
 @pytest.mark.canvas
 def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
+    import issue_builder_model as ibm
+    from samdesk_contracts.runner.model import ModelContext
+
     node = harness.drop("IssueBuilder")
     long = (
         "the login form flickers on the first paint because styles land "
@@ -423,13 +436,16 @@ def test_enter_without_a_cable_stays_on_the_node(harness) -> None:
             assert line == "" or not app._too_wide(line, budget, None)
     node.set("chat", "fix the flicker")
     node.fire("chat")
+    harness.settle()
     assert str(node.get("chat")) == "fix the flicker"
     assert node.user_data("stat") == app.LAMP_BAD
     saved = app.read_parameters(node.tag_prefix)
     assert saved["PENDING"] == "fix the flicker"
     assert saved["SETTLED"] == "1"
-    restored = app.IssueBuilder(saved)
+    restored = ibm.IssueBuilderModel(
+        ModelContext(graph="g", member_id="b", port=None, parameters=saved)  # type: ignore[arg-type]
+    )
     assert (
-        app._next_request(saved["DRAFT"], restored._shown, restored._pending)
+        ibm._next_request(saved["DRAFT"], restored._shown, restored._pending)
         == "fix the flicker"
     )

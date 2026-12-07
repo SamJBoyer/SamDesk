@@ -374,6 +374,7 @@ def test_a_switch_closes_its_redis_client_on_shutdown(redis_client) -> None:
 # --- 1d. IssueSelector claim window ------------------------------------------
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_session_claim_expires_after_its_window() -> None:
     import issue_selector_app as app
 

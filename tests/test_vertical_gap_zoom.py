@@ -46,6 +46,8 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
     merge.fire("max_depth", 6)
     wd.set("max_depth", 8)
     wd.fire("max_depth", 8)
+    # The depth goes to the runner; the wells grow when its answer arrives.
+    harness.settle()
     harness.pump(SETTLE_FRAMES)
 
     stack = (("MergeResolver", merge), ("IssueSelector", wd), ("switch", switch), ("pulse", pulse))
@@ -61,6 +63,7 @@ def test_stacked_gaps_stay_proportional_across_the_wheel(harness) -> None:
         y += h + GAP
     merge_w, _merge_h = span(sizes["MergeResolver"])
     harness._place(side.member_id, (x0 + merge_w + GAP, 60.0))
+    harness.settle()
     harness.pump(SETTLE_FRAMES)
 
     def check(zoom: float) -> None:

@@ -4,10 +4,9 @@ Headless: each model runs on a ``samdesk_runtime.ModelHost`` with no Dear
 PyGui and no canvas, on the in-memory ``fake_redis`` (WORK hashes, PUBLISH,
 pub/sub), as a graph runner hosts it. Task Stage and Switch are
 ``address_sink`` models: the host subscribes ``WORK:<member_id>`` and calls
-``on_address``. Their canvas hosting (``samdesk_ui.hosted_model`` with its
-WORK listener, and the passive-copy rule) is ``tests/test_stage_hosting.py``.
-The older view tests (``test_task_stage_release``, ``test_switch``,
-``test_work_order_stage``, ``test_dispatch_lockin``) still drive the canvas.
+``on_address``. A graph runner is the only host of these models; the canvas
+views only draw their published state (``test_switch``, ``test_work_order_stage``
+and ``test_dispatch_lockin`` keep the view and wiring checks).
 
 The frame-snapshot race fixed in #449 has no counterpart here: the headless bus
 reads its cables live, so "connect, then act at once" delivers
@@ -250,6 +249,10 @@ def test_a_cabled_when_holds_the_newest_order_until_the_pulse(
     assert got["title"] == "Beta" and got["order_id"] == newest
     assert got["who"] == "composer"
     assert stage.held is None
+
+
+def test_the_release_window_is_about_two_seconds() -> None:
+    assert ARM_SEC == 2.0
 
 
 def test_a_when_before_the_order_arms_one_release(host: ModelHost, server: FakeServer) -> None:

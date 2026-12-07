@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from samdesk_contracts import discover_frontends
-from samdesk_contracts import discover_frontends
 from samdesk_contracts.runner import protocol as rp
 from samdesk_runtime.runner import GraphRunner
 
@@ -227,7 +226,7 @@ def test_branch_selector_filters_pulls_and_publishes_branch(node_runner, fake_gh
     assert action(graph, client, board, "SET_GREEN_BOX", {"value": True}) is True
     wait_snapshot(client, graph, board, lambda s: s.parameters.get("PR") == "1" and s.parameters.get("GREEN") == "1")
     assert action(graph, client, board, "POLL_REMOTE") is None
-    wait_snapshot(client, graph, board, lambda s: [t["id"] for t in s.state.get("tickets", [])] == ["feature/exporter"])
+    wait_snapshot(client, graph, board, lambda s: [row["branch"] for row in s.state.get("rows", [])] == ["feature/exporter"])
     listed = action(graph, client, board, "LIST_TICKETS")[0]
     assert listed["branch"] == "feature/exporter"
     assert listed["pr"] == 31 and listed["mergeable"] is True
@@ -273,7 +272,7 @@ def test_cursor_skill_lists_and_selects_via_runner(node_runner, fake_gh) -> None
     repo = add(graph, client, "GhAccessNode", parameters={"GIT_URL": "https://github.com/acme/widgets"})
     skill = add(graph, client, "CursorSkill")
     connect(graph, client, repo, "repo", skill, "repo", "repo")
-    wait_snapshot(client, graph, skill, lambda s: s.state.get("connection") == "connected")
+    wait_snapshot(client, graph, skill, lambda s: s.state.get("status") == "connected")
     assert action(graph, client, skill, "LIST_SKILLS") == ["setup-node"]
     assert action(graph, client, skill, "SELECT_SKILL", {"skill": "no-such"}) is False
     assert action(graph, client, skill, "SELECT_SKILL", {"skill": "setup-node"}) is True
@@ -286,6 +285,6 @@ def test_gh_access_url_action_checks_fake_repo(node_runner, fake_gh) -> None:
     repo = add(graph, client, "GhAccessNode")
     assert action(graph, client, repo, "get_remote_status") == "idle"
     assert action(graph, client, repo, "set_gh_url", {"url": "https://github.com/acme/widgets"}) is None
-    result = wait_snapshot(client, graph, repo, lambda s: s.state.get("remote_status") == "reachable")
+    result = wait_snapshot(client, graph, repo, lambda s: s.state.get("status") == "reachable")
     assert result.parameters["GIT_URL"] == "https://github.com/acme/widgets"
     assert fake_gh.repo_views >= 1

@@ -1,4 +1,10 @@
-"""Pulse node: WHEN timer/tap. Incoming WHEN calls PULSE."""
+"""Pulse node view: WHEN timer/tap. Incoming WHEN calls PULSE.
+
+The model's pulse, timer and parameter logic is headless in
+``test_simple_source_models``. These canvas tests keep the view: its widgets,
+its pins, and that the pad, the public call and the timer fields reach the
+runner.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +18,11 @@ def _link_when(harness, output, input) -> None:
     src = pin_tag(output.tag_prefix, "when", "out")
     dst = pin_tag(input.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()
+
+
+def _pulses(harness, node) -> int:
+    return int(harness.live_model(node).state()["pulses"])
 
 
 def test_catalog_offers_pulse(harness) -> None:
@@ -46,11 +57,13 @@ def test_when_pins_accept_a_match_and_refuse_gh(harness) -> None:
     node_in = pin_tag(node.tag_prefix, "when", "in")
 
     harness.board.on_link("graph_editor", (src, other_in))
+    harness.settle()
     assert harness.board.cables.connected(other_in)
     assert "linked" in harness.board.cables.last_note
 
     before = len(harness.board.cables.links)
     harness.board.on_link("graph_editor", (gh_out, node_in))
+    harness.settle()
     assert len(harness.board.cables.links) == before
     assert not harness.board.cables.connected(node_in)
     assert "blocked" in harness.board.cables.last_note
@@ -62,8 +75,10 @@ def test_pad_emits_on_when_and_calls_the_cabled_input(harness) -> None:
     _link_when(harness, output, input)
 
     output.click("pulse")
-    out = pin_tag(input.tag_prefix, "when", "out")
-    assert harness.board.cables.values.get(out) == 1.0
+    harness.settle()
+    assert _pulses(harness, output) == 1
+    # The cabled input's PULSE ran in the runner, off the output's WHEN.
+    assert _pulses(harness, input) == 1
 
 
 def test_public_pulse_emits_on_the_output(harness) -> None:
@@ -71,14 +86,16 @@ def test_public_pulse_emits_on_the_output(harness) -> None:
 
     node = harness.drop("Pulse")
     fire(node.tag_prefix)
-    out = pin_tag(node.tag_prefix, "when", "out")
-    assert harness.board.cables.values.get(out) == 1.0
+    harness.settle()
+    assert _pulses(harness, node) == 1
 
 
-def test_timer_fires_pulse_after_the_interval(harness) -> None:
+def test_timer_fields_reach_the_runner_and_fire_pulse(harness) -> None:
     node = harness.drop("Pulse")
     node.set("timer", 0.1)
     node.set("timer_on", True)
-    out = pin_tag(node.tag_prefix, "when", "out")
-    harness.board.cables.tick(0.12)
-    assert harness.board.cables.values.get(out) == 1.0
+    harness.pump(1)  # the view forwards the fields as set_timer
+    harness.settle()
+    state = harness.live_model(node).state()
+    assert state["timer_on"] is True and state["seconds"] == pytest.approx(0.1)
+    harness.wait_until(lambda: _pulses(harness, node) >= 1, message="the timer to fire PULSE")

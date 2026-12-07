@@ -16,6 +16,7 @@ def _bound_theme(item: str) -> str:
     return str(dpg.get_item_alias(theme) or "")
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_depth_keeps_the_newest_models() -> None:
     node = ModelNode({"MAX_DEPTH": "2", "SHORT_LIST": "a|b|c", "CHOSEN": "a"})
     assert node.short_list() == ["b", "c"]
@@ -38,6 +39,7 @@ def test_search_matches_inside_the_model_string() -> None:
     assert matching_models(catalog, "nope") == []
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_use_model_picks_a_queued_row() -> None:
     node = ModelNode({"SHORT_LIST": "grok-4.7|composer-2.5", "CHOSEN": "composer-2.5"})
     assert node.use_model("grok-4.7") is True
@@ -47,7 +49,7 @@ def test_use_model_picks_a_queued_row() -> None:
 
 
 @pytest.fixture
-def model_ui():
+def model_ui(offline_preview):
     import dearpygui.dearpygui as dpg
 
     dpg.create_context()

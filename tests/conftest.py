@@ -9,10 +9,13 @@ older editable install is on the interpreter's path.
 
 from __future__ import annotations
 
+import contextlib
+
 import os
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from urllib.parse import urlparse
 
 import pytest
@@ -292,17 +295,13 @@ def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
 
 
-@pytest.fixture
-def harness(
-    tmp_path: Path,
-    artifacts_dir: Path,
-    fast_polling: None,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A viewer canvas attached to an in-process runner on an isolated graph.
+@contextlib.contextmanager
+def inprocess_canvas(tmp_path: Path, artifacts_dir: Path, monkeypatch: pytest.MonkeyPatch, **options: Any):
+    """A viewer canvas attached to a graph runner on a thread of this process.
 
-    The runner stays on this thread's process so tests can inject node doubles
-    with monkeypatch; the canvas itself still communicates only over Redis.
+    The runner is the real ``GraphRunner`` (``harness.runner``), so a test can
+    patch node doubles with monkeypatch and read a member's model with
+    ``harness.live_model``; the canvas still talks to it only over Redis.
     """
     import json
     import threading
@@ -334,11 +333,9 @@ def harness(
         lambda: runner.redis.exists("RUNNER:STATE:graph"), timeout=10
     ), "in-process graph runner did not publish its initial state"
 
-    canvas = CanvasHarness(
-        graph_path=graph_path,
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=False,
-    )
+    options.setdefault("supervisor_panel", False)
+    canvas = CanvasHarness(graph_path=graph_path, artifacts_dir=artifacts_dir, **options)
+    canvas.runner = runner
     canvas.boot()
     try:
         yield canvas
@@ -348,6 +345,18 @@ def harness(
         runner_thread.join(timeout=5)
         runner.close()
         frame_pump.reset()
+
+
+@pytest.fixture
+def harness(
+    tmp_path: Path,
+    artifacts_dir: Path,
+    fast_polling: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A viewer canvas attached to an in-process runner on an isolated graph."""
+    with inprocess_canvas(tmp_path, artifacts_dir, monkeypatch) as canvas:
+        yield canvas
 
 
 @pytest.fixture
@@ -444,17 +453,24 @@ def wire_pins(harness, output, output_pin: str, input, input_pin: str):
     src = pin_tag(output.tag_prefix, output_pin, "out")
     dst = pin_tag(input.tag_prefix, input_pin, "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()  # the cable is a design command: wait for the runner's answer
     return input
 
 
 def attach_model(harness, input, model: str):
     """Drop a Model node, put ``model`` on the short list, and cable it into ``input``."""
-    from model_app import select_model, use_model
-
     node = harness.drop("Model")
-    assert select_model(node.tag_prefix, model)
-    assert use_model(node.tag_prefix, model)
+    assert harness.act(node, "SELECT_MODEL", model=model)
+    assert harness.act(node, "USE_MODEL", model=model)
     return wire_pins(harness, node, "model", input, "model")
+
+
+def wait_listening(harness, driver, timeout: float = 5.0) -> None:
+    """Wait until the runner has subscribed ``driver``'s WORK channel (an address sink)."""
+    harness.settle()
+    sub = harness.runner.host.member(driver.member_id).work_subscription
+    assert sub is not None, f"{driver.node_name} is not an address sink"
+    assert sub.wait_ready(timeout), f"{driver.node_name} never subscribed WORK:{driver.member_id}"
 
 
 def wait_delivered(harness, workorders, factory):
@@ -476,21 +492,22 @@ def attach_factory(harness, output, manager=None):
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
-    from task_stage_app import ensure_listen
-
     stage = harness.drop("TaskStage")
     wire_pins(harness, output, "work_order", stage, "work_order")
     factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "task", factory, "task")
-    assert ensure_listen(stage.tag_prefix)
+    wait_listening(harness, stage)
     if manager is not None:
         manager.set_input_id(factory.member_id)
         manager.ensure_listen()
     return factory
 
 
-def signal_poll(driver) -> None:
-    """Fire a node's poll the way a WHEN cable would."""
+def signal_poll(driver, harness=None) -> None:
+    """Fire a board's poll the way a WHEN cable would (a POLL_REMOTE request)."""
+    if harness is not None:
+        harness.act(driver, "POLL_REMOTE")
+        return
     name = getattr(driver, "node_name", "")
     if name == "MergeResolver":
         from merge_resolver_app import poll_remote

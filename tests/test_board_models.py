@@ -3,10 +3,10 @@
 Headless: each model runs on a ``samdesk_runtime.ModelHost`` with no Dear
 PyGui, no canvas and no real Redis, as a graph runner hosts it. GitHub is the
 repo's ``fake_gh``; WORK hashes go to ``tests/fake_redis``; the claims reader
-is replaced per test (the real one scans Redis streams). The canvas hosts the
-same classes through ``samdesk_ui.hosted_model`` and ``samdesk_ui.board``; the
-view tests are the older ``test_issue_selector_*``, ``test_branch_selector``,
-``test_merge_resolver_target``, ``test_humangate_flow`` and friends.
+is replaced per test (the real one scans Redis streams). A graph runner is the
+only host of these models; the canvas views (``samdesk_ui.board``) draw their
+published state. The view and wiring tests are ``test_issue_selector_*``,
+``test_branch_selector``, ``test_merge_resolver_target``, ``test_humangate_flow``.
 """
 
 from __future__ import annotations
