@@ -40,7 +40,7 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 4. `describe_graph`: **"Needs attention" must be empty before you dispatch.** It catches a dead factory back-end before you spend money.
 5. `save_graph`. `screenshot(graph)` is the one tool that needs the canvas: it works only while the canvas is viewing that graph (any other graph is refused, naming the one on screen; MCP never switches the canvas view). Ask the human to view the graph (Supervisor > graphs > view) when you need the picture; otherwise trust `describe_graph`.
 
-**Standard dispatch graph:** Pulse → Issue Selector WHEN (and → MergeResolver WHEN). GhAccessNode REPO → Issue Selector and MergeResolver; GhAccessNode TARGET (BRANCH=`dev`) → Issue Selector TARGET. Issue Selector WORK_ORDER and MergeResolver WORK_ORDER → Task Stage ← Model. Task Stage TASK → CursorCloudFactory. Always include the Pulse (max 60 s), so the graph shows how tickets arrive.
+**Standard dispatch graph:** Pulse → Issue Selector WHEN (and → MergeResolver WHEN). GhAccessNode REPO → Issue Selector and MergeResolver; GhAccessNode TARGET (BRANCH=`dev`) → Issue Selector TARGET. Issue Selector WORK_ORDER and MergeResolver WORK_ORDER → Task Stage ← Model. Task Stage TASK → CursorCloudFactory. Always include the Pulse (0.05 to 3600 s), so the graph shows how tickets arrive.
 
 ## Plan before dispatching
 
@@ -96,7 +96,7 @@ python tools/scripts/samdesk_mcp.py call screenshot --args '{"graph": "bug-intak
 All are labelled `samdesk-heal` on GitHub. Check whether an issue is closed before working around it.
 - Switching graphs stops the factory back-end mid-run: no `Closes #N` on the PR, and no completed state (#458).
 - `LIST_TICKETS` `url` holds the repo URL, not the issue's link (#460).
-- Pulse clamps `TIMER_SEC` to 60 s without saying so (#462).
+- A node may change a parameter value it is given (Pulse clamps `TIMER_SEC` to 0.05..3600 s). `add_node` and `set_parameters` return the effective `parameters` and `adjusted`; read them (#462).
 - `describe_graph` lists MergeResolver's open conflicts under "Needs attention" (#463), and MergeResolver reads "No Git connection" until its first poll (#464).
 - If `output/logs/` is wiped while the canvas runs, back-end launches fail silently; restart the canvas (#465).
 - Loading merged code means a container restart, which can reopen a different graph (#466).

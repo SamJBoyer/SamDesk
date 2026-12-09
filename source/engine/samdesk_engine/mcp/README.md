@@ -59,14 +59,15 @@ Twenty-three tools. Names are snake_case and stable. Mutating tools are marked (
 - `list_catalog`: every installable node with its summary, pins, parameters, and actions.
 - `get_graph` (graph): the runner's graph: path, status, design `rev`, members with the status line their model publishes and their pins, cables.
 - `describe_graph` (graph): the graph in plain English, in flow order, ending with a "Needs attention" list (unconnected required pins, a member with an error or a failure-tone status, a back-end that is not running).
-- `add_node` (graph, changes): `add_member` with a required nickname; MCP picks the `member_id` and returns it, and says whether the node's model runs.
+- `add_node` (graph, changes): `add_member` with a required nickname; MCP picks the `member_id` and returns it, says whether the node's model runs, and returns the effective `parameters` plus `adjusted` (below).
 - `remove_node` (graph, changes, destructive): `remove_member`; its model stops and its back-ends are released.
 - `connect` (graph, changes): cable an output pin to an input pin of the same kind.
 - `disconnect` (graph, changes, destructive): cut one cable.
-- `set_parameters` (graph, changes): merge `{NAME: value}` into a member's graph parameters; the runner applies them to the live model.
+- `set_parameters` (graph, changes): merge `{NAME: value}` into a member's graph parameters; the runner applies them to the live model. The reply carries the effective `parameters` and `adjusted` (below).
 - `rename_node` (graph, changes): the `rename` design op; the nickname is kept in the graph file.
 - `list_actions` (graph): a member's public actions with argument schemas and safety hints.
 - `call_action` (graph, changes): schema-checks the arguments against the catalog, sends `action call`, and returns the method's real return value.
+- Effective parameters: a node may change a value it is given (Pulse clamps `TIMER_SEC` to 0.05..3600). The model's change is what the runner publishes and saves, so `add_node` and `set_parameters` read the member's parameters back from `RUNNER:STATE` after the design command and return them as `parameters`, with `adjusted: {NAME: {requested, effective}}` for every asked value that differs (numbers compare as numbers, so `300` against `300.0` is not an adjustment) and a sentence in the text naming them. An empty `adjusted` means the node kept everything.
 - `read_node` (graph): the model's published state: status text and tone, lamps and lists derived from it, parameters, back-end state, last error, plus the raw `state` and `outputs`.
 - `arrange` (graph, changes): lay the graph out left to right by cable flow, snapped to the grid: one `place` per node that moves.
 - `wait` (graph): wait up to 120 s for `status_contains` (the member's published status line only), `text_contains` (anywhere in its published state), a lamp state, or back-end state, then return its snapshot.

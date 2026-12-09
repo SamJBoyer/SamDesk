@@ -81,6 +81,7 @@ class PulseNode(ModelView):
                     min_value=MIN_INTERVAL,
                     max_value=MAX_INTERVAL,
                     step=0.1,
+                    step_fast=10.0,
                     format="%.2f",
                     label="",
                 )

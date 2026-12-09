@@ -106,6 +106,25 @@ def _records(document: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(k): dict(v) for k, v in members.items() if isinstance(v, Mapping)}
 
 
+def _same_value(requested: str, effective: str) -> bool:
+    """Equal as text, or as numbers ('300' and '300.0' are the same ask)."""
+    if requested == effective:
+        return True
+    try:
+        return float(requested) == float(effective)
+    except (TypeError, ValueError):
+        return False
+
+
+def _adjusted(requested: Mapping[str, str], effective: Mapping[str, str]) -> dict[str, dict[str, str]]:
+    """The requested parameters whose effective value differs: the node changed them."""
+    return {
+        name: {"requested": str(value), "effective": str(effective.get(name, ""))}
+        for name, value in requested.items()
+        if not _same_value(str(value), str(effective.get(name, "")))
+    }
+
+
 def _nickname(record: Mapping[str, Any], node: str) -> str:
     saved = " ".join(str(record.get("nickname") or "").split())
     if not saved or canonical_node_name(saved) == node:
@@ -562,6 +581,7 @@ class Workspace:
             record["parameters"] = values
         result = self._design(name, rp.design_add_member, f"adding {entry['name']}", record)
         snap = self._await_member(name, member_id)
+        effective = self._effective_parameters(name, member_id, int(result.get("rev") or 0))
         return {
             "graph": name,
             "member_id": member_id,
@@ -570,8 +590,16 @@ class Workspace:
             "position": [float(where[0]), float(where[1])],
             "member_status": snap.status if snap else "pending",
             "error": snap.error if snap else "",
+            "parameters": effective,
+            "adjusted": _adjusted(values, effective),
             "rev": result.get("rev"),
         }
+
+    def _effective_parameters(self, graph: str, member_id: str, rev: int) -> dict[str, str]:
+        """The member's parameters as the runner published them after the design
+        command: what the model kept, which may differ from what was asked."""
+        state = self.runners.state(graph, at_least=rev)
+        return {str(k): str(v) for k, v in (self._record(graph, state, member_id).get("parameters") or {}).items()}
 
     def _layout_members(self, state: rp.GraphSnapshot) -> list[dict[str, Any]]:
         catalog = self.catalog()
@@ -675,14 +703,14 @@ class Workspace:
             raise ToolError("parameters is empty; pass at least one {name: value}.")
         before = dict(record.get("parameters") or {})
         result = self._design(name, rp.design_set_parameters, f"setting parameters on {member_id}", member_id, values)
-        after_state = self.runners.state(name, at_least=int(result.get("rev") or 0))
-        after = dict(self._record(name, after_state, member_id).get("parameters") or {})
+        after = self._effective_parameters(name, member_id, int(result.get("rev") or 0))
         return {
             "graph": name,
             "member_id": member_id,
             "node": node,
             "nickname": _nickname(record, node),
             "parameters": after,
+            "adjusted": _adjusted(values, after),
             "changed": sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)),
             "rev": result.get("rev"),
         }
