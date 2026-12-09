@@ -78,6 +78,19 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 - At the end, write a board card in `docs/robots/board/`: what landed, judgment calls, mistakes, open questions for the human.
 - Leave closing the parent issue to the human.
 
+## No native MCP tools in your session
+
+If your session started before the SamDesk MCP server was approved, do not write a shim. Use `tools/scripts/samdesk_mcp.py` (needs the `mcp` package from the repo `.venv`; `--url` or `SAMDESK_MCP_URL` overrides the default endpoint):
+
+```
+python tools/scripts/samdesk_mcp.py list                                   # one line per tool
+python tools/scripts/samdesk_mcp.py call get_graph --args '{"graph": "bug-intake"}'   # graph tools need "graph" (file stem)
+python tools/scripts/samdesk_mcp.py call add_node --args-file args.json    # a JSON object incl. "graph"; PowerShell-safe
+python tools/scripts/samdesk_mcp.py call screenshot --args '{"graph": "bug-intake"}' --image-out shot.png   # images are saved, the path is printed
+```
+
+`--json` prints the structured result. The exit status is non-zero when a tool returns an error or the server is unreachable. Stdin is read only with `--args -`. See the script's docstring.
+
 ## Known quirks (check whether they're fixed before working around them)
 
 All are labelled `samdesk-heal` on GitHub. Check whether an issue is closed before working around it.
