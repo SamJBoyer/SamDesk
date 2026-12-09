@@ -4,10 +4,9 @@ Headless: each model runs on a ``samdesk_runtime.ModelHost`` with no Dear
 PyGui and no canvas, on the in-memory ``fake_redis`` (WORK hashes, PUBLISH,
 pub/sub), as a graph runner hosts it. Task Stage and Switch are
 ``address_sink`` models: the host subscribes ``WORK:<member_id>`` and calls
-``on_address``. Their canvas hosting (``samdesk_ui.hosted_model`` with its
-WORK listener, and the passive-copy rule) is ``tests/test_stage_hosting.py``.
-The older view tests (``test_task_stage_release``, ``test_switch``,
-``test_work_order_stage``, ``test_dispatch_lockin``) still drive the canvas.
+``on_address``. A graph runner is the only host of these models; the canvas
+views only draw their published state (``test_switch``, ``test_work_order_stage``
+and ``test_dispatch_lockin`` keep the view and wiring checks).
 
 The frame-snapshot race fixed in #449 has no counterpart here: the headless bus
 reads its cables live, so "connect, then act at once" delivers
@@ -26,7 +25,7 @@ import pytest
 
 from fake_redis import FakeServer
 from samdesk_contracts.actions import PinSpec
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel, check_model_class
 from samdesk_contracts.wire import work as work_wire
 from samdesk_runtime import ModelHost, Scheduler
@@ -154,7 +153,7 @@ def test_every_model_fits_the_contract(name: str) -> None:
     cls = MODELS[name]
     assert check_model_class(cls) == []
     assert cls.node_name == name
-    assert issubclass(cls, CanvasCopy)
+    assert issubclass(cls, HostIo)
 
 
 @pytest.mark.parametrize("name", sorted(MODELS))
@@ -250,6 +249,10 @@ def test_a_cabled_when_holds_the_newest_order_until_the_pulse(
     assert got["title"] == "Beta" and got["order_id"] == newest
     assert got["who"] == "composer"
     assert stage.held is None
+
+
+def test_the_release_window_is_about_two_seconds() -> None:
+    assert ARM_SEC == 2.0
 
 
 def test_a_when_before_the_order_arms_one_release(host: ModelHost, server: FakeServer) -> None:
@@ -505,34 +508,3 @@ def test_connect_then_act_at_once_through_the_switch(host: ModelHost, server: Fa
     order_id = _order(server, "sw")
     _wait(host, lambda: upper.orders)
     assert upper.orders[0]["order_id"] == order_id and switch.fault == ""
-
-
-# --- the passive copy (a runner never sets it, the canvas does) ----------------------------
-
-
-def test_a_passive_copy_neither_forwards_nor_publishes(host: ModelHost, server: FakeServer) -> None:
-    _strings, stage, factory = _stage_graph(host, when=True)
-    _order(server, "stage", title="Alpha")
-    _wait(host, lambda: stage.held is not None)
-    stage.set_passive(stage.passive_reason("stages"))
-    assert host.snapshot("stage")["state"]["passive"] == "view only · runner stages runs this stage"
-    host.call("stage", "STAMP")
-    stage.on_address("work_order", {"input_id": "stage", "title": "Beta", "order_id": "b"})
-    host.scheduler.run_for(0.3)
-    assert factory.orders == [] and stage.held["title"] == "Alpha"
-
-    stage.set_passive("")
-    host.call("stage", "STAMP")
-    _wait(host, lambda: factory.orders)
-
-
-def test_the_probe_is_asked_right_before_acting() -> None:
-    class Port:
-        def changed(self) -> None:
-            pass
-
-    model = SwitchModel(ModelContext(graph="g", member_id="sw", port=Port()))  # type: ignore[arg-type]
-    asked: list[int] = []
-    model.passive_probe = lambda: asked.append(1) or "view only · runner g runs this switch"
-    model.on_address("task", {"input_id": "sw", "order_id": "o"})
-    assert asked == [1] and model.passive and model.forwarded == 0

@@ -23,21 +23,11 @@ SELECT_FRAMES = 3
 
 
 @pytest.fixture
-def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
-    from samdesk_ui import frame_pump
+def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None, monkeypatch):
+    from conftest import inprocess_canvas
 
-    frame_pump.reset()
-    canvas = CanvasHarness(
-        graph_path=tmp_path / "graph.json",
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=True,
-    )
-    canvas.boot()
-    try:
+    with inprocess_canvas(tmp_path, artifacts_dir, monkeypatch, supervisor_panel=True) as canvas:
         yield canvas
-    finally:
-        canvas.shutdown()
-        frame_pump.reset()
 
 
 def _alias(item) -> str:

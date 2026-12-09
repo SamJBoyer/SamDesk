@@ -52,7 +52,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
             pin_tag(far.tag_prefix, "repo", "in"),
         ),
     )
-    harness.pump(2)
+    harness.settle()  # cables are design commands
 
     git_rect = screen_rect(item_state(git.tag_prefix))
     near_rect = screen_rect(item_state(near.tag_prefix))
@@ -78,7 +78,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     harness.screenshot("selection")
 
     harness.board.on_key_press(None, dpg.mvKey_Delete)
-    harness.pump(2)
+    harness.settle()  # the delete is a design command
     assert git.member_id not in harness.model.members
     assert near.member_id not in harness.model.members
     assert far.member_id in harness.model.members

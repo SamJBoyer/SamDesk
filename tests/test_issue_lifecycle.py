@@ -15,6 +15,7 @@ from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.claims import CLAIMED, FAILED, issue_claims
+from test_board_models import _merge_board, host, server  # noqa: F401 - fixtures
 
 pytestmark = pytest.mark.redis
 
@@ -349,6 +350,7 @@ def test_a_handed_off_fix_frees_the_pull_when_handoff_does_not_hold(
     assert claims(redis_client) == {41: (CLAIMED, "")}
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_restarted_merge_resolver_still_sees_the_running_fix(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
@@ -365,6 +367,7 @@ def test_a_restarted_merge_resolver_still_sees_the_running_fix(
         node.shutdown()
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_failed_fix_comes_back_to_merge_resolver_as_failed(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
@@ -381,30 +384,24 @@ def test_a_failed_fix_comes_back_to_merge_resolver_as_failed(
         node.shutdown()
 
 
-@pytest.mark.canvas
-def test_merge_resolver_rebuilds_fixing_from_claims_and_keeps_newer_presses() -> None:
+def test_merge_resolver_rebuilds_fixing_from_claims_and_keeps_newer_presses(host) -> None:
+    """The model's ``_sync_rows``: Redis claims are the record, newer presses survive."""
     import time
 
-    import dearpygui.dearpygui as dpg
-    import merge_resolver_app
+    from merge_resolver_model import GateRow
 
-    dpg.create_context()
-    node = merge_resolver_app.MergeResolver()
-    try:
-        rows = [merge_resolver_app.GateRow(n, f"pr {n}", "", f"b{n}", "dev") for n in (1, 2, 3)]
-        before = time.monotonic()
-        node._stale = {1, 2, 3}  # memory from before a restart or a stale poll
-        node._pressed = {3: time.monotonic()}  # pressed after this poll started
-        claims = {1: (CLAIMED, ""), 2: (FAILED, "run failed")}
+    node, _feed = _merge_board(host)
+    rows = [GateRow(n, f"pr {n}", "", f"b{n}", "dev") for n in (1, 2, 3)]
+    before = time.monotonic()
+    node._stale = {1, 2, 3}  # memory from before a restart or a stale poll
+    node._pressed = {3: time.monotonic()}  # pressed after this poll started
+    claims = {1: (CLAIMED, ""), 2: (FAILED, "run failed")}
 
-        node._sync_rows(rows, [], claims, before)
+    node._sync_rows(rows, [], claims, before)
 
-        assert node._stale == {1, 3}  # 2 failed: armed again; 3: just pressed
-        assert node._failed == {2: "run failed"}
+    assert node._stale == {1, 3}  # 2 failed: armed again; 3: just pressed
+    assert node._failed == {2: "run failed"}
 
-        # Redis unreadable (claims None): the board keeps its own marks.
-        node._sync_rows(rows, [], None, time.monotonic())
-        assert node._stale == {1, 3}
-    finally:
-        node.shutdown()
-        dpg.destroy_context()
+    # Redis unreadable (claims None): the board keeps its own marks.
+    node._sync_rows(rows, [], None, time.monotonic())
+    assert node._stale == {1, 3}

@@ -48,4 +48,4 @@ shows as `Poll failed: …` and the next poll still runs.
 stays off the board. Callers that pass `unscored` can tell that gap from a
 pull that left. A failed read is an error, not an empty queue.
 
-The logic is `merge_resolver_model.py` (a graph runner hosts it headless); `merge_resolver_app.py` is the view. While the graph is in the running set (`RUNNER:GRAPHS`), the canvas copy of this board is view only: it does not poll, claim, or send, and its status says which runner owns it (`source/contracts/redis/runner.md`, "Boards").
+The logic is `merge_resolver_model.py` (a graph runner hosts it headless); `merge_resolver_app.py` is the view. The view sends actions to that runner. Polling and dispatch continue when the canvas switches graphs.

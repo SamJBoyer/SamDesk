@@ -74,22 +74,17 @@ def binding_of(canvas, member_id: str):
 
 
 def test_the_board_views_the_runner_and_hosts_no_model(runner_canvas, runner_stack, monkeypatch) -> None:
-    import samdesk_ui.hosted_model as hosted_model
+    from samdesk_contracts.runner.model import NodeModel
 
-    built: list[str] = []
-    real = hosted_model.HostedModel.__init__
+    def refuse(*args, **kwargs):
+        pytest.fail("the canvas constructed a node model")
 
-    def refuse(self, model_cls, **kwargs):  # pragma: no cover - fails the test if reached
-        built.append(model_cls.__name__)
-        real(self, model_cls, **kwargs)
-
-    monkeypatch.setattr(hosted_model.HostedModel, "__init__", refuse)
+    monkeypatch.setattr(NodeModel, "__init__", refuse)
     document = pulse_graph()
     document["members"]["m1"] = record("m1", "Model", 500)
     canvas = runner_canvas("view", document)
 
     assert set(canvas.model.members) == {"p1", "m1"}
-    assert not built, f"the canvas hosted models itself: {built}"
     pulse = binding_of(canvas, "p1")
     assert pulse.remote and pulse.graph == "view"
     # The runner's timer runs; the view draws its count from member events.

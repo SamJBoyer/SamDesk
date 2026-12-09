@@ -8,9 +8,9 @@ pasted photo is ``add_photo`` and Ctrl+Enter is ``FILE_ISSUE``. Word wrap and
 the lamp's blink are view-only motion.
 
 The I/O helpers the old node had here (``_define_issue``, ``github_request``,
-``resolve_github_token``, ``_upload_attachment``) are re-exported, and the model
-reads them back from this module (``CanvasCopy.io_name``), so a test that
-patches one of these names still intercepts the filing.
+``resolve_github_token``, ``_upload_attachment``) are re-exported. The model in
+a graph runner uses its own module's; the developer preview binding points
+``io`` here (``HostIo.io_name``).
 """
 
 from __future__ import annotations

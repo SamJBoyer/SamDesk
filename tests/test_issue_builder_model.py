@@ -22,7 +22,7 @@ from typing import Any, Mapping
 import pytest
 
 from samdesk_contracts.actions import PinSpec
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel, check_model_class
 from samdesk_contracts.runner.protocol import E_BAD_REQUEST
 from samdesk_runtime import ModelHost, RunnerError, Scheduler
@@ -122,7 +122,7 @@ def test_every_model_fits_the_contract(name: str) -> None:
     cls = MODELS[name]
     assert check_model_class(cls) == []
     assert cls.node_name == name
-    assert issubclass(cls, CanvasCopy)
+    assert issubclass(cls, HostIo)
 
 
 @pytest.mark.parametrize("name", sorted(MODELS))
@@ -428,33 +428,3 @@ def test_nothing_is_opened_after_the_member_stops(monkeypatch: pytest.MonkeyPatc
     release.set()
     host.scheduler.run_until(lambda: False, timeout=0.3)
     assert gh.posts() == []
-
-
-# --- the passive copy -----------------------------------------------------------
-
-
-def test_a_passive_canvas_copy_files_nothing_until_the_runner_lets_go(gh: Github, host: ModelHost) -> None:
-    model = build(host, DRAFT="fix the flicker")
-    reason = IssueBuilderModel.passive_reason("site")
-    owned = {"yes": True}
-    model.passive_probe = lambda: reason if owned["yes"] else ""
-    host.call("b", "FILE_ISSUE")
-    host.scheduler.run_until(lambda: False, timeout=0.2)
-    s = state(host)
-    assert gh.calls == [] and s["lamp"] == "idle" and s["passive"] == reason and s["tip"] == reason
-    assert s["pending"] == ""  # nothing was settled
-    # Typing and the dropdown still work on the passive copy.
-    host.call("b", "set_draft", {"text": "fix the button"})
-    assert state(host)["draft"] == "fix the button"
-    # The graph leaves the running set: the copy acts again.
-    owned["yes"] = False
-    model.set_passive("")
-    host.call("b", "FILE_ISSUE")
-    assert settled(host) and len(gh.posts()) == 1
-
-
-def test_a_runner_copy_is_never_passive(gh: Github, host: ModelHost) -> None:
-    model = build(host, DRAFT="fix it")
-    assert model.passive_probe is None and model.acting_passive() is False
-    host.call("b", "FILE_ISSUE")
-    assert settled(host) and len(gh.posts()) == 1

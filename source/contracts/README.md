@@ -31,7 +31,7 @@ from samdesk_contracts import (
 | [`samdesk_contracts/paths.py`](samdesk_contracts/paths.py) | `resolve_source_root()` / `resolve_logs_root()` — the source tree and worktree `output/` follow the running checkout. Session transcripts are `output/logs` |
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
-| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish; `dispatch_to_inputs` stamps and sends one order per addressed input for the canvas (`dispatch_to_connected_inputs`) and a runner's headless bus |
+| [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish; `dispatch_to_inputs` stamps and sends one order per addressed input on the runner's headless bus |
 | [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`samdesk_contracts/agent_errors.py`](samdesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
@@ -52,5 +52,5 @@ from samdesk_contracts import (
 | **Work Stage** (`WorkOrderStage`) | Publishes one WORK hash when REPO, TARGET, and COMMAND are all present and that trio is new. A branch TARGET is `ref`. A TARGET of `#N` or an issue URL is `issue`, and the instructions name it. |
 | **Task Stage** | Listens on its WORK channel. With WHEN unconnected, forwards one TASK to the cabled factory on arrival. With WHEN cabled, holds the newest unsent order until the pulse, or releases the next order that arrives inside the armed window. One pulse, one TASK. |
 | **Supervisor** (`engine/samdesk_engine/supervisor/`) | Runs inside the Engine process on its own threads. Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Started by `Engine.start_services()`, stopped (with every back-end it launched) by `Engine.shutdown()` — not a Catalog node. |
-| **SamDesk canvas (`canvas/`)** | On graph drop/open of a SamDesk FE that also exposes a BE, `XADD`s `SUPERVISOR:LAUNCHREQUEST` with `FeSpec.backend_parameters`. |
+| **SamDesk canvas (`canvas/`)** | Views the selected runner's snapshots and events. Sends design and action requests to the runner and lifecycle requests to the Supervisor. |
 | **CursorCloudFactory** | Consumes WORK addressed to its input, publishes `CLOUDFINISHED`; owns `CLOUDRUN:<agent_id>` |

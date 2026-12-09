@@ -77,6 +77,7 @@ def build_ui(
             selected=selected,
             parameter=PARAM_MUX,
             scope=scope,
+            on_change=lambda name: _commit(tag_prefix, name),
         )
     bus = current_graph()
     if bus is not None:
@@ -96,6 +97,23 @@ def build_ui(
             live.detach(tag_prefix)
 
     dpg.set_item_user_data(parent, close)
+
+
+def _commit(tag_prefix: str, name: str) -> None:
+    """Send the new live position to the viewed runner, which owns the graph file.
+
+    CableMux has no model: its ``MUX`` parameter reaches the runner only as a
+    ``set_parameters`` design command, as VisionBoard's commit points do.
+    """
+    from samdesk_contracts.runner import protocol as rp
+    from samdesk_ui.cables import member_id_from_node
+    from samdesk_ui.runner_view import current_link
+
+    link = current_link()
+    member_id = member_id_from_node(tag_prefix)
+    if link is None or not member_id:
+        return
+    link.design(rp.design_set_parameters(link.graph, member_id, {PARAM_MUX: name}, sender="canvas"))
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:

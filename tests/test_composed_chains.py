@@ -1,10 +1,11 @@
 """The #431 chains, clicked through on the canvas.
 
-Fakes stop at GitHub and the Cursor VM. The widgets, the cables, Redis, and
-the factory loop are real. Each releasing click delivers one TASK.
+Fakes stop at GitHub and the Cursor VM. The widgets (on the viewer canvas),
+the cables, the graph runner (in process), Redis, and the factory loop are
+real. Each releasing click delivers one TASK.
 
-Work Stage publishes on the frame after a click, and WHEN fires inside the
-click. Task Stage's armed window covers that order, and the other order: the
+A click is an action request to the runner. Work Stage publishes once the
+runner's models have the new order, and WHEN fires with the click. Task Stage's armed window covers that order, and the other order: the
 work order is already held, and the click releases it. One click, one task.
 """
 
@@ -56,17 +57,15 @@ def _tasks(redis_client, input_id: str) -> list[dict[str, str]]:
     ]
 
 
-def _held(stage) -> dict | None:
-    from task_stage_app import _LIVE
-
-    node = _LIVE[stage.tag_prefix]
-    with node._lock:
-        return None if node._held is None else dict(node._held)
+def _held(harness, stage) -> dict | None:
+    """The order the runner's Task Stage model holds (read, never poked)."""
+    held = harness.live_model(stage).held
+    return None if held is None else dict(held)
 
 
 def _let_the_arm_close() -> None:
     """Past ``ARM_SEC``, a pulse that found nothing no longer releases."""
-    from task_stage_app import ARM_SEC
+    from task_stage_model import ARM_SEC
 
     time.sleep(ARM_SEC + 0.4)
 
@@ -154,6 +153,19 @@ def _commit(node, monkeypatch: pytest.MonkeyPatch, prompt: str) -> None:
     invoke_callback(callback, node.tag("commit_key"), dpg.mvKey_Return, None)
 
 
+def _poll_issues(harness, gate) -> None:
+    """POLL_REMOTE once the repo has reached the runner's Issue Selector.
+
+    Cables are design commands and the poll is an action, on separate queues.
+    """
+    harness.settle()
+    harness.wait_until(
+        lambda: bool(harness.live_model(gate)._current_repo_url),
+        message="the repo to reach the Issue Selector",
+    )
+    signal_poll(gate, harness)
+
+
 def _repo(harness):
     git = harness.drop("GhAccessNode")
     git.type_into("git_url", REPO)
@@ -179,21 +191,20 @@ def _skill_chain(fake_gh, harness, manager):
     _cable(harness, branch, "target", work, "target")
     _cable(harness, skill, "command", work, "command")
     _cable(harness, branch, "when", stage, "when")
-    harness.pump(2)
-
-    from branch_selector_app import poll_remote
-
-    poll_remote(branch.tag_prefix)
+    harness.settle()
+    harness.wait_until(
+        lambda: bool(harness.live_model(branch)._current_repo_url),
+        message="the repo to reach the Branch Selector",
+    )
+    harness.act(branch, "POLL_REMOTE")
     button = _branch_button("topic")
     harness.wait_for_widget(branch, button)
     return branch, skill, stage, factory, button
 
 
 def _select_skill(harness, skill, name: str) -> None:
-    from cursor_skill_app import list_skills
-
     harness.wait_until(
-        lambda: name in list_skills(skill.tag_prefix),
+        lambda: name in (harness.act(skill, "LIST_SKILLS") or []),
         message=f"{name} to be listed",
     )
     skill.select("skill", name)
@@ -218,8 +229,7 @@ def _issue_chain(fake_gh, harness, manager):
     _cable(harness, gate, "target", work, "target")
     _cable(harness, prompt, "command", work, "command")
     _cable(harness, gate, "when", stage, "when")
-    harness.pump(2)
-    signal_poll(gate)
+    _poll_issues(harness, gate)
     harness.wait_for_widget(gate, "ticket_btn_44")
     return gate, prompt, stage, factory
 
@@ -242,14 +252,14 @@ def test_a_skill_on_a_branch_reaches_the_factory_once(
         "the skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
 
     # The second click must not leave a window that publishes again.
     _let_the_arm_close()
     harness.pump(2)
     CursorCloudFactory.poll_orders()
     assert len(fake_cloud_factory.launches) == 1
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
 
 
 def test_skill_clicks_release_one_task_in_either_order(
@@ -265,7 +275,7 @@ def test_skill_clicks_release_one_task_in_either_order(
     _let_the_arm_close()
     _select_skill(harness, skill, "alpha")
     harness.wait_until(
-        lambda: (_held(stage) or {}).get("instructions") == _skill_text("alpha"),
+        lambda: (_held(harness, stage) or {}).get("instructions") == _skill_text("alpha"),
         message="the skill order to be held",
     )
     assert fake_cloud_factory.launches == []
@@ -276,7 +286,7 @@ def test_skill_clicks_release_one_task_in_either_order(
         "the held skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
 
     # WHEN first: the click arms, then the new skill arrives inside the window.
     branch.click(button)
@@ -286,7 +296,7 @@ def test_skill_clicks_release_one_task_in_either_order(
         "the armed skill task",
     )
     _assert_task(found, launches[1], instructions=_skill_text("beta"), ref="topic")
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
     _let_the_arm_close()
     harness.pump(2)
     CursorCloudFactory.poll_orders()
@@ -309,7 +319,7 @@ def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
     _assert_task(
         found, launches[0], instructions=_issue_text(41), issue="41"
     )
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
     assert gate.exists("ticket_btn_41")
 
 
@@ -325,7 +335,7 @@ def test_issue_clicks_release_one_task_in_either_order(
     _let_the_arm_close()
     _commit(prompt, monkeypatch, PROMPT)
     harness.wait_until(
-        lambda: (_held(stage) or {}).get("issue") == "41",
+        lambda: (_held(harness, stage) or {}).get("issue") == "41",
         message="the issue order to be held",
     )
     assert fake_cloud_factory.launches == []
@@ -335,7 +345,7 @@ def test_issue_clicks_release_one_task_in_either_order(
         "the held issue task",
     )
     _assert_task(found, launches[0], instructions=_issue_text(41), issue="41")
-    assert _held(stage) is None
+    assert _held(harness, stage) is None
 
     # WHEN first. The prompt is already committed. Each click adds one task.
     for number, count in ((42, 2), (43, 3)):
@@ -347,7 +357,7 @@ def test_issue_clicks_release_one_task_in_either_order(
         _assert_task(
             found, launches[-1], instructions=_issue_text(number), issue=str(number)
         )
-        assert _held(stage) is None
+        assert _held(harness, stage) is None
     CursorCloudFactory.poll_orders()
     assert len(fake_cloud_factory.launches) == 3
 
@@ -363,7 +373,7 @@ def test_the_classic_work_order_path_still_reaches_the_factory(
     factory = attach_factory(harness, gate, CursorCloudFactory)
     stage = harness.driver_for("TaskStage")
     attach_model(harness, stage, MODEL)
-    signal_poll(gate)
+    _poll_issues(harness, gate)
     harness.wait_for_widget(gate, "ticket_btn_41")
     gate.click("ticket_btn_41")
 
@@ -372,5 +382,8 @@ def test_the_classic_work_order_path_still_reaches_the_factory(
         "the classic task",
     )
     _assert_task(found, launches[0], instructions=body, issue="41")
-    assert _held(stage) is None
-    assert not gate.exists("ticket_btn_41")
+    assert _held(harness, stage) is None
+    harness.wait_until(
+        lambda: not gate.exists("ticket_btn_41"),
+        message="the sent issue to leave the selector",
+    )

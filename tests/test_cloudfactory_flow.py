@@ -1685,7 +1685,14 @@ def test_issue_selector_publishes_a_work_hash(
     dispatcher = harness.drop("IssueSelector")
     factory = attach_factory(harness, dispatcher, manager=CursorCloudFactory)
     attach_git(harness, dispatcher, REPO_URL)
-    signal_poll(dispatcher)
+    # The cable is a design command and the poll an action: let the repo reach
+    # the runner's Issue Selector before asking it to poll.
+    harness.settle()
+    harness.wait_until(
+        lambda: bool(harness.live_model(dispatcher)._current_repo_url),
+        message="the repo to reach the Issue Selector",
+    )
+    signal_poll(dispatcher, harness)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
@@ -1848,35 +1855,53 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     assert ticket_labels(fe, "live") == []
 
 
-@pytest.mark.canvas
-def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> None:
-    """The side lamp is gone, so a dead link has to show on the column labels."""
+def _heading_rgb(fe, suffix: str) -> tuple[int, int, int]:
     import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import _LIVE
-    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
+
+    return _rgb(dpg.get_item_configuration(fe.tag(suffix)).get("color"))
+
+
+def _shows_offline(fe) -> bool:
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import STATUS_FAIL
+
+    return (
+        all(_heading_rgb(fe, f"{c}_heading") == STATUS_FAIL[:3] for c in ("queue", "live", "complete"))
+        and dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
+        and dpg.get_value(fe.tag("live_list_tip")) == "offline"
+        and dpg.get_value(fe.tag("complete_list_tip")) == "offline"
+    )
+
+
+@pytest.mark.canvas
+def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client, read_stream) -> None:
+    """The side lamp is gone, so a dead link has to show on the column labels.
+
+    The runner's model loses its Redis (its URL points nowhere); the view
+    shows that from the published state.
+    """
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import MUTED
 
     fe = harness.drop("CursorCloudFactory")
-    board = _LIVE[fe.tag_prefix]
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    model = harness.live_model(fe)
+    harness.wait_until(lambda: model.polls >= 1, message="the first board poll")
+    harness.settle()
+    assert _heading_rgb(fe, "queue_heading") == MUTED[:3]
     assert dpg.get_value(fe.tag("queue_list_tip")) == "queued"
 
-    url = board.redis_url
-    board.redis_url = "redis://127.0.0.1:1/0"
-    board._redis = None
-    board._poll(force=True)
-
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("complete_heading")).get("color")) == STATUS_FAIL[:3]
-    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
-    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
-    assert dpg.get_value(fe.tag("complete_list_tip")) == "offline"
+    url = model.redis_url
+    model.redis_url = "redis://127.0.0.1:1/0"
+    model._redis = None
+    harness.wait_until(lambda: _shows_offline(fe), message="the columns to read offline")
     assert not fe.exists("error_lamp")
 
-    board.redis_url = url
-    board._redis = None
-    board._poll(force=True)
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    model.redis_url = url
+    model._redis = None
+    harness.wait_until(
+        lambda: _heading_rgb(fe, "queue_heading") == MUTED[:3],
+        message="the columns to recover once redis returns",
+    )
     assert dpg.get_value(fe.tag("live_heading_tip")) == "running"
     assert dpg.get_value(fe.tag("complete_heading_tip")) == "complete"
 
@@ -1885,11 +1910,13 @@ def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> Non
         lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear after redis returns",
     )
-    board.redis_url = "redis://127.0.0.1:1/0"
-    board._redis = None
-    assert board.remove_queued_order(order_id) is False
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert shows_ticket(fe, "queue", TITLE)
+    model.redis_url = "redis://127.0.0.1:1/0"
+    model._redis = None
+    assert harness.act(fe, "REMOVE_QUEUED_ORDER", order_id=order_id) is False
+    harness.wait_until(lambda: _shows_offline(fe), message="the refused remove to read offline")
+    # Refused, not half done: the order is still there and nothing was recorded.
+    assert redis_client.exists(work_wire.work_key(order_id))
+    assert finished(read_stream) == []
 
 
 @pytest.mark.canvas
@@ -1897,9 +1924,6 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     harness, redis_client
 ) -> None:
     """Ping can succeed while a later read drops. That must not look like an empty board."""
-    import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import _LIVE
-    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:
@@ -1916,18 +1940,18 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
         lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear before the read fails",
     )
-    board = _LIVE[fe.tag_prefix]
-    board._redis = _ReadDrops()
-    board._poll(force=True)
+    # Every client the runner's model holds or makes from now on drops its reads.
+    model = harness.live_model(fe)
+    model._connect = lambda url: _ReadDrops()
+    model._redis = _ReadDrops()
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("complete_heading")).get("color")) == STATUS_FAIL[:3]
-    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
-    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
-    assert dpg.get_value(fe.tag("complete_list_tip")) == "offline"
+    # The runner's model polls on its own timer (1.5 s), on a worker; allow a loaded host.
+    harness.wait_until(
+        lambda: _shows_offline(fe), timeout=30.0, message="the failed read to read offline"
+    )
     assert shows_ticket(fe, "queue", TITLE)
-    assert order_id in {row["order_id"] for row in board.list_queued_orders()}
+    rows = harness.act(fe, "LIST_QUEUED_ORDERS")
+    assert order_id in {row["order_id"] for row in rows}
 
 
 @pytest.mark.canvas
@@ -1944,8 +1968,10 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     fe.click(f"queue_title_{order_id}")
     fe.click("reject_btn")
 
+    # The reject is an action request: the lamp appears once the runner answers.
     harness.wait_until(
-        lambda: fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_CANCELLED,
+        lambda: fe.exists(f"complete_lamp_{order_id}")
+        and fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_CANCELLED,
         message="the rejected order to show cancelled in complete",
     )
     assert not shows_ticket(fe, "queue", TITLE)
@@ -1960,7 +1986,6 @@ def test_abort_files_a_running_agent_as_failed(
     harness, redis_client, read_stream
 ) -> None:
     import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import list_completed_orders
     from samdesk_contracts.chrome import STATUS_OK
 
     order_id = store_order(redis_client)
@@ -1988,50 +2013,11 @@ def test_abort_files_a_running_agent_as_failed(
     assert tip_lines and dpg.get_value(tip_lines[0]) == "failed"
     assert any(
         row["order_id"] == order_id and row["status"] == wire.STATUS_ERROR
-        for row in list_completed_orders(fe.tag_prefix)
+        for row in harness.act(fe, "LIST_COMPLETED_ORDERS")
     )
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_ERROR
     assert reports[-1]["agent_id"] == agent_id
-
-
-@pytest.mark.canvas
-def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) -> None:
-    from cloud_factory_frontend.app import (
-        abort_cloud_agent,
-        list_queued_orders,
-        list_running_cloud_agents,
-        remove_queued_order,
-    )
-
-    queued_id = store_order(redis_client, title="queued-ticket")
-    live_id = seed_run(redis_client, title="running-ticket")
-    fe = harness.drop("CursorCloudFactory")
-
-    harness.wait_until(
-        lambda: any(row["order_id"] == queued_id for row in list_queued_orders(fe.tag_prefix)),
-        message="LIST_QUEUED_ORDERS to include the seeded order",
-    )
-    harness.wait_until(
-        lambda: any(
-            row["agent_id"] == live_id for row in list_running_cloud_agents(fe.tag_prefix)
-        ),
-        message="LIST_RUNNING_CLOUD_AGENTS to include the seeded agent",
-    )
-
-    assert remove_queued_order(fe.tag_prefix, queued_id) is True
-    assert abort_cloud_agent(fe.tag_prefix, live_id) is True
-    reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
-    assert any(
-        item["order_id"] == queued_id
-        and item["status"] == wire.STATUS_CANCELLED
-        and item["agent_id"] == ""
-        for item in reports
-    )
-    assert any(
-        item["agent_id"] == live_id and item["status"] == wire.STATUS_ERROR
-        for item in reports
-    )
 
 
 @pytest.mark.canvas
@@ -2040,11 +2026,6 @@ def test_dismiss_removes_a_completed_order_from_the_column(
 ) -> None:
     """Dismiss drops the selected ticket. It does not write CLOUDFINISHED."""
     import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import (
-        _LIVE,
-        dismiss_completed_order,
-        list_completed_orders,
-    )
     from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
 
     finished_id = store_order(redis_client, title="shipped ticket")
@@ -2091,10 +2072,11 @@ def test_dismiss_removes_a_completed_order_from_the_column(
         message="dismiss to remove the selected completed order",
     )
     assert shows_ticket(fe, "complete", "failed ticket")
-    assert all(row["order_id"] != finished_id for row in list_completed_orders(fe.tag_prefix))
+    completed = harness.act(fe, "LIST_COMPLETED_ORDERS")
+    assert all(row["order_id"] != finished_id for row in completed)
 
-    assert dismiss_completed_order(fe.tag_prefix, failed_id) is True
-    assert dismiss_completed_order(fe.tag_prefix, failed_id) is False
+    assert harness.act(fe, "DISMISS_COMPLETED_ORDER", order_id=failed_id) is True
+    assert harness.act(fe, "DISMISS_COMPLETED_ORDER", order_id=failed_id) is False
     harness.wait_until(
         lambda: ticket_labels(fe, "complete") == [],
         message="the failed order to leave complete",
@@ -2104,7 +2086,11 @@ def test_dismiss_removes_a_completed_order_from_the_column(
     assert redis_client.hget(wire.cloudsettled_key(finished_id), "status") == wire.STATUS_FINISHED
     assert redis_client.hget(wire.cloudsettled_key(failed_id), "status") == wire.STATUS_ERROR
 
-    _LIVE[fe.tag_prefix]._poll(force=True)
+    # A later poll of the runner's model does not bring them back.
+    model = harness.live_model(fe)
+    polls = model.polls
+    harness.wait_until(lambda: model.polls > polls + 1, message="two more board polls")
+    harness.settle()
     assert ticket_labels(fe, "complete") == []
     assert not shows_ticket(fe, "queue", "shipped ticket")
     assert not shows_ticket(fe, "queue", "failed ticket")

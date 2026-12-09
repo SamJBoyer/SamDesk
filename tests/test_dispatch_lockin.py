@@ -147,7 +147,7 @@ class _Errors:
 
 
 @pytest.fixture
-def stage(redis_client, monkeypatch):
+def stage(offline_preview, redis_client, monkeypatch):
     import task_stage_app as app
 
     monkeypatch.setattr(app, "LISTEN_RETRY_SEC", 0.05)
@@ -272,6 +272,7 @@ def test_a_work_stage_flags_a_factory_nobody_is_listening_on(
 
 
 @pytest.mark.redis
+@pytest.mark.usefixtures("offline_preview")
 def test_a_work_stage_closes_its_redis_client_on_shutdown(redis_client, monkeypatch) -> None:
     import task_stage_app as app
 
@@ -289,7 +290,7 @@ def test_a_work_stage_closes_its_redis_client_on_shutdown(redis_client, monkeypa
 
 
 @pytest.fixture
-def switch(redis_client, monkeypatch):
+def switch(offline_preview, redis_client, monkeypatch):
     import switch_app as app
 
     monkeypatch.setattr(app, "LISTEN_RETRY_SEC", 0.05)
@@ -353,6 +354,7 @@ def test_a_switch_with_no_input_on_its_output_says_so(switch, redis_client) -> N
 
 
 @pytest.mark.redis
+@pytest.mark.usefixtures("offline_preview")
 def test_a_switch_closes_its_redis_client_on_shutdown(redis_client) -> None:
     import switch_app as app
 
@@ -372,6 +374,7 @@ def test_a_switch_closes_its_redis_client_on_shutdown(redis_client) -> None:
 # --- 1d. IssueSelector claim window ------------------------------------------
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_a_session_claim_expires_after_its_window() -> None:
     import issue_selector_app as app
 
@@ -387,6 +390,7 @@ def test_a_session_claim_expires_after_its_window() -> None:
 
 
 @pytest.mark.redis
+@pytest.mark.usefixtures("offline_preview")
 def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
     redis_client, fake_gh
 ) -> None:
@@ -418,6 +422,7 @@ def test_a_ticket_comes_back_when_its_claim_expires_with_no_run(
 
 
 @pytest.mark.canvas
+@pytest.mark.usefixtures("offline_preview")
 def test_issue_selector_reports_an_undelivered_order(dpg_context, monkeypatch) -> None:
     import issue_selector_app as app
     from issue_selector_app import IssueTicket, IssueSelector
@@ -881,6 +886,7 @@ def test_fixes_pr_rides_through_the_stage_and_the_switch() -> None:
 
 
 @pytest.mark.canvas
+@pytest.mark.usefixtures("offline_preview")
 def test_merge_resolver_sets_fixes_pr(dpg_context, monkeypatch) -> None:
     import merge_resolver_app as mr
     from merge_resolver_app import GateRow, MergeResolver
@@ -1064,6 +1070,7 @@ def _loop_survives(node, expect_status) -> None:
         thread.join(timeout=2.0)
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_the_issue_selector_poll_loop_survives_a_failed_fetch() -> None:
     import issue_selector_app as app
 
@@ -1076,6 +1083,7 @@ def test_the_issue_selector_poll_loop_survives_a_failed_fetch() -> None:
     )
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_the_branch_selector_poll_loop_survives_a_failed_fetch(monkeypatch) -> None:
     import branch_selector_app as app
 
@@ -1089,6 +1097,7 @@ def test_the_branch_selector_poll_loop_survives_a_failed_fetch(monkeypatch) -> N
     )
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_the_merge_resolver_poll_loop_survives_a_failed_fetch(monkeypatch) -> None:
     import merge_resolver_app as app
 
@@ -1106,6 +1115,7 @@ def test_the_merge_resolver_poll_loop_survives_a_failed_fetch(monkeypatch) -> No
 
 
 @pytest.mark.parametrize("module_name", ["issue_selector_app", "branch_selector_app", "merge_resolver_app"])
+@pytest.mark.usefixtures("offline_preview")
 def test_a_dispatcher_closes_its_redis_client_on_shutdown(module_name, monkeypatch) -> None:
     import importlib
 

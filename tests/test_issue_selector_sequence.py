@@ -1,84 +1,67 @@
-"""Issue Selector layout and the POLL cable that refreshes the git remote."""
+"""Issue Selector layout, the claims a poll reads, and the WHEN cable that polls the git remote.
+
+Canvas tests run a viewer board on an in-process graph runner. The headless
+tests run the model on a ``ModelHost`` (the fixtures of ``test_board_models``);
+a few older ones still build a bare view on a local model (``offline_preview``).
+"""
 
 from __future__ import annotations
 
 import contextlib
-import time
 
 import pytest
 from conftest import attach_git, signal_poll
-from samdesk_ui.cables import emit_when, pin_tag
+from samdesk_ui.cables import pin_tag
+from samdesk_contracts.chrome import STATUS_OK
 from samdesk_contracts.human_gate import LABEL_AGENT_READY
 from samdesk_canvas.testing import FakeGh
+from samdesk_canvas.testing.harness import HarnessTimeout
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
-from issue_selector_app import (
-    IssueSelector,
-    poll_remote,
+from test_board_models import (  # noqa: F401 - host and server are fixtures
+    URL,
+    _issue_board,
+    _seat_ticket,
+    host,
+    server,
+    state_of,
 )
+from issue_selector_app import IssueSelector
+from issue_selector_model import IssueSelectorModel, IssueTicket
 
 REPO_URL = "https://github.com/acme/widgets"
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_saved_depth_and_label_come_from_parameters() -> None:
     node = IssueSelector({"ISSUE_LABEL": "docs", "MAX_DEPTH": "5"})
     assert node._label == "docs"
     assert node._max_depth == 5
 
 
-def _open_context():
-    import dearpygui.dearpygui as dpg
-
-    dpg.create_context()
-    return dpg
-
-
-@pytest.mark.canvas
-def test_below_capacity_submission_seats_every_ticket() -> None:
-    """Fewer tickets than MAX_DEPTH all land, and the well keeps the reserved depth."""
-    from issue_selector_app import IssueTicket
-
-    dpg = _open_context()
-    try:
-        node = IssueSelector({"MAX_DEPTH": "5"})
-        node._sync_tickets(
-            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)]
-        )
-        assert sorted(node._rows) == [1, 2, 3]
-        assert node._visible_rows() == 5
-    finally:
-        dpg.destroy_context()
-
-
-@pytest.mark.canvas
-def test_at_capacity_submission_scrolls_like_merge_resolver() -> None:
-    """A poll past MAX_DEPTH still seats every ticket; the well stops growing.
+def test_max_depth_caps_the_well_not_the_list(host) -> None:
+    """Fewer tickets than MAX_DEPTH all land; past it every ticket still seats.
 
     Merge Resolver does not drop, block, or reject the overflow. The visible
-    queue cannot grow past the cap, and the extra rows scroll.
+    queue cannot grow past the cap, and the extra rows scroll (the well's
+    height is ``test_max_depth``).
     """
-    from issue_selector_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT, IssueTicket
+    from issue_selector_app import DEFAULT_DEPTH, MAX_DEPTH_LIMIT
 
     assert DEFAULT_DEPTH == 2
     assert MAX_DEPTH_LIMIT == 20
-    dpg = _open_context()
-    try:
-        node = IssueSelector({"MAX_DEPTH": "5"})
-        node._sync_tickets(
-            [IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)]
-        )
-        assert len(node._rows) == 7
-        assert node._visible_rows() == 5
-    finally:
-        dpg.destroy_context()
+    model = host.add_member(
+        "gate", "IssueSelector", IssueSelectorModel, parameters={"MAX_DEPTH": "5"}
+    ).model
+    host.start()
 
+    model._sync_tickets([IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 4)])
+    assert [row["id"] for row in host.call("gate", "LIST_TICKETS")] == ["1", "2", "3"]
+    assert state_of(host, "gate")["max_depth"] == 5
 
-def test_poll_remote_wakes_the_fetch() -> None:
-    node = IssueSelector()
-    assert not node._wake.is_set()
-    node.poll_remote()
-    assert node._wake.is_set()
-    poll_remote("missing")
+    model._sync_tickets([IssueTicket(n, f"ticket {n}", "body", "") for n in range(1, 8)])
+    assert len(host.call("gate", "LIST_TICKETS")) == 7
+    assert state_of(host, "gate")["max_depth"] == 5
 
 
 def _settle(redis_client, issue: int, status: str, *, input: str = "test-factory") -> str:
@@ -132,6 +115,7 @@ def _node_on(redis_client) -> IssueSelector:
     return node
 
 
+@pytest.mark.usefixtures("offline_preview")
 @pytest.mark.redis
 def test_failed_tickets_join_the_list_with_the_reason(redis_client) -> None:
     import samdesk_contracts.human_gate as human_gate
@@ -150,6 +134,7 @@ def test_failed_tickets_join_the_list_with_the_reason(redis_client) -> None:
     assert by_id[9].reason == "could not start"
 
 
+@pytest.mark.usefixtures("offline_preview")
 @pytest.mark.redis
 def test_taken_tickets_are_not_offered_and_a_fetch_never_writes_to_github(
     redis_client,
@@ -181,6 +166,7 @@ def test_taken_tickets_are_not_offered_and_a_fetch_never_writes_to_github(
     assert all(method == "GET" for method, _path, _query, _body in gh.calls)
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_the_board_refuses_to_guess_when_redis_is_unreachable(monkeypatch) -> None:
     import samdesk_contracts.human_gate as human_gate
 
@@ -214,17 +200,13 @@ def test_layout_is_one_list_with_the_mux_pins(harness) -> None:
 
 
 @pytest.mark.canvas
-def test_when_cable_fetches_the_remote(
-    fake_gh, harness, redis_client
-) -> None:
+def test_when_cable_fetches_the_remote(fake_gh, harness, redis_client) -> None:
     """A parked fetch stays idle until a WHEN cable fires."""
-    from issue_selector_app import _LIVE
-
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
 
     gate = harness.drop("IssueSelector")
     attach_git(harness, gate, REPO_URL)
-    harness.pump(2)
+    harness.settle()
     assert "Connected" not in gate.get("status_text")
     assert "factory picks the branch" in gate.get("status_text")
 
@@ -232,6 +214,7 @@ def test_when_cable_fetches_the_remote(
     src = pin_tag(output.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()
     assert harness.board.cables.connected(dst)
     assert "linked" in harness.board.cables.last_note
     linked = next(link for link in harness.board.cables.links.values() if link.dst == dst)
@@ -242,145 +225,138 @@ def test_when_cable_fetches_the_remote(
     harness.board.on_link(
         "graph_editor", (pin_tag(git.tag_prefix, "repo", "out"), dst)
     )
+    harness.settle()
     assert len(harness.board.cables.links) == before
     assert "blocked" in harness.board.cables.last_note
 
-    node = _LIVE[gate.tag_prefix]
-    node._sync_url_from_connection()
-    assert node._current_repo_url == REPO_URL
-    emit_when(output.tag_prefix)
+    assert harness.live_model(gate)._current_repo_url == REPO_URL
+    assert not gate.exists("ticket_btn_41")
+    harness.act(output, "PULSE")
 
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        node._on_frame()
-        if gate.exists("ticket_btn_41"):
-            break
-        time.sleep(0.05)
-
-    assert gate.exists("ticket_btn_41")
-    assert "Connected" in gate.get("status_text")
+    harness.wait_for_widget(gate, "ticket_btn_41")
+    harness.wait_until(
+        lambda: "Connected" in gate.get("status_text"), message="the poll's status line"
+    )
     assert "WORK_ORDER mode" in gate.get("status_text")
-    harness.board.cables.clear_links()
 
 
-@pytest.mark.canvas
-def test_when_cable_fires_the_when_input(harness) -> None:
-    """A when cable fires Issue Selector's when input, which calls poll_remote."""
-    from issue_selector_app import _LIVE
-
+def _pulsed_board(harness, monkeypatch):
+    """An Issue Selector (no repo) with a Pulse cabled into WHEN, and a record of its fetches."""
     gate = harness.drop("IssueSelector")
+    model = harness.live_model(gate)
+    fetched: list[str] = []
+    fetch = model._fetch
+
+    def recording_fetch(snapshot):
+        fetched.append(snapshot[0])
+        return fetch(snapshot)
+
+    # The fetch runs on the runner's worker; record it on the member's own model.
+    monkeypatch.setattr(model, "_fetch", recording_fetch)
+
     output = harness.drop("Pulse")
     src = pin_tag(output.tag_prefix, "when", "out")
     dst = pin_tag(gate.tag_prefix, "when", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()
     assert harness.board.cables.connected(dst)
     assert "linked" in harness.board.cables.last_note
+    assert fetched == []
+    return gate, output, fetched
 
-    node = _LIVE[gate.tag_prefix]
-    emit_when(output.tag_prefix)
-    deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline:
-        node._on_frame()
-        if "needs REPO" in gate.get("status_text"):
-            break
-        time.sleep(0.02)
+
+@pytest.mark.canvas
+def test_when_cable_fires_the_when_input(harness, monkeypatch) -> None:
+    """A when cable fires Issue Selector's when input, which polls (here with no repo)."""
+    gate, output, fetched = _pulsed_board(harness, monkeypatch)
+
+    harness.act(output, "PULSE")
+    harness.wait_until(lambda: bool(fetched), message="the WHEN input to poll")
+    harness.settle()
+    assert set(fetched) == {""}
     assert gate.get("status_text") == "WORK_ORDER mode · needs REPO"
-    harness.board.cables.clear_links()
 
 
 @pytest.mark.canvas
-def test_the_first_git_url_keeps_the_board(monkeypatch) -> None:
+def test_one_pulse_polls_once(harness, monkeypatch) -> None:
+    """One pulse into WHEN is one POLL_REMOTE, run once in the runner."""
+    _gate, output, fetched = _pulsed_board(harness, monkeypatch)
+
+    harness.act(output, "PULSE")
+    harness.wait_until(lambda: bool(fetched), message="the WHEN input to poll")
+    # Give a second poll, if one was sent, time to reach the runner's worker.
+    with contextlib.suppress(HarnessTimeout):
+        harness.wait_until(lambda: len(fetched) > 1, timeout=3.0, screenshot=False)
+    harness.settle()
+    assert fetched == [""]
+
+
+def test_the_first_git_url_keeps_the_board(fake_gh, host) -> None:
     """Cabling git records the URL. It does not wipe rows or fetch."""
-    from issue_selector_app import IssueTicket
+    model, feed = _issue_board(host)
+    host.start()
+    model._sync_tickets([IssueTicket(41, "queued", "body", "")])
 
-    dpg = _open_context()
-    try:
-        node = IssueSelector()
-        node._rows[41] = IssueTicket(41, "queued", "body", "")
-        monkeypatch.setattr(
-            "samdesk_ui.board.connected_repo", lambda _tag: REPO_URL
-        )
-        node._sync_url_from_connection()
-        assert node._current_repo_url == REPO_URL
-        assert 41 in node._rows
-    finally:
-        dpg.destroy_context()
+    feed.put("repo", URL)
+    assert model._current_repo_url == URL
+    assert [row["id"] for row in host.call("gate", "LIST_TICKETS")] == ["41"]
+    host.scheduler.run_for(0.1)
+    assert fake_gh.calls == []
 
 
-@pytest.mark.canvas
-def test_a_poll_for_the_previous_repo_does_not_repaint(monkeypatch) -> None:
+def test_a_poll_for_the_previous_repo_does_not_repaint(host) -> None:
     """Moving the gh cable clears the board and drops a late result for the old URL.
 
     A message with no URL still applies. Previews feed the board that way.
     """
-    from samdesk_contracts.chrome import STATUS_OK
-    from issue_selector_app import IssueTicket
+    model, feed = _issue_board(host)
+    other = "https://github.com/acme/other"
+    feed.put("repo", URL)
+    host.start()
+    _seat_ticket(model)
 
-    dpg = _open_context()
-    try:
-        node = IssueSelector()
-        other = "https://github.com/acme/other"
-        node._current_repo_url = REPO_URL
-        node._rows[41] = IssueTicket(41, "old", "body", REPO_URL)
-        labels: list[list[str]] = []
-        statuses: list[str] = []
-        node._set_label_items = labels.append
-        node._set_status = lambda text, color: statuses.append(text)
-        monkeypatch.setattr(
-            "samdesk_ui.board.connected_repo", lambda _tag: other
-        )
+    feed.put("repo", other)
+    assert model._current_repo_url == other
+    assert host.call("gate", "LIST_TICKETS") == []
+    assert state_of(host, "gate")["status"] == "WORK_ORDER mode · factory picks the branch"
 
-        node._sync_url_from_connection()
-        assert node._current_repo_url == other
-        assert node._rows == {}
-        assert statuses == ["WORK_ORDER mode · factory picks the branch"]
+    model._apply(("sync", [IssueTicket(41, "old", "body", URL)], URL))
+    model._apply(("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, URL))
+    model._apply(("labels", ["docs"], URL))
+    state = state_of(host, "gate")
+    assert state["rows"] == []
+    assert state["labels"] == ["agent-ready"]
+    assert state["status"] == "WORK_ORDER mode · factory picks the branch"
 
-        node._ui_queue.put(
-            ("sync", [IssueTicket(41, "old", "body", REPO_URL)], REPO_URL)
-        )
-        node._ui_queue.put(
-            ("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, REPO_URL)
-        )
-        node._ui_queue.put(("labels", ["docs"], REPO_URL))
-        node._drain_ui_queue()
-        assert node._rows == {}
-        assert labels == []
-        assert statuses == ["WORK_ORDER mode · factory picks the branch"]
+    model._apply(("sync", [IssueTicket(7, "new", "body", other)], other))
+    model._apply(("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, other))
+    model._apply(("labels", ["docs"], other))
+    state = state_of(host, "gate")
+    assert [row["id"] for row in state["rows"]] == [7]
+    assert "docs" in state["labels"]
+    assert state["status"] == "WORK_ORDER mode · Connected — 1 agent-ready issue(s)"
 
-        fresh = IssueTicket(7, "new", "body", other)
-        node._ui_queue.put(("sync", [fresh], other))
-        node._ui_queue.put(("status", "Connected — 1 agent-ready issue(s)", STATUS_OK, other))
-        node._ui_queue.put(("labels", ["docs"], other))
-        node._drain_ui_queue()
-        assert list(node._rows) == [7]
-        assert labels == [["docs"]]
-        assert statuses[-1].startswith("Connected")
+    model._apply(("sync", [IssueTicket(8, "preview", "body", "")]))
+    model._apply(("status", "Idle", STATUS_OK))
+    state = state_of(host, "gate")
+    assert [row["id"] for row in state["rows"]] == [8]
+    assert state["status"] == "WORK_ORDER mode · factory picks the branch"
 
-        preview = IssueTicket(8, "preview", "body", "")
-        node._ui_queue.put(("sync", [preview]))
-        node._ui_queue.put(("status", "Idle", STATUS_OK))
-        node._drain_ui_queue()
-        assert list(node._rows) == [8]
-        assert statuses[-1] == "Idle"
-
-        monkeypatch.setattr(
-            "samdesk_ui.board.connected_repo", lambda _tag: ""
-        )
-        node._sync_url_from_connection()
-        assert node._current_repo_url == ""
-        assert node._rows == {}
-        assert statuses[-1] == "WORK_ORDER mode · needs REPO"
-    finally:
-        dpg.destroy_context()
+    feed.put("repo", "")
+    assert model._current_repo_url == ""
+    assert host.call("gate", "LIST_TICKETS") == []
+    assert state_of(host, "gate")["status"] == "WORK_ORDER mode · needs REPO"
 
 
 @pytest.mark.canvas
 def test_switching_repos_clears_tickets_before_the_next_poll(
     fake_gh, harness, redis_client
 ) -> None:
-    """The old repo's tickets leave when the cable moves, not on the next poll."""
-    from issue_selector_app import IssueTicket, _LIVE
+    """The old repo's tickets leave when the cable moves, not on the next poll.
 
+    A late poll result for the old URL is dropped:
+    ``test_a_poll_for_the_previous_repo_does_not_repaint``.
+    """
     fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
     gate = harness.drop("IssueSelector")
     git = attach_git(harness, gate, REPO_URL)
@@ -389,13 +365,11 @@ def test_switching_repos_clears_tickets_before_the_next_poll(
 
     other = "https://github.com/acme/other"
     git.type_into("git_url", other)
-    inst = _LIVE[gate.tag_prefix]
-    inst._ui_queue.put(
-        ("sync", [IssueTicket(41, "queued-ticket", "Do the thing.", REPO_URL)], REPO_URL)
+    harness.wait_until(
+        lambda: not gate.exists("ticket_btn_41"), message="the old repo's tickets to leave"
     )
-    harness.pump(3)
+    harness.settle()
 
-    assert inst._current_repo_url == other
-    assert not gate.exists("ticket_btn_41")
+    assert harness.live_model(gate)._current_repo_url == other
     assert "factory picks the branch" in gate.get("status_text")
     assert "Connected" not in gate.get("status_text")

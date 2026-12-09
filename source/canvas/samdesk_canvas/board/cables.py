@@ -336,6 +336,15 @@ class CableGraph:
         finally:
             self._emitting.discard(src)
 
+    def flash(self, pin: str) -> None:
+        """Light the cables out of ``pin`` for a WHEN that already happened elsewhere.
+
+        The viewer's answer to a runner's ``when`` event: the runner has
+        delivered the pulse, so no input handler runs here (``emit`` would run
+        them, and a board's WHEN action would run twice).
+        """
+        self.values[str(pin)] = 1.0
+
     def emit(self, pin: str) -> None:
         """Fire a WHEN pulse from ``pin`` into every cabled input.
 

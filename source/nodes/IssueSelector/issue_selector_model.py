@@ -349,9 +349,6 @@ class IssueSelectorModel(BoardModel):
         self._log_status(shown, color)
         super()._set_status(shown, color)
 
-    def _status_after_passive(self) -> None:
-        self._set_status(self._resting_line(), MUTED)
-
     def _lamp_tip(self) -> str:
         """The lamp legend. A poll or a dispatch adds what it said."""
         if self._status_resting or not self._status:
@@ -534,8 +531,6 @@ class IssueSelectorModel(BoardModel):
 
     def _press(self, issue_id: int) -> bool:
         """One row press in the live mode. True when that output left."""
-        if self._passive_refusal():
-            return False
         ticket = self._rows.get(issue_id)
         if ticket is None:
             return False

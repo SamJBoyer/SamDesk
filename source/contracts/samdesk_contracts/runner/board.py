@@ -16,7 +16,7 @@ from the repo on the REPO cable. It is the same instrument three times:
 This module is the logic only. The view base is ``samdesk_ui.board.PollBoard``;
 each node's model (``issue_selector_model`` and the rest) subclasses
 :class:`BoardModel`. ``source/contracts/redis/runner.md`` ("Boards") is the
-contract, including the double-hosting rule (:meth:`BoardModel.set_passive`).
+contract.
 
 Messages are tuples whose first item is the kind. Two kinds are the base's:
 ``("client", redis_client_or_None)`` hands the worker's Redis client back to
@@ -26,8 +26,8 @@ for ``state()``.
 
 I/O names (GitHub reads, the claims reader, ``redis_connect``) resolve
 through :meth:`BoardModel.io_name`: first on ``model.io`` when a host set one,
-then on the module that defines the model class. The canvas sets ``io`` to the
-node's view module, so tests that patch a name there still intercept it.
+then on the module that defines the model class. A graph runner sets no
+``io``; the developer preview binding sets it to the node's view module.
 
 Pure: no Dear PyGui, no samdesk package but contracts.
 """
@@ -72,7 +72,6 @@ _TONES = {
     tuple(STATUS_WARN): TONE_WARNING,
 }
 
-PASSIVE_NOTE = "view only · runner {graph} runs this board"
 
 
 def tone_of(color: Any) -> str:
@@ -155,7 +154,6 @@ class BoardModel(NodeModel):
         self._inflight = False
         self._again = False
         self._poll_pending = False
-        self._passive = ""
         self._redis: Any = None
         if PARAM_MAX_DEPTH in self.parameter_names:
             self._parameters[PARAM_MAX_DEPTH] = str(self._max_depth)
@@ -253,43 +251,14 @@ class BoardModel(NodeModel):
         self.changed()
         return self._max_depth
 
-    # --- double hosting ---------------------------------------------------------
-
-    def set_passive(self, reason: str) -> None:
-        """Until the cutover the canvas hosts this model too. While the graph runs in a
-        runner the canvas copy is passive: no polls, no presses, no WHEN. Not an action:
-        only the canvas host calls it (``samdesk_ui.board.PollBoard``)."""
-        text = str(reason or "").strip()
-        if text == self._passive:
-            return
-        previous, self._passive = self._passive, text
-        self._again = False
-        self._poll_pending = False
-        if text:
-            self._conn_phase = CONN_OFF
-            self._status, self._status_color = text, tuple(STATUS_WARN)
-        elif self._status == previous:
-            self._status_after_passive()
-        self.changed()
-
-    def _status_after_passive(self) -> None:
-        """The status a board shows once its graph left the running set."""
-        self._status, self._status_color = "Idle", tuple(MUTED)
-
-    @property
-    def passive(self) -> str:
-        return self._passive
-
     # --- the poll ---------------------------------------------------------------
 
     def poll_remote(self) -> None:
         """POLL_REMOTE. Fetch once from the cabled repo, on a worker.
 
         A poll asked for during a fetch runs once more after it. Before
-        ``start()`` it waits for the start. A passive canvas copy ignores it.
+        ``start()`` it waits for the start.
         """
-        if self._passive:
-            return
         self._conn_phase = self._connecting_phase()
         self.changed()
         if not self._started:
@@ -324,7 +293,7 @@ class BoardModel(NodeModel):
         for message in messages or ():
             self._apply(message)
         self.changed()
-        if self._again and self._started and not self._passive:
+        if self._again and self._started:
             self._again = False
             self._launch()
 
@@ -364,15 +333,6 @@ class BoardModel(NodeModel):
     def _clear_board(self) -> None:  # pragma: no cover - every board overrides
         raise NotImplementedError
 
-    def _passive_refusal(self) -> bool:
-        """True (and the status says why) when this copy must not act."""
-        if not self._passive:
-            return False
-        self._status = self._passive
-        self._status_color = tuple(STATUS_WARN)
-        self.changed()
-        return True
-
     def _dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
         """WORK out: one hash per cabled input (``ctx.port.dispatch``)."""
         return list(self.emit_work(pin, contract))
@@ -386,7 +346,6 @@ class BoardModel(NodeModel):
             "tone": tone_of(self._status_color),
             "conn": self._conn_phase,
             "polling": self._inflight,
-            "passive": self._passive,
         }
 
     def _log_status(self, text: str, color: Any) -> None:

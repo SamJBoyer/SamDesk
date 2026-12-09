@@ -1,12 +1,21 @@
-"""Cursor Skill: skills at a target branch, from the GitHub contents API."""
+"""Cursor Skill: skills at a target branch, from the GitHub contents API.
+
+The module-level reader (``load_skills``, ``command_for``) is tested here
+without a canvas. The model (listing at the target ref, relisting on a new
+target, the default branch, a choice that is gone, errors) is headless in
+``test_github_source_models``. The canvas tests keep the view on a viewer of
+an in-process runner: the dropdown, the status lamp, a pick reaching the
+runner, and save.
+"""
 
 from __future__ import annotations
 
-import dearpygui.dearpygui as dpg
+import json
+
 import pytest
 from conftest import wire_pins
 from samdesk_contracts.chrome import STATUS_FAIL
-from samdesk_ui.cables import add_command_pin, connected_command, pin_tag
+from samdesk_ui.cables import pin_tag
 
 from cursor_skill_app import command_for, list_skills, load_skills, select_skill
 
@@ -112,14 +121,8 @@ def test_a_rate_limit_is_not_a_successful_empty_list() -> None:
     assert snap.skills is None
 
 
-def _command_input() -> str:
-    from samdesk_canvas.board.samdesk_member import NODE_EDITOR
-
-    tag = "samdesk::skill-input"
-    if not dpg.does_item_exist(tag):
-        dpg.add_node(label="input", parent=NODE_EDITOR, tag=tag, pos=(760, 40))
-    add_command_pin(tag, role="in", node="Input", caption="")
-    return tag
+def _out(harness, skill):
+    return harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out"))
 
 
 def _arm(harness, fake_gh, branch: str):
@@ -135,7 +138,12 @@ def _arm(harness, fake_gh, branch: str):
     skill = harness.drop("CursorSkill")
     wire_pins(harness, git, "repo", skill, "repo")
     wire_pins(harness, git, "target", skill, "target")
+    harness.settle()
     return git, skill
+
+
+def _listed(harness, skill, names: list[str]) -> None:
+    harness.wait_until(lambda: skill.items("skill") == names, message=f"the dropdown to list {names}")
 
 
 @pytest.mark.canvas
@@ -144,127 +152,47 @@ def test_the_dropdown_lists_skills_at_the_target_ref(fake_gh, harness) -> None:
     fake_gh.add_file(BETA, "Beta\n", ref="dev")
     _git, skill = _arm(harness, fake_gh, "topic")
 
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="skills at topic",
-    )
-    assert skill.get("status_text") == "connected"
+    _listed(harness, skill, ["alpha"])
+    assert harness.act(skill, "LIST_SKILLS") == ["alpha"]
+    harness.wait_until(lambda: skill.get("status_text") == "connected", message="connected")
     assert skill.shown("status_text") is False
     assert any(ref == "topic" for _path, ref in _content_calls(fake_gh))
 
 
 @pytest.mark.canvas
-def test_changing_target_relists_and_drops_a_skill_that_is_gone(fake_gh, harness) -> None:
-    fake_gh.add_file(ALPHA, "from dev\n", ref="dev")
-    fake_gh.add_file(BETA, "from topic\n", ref="topic")
-    git, skill = _arm(harness, fake_gh, "dev")
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="skills at dev",
-    )
-    assert select_skill(skill.tag_prefix, "alpha") is True
-    assert "from dev" in (
-        harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or ""
-    )
-
-    git.select("branch", "topic")
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["beta"],
-        message="skills to follow the branch",
-    )
-    assert skill.get("skill") == ""
-    assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == ""
-    text = harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) or ""
-    assert "from dev" not in text
-
-
-@pytest.mark.canvas
-def test_the_same_skill_on_the_new_branch_broadcasts_that_text(fake_gh, harness) -> None:
-    fake_gh.add_file(ALPHA, "from dev\n", ref="dev")
-    fake_gh.add_file(ALPHA, "from topic\n", ref="topic")
-    git, skill = _arm(harness, fake_gh, "dev")
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="alpha on dev",
-    )
-    assert select_skill(skill.tag_prefix, "alpha") is True
-
-    git.select("branch", "topic")
-    want = command_for("alpha", "from topic\n")
-    harness.wait_until(
-        lambda: harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == want,
-        message="the command to follow the branch",
-    )
-    assert skill.get("skill") == "alpha"
-
-
-@pytest.mark.canvas
-def test_select_broadcasts_the_skill_file_to_a_command_input(fake_gh, harness) -> None:
+def test_picking_a_skill_broadcasts_the_skill_file_and_saves_it(fake_gh, harness) -> None:
     body = "Do the thing.\n"
     fake_gh.add_file(ALPHA, body, ref="topic")
     _git, skill = _arm(harness, fake_gh, "topic")
-    input = _command_input()
-    ok, note = harness.board.connect(
-        pin_tag(skill.tag_prefix, "command", "out"),
-        pin_tag(input, "command", "in"),
-    )
-    assert ok, note
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="alpha to be listed",
-    )
+    _listed(harness, skill, ["alpha"])
 
-    assert select_skill(skill.tag_prefix, "nope") is False
-    assert select_skill(skill.tag_prefix, "alpha") is True
+    assert harness.act(skill, "SELECT_SKILL", skill="nope") is False
+    skill.select("skill", "alpha")  # the dropdown sends SELECT_SKILL
+    harness.settle()
     sent = command_for("alpha", body)
-    assert harness.board.cables.values.get(pin_tag(skill.tag_prefix, "command", "out")) == sent
-    # String cables strip when an input reads them. The file text is still the command.
-    assert connected_command(input) == sent.strip()
-    assert "Do the thing." in connected_command(input)
+    harness.wait_until(lambda: _out(harness, skill) == sent, message="the skill file on the command pin")
     assert skill.get("skill") == "alpha"
 
-
-@pytest.mark.canvas
-def test_the_selected_skill_persists_on_the_graph(fake_gh, harness) -> None:
-    from cursor_skill_app import read_parameters
-
-    body = "Keep me.\n"
-    fake_gh.add_file(ALPHA, body, ref="topic")
-    _git, skill = _arm(harness, fake_gh, "topic")
-    harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="alpha to be listed",
-    )
-    assert select_skill(skill.tag_prefix, "alpha") is True
-    assert read_parameters(skill.tag_prefix) == {"SKILL": "alpha"}
-
     harness.board.save_graph()
-    harness.load_graph(harness.model.path)
-    restored = harness.driver_for("CursorSkill")
-    want = command_for("alpha", body)
-    harness.wait_until(
-        lambda: restored.get("skill") == "alpha"
-        and harness.board.cables.values.get(pin_tag(restored.tag_prefix, "command", "out")) == want,
-        message="the saved skill to broadcast again",
-    )
-    assert read_parameters(restored.tag_prefix) == {"SKILL": "alpha"}
+    harness.settle()
+    saved = json.loads(harness.graph_path.read_text(encoding="utf-8"))
+    assert saved["members"][skill.member_id]["parameters"] == {"SKILL": "alpha"}
 
 
 @pytest.mark.canvas
-def test_no_target_cable_reads_the_default_branch(fake_gh, harness) -> None:
-    fake_gh.default_branch = "main"
-    fake_gh.add_file(ALPHA, "Alpha\n")
-    fake_gh.add_file(BETA, "Beta\n", ref="dev")
-    skill = harness.drop("CursorSkill")
-    git = harness.drop("GhAccessNode")
-    git.type_into("git_url", REPO)
-    wire_pins(harness, git, "repo", skill, "repo")
+def test_changing_target_relists_the_dropdown(fake_gh, harness) -> None:
+    fake_gh.add_file(ALPHA, "from dev\n", ref="dev")
+    fake_gh.add_file(BETA, "from topic\n", ref="topic")
+    git, skill = _arm(harness, fake_gh, "dev")
+    _listed(harness, skill, ["alpha"])
+    assert harness.act(skill, "SELECT_SKILL", skill="alpha") is True
 
+    git.select("branch", "topic")
+    _listed(harness, skill, ["beta"])
     harness.wait_until(
-        lambda: list_skills(skill.tag_prefix) == ["alpha"],
-        message="skills on the default branch",
+        lambda: skill.get("skill") == "" and _out(harness, skill) == "",
+        message="the gone skill to leave the dropdown and the pin",
     )
-    assert all(ref == "" for _path, ref in _content_calls(fake_gh))
 
 
 @pytest.mark.canvas
@@ -280,5 +208,6 @@ def test_an_unreachable_repo_sets_the_error_status(fake_gh, harness) -> None:
         message="the error status",
     )
     assert skill.user_data("conn_light") == STATUS_FAIL
-    assert list_skills(skill.tag_prefix) == []
-    assert select_skill(skill.tag_prefix, "alpha") is False
+    assert skill.items("skill") == []
+    assert harness.act(skill, "LIST_SKILLS") == []
+    assert harness.act(skill, "SELECT_SKILL", skill="alpha") is False

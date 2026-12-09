@@ -10,8 +10,7 @@ machine: ``select_available_remote`` and the dropdown (``choose_remote``, a
 view input) write ``CLOUDTARGET``, and every poll re-asserts it, as the board
 always did. The choice is the ``MACHINE`` parameter, so a saved graph keeps it.
 
-A passive canvas copy (a runner hosts this member) writes no ``CLOUDTARGET``:
-the runner's copy does. ``source/contracts/redis/runner.md`` ("Factories").
+``source/contracts/redis/runner.md`` ("Factories") is the contract.
 
 It declares the back-end with ``MACHINE`` as its launch parameter (the
 back-end seeds ``CLOUDTARGET`` from it when nothing chose a machine yet), the
@@ -100,7 +99,7 @@ class CursorRemoteFactoryModel(FactoryModel):
     # --- the poll ---------------------------------------------------------------
 
     def _target_to_assert(self) -> str:
-        if not self.machine or self.acting_passive():
+        if not self.machine:
             return ""
         return self.machine
 
@@ -198,17 +197,11 @@ class CursorRemoteFactoryModel(FactoryModel):
         name = str(name or "").strip()
         if name == self.machine:
             return True
-        if self.acting_passive():
-            self.changed()
-            return False
         self._remember_machine(name)
         return self._target_now(name)
 
     def _target_now(self, name: str) -> bool:
         """Write ``CLOUDTARGET`` on the caller's thread. False (and the link reads down) on failure."""
-        if self.acting_passive():
-            self.changed()
-            return False
         member_id = str(self.ctx.member_id or "")
         if not member_id:
             return False

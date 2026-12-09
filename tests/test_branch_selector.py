@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
-from samdesk_ui.cables import bind_graph, pin_tag
+from samdesk_ui.cables import pin_tag
+from test_board_models import WAIT, _branch_board, host, server, state_of  # noqa: F401 - fixtures
 
 REPO = "https://github.com/acme/widgets"
 
@@ -17,147 +20,114 @@ def _stock(fake_gh) -> None:
     fake_gh.add_pull_request(14, head="extra-b", mergeable=True, title="unlisted")
 
 
-def _node(monkeypatch):
-    from branch_selector_app import BranchSelector
-
-    monkeypatch.setattr(BranchSelector, "_connect_redis", lambda self: None)
-    node = BranchSelector()
-    node._root_tag = "gate"
-    node._current_repo_url = REPO
-    return node
-
-
-def _names(node) -> list[str]:
-    return [row.branch for row in node._visible()]
+def _board(fake_gh, host):
+    """A BranchSelector model on the headless host, polled once."""
+    model, feed, sink = _branch_board(host)
+    feed.put("repo", REPO)
+    host.start()
+    _poll(host)
+    return model, sink
 
 
-def test_every_checkbox_combination_filters_the_board(fake_gh, monkeypatch) -> None:
+def _poll(host) -> None:
+    """POLL_REMOTE, then run the loop until that fetch has landed."""
+    model = host.model("board")
+    host.call("board", "POLL_REMOTE")
+    assert host.scheduler.run_until(
+        lambda: not model._inflight and not model._again, timeout=WAIT
+    ), "the poll to land"
+
+
+def _names(host) -> list[str]:
+    return [row["id"] for row in host.call("board", "LIST_TICKETS")]
+
+
+def _box(host, name: str, value: bool) -> bool:
+    return host.call("board", f"SET_{name}_BOX", {"value": value})
+
+
+def test_every_checkbox_combination_filters_the_board(fake_gh, host) -> None:
     _stock(fake_gh)
-    node = _node(monkeypatch)
-    node._fetch_once()
+    _board(fake_gh, host)
 
-    assert _names(node) == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"]
-    # Green and Red do nothing while PR is off, including through the API.
-    assert node.set_green_box(True) is False
-    assert node.set_red_box(True) is False
-    assert node._green is False and node._red is False
-    assert _names(node) == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"]
+    assert _names(host) == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"]
+    # Green and Red do nothing while PR is off.
+    assert _box(host, "GREEN", True) is False
+    assert _box(host, "RED", True) is False
+    assert host.snapshot("board")["parameters"]["GREEN"] == "0"
+    assert _names(host) == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"]
 
-    node._pr = True
-    assert _names(node) == ["green-b", "red-b", "pending-b", "extra-b"]
-    pending = next(row for row in node._visible() if row.branch == "pending-b")
-    assert pending.pr == 13 and pending.mergeable is None
+    assert _box(host, "PR", True) is True
+    assert _names(host) == ["green-b", "red-b", "pending-b", "extra-b"]
+    assert _box(host, "GREEN", True) is True
+    assert _names(host) == ["green-b", "extra-b"]
+    _box(host, "GREEN", False)
+    _box(host, "RED", True)
+    assert _names(host) == ["red-b"]
+    _box(host, "GREEN", True)
+    assert _names(host) == ["green-b", "red-b", "extra-b"]
+    _box(host, "GREEN", False)
+    _box(host, "RED", False)
+    assert _names(host) == ["green-b", "red-b", "pending-b", "extra-b"]
 
-    node._green = True
-    assert _names(node) == ["green-b", "extra-b"]
-    node._green = False
-    node._red = True
-    assert _names(node) == ["red-b"]
-    node._green = True
-    assert _names(node) == ["green-b", "red-b", "extra-b"]
-    node._green = False
-    node._red = False
-    assert _names(node) == ["green-b", "red-b", "pending-b", "extra-b"]
-
-    listed = {row["id"]: row for row in node.list_tickets()}
-    assert listed["green-b"] == {
-        "id": "green-b",
-        "branch": "green-b",
-        "pr": 11,
-        "mergeable": True,
-    }
-    assert listed["pending-b"]["mergeable"] is None
+    listed = {row["id"]: row for row in host.call("board", "LIST_TICKETS")}
+    assert listed["green-b"] == {"id": "green-b", "branch": "green-b", "pr": 11, "mergeable": True}
+    assert listed["pending-b"]["pr"] == 13 and listed["pending-b"]["mergeable"] is None
     assert listed["red-b"]["pr"] == 12 and listed["red-b"]["mergeable"] is False
 
 
-def test_a_click_broadcasts_target_then_when(fake_gh, monkeypatch) -> None:
+def test_a_click_broadcasts_target_then_when(fake_gh, host) -> None:
     _stock(fake_gh)
-    node = _node(monkeypatch)
-    node._fetch_once()
-    node._pr = True
-
-    class Bus:
-        def __init__(self) -> None:
-            self.events: list[tuple] = []
-
-        def write(self, pin, value) -> None:
-            self.events.append(("write", pin, value))
-
-        def emit(self, pin) -> None:
-            self.events.append(("emit", pin))
-
-    bus = Bus()
-    bind_graph(bus)
-    try:
-        assert node.send_tickets("nope") is False
-        assert node.send_tickets("green-b") is True
-        assert node.send_tickets("main") is False  # hidden while PR is on
-    finally:
-        bind_graph(None)
-
-    assert bus.events == [
-        ("write", pin_tag("gate", "target", "out"), "green-b"),
-        ("emit", pin_tag("gate", "when", "out")),
-    ]
+    _model, sink = _board(fake_gh, host)
+    _box(host, "PR", True)
+    assert host.call("board", "SEND_TICKETS", {"ticket_id": "nope"}) is False
+    assert host.call("board", "SEND_TICKETS", {"ticket_id": "green-b"}) is True
+    assert host.call("board", "SEND_TICKETS", {"ticket_id": "main"}) is False  # hidden while PR is on
+    assert sink.events == [("value", "target", "green-b"), ("when", "when")]
 
 
-def test_a_second_poll_sends_the_etag_and_a_304_keeps_the_list(fake_gh, monkeypatch) -> None:
+def test_a_second_poll_sends_the_etag_and_a_304_keeps_the_list(fake_gh, host) -> None:
     fake_gh.etag = 'W/"board"'
     fake_gh.branches = ["main", "topic"]
     fake_gh.add_pull_request(4, head="topic", mergeable=True)
-    node = _node(monkeypatch)
-    node._fetch_once()
-    assert node._branches == ["main", "topic"]
-    assert "topic" in node._pulls
-    pulls_before = [
-        path for method, path, _query, _body in fake_gh.calls if "/pulls/" in path
-    ]
+    model, _sink = _board(fake_gh, host)
+    assert model._branches == ["main", "topic"]
+    assert "topic" in model._pulls
+    pulls_before = [path for _method, path, _query, _body in fake_gh.calls if "/pulls/" in path]
 
     fake_gh.branches = ["main", "topic", "extra"]
-    node._fetch_once()
-    assert node._branches == ["main", "topic"]
+    _poll(host)
+    assert model._branches == ["main", "topic"]
     assert any(path.endswith("/branches") and match == 'W/"board"' for path, match in fake_gh.matches)
     assert any(path.endswith("/pulls") and match == 'W/"board"' for path, match in fake_gh.matches)
-    pulls_after = [
-        path for method, path, _query, _body in fake_gh.calls if "/pulls/" in path
-    ]
+    pulls_after = [path for _method, path, _query, _body in fake_gh.calls if "/pulls/" in path]
     assert pulls_after == pulls_before
 
 
-def test_a_rate_limit_keeps_the_board(fake_gh, monkeypatch) -> None:
+def test_a_rate_limit_keeps_the_board(fake_gh, host) -> None:
     fake_gh.branches = ["main", "topic"]
-    node = _node(monkeypatch)
-    node._fetch_once()
-    assert node._branches == ["main", "topic"]
+    model, _sink = _board(fake_gh, host)
+    assert model._branches == ["main", "topic"]
 
     fake_gh.rate_limited = True
     fake_gh.branches = ["only"]
-    node._fetch_once()
-    assert node._branches == ["main", "topic"]
-    queued = []
-    while True:
-        try:
-            queued.append(node._ui_queue.get_nowait())
-        except Exception:
-            break
-    assert any(item[0] == "status" and item[1] == "Rate limit exceeded" for item in queued)
+    _poll(host)
+    assert model._branches == ["main", "topic"]
+    assert state_of(host, "board")["status"] == "Rate limit exceeded"
 
 
 @pytest.mark.canvas
 def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
     fake_gh, harness, monkeypatch
 ) -> None:
+    """The view on a runner: boxes follow PR, a row press is TARGET then WHEN, depth persists."""
     import dearpygui.dearpygui as dpg
-    from branch_selector_app import (
-        list_tickets,
-        poll_remote,
-        read_parameters,
-        set_green_box,
-        set_pr_box,
-        set_red_box,
-    )
+    from branch_selector_app import read_parameters
 
-    from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK, STATUS_PENDING
+    from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
+
+    def branches(field: str = "branch") -> list:
+        return [row[field] for row in harness.act(board, "LIST_TICKETS")]
 
     _stock(fake_gh)
     git = harness.drop("GhAccessNode")
@@ -171,22 +141,22 @@ def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
             pin_tag(board.tag_prefix, "repo", "in"),
         ),
     )
+    harness.settle()
 
     assert board.enabled("pr_box") is True
     assert board.enabled("green_box") is False
     assert board.enabled("red_box") is False
-    assert set_green_box(board.tag_prefix, True) is False
-    assert set_red_box(board.tag_prefix, True) is False
+    assert harness.act(board, "SET_GREEN_BOX", value=True) is False
+    assert harness.act(board, "SET_RED_BOX", value=True) is False
     assert read_parameters(board.tag_prefix)["GREEN"] == "0"
     # A click on the disabled box does not stick.
     board.click("green_box")
+    harness.settle()
     assert read_parameters(board.tag_prefix)["GREEN"] == "0"
 
-    poll_remote(board.tag_prefix)
-    assert tuple(board.user_data("conn_light") or ())[:3] == STATUS_PENDING[:3]
+    harness.act(board, "POLL_REMOTE")
     harness.wait_until(
-        lambda: [row["branch"] for row in list_tickets(board.tag_prefix)]
-        == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"],
+        lambda: branches() == ["main", "green-b", "red-b", "pending-b", "plain", "extra-b"],
         message="every branch to list",
     )
     harness.wait_until(
@@ -194,81 +164,91 @@ def test_green_and_red_are_disabled_until_pr_is_on_and_a_click_fires(
         message="connection lamp to go green",
     )
 
-    assert set_pr_box(board.tag_prefix, True) is True
+    # The PR box is a click on the view; Green and Red follow it.
+    board.click("pr_box")
+    harness.settle()
     assert board.enabled("green_box") is True
     assert board.enabled("red_box") is True
     assert read_parameters(board.tag_prefix)["PR"] == "1"
-    assert [row["branch"] for row in list_tickets(board.tag_prefix)] == [
-        "green-b",
-        "red-b",
-        "pending-b",
-        "extra-b",
-    ]
+    assert branches() == ["green-b", "red-b", "pending-b", "extra-b"]
 
-    assert set_green_box(board.tag_prefix, True) is True
-    assert [row["id"] for row in list_tickets(board.tag_prefix)] == ["green-b", "extra-b"]
-    assert set_green_box(board.tag_prefix, False) is True
-    assert set_red_box(board.tag_prefix, True) is True
-    assert [row["branch"] for row in list_tickets(board.tag_prefix)] == ["red-b"]
-    assert set_green_box(board.tag_prefix, True) is True
-    assert [row["branch"] for row in list_tickets(board.tag_prefix)] == [
-        "green-b",
-        "red-b",
-        "extra-b",
-    ]
-    assert set_green_box(board.tag_prefix, False) is True
-    assert set_red_box(board.tag_prefix, False) is True
-    assert [row["mergeable"] for row in list_tickets(board.tag_prefix)] == [
-        True,
-        False,
-        None,
-        True,
-    ]
+    assert harness.act(board, "SET_GREEN_BOX", value=True) is True
+    assert branches("id") == ["green-b", "extra-b"]
+    assert harness.act(board, "SET_GREEN_BOX", value=False) is True
+    assert harness.act(board, "SET_RED_BOX", value=True) is True
+    assert branches() == ["red-b"]
+    assert harness.act(board, "SET_GREEN_BOX", value=True) is True
+    assert branches() == ["green-b", "red-b", "extra-b"]
+    assert harness.act(board, "SET_GREEN_BOX", value=False) is True
+    assert harness.act(board, "SET_RED_BOX", value=False) is True
+    assert branches("mergeable") == [True, False, None, True]
 
+    # A row press on the view: the runner writes TARGET, then fires WHEN.
     order: list[tuple] = []
-    cables = harness.board.cables
-    write = cables.write
-    emit = cables.emit
+    bus = harness.runner.host.bus
+    write = bus.write
+    emit = bus.emit
 
-    def wrapped_write(pin, value):
-        if str(pin).endswith("target.out"):
+    def wrapped_write(member_id, pin, value):
+        if member_id == board.member_id and pin == "target":
             order.append(("target", value))
-        return write(pin, value)
+        return write(member_id, pin, value)
 
-    def wrapped_emit(pin):
-        if str(pin).endswith("when.out"):
+    def wrapped_emit(member_id, pin):
+        if member_id == board.member_id and pin == "when":
             order.append(("when",))
-        return emit(pin)
+        return emit(member_id, pin)
 
-    monkeypatch.setattr(cables, "write", wrapped_write)
-    monkeypatch.setattr(cables, "emit", wrapped_emit)
-    button = next(
-        suffix
-        for suffix in board.suffixes()
-        if suffix.startswith("branch_btn_") and board.user_data(suffix) == "green-b"
-    )
+    monkeypatch.setattr(bus, "write", wrapped_write)
+    monkeypatch.setattr(bus, "emit", wrapped_emit)
+
+    def green_button() -> str:
+        return next(
+            (
+                suffix
+                for suffix in board.suffixes()
+                if suffix.startswith("branch_btn_") and board.user_data(suffix) == "green-b"
+            ),
+            "",
+        )
+
+    harness.wait_until(lambda: bool(green_button()), message="the green-b row to be drawn")
+    button = green_button()
     board.click(button)
-    assert order[0] == ("target", "green-b")
-    assert order[1] == ("when",)
-    assert [row["branch"] for row in list_tickets(board.tag_prefix)][0] == "green-b"
+    harness.settle()
+    assert order[:2] == [("target", "green-b"), ("when",)]
+    assert branches()[0] == "green-b"
 
     # Persistence: PR off leaves a checked Green disabled, and depth is kept.
-    set_pr_box(board.tag_prefix, True)
-    set_green_box(board.tag_prefix, True)
-    set_red_box(board.tag_prefix, False)
-    set_pr_box(board.tag_prefix, False)
-    assert board.enabled("green_box") is False
+    harness.act(board, "SET_PR_BOX", value=True)
+    harness.act(board, "SET_GREEN_BOX", value=True)
+    harness.act(board, "SET_RED_BOX", value=False)
+    harness.act(board, "SET_PR_BOX", value=False)
+    harness.wait_until(
+        lambda: board.enabled("green_box") is False,
+        message="the view to disable Green once PR is off",
+    )
     assert read_parameters(board.tag_prefix)["GREEN"] == "1"
     dpg.set_value(board.tag("max_depth"), 6)
+    expected = {"PR": "0", "GREEN": "1", "RED": "0", "MAX_DEPTH": "6"}
+    read_parameters(board.tag_prefix)  # reads the depth field, as Capture does
+    harness.settle()
+    assert read_parameters(board.tag_prefix) == expected
     harness.board.save_graph()
-    harness.load_graph(harness.model.path)
-    restored = harness.driver_for("BranchSelector")
-    assert read_parameters(restored.tag_prefix) == {
-        "PR": "0",
-        "GREEN": "1",
-        "RED": "0",
-        "MAX_DEPTH": "6",
-    }
+    harness.settle()
+    saved = json.loads(harness.graph_path.read_text(encoding="utf-8"))
+    assert saved["members"][board.member_id]["parameters"] == expected
+
+    # View the graph again: a fresh view reads the runner's parameters.
+    harness.board.viewer.detach()
+    harness.pump(2)
+    harness.view_graph("graph")
+    # The member keeps its id, so the rebuilt view has the same tags.
+    harness.wait_until(
+        lambda: board.member_id in harness.model.members and board.exists("green_box"),
+        message="the Branch Selector view to be rebuilt",
+    )
+    restored = board
+    assert read_parameters(restored.tag_prefix) == expected
     assert restored.enabled("green_box") is False
     assert restored.enabled("red_box") is False
-    assert read_parameters(restored.tag_prefix)["GREEN"] == "1"

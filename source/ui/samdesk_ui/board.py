@@ -22,11 +22,8 @@ It sets:
   into (``node._rows``, ``node._fetch_labeled``). Each becomes a property or a
   method that reads or pokes the model (never a copy of its state).
 
-Double hosting (runner.md, "Boards"): while the member's graph is in
-``RUNNER:GRAPHS`` a graph runner runs the same model headless. The canvas copy
-is then passive: it is checked on a worker every few seconds and right before
-every press, and a passive model neither polls, claims, dispatches, nor fires
-WHEN.
+On the canvas the model runs in the graph runner (runner.md, "Boards"); the
+view draws its published state and sends presses and polls as actions.
 
 Compatibility: ``_ui_queue`` / ``_drain_ui_queue``, ``_wake`` / ``_stop`` /
 ``_poll_loop`` / ``_fetch_once`` are the old worker-thread seams. The canvas
@@ -58,7 +55,6 @@ from samdesk_contracts.runner.board import (  # noqa: F401 - re-exported for the
     DEFAULT_DEPTH,
     MAX_DEPTH_LIMIT,
     PARAM_MAX_DEPTH,
-    PASSIVE_NOTE,
     SET_MAX_DEPTH,
     clamp_depth,
     plural,
@@ -69,12 +65,11 @@ from samdesk_contracts.supervisor_client import resolve_redis_url
 from samdesk_ui import cables as _cables
 from samdesk_ui import layout
 from samdesk_ui.cables import connected_repo, current_graph, current_graph_name
-from samdesk_ui.hosted_model import ModelView, runner_owns_graph
+from samdesk_ui.hosted_model import ModelView
 from samdesk_ui.zoom import scaled_size, snap_style
 
 ELLIPSIS = "…"
 # How often a board asks whether a graph runner owns its graph (on a worker).
-PASSIVE_CHECK_SEC = 3.0
 
 TONE_COLORS: dict[str, tuple[int, int, int, int]] = {
     "success": STATUS_OK,
@@ -224,8 +219,6 @@ class PollBoard(ModelView):
         self._zoom = 1.0
         self._built = False
         self._drawn_depth: Optional[int] = None
-        self._passive_due = 0.0
-        self._passive_busy = False
         super().__init__(parameters)
         # GitHub reads and the claims reader resolve on this view's module
         # first, so a test that patches a name there still intercepts it.
@@ -298,7 +291,6 @@ class PollBoard(ModelView):
         # just left is dropped, as the old board did.
         self.hosted.refresh_inputs()
         self._drain_ui_queue()
-        self._check_passive()
         if self._built and self._conn_phase == "connecting":
             self._paint_connection()
 
@@ -355,50 +347,8 @@ class PollBoard(ModelView):
         self.request("POLL_REMOTE")
 
     def _before_press(self) -> None:
-        """Right before a press: is a runner hosting this graph now, and are the cables current."""
-        self._check_passive(now=True)
+        """Right before a press: are the cables current."""
         self.hosted.refresh_inputs()
-
-    # --- double hosting ---
-
-    def _check_passive(self, *, now: bool = False) -> None:
-        if self.remote:
-            return  # a viewer hosts no copy: the runner's model is the only one
-        graph = current_graph_name()
-        if not graph:
-            if self.model.passive:
-                self.hosted.poke(lambda model: model.set_passive(""))
-            return
-        if now:
-            self._apply_owned(graph, self.hosted.runner_owned())
-            return
-        if self._passive_busy or time.monotonic() < self._passive_due:
-            return
-        self._passive_busy = True
-        self._passive_due = time.monotonic() + PASSIVE_CHECK_SEC
-        client = self.hosted.redis()
-
-        def done(owned: bool) -> None:
-            self._passive_busy = False
-            if self.hosted.closed:
-                return
-            self.hosted.remember_owned(owned)
-            self._apply_owned(graph, owned)
-
-        def failed(_exc: BaseException) -> None:
-            self._passive_busy = False
-
-        offload.submit(
-            lambda: runner_owns_graph(client, graph),
-            on_done=done,
-            on_error=failed,
-            name=f"{self.NODE}.runner_owned",
-        )
-
-    def _apply_owned(self, graph: str, owned: bool) -> None:
-        reason = PASSIVE_NOTE.format(graph=graph) if owned else ""
-        if reason != self.model.passive:
-            self.hosted.poke(lambda model: model.set_passive(reason))
 
     # --- the old worker seams (previews and older tests) ---
 

@@ -3,22 +3,20 @@
 A complete trio publishes one hash. A missing input publishes nothing and the
 face names it. The same trio again publishes nothing. A new TARGET publishes
 again. A TaskStage cabled downstream holds the order.
+
+The pure helpers are tested here without a canvas. The model (one order per
+new trio, no repost, an issue target, no cable) is headless in
+``test_stage_models``; the canvas test keeps the face on a viewer of an
+in-process runner, fed by real GhAccessNode and FreehandCommand members.
 """
 
 from __future__ import annotations
 
 import re
 
-import dearpygui.dearpygui as dpg
 import pytest
+from conftest import wait_listening, wire_pins
 from samdesk_contracts.chrome import WORK, costume_for
-from samdesk_ui.cables import (
-    add_command_pin,
-    add_repo_pin,
-    add_target_pin,
-    current_graph,
-    pin_tag,
-)
 
 from work_order_stage_app import (
     _LIVE,
@@ -107,175 +105,69 @@ def test_a_missing_input_is_named_and_is_not_a_contract() -> None:
     assert command_title("  \n") == ""
 
 
-def _output(name: str) -> str:
-    """A string output, so a cable has somewhere to come from."""
-    from samdesk_canvas.board.samdesk_member import NODE_EDITOR
-
-    tag = f"samdesk::wo-output-{name}"
-    if not dpg.does_item_exist(tag):
-        dpg.add_node(label=name, parent=NODE_EDITOR, tag=tag, pos=(760, 40))
-    adder = {"repo": add_repo_pin, "target": add_target_pin, "command": add_command_pin}[name]
-    adder(tag, role="out", node="Output", caption="")
-    return tag
-
-
-def _cable(harness, src: str, src_pin: str, dst: str, dst_pin: str) -> None:
-    ok, note = harness.board.connect(
-        pin_tag(src, src_pin, "out"),
-        pin_tag(dst, dst_pin, "in"),
-    )
-    assert ok, note
-
-
-def _write(name: str, value: str) -> None:
-    bus = current_graph()
-    assert bus is not None
-    bus.write(pin_tag(_output(name), name, "out"), value)
-
-
-def _bind(harness, input: str, **values: str) -> None:
-    bus = current_graph()
-    assert bus is not None
-    for name, value in values.items():
-        src = _output(name)
-        bus.write(pin_tag(src, name, "out"), value)
-        if not bus.connected(pin_tag(input, name, "in")):
-            _cable(harness, src, name, input, name)
-
-
-def _seat(harness):
-    """Work stage cabled into a task stage that holds for WHEN."""
-    from task_stage_app import ensure_listen
-
-    wo = harness.drop("WorkOrderStage")
-    stage = harness.drop("TaskStage")
-    pulse = harness.drop("Pulse")
-    _cable(harness, pulse.tag_prefix, "when", stage.tag_prefix, "when")
-    _cable(harness, wo.tag_prefix, "work_order", stage.tag_prefix, "work_order")
-    assert ensure_listen(stage.tag_prefix)
-    return wo, stage
-
-
-def _held(tag_prefix: str):
-    from task_stage_app import _LIVE
-
-    node = _LIVE[tag_prefix]
-    with node._lock:
-        return None if node._held is None else dict(node._held)
-
-
 def _orders(workorders, input_id: str) -> list[dict]:
     return [fields for _order_id, fields in workorders() if fields.get("input_id") == input_id]
 
 
 @pytest.mark.canvas
-def test_a_missing_input_publishes_nothing_and_names_it(harness, workorders) -> None:
-    wo, stage = _seat(harness)
-    harness.pump(2)
-    assert wo.label("status") == "waiting"
+def test_the_face_names_what_is_missing_and_a_complete_trio_is_held(
+    fake_gh, harness, workorders
+) -> None:
+    fake_gh.branches = ["dev"]
+    wo = harness.drop("WorkOrderStage")
+    stage = harness.drop("TaskStage")
+    pulse = harness.drop("Pulse")
+    wire_pins(harness, pulse, "when", stage, "when")
+    wire_pins(harness, wo, "work_order", stage, "work_order")
+    wait_listening(harness, stage)
+
+    harness.wait_until(lambda: wo.label("status") == "waiting", message="the face to say waiting")
     assert wo.label("repo") == "repo  missing"
     assert wo.label("target") == "target  missing"
     assert wo.label("command") == "command  missing"
     assert workorders() == []
-    assert _held(stage.tag_prefix) is None
+    assert harness.live_model(stage).held is None
 
-    _bind(harness, wo.tag_prefix, repo=REPO, target="dev")
-    harness.pump(4)
-    assert wo.label("status") == "needs command"
+    git = harness.drop("GhAccessNode")
+    git.type_into("git_url", REPO)
+    harness.wait_until(lambda: "dev" in git.items("branch"), message="the branch list")
+    harness.act(git, "set_branch", branch="dev")
+    wire_pins(harness, git, "repo", wo, "repo")
+    wire_pins(harness, git, "target", wo, "target")
+    harness.settle()
+    harness.wait_until(lambda: wo.label("status") == "needs command", message="needs command")
     assert "missing" in wo.label("command")
     assert "acme/widgets" in wo.label("repo")
     assert "dev" in wo.label("target")
     assert workorders() == []
-    assert _held(stage.tag_prefix) is None
+    assert harness.live_model(stage).held is None
 
-
-@pytest.mark.canvas
-def test_a_complete_trio_publishes_one_order_and_the_stage_holds_it(harness, workorders) -> None:
-    wo, stage = _seat(harness)
-    _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command=COMMAND)
+    command = harness.drop("FreehandCommand")
+    assert harness.act(command, "INSERT_PROMPT", prompt=COMMAND) is True
+    wire_pins(harness, command, "command", wo, "command")
+    harness.settle()
     harness.wait_until(
-        lambda: _held(stage.tag_prefix) is not None
-        and _held(stage.tag_prefix).get("title") == "fix the lamp",
+        lambda: (harness.live_model(stage).held or {}).get("title") == "fix the lamp",
         message="the task stage to hold the order",
     )
-    rows = _orders(workorders, stage.member_id)
-    assert len(rows) == 1
-    fields = rows[0]
+    (fields,) = _orders(workorders, stage.member_id)
     assert fields["repo_url"] == REPO
     assert fields["what"] == REPO
     assert fields["ref"] == "dev"
     assert fields["title"] == "fix the lamp"
-    assert fields["instructions"] == "fix the lamp\nkeep the tests"
+    assert fields["instructions"] == COMMAND
     assert fields.get("issue", "") == ""
     assert fields["auto_pr"] == "true"
     assert fields["order_id"]
-    assert re.fullmatch(r"sent \d{2}:\d{2}", wo.label("status"))
+    harness.wait_until(
+        lambda: re.fullmatch(r"sent \d{2}:\d{2}", wo.label("status")) is not None,
+        message="the face to say sent",
+    )
     node_w = _LIVE[wo.tag_prefix]._face_w
     assert wo.label("repo") == face_label("repo", REPO, width=node_w)
     assert wo.label("target") == face_label("target", "dev", width=node_w)
     assert "fix the lamp" in wo.label("command")
-    held = _held(stage.tag_prefix)
+    held = harness.live_model(stage).held
     assert held["ref"] == "dev"
     assert held["what"] == REPO
-    assert held["instructions"] == "fix the lamp\nkeep the tests"
-
-
-@pytest.mark.canvas
-def test_the_same_trio_publishes_nothing_again(harness, workorders) -> None:
-    wo, stage = _seat(harness)
-    _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command=COMMAND)
-    harness.wait_until(
-        lambda: len(_orders(workorders, stage.member_id)) == 1
-        and (_held(stage.tag_prefix) or {}).get("title") == "fix the lamp",
-        message="the first order",
-    )
-    stamp = wo.label("status")
-    _write("repo", REPO)
-    _write("target", "dev")
-    _write("command", COMMAND)
-    harness.pump(6)
-    assert len(_orders(workorders, stage.member_id)) == 1
-    assert wo.label("status") == stamp
-    assert _held(stage.tag_prefix)["title"] == "fix the lamp"
-
-
-@pytest.mark.canvas
-def test_a_new_target_publishes_again(harness, workorders) -> None:
-    wo, stage = _seat(harness)
-    _bind(harness, wo.tag_prefix, repo=REPO, target="dev", command="fix the lamp")
-    harness.wait_until(
-        lambda: len(_orders(workorders, stage.member_id)) == 1,
-        message="the first order",
-    )
-    _write("target", "feature")
-    harness.wait_until(
-        lambda: len(_orders(workorders, stage.member_id)) == 2
-        and (_held(stage.tag_prefix) or {}).get("ref") == "feature",
-        message="the order for the new target",
-    )
-    refs = {fields.get("ref") for fields in _orders(workorders, stage.member_id)}
-    assert refs == {"dev", "feature"}
-    assert "feature" in wo.label("target")
-    assert re.fullmatch(r"sent \d{2}:\d{2}", wo.label("status"))
-    assert _held(stage.tag_prefix)["ref"] == "feature"
-    assert _held(stage.tag_prefix)["title"] == "fix the lamp"
-
-
-@pytest.mark.canvas
-def test_an_issue_target_is_held_as_the_issue_to_act_on(harness, workorders) -> None:
-    wo, stage = _seat(harness)
-    _bind(harness, wo.tag_prefix, repo=REPO, target="#41", command=COMMAND)
-    harness.wait_until(
-        lambda: _held(stage.tag_prefix) is not None,
-        message="the task stage to hold the issue order",
-    )
-    (fields,) = _orders(workorders, stage.member_id)
-    assert fields["issue"] == "41"
-    assert fields.get("ref", "") == ""
-    assert fields["title"] == "fix the lamp"
-    assert fields["instructions"] == "Act on #41.\n\nfix the lamp\nkeep the tests"
-    assert fields["repo_url"] == REPO
-    held = _held(stage.tag_prefix)
-    assert held["issue"] == "41"
-    assert held.get("ref", "") == ""
-    assert "#41" in wo.label("target")
+    assert held["instructions"] == COMMAND

@@ -10,4 +10,4 @@ A chat that defines a request and files it as a GitHub issue on the cabled REPO.
 
 The graph parameters are `DRAFT` (the chat text), `MODEL`, and `PENDING` / `SETTLED` (the retry Capture keeps).
 
-Opening an issue acts outside the graph, so while a runner hosts this member's graph the canvas copy is passive: `FILE_ISSUE` there files nothing and the lamp tooltip says `view only · runner <graph> runs this node`. See `source/contracts/redis/runner.md` ("IssueBuilder and VisionBoard").
+The view queues draft edits and the file action in order. The runner finishes filing even if the human selects another graph.

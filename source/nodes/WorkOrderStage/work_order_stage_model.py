@@ -19,9 +19,8 @@ Combine and dedupe:
 - with no task stage cabled the trio waits; the logic tick tries again, so
   cabling WORK_ORDER later publishes it.
 
-A graph runner hosts this model headless; until the cutover the canvas hosts
-it too (``work_order_stage_app``), and that copy follows the passive-copy
-rule (:class:`~samdesk_contracts.runner.canvas_copy.CanvasCopy`).
+A graph runner is the only host of this model; ``work_order_stage_app`` is its view on the
+canvas, which draws the published state.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from typing import Any, Mapping, Optional
 
 from samdesk_contracts import load_parameter_names
 from samdesk_contracts.human_gate import normalize_repo_url, parse_github_repo
-from samdesk_contracts.runner.canvas_copy import CanvasCopy
+from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 
@@ -42,7 +41,6 @@ ROLES = ("repo", "target", "command")
 NOTE_NO_INPUT = "no input"
 NOTE_REDIS = "redis down"
 NOTE_UNDELIVERED = "not delivered"
-PASSIVE_NOTE = "view only · runner {graph} runs this stage"
 
 _ISSUE_HASH = re.compile(r"^#(\d+)$")
 _ISSUE_URL = re.compile(
@@ -142,14 +140,13 @@ def _cable(value: Any) -> str:
     return str(value or "").strip()
 
 
-class WorkOrderStageModel(CanvasCopy, NodeModel):
+class WorkOrderStageModel(HostIo, NodeModel):
     node_name = "WorkOrderStage"
     pins = PINS
     parameter_names = load_parameter_names(__file__)
     actions = ACTIONS
     # Retries a trio that waits for a WORK_ORDER cable.
     tick_hz = 5.0
-    PASSIVE_NOTE = PASSIVE_NOTE
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
@@ -175,7 +172,6 @@ class WorkOrderStageModel(CanvasCopy, NodeModel):
             "fault": self.fault,
             "publishes": self.publishes,
             "published": list(self.published) if self.published else None,
-            "passive": self.passive,
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -205,12 +201,6 @@ class WorkOrderStageModel(CanvasCopy, NodeModel):
     def tick(self, dt: float) -> None:
         _ = dt
         self.consider()
-
-    def on_passive(self, reason: str) -> None:
-        if reason:
-            self.note = reason
-        else:
-            self.consider()
 
     # --- combine and dedupe ------------------------------------------------
 
@@ -244,9 +234,6 @@ class WorkOrderStageModel(CanvasCopy, NodeModel):
     def _publish(self, triple: Trio) -> None:
         if not self.connected("work_order"):
             self.note = NOTE_NO_INPUT
-            return
-        if self.acting_passive():
-            self.note = self.passive
             return
         contract = build_contract(*triple)
         try:

@@ -1,6 +1,19 @@
-"""GH Access Node: REPO output broadcasts a repo URL; TARGET broadcasts a branch."""
+"""GH Access Node view: REPO output broadcasts a repo URL; TARGET broadcasts a branch.
+
+The canvas is a viewer of an in-process graph runner (``harness``). The model's
+poll, branch list and lamp logic is headless in ``test_github_source_models``;
+the canvas tests here keep the view: widgets, the lamp, cables, and edits
+reaching the runner. ``test_a_saved_gh_cable_seats_on_repo`` opens a legacy
+graph file in a headless graph runner (Redis, no Dear PyGui).
+"""
 
 from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
 
 import pytest
 from conftest import signal_poll
@@ -12,15 +25,44 @@ from samdesk_contracts.chrome import (
     STATUS_PENDING,
 )
 
-pytestmark = pytest.mark.canvas
-
 GIT_URL = "https://github.com/acme/widgets"
+
+
+@pytest.fixture
+def held_checks(monkeypatch):
+    """Hold every repo check in the runner until the test ends, so the lamp stays pending."""
+    import gh_access_model
+
+    gate = threading.Event()
+    real = gh_access_model._fetch
+
+    def held(*args):
+        gate.wait(10)
+        return real(*args)
+
+    monkeypatch.setattr(gh_access_model, "_fetch", held)
+    yield gate
+    gate.set()
 
 
 def _link_git(harness, output, input) -> None:
     src = pin_tag(output.tag_prefix, "repo", "out")
     dst = pin_tag(input.tag_prefix, "repo", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()
+
+
+def _type_url(harness, git, url: str) -> None:
+    git.type_into("git_url", url)
+    harness.settle()
+
+
+def _status(harness, git) -> str:
+    return harness.act(git, "get_remote_status")
+
+
+def _out(harness, git, pin: str):
+    return harness.board.cables.values.get(pin_tag(git.tag_prefix, pin, "out"))
 
 
 def _tip_text(tag: str) -> str:
@@ -37,6 +79,7 @@ def _tip_text(tag: str) -> str:
     raise AssertionError(f"no tooltip on {tag}")
 
 
+@pytest.mark.canvas
 def test_connection_lamps_share_one_legend(harness) -> None:
     """Git, the dispatcher, merge, and branch use one lamp language. No git sink, no grey."""
     git = harness.drop("GhAccessNode")
@@ -62,6 +105,7 @@ def test_connection_lamps_share_one_legend(harness) -> None:
         assert tuple(node.user_data("conn_light") or ())[:3] == STATUS_FAIL[:3]
 
 
+@pytest.mark.canvas
 def test_catalog_offers_git(harness) -> None:
     from samdesk_canvas.board.samdesk_registry import all_fe_specs
 
@@ -71,6 +115,7 @@ def test_catalog_offers_git(harness) -> None:
     assert specs["GhAccessNode"].backends == ()
 
 
+@pytest.mark.canvas
 def test_gh_access_node_hosts_url_light_and_output_pin(harness) -> None:
     git = harness.drop("GhAccessNode")
     assert git.exists("git_url")
@@ -81,6 +126,7 @@ def test_gh_access_node_hosts_url_light_and_output_pin(harness) -> None:
     assert not git.exists("gh.out")
 
 
+@pytest.mark.canvas
 def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     git = harness.drop("GhAccessNode")
     dispatcher = harness.drop("IssueSelector")
@@ -95,29 +141,32 @@ def test_git_pins_accept_a_match_and_refuse_work(harness) -> None:
     assert harness.drop("BranchSelector").exists("repo.in")
     assert harness.drop("IssueBuilder").exists("repo.in")
     harness.board.on_link("graph_editor", (src, git_in))
+    harness.settle()
     assert harness.board.cables.connected(git_in)
     assert "linked" in harness.board.cables.last_note
 
     before = len(harness.board.cables.links)
     harness.board.on_link("graph_editor", (src, work_in))
+    harness.settle()
     assert len(harness.board.cables.links) == before
     assert not harness.board.cables.connected(work_in)
     assert "blocked" in harness.board.cables.last_note
 
 
+@pytest.mark.canvas
 def test_git_output_feeds_every_cabled_input(fake_gh, harness, redis_client) -> None:
     git = harness.drop("GhAccessNode")
     dispatcher = harness.drop("IssueSelector")
     splice = harness.drop("MergeResolver")
-    git.type_into("git_url", GIT_URL)
+    _type_url(harness, git, GIT_URL)
     _link_git(harness, git, dispatcher)
     _link_git(harness, git, splice)
-    signal_poll(dispatcher)
-    signal_poll(splice)
+    signal_poll(dispatcher, harness)
+    signal_poll(splice, harness)
 
     assert not dispatcher.exists("git_url")
     assert not splice.exists("git_url")
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
+    assert _out(harness, git, "repo") == GIT_URL
 
     def _fed() -> bool:
         return (
@@ -128,6 +177,7 @@ def test_git_output_feeds_every_cabled_input(fake_gh, harness, redis_client) -> 
     harness.wait_until(_fed, message="cabled inputs to poll the repo URL")
 
 
+@pytest.mark.canvas
 def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     """A node built after the wheel zoom still uses layout scale, not 1x."""
     import dearpygui.dearpygui as dpg
@@ -144,46 +194,47 @@ def test_git_dropped_while_zoomed_matches_the_board(harness) -> None:
     assert radius == pytest.approx(LAMP_RADIUS * zoom)
 
 
-def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness) -> None:
-    from gh_access_app import get_remote_status, set_gh_url
-
-    git = harness.drop("GhAccessNode")
-    assert get_remote_status(git.tag_prefix) == "idle"
-    assert get_remote_status("missing") == ""
-
-    set_gh_url(git.tag_prefix, f"  {GIT_URL}  ")
-    assert git.get("git_url") == GIT_URL
-    assert get_remote_status(git.tag_prefix) == "checking"
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
-
-    set_gh_url(git.tag_prefix, "   ")
-    assert git.get("git_url") == ""
-    assert get_remote_status(git.tag_prefix) == "idle"
-
-
-def test_git_enter_paints_pending_before_the_check(harness) -> None:
-    """Red means unreachable. Enter has not checked yet, so the lamp is pending."""
+@pytest.mark.canvas
+def test_set_gh_url_sets_the_field_and_reports_the_lamp(harness, held_checks) -> None:
     from gh_access_app import get_remote_status
 
+    git = harness.drop("GhAccessNode")
+    assert _status(harness, git) == "idle"
+    assert get_remote_status("missing") == ""
+
+    harness.act(git, "set_gh_url", url=f"  {GIT_URL}  ")
+    assert _status(harness, git) == "checking"
+    harness.wait_until(
+        lambda: git.get("git_url") == GIT_URL and _out(harness, git, "repo") == GIT_URL,
+        message="the trimmed URL in the field and on the repo pin",
+    )
+
+    harness.act(git, "set_gh_url", url="   ")
+    harness.wait_until(lambda: git.get("git_url") == "", message="the field to clear")
+    assert _status(harness, git) == "idle"
+
+
+@pytest.mark.canvas
+def test_git_enter_paints_pending_before_the_check(harness, held_checks) -> None:
+    """Red means unreachable. Enter has not checked yet, so the lamp is pending."""
     git = harness.drop("GhAccessNode")
 
     def color():
         return tuple(git.user_data("conn_light") or ())
 
-    git.type_into("git_url", GIT_URL)
-    assert color()[:3] == STATUS_PENDING[:3]
-    assert get_remote_status(git.tag_prefix) == "checking"
+    _type_url(harness, git, GIT_URL)
+    harness.wait_until(lambda: color()[:3] == STATUS_PENDING[:3], message="the lamp to show pending")
+    assert _status(harness, git) == "checking"
 
-    git.type_into("git_url", "   ")
-    assert color()[:3] == STATUS_FAIL[:3]
-    assert get_remote_status(git.tag_prefix) == "idle"
+    _type_url(harness, git, "   ")
+    harness.wait_until(lambda: color()[:3] == STATUS_FAIL[:3], message="the lamp to go red")
+    assert _status(harness, git) == "idle"
 
 
+@pytest.mark.canvas
 def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
-    from gh_access_app import get_remote_status
-
     git = harness.drop("GhAccessNode")
-    git.type_into("git_url", GIT_URL)
+    _type_url(harness, git, GIT_URL)
 
     def color():
         return tuple(git.user_data("conn_light") or ())
@@ -192,14 +243,14 @@ def test_git_lamp_tracks_repo_reachability(fake_gh, harness) -> None:
         lambda: color()[:3] == STATUS_OK[:3],
         message="git lamp to go green on a reachable repo",
     )
-    assert get_remote_status(git.tag_prefix) == "reachable"
+    assert _status(harness, git) == "reachable"
 
     fake_gh.repo_error = "Not Found"
     harness.wait_until(
         lambda: color()[:3] == STATUS_FAIL[:3],
         message="git lamp to go red when the remote fails",
     )
-    assert get_remote_status(git.tag_prefix) == "unreachable"
+    assert _status(harness, git) == "unreachable"
 
 
 def _items(node, suffix: str) -> list[str]:
@@ -208,56 +259,55 @@ def _items(node, suffix: str) -> list[str]:
     return list(dpg.get_item_configuration(node.tag(suffix)).get("items") or [])
 
 
+@pytest.mark.canvas
 def test_branch_list_follows_the_url_and_the_choice_is_saved(fake_gh, harness) -> None:
     """The dropdown lists the repo's branches. The choice is BRANCH and the TARGET pin."""
     from gh_access_app import read_parameters
 
     fake_gh.branches = ["dev", "main"]
     git = harness.drop("GhAccessNode")
-    git.type_into("git_url", GIT_URL)
+    _type_url(harness, git, GIT_URL)
     harness.wait_until(lambda: _items(git, "branch") == ["dev", "main"], message="branches to list")
     assert fake_gh.branch_lists >= 1
 
     git.select("branch", "dev")
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"
+    harness.wait_until(lambda: _out(harness, git, "target") == "dev", message="the branch on the target pin")
     assert read_parameters(git.tag_prefix) == {"GIT_URL": GIT_URL, "BRANCH": "dev"}
 
+    # Graph > Save: the runner writes the choice into the graph file.
     harness.board.save_graph()
-    harness.load_graph(harness.model.path)
-    restored = harness.driver_for("GhAccessNode")
-    assert restored.get("git_url") == GIT_URL
-    assert restored.get("branch") == "dev"
-    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == "dev"
+    harness.settle()
+    saved = json.loads(harness.graph_path.read_text(encoding="utf-8"))
+    assert saved["members"][git.member_id]["parameters"] == {"GIT_URL": GIT_URL, "BRANCH": "dev"}
 
     fake_gh.branches = ["topic"]
-    restored.type_into("git_url", "https://github.com/acme/other")
-    assert restored.get("branch") == ""
+    _type_url(harness, git, "https://github.com/acme/other")
+    harness.wait_until(lambda: git.get("branch") == "", message="the branch to clear")
     harness.wait_until(
-        lambda: _items(restored, "branch") == ["topic"],
+        lambda: _items(git, "branch") == ["topic"],
         message="branch list to follow the new url",
     )
-    assert harness.board.cables.values.get(pin_tag(restored.tag_prefix, "target", "out")) == ""
+    assert _out(harness, git, "target") == ""
 
 
+@pytest.mark.canvas
 def test_repo_broadcast_reaches_every_former_gh_input(fake_gh, harness, redis_client) -> None:
     from samdesk_ui.cables import connected_repo
-    from branch_selector_app import poll_remote as poll_tests
 
     git = harness.drop("GhAccessNode")
     dispatcher = harness.drop("IssueSelector")
     splice = harness.drop("MergeResolver")
     tests = harness.drop("BranchSelector")
     builder = harness.drop("IssueBuilder")
-    git.type_into("git_url", GIT_URL)
+    _type_url(harness, git, GIT_URL)
     for input in (dispatcher, splice, tests, builder):
         _link_git(harness, git, input)
     harness.pump(1)
     for input in (dispatcher, splice, tests, builder):
         assert connected_repo(input.tag_prefix) == GIT_URL
 
-    signal_poll(dispatcher)
-    signal_poll(splice)
-    poll_tests(tests.tag_prefix)
+    for input in (dispatcher, splice, tests):
+        signal_poll(input, harness)
 
     def _fed() -> bool:
         return (
@@ -269,13 +319,15 @@ def test_repo_broadcast_reaches_every_former_gh_input(fake_gh, harness, redis_cl
     harness.wait_until(_fed, message="each former gh input to read the repo url")
 
 
-def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
-    """A graph that still says kind gh, on pins named gh, opens on the repo pins."""
-    import json
+def test_a_saved_gh_cable_seats_on_repo(tmp_path, monkeypatch, fake_gh, redis_client) -> None:
+    """A graph that still says kind gh, on pins named gh, runs on the repo pins."""
+    from samdesk_runtime.runner import GraphRunner
 
     fake_gh.branches = ["dev", "main"]
-    path = tmp_path / "old-gh.json"
-    path.write_text(
+    graphs = tmp_path / "graphs"
+    graphs.mkdir()
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs))
+    (graphs / "old-gh.json").write_text(
         json.dumps(
             {
                 "members": {
@@ -307,21 +359,39 @@ def test_a_saved_gh_cable_seats_on_repo(harness, tmp_path, fake_gh) -> None:
         ),
         encoding="utf-8",
     )
-    harness.load_graph(path)
-    git = harness.driver_for("GhAccessNode")
-    input = harness.driver_for("IssueSelector")
-    assert git.exists("repo.out") and not git.exists("gh.out")
-    assert input.exists("repo.in") and not input.exists("gh.in")
-    assert harness.board.cables.connected(pin_tag(input.tag_prefix, "repo", "in"))
-    assert harness.model.connections[0]["kind"] == "repo"
-    assert git.get("branch") == "dev"
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "target", "out")) == "dev"
+    runner = GraphRunner(
+        "old-gh",
+        runner_id=uuid.uuid4().hex,
+        redis_url=os.environ["REDIS_URL"],
+        graphs_root=graphs,
+        supervisor_grace=None,
+        hard_exit=False,
+    )
+    runner.open()
+    serving = threading.Thread(target=runner.serve, daemon=True)
+    serving.start()
+    try:
+        (cable,) = runner.document_payload()["connections"]
+        assert cable["kind"] == "repo"
+        assert cable["src"] == {"member_id": "git-1", "name": "repo", "role": "out"}
+        assert cable["dst"] == {"member_id": "td-1", "name": "repo", "role": "in"}
+        assert runner.host.snapshot("git-1")["outputs"] == {"repo": GIT_URL, "target": "dev"}
+        deadline = time.monotonic() + 10
+        while runner.host.snapshot("git-1")["state"]["status"] != "reachable":
+            assert time.monotonic() < deadline, "the legacy graph's repo check never answered"
+            time.sleep(0.05)
+        assert runner.host.snapshot("git-1")["state"]["branch"] == "dev"
+    finally:
+        runner.scheduler.stop()
+        serving.join(timeout=5)
+        runner.close()
 
 
+@pytest.mark.canvas
 def test_leaving_the_url_field_after_an_edit_applies_it(fake_gh, harness) -> None:
     """Typed, then clicked away: the URL applies like Enter. An unchanged URL is not re-applied."""
     import dearpygui.dearpygui as dpg
-    from gh_access_app import _LIVE, get_remote_status
+    from gh_access_app import _LIVE
 
     git = harness.drop("GhAccessNode")
     node = _LIVE[git.tag_prefix]
@@ -329,18 +399,20 @@ def test_leaving_the_url_field_after_an_edit_applies_it(fake_gh, harness) -> Non
     assert registry is not None and dpg.does_item_exist(registry)
 
     git.set("git_url", GIT_URL)  # edited, no Enter
-    assert get_remote_status(git.tag_prefix) == "idle"
+    harness.settle()
+    assert _status(harness, git) == "idle"
     node._on_url_left()
-    assert get_remote_status(git.tag_prefix) == "checking"
-    assert harness.board.cables.values.get(pin_tag(git.tag_prefix, "repo", "out")) == GIT_URL
+    harness.settle()
+    harness.wait_until(lambda: _out(harness, git, "repo") == GIT_URL, message="the URL on the repo pin")
+    assert harness.live_model(git).state()["url"] == GIT_URL
 
-    harness.wait_until(lambda: get_remote_status(git.tag_prefix) == "reachable", message="lamp green")
-    etag_calls = len(fake_gh.calls)
+    harness.wait_until(lambda: _status(harness, git) == "reachable", message="lamp green")
     node._on_url_left()  # same text: no reset, no new status
-    assert get_remote_status(git.tag_prefix) == "reachable"
-    assert len(fake_gh.calls) >= etag_calls
+    harness.settle()
+    assert _status(harness, git) == "reachable"
 
 
+@pytest.mark.canvas
 def test_capture_takes_the_url_field_as_typed(harness) -> None:
     """Graph and module save read the field's text even when no Enter or blur applied it."""
     from gh_access_app import read_parameters

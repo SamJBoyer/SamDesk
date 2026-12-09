@@ -90,7 +90,8 @@ def test_a_name_this_computer_lacks_is_refused_by_name(bus, granted) -> None:
 
 
 @pytest.mark.canvas
-def test_folder_node_broadcasts_the_picked_grant(bus, granted) -> None:
+def test_folder_node_broadcasts_the_picked_grant(bus, granted, offline_preview) -> None:
+    """The bare view on the preview binding (a local model): combo, lamp, pin."""
     from folder_app import (
         COLOR_DIM,
         COLOR_MISSING,

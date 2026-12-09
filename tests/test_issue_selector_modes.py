@@ -1,20 +1,34 @@
-"""Issue Selector output ring: work order, command, and target."""
+"""Issue Selector output ring: work order, command, and target.
+
+The canvas tests cable real nodes on a viewer board and press the real
+widgets; the press itself runs in the graph runner. The headless tests run the
+model on a ``ModelHost`` (the fixtures of ``test_board_models``), as the runner
+hosts it. Text-output delivery and WHEN ordering are covered there too:
+``test_issue_selector_fires_when_after_the_text_output``,
+``test_issue_selector_dispatches_the_work_order_before_when`` and
+``test_issue_selector_a_press_that_does_not_send_fires_nothing``.
+"""
 
 from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
 from conftest import attach_factory, attach_git, signal_poll, wait_delivered
-from samdesk_ui.cables import (
-    add_command_pin,
-    add_target_pin,
-    connected_command,
-    connected_target,
-    pin_tag,
-)
+from samdesk_ui.cables import pin_tag
 from samdesk_ui.layout import mux_click, mux_selected
+from test_board_models import (  # noqa: F401 - host, server and claims are fixtures
+    URL,
+    WAIT,
+    Recorder,
+    _issue_board,
+    claims,
+    conn,
+    host,
+    server,
+    state_of,
+)
 
-pytestmark = pytest.mark.canvas
+from issue_selector_model import IssueTicket
 
 REPO_URL = "https://github.com/acme/widgets"
 
@@ -24,33 +38,6 @@ def _click_mux(tag_prefix: str) -> str:
     tag = f"{tag_prefix}::mux"
     assert dpg.does_item_exist(f"{tag}::handlers")
     return mux_click(tag)
-
-
-def _cable_when(harness, gate, on_pulse) -> None:
-    """Cable WHEN out into an input that records the pulse."""
-    from samdesk_canvas.board.samdesk_member import NODE_EDITOR
-    from samdesk_ui.cables import add_when_pin
-
-    tag = "samdesk::when-input"
-    if not dpg.does_item_exist(tag):
-        dpg.add_node(label="when", parent=NODE_EDITOR, tag=tag, pos=(900, 240))
-    add_when_pin(tag, role="in", node="Input", caption="")
-    dst = pin_tag(tag, "when", "in")
-    harness.board.cables.bind_when(dst, on_pulse)
-    ok, note = harness.board.connect(pin_tag(gate.tag_prefix, "when", "out"), dst)
-    assert ok, note
-
-
-def _string_input() -> str:
-    """A node with COMMAND and TARGET inputs, so a broadcast has somewhere to land."""
-    from samdesk_canvas.board.samdesk_member import NODE_EDITOR
-
-    tag = "samdesk::mode-input"
-    if not dpg.does_item_exist(tag):
-        dpg.add_node(label="input", parent=NODE_EDITOR, tag=tag, pos=(720, 40))
-    add_command_pin(tag, role="in", node="Input", caption="")
-    add_target_pin(tag, role="in", node="Input", caption="")
-    return tag
 
 
 def _seat(fake_gh, harness):
@@ -63,6 +50,10 @@ def _seat(fake_gh, harness):
     return gate
 
 
+# --- the canvas: cables and presses reach the runner ------------------------------
+
+
+@pytest.mark.canvas
 @pytest.mark.redis
 @pytest.mark.parametrize("branch", ["dev", "feature"])
 def test_work_order_mode_writes_the_target_as_ref(
@@ -84,8 +75,9 @@ def test_work_order_mode_writes_the_target_as_ref(
         pin_tag(gate.tag_prefix, "target", "in"),
     )
     assert ok, note
-    harness.pump(2)
-    assert branch in gate.get("status_text")
+    harness.wait_until(
+        lambda: branch in gate.get("status_text"), message="the status to name the target"
+    )
 
     factory = attach_factory(harness, gate)
     signal_poll(gate)
@@ -96,9 +88,12 @@ def test_work_order_mode_writes_the_target_as_ref(
     assert fields["ref"] == branch
     assert fields["instructions"] == "Do the thing."
     assert fields["repo_url"] == REPO_URL
-    assert not gate.exists("ticket_btn_41")
+    harness.wait_until(
+        lambda: not gate.exists("ticket_btn_41"), message="the sent ticket to leave"
+    )
 
 
+@pytest.mark.canvas
 @pytest.mark.redis
 def test_a_blank_target_cable_leaves_ref_empty(fake_gh, harness, workorders) -> None:
     """A TARGET cable that names no branch leaves ``ref`` empty, same as no cable."""
@@ -117,7 +112,7 @@ def test_a_blank_target_cable_leaves_ref_empty(fake_gh, harness, workorders) -> 
         pin_tag(gate.tag_prefix, "target", "in"),
     )
     assert ok, note
-    harness.pump(2)
+    harness.settle()
     assert "factory picks the branch" in gate.get("status_text")
 
     factory = attach_factory(harness, gate)
@@ -129,86 +124,37 @@ def test_a_blank_target_cable_leaves_ref_empty(fake_gh, harness, workorders) -> 
     assert fields.get("ref", "") == ""
 
 
+@pytest.mark.canvas
 @pytest.mark.redis
-def test_command_mode_delivers_the_issue_text(fake_gh, harness, redis_client, workorders) -> None:
-    """Mode 2: title and body leave on COMMAND. The ticket is not claimed."""
-    from issue_selector_app import _LIVE
+def test_command_mode_press_claims_nothing(fake_gh, harness, workorders) -> None:
+    """Mode 2 from the widgets: the ring click and the row press reach the runner.
 
+    The text leaves on COMMAND (a real Work Order Stage takes the cable); the
+    ticket stays and nothing is claimed.
+    """
     gate = _seat(fake_gh, harness)
     assert _click_mux(gate.tag_prefix) == "command"
-    input = _string_input()
+    harness.settle()
+    assert harness.live_model(gate)._mode == "command"
+    stage = harness.drop("WorkOrderStage")
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(input, "command", "in"),
+        pin_tag(stage.tag_prefix, "command", "in"),
     )
     assert ok, note
+    harness.settle()
     gate.click("ticket_btn_41")
 
-    assert connected_command(input) == "queued-ticket\n\nDo the thing."
-    assert gate.exists("ticket_btn_41")
-    assert workorders() == []
-    assert _LIVE[gate.tag_prefix]._sessions.sent == {}
-    assert "COMMAND mode" in gate.get("status_text")
-
-    signal_poll(gate)
     harness.wait_until(
-        lambda: gate.exists("ticket_btn_41") and "Connected" in gate.get("status_text"),
-        message="the unclaimed ticket to stay listed",
+        lambda: "COMMAND mode · sent #41" in gate.get("status_text"),
+        message="the press to answer",
     )
-
-
-@pytest.mark.redis
-def test_target_mode_delivers_the_issue_reference(
-    fake_gh, harness, redis_client, workorders
-) -> None:
-    """Mode 3: the issue reference leaves on TARGET. The ticket is not claimed."""
-    from issue_selector_app import _LIVE
-
-    gate = _seat(fake_gh, harness)
-    assert _click_mux(gate.tag_prefix) == "command"
-    assert _click_mux(gate.tag_prefix) == "target"
-    input = _string_input()
-    ok, note = harness.board.connect(
-        pin_tag(gate.tag_prefix, "target", "out"),
-        pin_tag(input, "target", "in"),
-    )
-    assert ok, note
-    gate.click("ticket_btn_41")
-
-    assert connected_target(input) == "#41"
     assert gate.exists("ticket_btn_41")
     assert workorders() == []
-    assert _LIVE[gate.tag_prefix]._sessions.sent == {}
-    assert "TARGET mode" in gate.get("status_text")
+    assert harness.live_model(gate)._sessions.sent == {}
 
 
-@pytest.mark.parametrize(
-    ("clicks", "mode"),
-    [(0, "WORK_ORDER"), (1, "COMMAND"), (2, "TARGET")],
-)
-def test_a_press_without_repo_is_refused(harness, clicks: int, mode: str) -> None:
-    from issue_selector_app import IssueTicket, _LIVE
-
-    gate = harness.drop("IssueSelector")
-    for _ in range(clicks):
-        _click_mux(gate.tag_prefix)
-    harness.pump(1)
-    assert gate.get("status_text") == f"{mode} mode · needs REPO"
-
-    _LIVE[gate.tag_prefix]._sync_tickets(
-        [IssueTicket(41, "queued-ticket", "Do the thing.", "")]
-    )
-    harness.pump(1)
-    pulses: list[str] = []
-    _cable_when(harness, gate, lambda: pulses.append("when"))
-    gate.click("ticket_btn_41")
-
-    assert gate.exists("ticket_btn_41")
-    assert gate.get("status_text") == f"{mode} mode · needs REPO"
-    assert pulses == []
-    assert harness.board.cables.values.get(pin_tag(gate.tag_prefix, "when", "out"), 0) != 1.0
-
-
+@pytest.mark.canvas
 def test_switching_modes_breaks_cables(harness) -> None:
     gate = harness.drop("IssueSelector")
     stage = harness.drop("TaskStage")
@@ -217,10 +163,11 @@ def test_switching_modes_breaks_cables(harness) -> None:
         pin_tag(stage.tag_prefix, "work_order", "in"),
     )
     assert ok, note
+    harness.settle()
     assert len(harness.board.cables.links) == 1
 
     assert _click_mux(gate.tag_prefix) == "command"
-    harness.pump(1)
+    harness.settle()
     assert harness.board.cables.links == {}
     assert harness.model.connections == []
 
@@ -231,17 +178,19 @@ def test_switching_modes_breaks_cables(harness) -> None:
     assert refused is False
     assert "blocked" in refused_note
 
-    input = _string_input()
+    sink = harness.drop("WorkOrderStage")
     ok, note = harness.board.connect(
         pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(input, "command", "in"),
+        pin_tag(sink.tag_prefix, "command", "in"),
     )
     assert ok, note
+    harness.settle()
     assert _click_mux(gate.tag_prefix) == "target"
-    harness.pump(1)
+    harness.settle()
     assert harness.board.cables.links == {}
 
 
+@pytest.mark.canvas
 def test_the_selected_mode_persists(harness) -> None:
     from issue_selector_app import read_parameters
 
@@ -259,82 +208,55 @@ def test_the_selected_mode_persists(harness) -> None:
     assert restored.get("status_text") == "COMMAND mode · needs REPO"
 
 
-@pytest.mark.redis
-def test_work_order_mode_fires_when_after_the_order(fake_gh, harness, workorders) -> None:
-    """WHEN runs only once the work hash is already published."""
-    gate = _seat(fake_gh, harness)
-    assert gate.exists("when.in")
-    assert gate.exists("when.out")
-    factory = attach_factory(harness, gate)
-    seen: list[bool] = []
-
-    def on_pulse() -> None:
-        rows = [fields for _id, fields in workorders() if fields.get("issue") == "41"]
-        seen.append(bool(rows) and rows[0].get("instructions") == "Do the thing.")
-
-    _cable_when(harness, gate, on_pulse)
-    # The stage's listener reads the task cable from the last frame's snapshot.
-    # A click before that frame leaves the order with no TASK input.
-    harness.pump(2)
-    gate.click("ticket_btn_41")
-
-    assert seen == [True]
-    assert harness.board.cables.values.get(pin_tag(gate.tag_prefix, "when", "out")) == 1.0
-    _order_id, fields = wait_delivered(harness, workorders, factory)
-    assert fields["instructions"] == "Do the thing."
+# --- headless: the model in each ring position --------------------------------------
 
 
-@pytest.mark.redis
-def test_command_mode_fires_when_after_the_text(fake_gh, harness) -> None:
-    """WHEN runs only once the issue text is already on COMMAND."""
-    gate = _seat(fake_gh, harness)
-    assert _click_mux(gate.tag_prefix) == "command"
-    input = _string_input()
-    ok, note = harness.board.connect(
-        pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(input, "command", "in"),
+@pytest.mark.parametrize(
+    ("mode", "label"),
+    [("work_order", "WORK_ORDER"), ("command", "COMMAND"), ("target", "TARGET")],
+)
+def test_a_press_without_repo_is_refused(host, mode: str, label: str) -> None:
+    """With no REPO cable a press sends nothing and fires no WHEN, in every ring position."""
+    model, _feed = _issue_board(host)
+    sink = host.add_member("sink", "Recorder", Recorder).model
+    host.connect(conn("gate", "when", "sink", "when", "when"))
+    assert host.call("gate", "set_mode", {"mode": mode}) == mode
+    host.start()
+    assert state_of(host, "gate")["status"] == f"{label} mode · needs REPO"
+
+    model._sync_tickets([IssueTicket(41, "queued-ticket", "Do the thing.", "")])
+    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is False
+
+    assert [row["id"] for row in host.call("gate", "LIST_TICKETS")] == ["41"]
+    assert state_of(host, "gate")["status"] == f"{label} mode · needs REPO"
+    assert sink.events == []
+    assert model._sessions.sent == {}
+
+
+@pytest.mark.parametrize(("mode", "label"), [("command", "COMMAND"), ("target", "TARGET")])
+def test_a_text_press_leaves_the_ticket_for_the_next_poll(
+    fake_gh, host, claims, mode: str, label: str
+) -> None:
+    """Modes 2 and 3 claim nothing, so the next poll still lists the ticket."""
+    _table, seen = claims
+    fake_gh.add_issue(41, "queued-ticket", "Do the thing.")
+    _model, feed = _issue_board(host)
+    sink = host.add_member("sink", "Recorder", Recorder).model
+    host.call("gate", "set_mode", {"mode": mode})
+    host.connect(conn("gate", mode, "sink", mode, mode))
+    feed.put("repo", URL)
+    host.start()
+    host.call("gate", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: state_of(host, "gate")["rows"], timeout=WAIT)
+
+    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is True
+    assert state_of(host, "gate")["status"] == f"{label} mode · sent #41"
+    assert [event[1] for event in sink.events] == [mode]
+
+    host.call("gate", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: len(seen) == 2, timeout=WAIT)
+    assert host.scheduler.run_until(
+        lambda: "Connected" in state_of(host, "gate")["status"], timeout=WAIT
     )
-    assert ok, note
-    seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_command(input)))
-    gate.click("ticket_btn_41")
-    assert seen == ["queued-ticket\n\nDo the thing."]
-
-
-@pytest.mark.redis
-def test_target_mode_fires_when_after_the_reference(fake_gh, harness) -> None:
-    """WHEN runs only once the issue reference is already on TARGET."""
-    gate = _seat(fake_gh, harness)
-    assert _click_mux(gate.tag_prefix) == "command"
-    assert _click_mux(gate.tag_prefix) == "target"
-    input = _string_input()
-    ok, note = harness.board.connect(
-        pin_tag(gate.tag_prefix, "target", "out"),
-        pin_tag(input, "target", "in"),
-    )
-    assert ok, note
-    seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_target(input)))
-    gate.click("ticket_btn_41")
-    assert seen == ["#41"]
-
-
-@pytest.mark.redis
-def test_send_tickets_fires_when_after_the_output(fake_gh, harness) -> None:
-    """SEND_TICKETS is the row press: a missing id fires nothing, a real one fires WHEN."""
-    from issue_selector_app import send_tickets
-
-    gate = _seat(fake_gh, harness)
-    assert _click_mux(gate.tag_prefix) == "command"
-    input = _string_input()
-    ok, note = harness.board.connect(
-        pin_tag(gate.tag_prefix, "command", "out"),
-        pin_tag(input, "command", "in"),
-    )
-    assert ok, note
-    seen: list[str | None] = []
-    _cable_when(harness, gate, lambda: seen.append(connected_command(input)))
-    assert send_tickets(gate.tag_prefix, 999) is False
-    assert seen == []
-    assert send_tickets(gate.tag_prefix, "41") is True
-    assert seen == ["queued-ticket\n\nDo the thing."]
+    assert [row["id"] for row in host.call("gate", "LIST_TICKETS")] == ["41"]
+    assert seen == [set(), set()], "a text press must not hand the claims reader an order"

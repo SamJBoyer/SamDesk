@@ -8,11 +8,9 @@ This node is that TASK input. UPPER and LOWER are TASK outputs. Tap
 points the input at one of them; the other stays cabled and quiet. The arm
 on the face is that choice (view only: it is drawn from ``state["route"]``).
 
-The TASK input is served in the model (``address_sink``). In the canvas the
-hosted model's WORK listener (``samdesk_ui.work_listener``) holds the
-``WORK:<member_id>`` subscription and hands each order to ``on_address`` on
-its thread. It stays unsubscribed while a graph runner hosts the member
-(runner.md, the passive-copy rule).
+The TASK input is served in the model (``address_sink``): the graph runner
+holds the ``WORK:<member_id>`` subscription and hands each order to
+``on_address``.
 """
 
 from __future__ import annotations
@@ -425,7 +423,7 @@ class Switch(ModelView):
         children = dpg.get_item_children(tip, 1) or ()
         if not children:
             return
-        text = self._fault or str(self.state().get("passive") or "") or TAP_TIP
+        text = self._fault or TAP_TIP
         if dpg.get_value(children[0]) != text:
             dpg.set_value(children[0], text)
 

@@ -84,12 +84,13 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
 
     git = harness.drop("GhAccessNode", position=(40, 40))
     input = harness.drop("IssueSelector", position=(460, 40))
-    git.set("git_url", GIT_URL)
+    # Typing is the action request that sets the URL on the runner's model.
+    git.type_into("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
         (pin_tag(git.tag_prefix, "repo", "out"), pin_tag(input.tag_prefix, "repo", "in")),
     )
-    harness.pump(2)
+    harness.settle()
     rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, input)]
     harness.board.select_in_rect(
         (min(r[0] for r in rects) - 12, min(r[1] for r in rects) - 12),
@@ -111,8 +112,13 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
     assert dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
     before = set(harness.model.members)
+    # A module drop is ``add_member`` and ``connect``; the board follows the design event.
     harness.board.on_graph_drop(NODE_EDITOR, module_key(path), None)
-    harness.pump(3)
+    harness.wait_until(
+        lambda: len(set(harness.model.members) - before) == 2 and len(harness.board.cables.links) == 2,
+        message="the module's nodes and cable to arrive",
+    )
+    harness.settle()
     added = [harness.model.members[mid] for mid in set(harness.model.members) - before]
     assert sorted(m.name for m in added) == ["GhAccessNode", "IssueSelector"]
     new_git = next(m for m in added if m.name == "GhAccessNode")

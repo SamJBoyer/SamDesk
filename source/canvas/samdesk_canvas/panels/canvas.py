@@ -8,7 +8,6 @@ selected graph's runner (``board.viewer``); ``CANVAS:VIEW`` (the graphs tab's
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import dearpygui.dearpygui as dpg
@@ -23,10 +22,8 @@ from samdesk_canvas.board.display_engine import (
     REF_NODE,
     DisplayEngine,
 )
-from samdesk_canvas.board.graph_model import GraphError, GraphModel, graph_path_for_name
+from samdesk_canvas.board.graph_model import GraphModel, graph_path_for_name
 from samdesk_canvas.board.theme import reset_node_themes
-
-log = logging.getLogger("samdesk.canvas")
 
 GRAPH_MENU = "Graph"
 VIEW_MENU = "View"
@@ -38,15 +35,14 @@ class CanvasPanel(Panel):
     tag = EDITOR_HOST_TAG
 
     def __init__(
-        self, model: GraphModel, *, save_on_shutdown: bool = False, local_logic: bool = False
+        self, model: GraphModel, *, save_on_shutdown: bool = False
     ) -> None:
         """``save_on_shutdown`` saves the viewed graph when the engine stops (a
         ``save`` design command to its runner). The operator app sets it;
-        harnesses leave it off. ``local_logic`` is the legacy board that hosts
-        node logic itself (test harness only, until wave 5).
+        harnesses leave it off.
         """
         super().__init__()
-        self.board = DisplayEngine(model, local_logic=local_logic)
+        self.board = DisplayEngine(model)
         self.save_on_shutdown = save_on_shutdown
         # Set once every member is hosted and the cables are seated. A boot
         # that fails earlier shuts down with this False: saving then would
@@ -126,31 +122,14 @@ class CanvasPanel(Panel):
         the Graph menu see the switch.
         """
         target = Path(path) if path else graph_path_for_name(graph)
-        if self.board.viewer is not None:
-            if self.board.viewed_graph() == graph and self.board.viewer.link is not None:
-                return True
-            try:
-                self.board.view_graph(graph, target)
-            except Exception as exc:  # noqa: BLE001 - a bad name must not kill the UI
-                self.publish(STATUS, {"text": f"view {graph}: {exc}", "tone": TONE_WARN})
-                return False
-            self.publish(STATUS, {"text": f"viewing {graph}", "tone": TONE_OK})
+        if self.board.viewed_graph() == graph and self.board.viewer.link is not None:
             return True
         try:
-            if Path(self.board.graph_path()).resolve() == target.resolve():
-                return True
-        except OSError:
-            pass
-        try:
-            self.board.load_graph(target)
-        except GraphError as exc:
-            self.publish(STATUS, {"text": str(exc), "tone": TONE_WARN})
+            self.board.view_graph(graph, target)
+        except Exception as exc:  # noqa: BLE001 - a bad name must not kill the UI
+            self.publish(STATUS, {"text": f"view {graph}: {exc}", "tone": TONE_WARN})
             return False
-        except Exception as exc:  # noqa: BLE001 - a bad graph must not kill the UI
-            log.exception("Viewing graph %s failed", target)
-            self.publish(STATUS, {"text": f"{target.name}: {exc}", "tone": TONE_WARN})
-            return False
-        self.publish(STATUS, {"text": f"viewing {target.stem}", "tone": TONE_OK})
+        self.publish(STATUS, {"text": f"viewing {graph}", "tone": TONE_OK})
         return True
 
     def _on_view(self, fields: Fields) -> None:
@@ -181,11 +160,7 @@ class CanvasPanel(Panel):
         board = self.board
         try:
             if self.save_on_shutdown and self._board_ready:
-                if board.viewer is not None:
-                    # Parameters set by actions reach the file on ``save``.
-                    board.viewer.save_now()
-                else:
-                    board.save_graph()
+                board.viewer.save_now()
         finally:
             self._board_ready = False
             board.pointer_elsewhere = None

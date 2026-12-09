@@ -246,7 +246,6 @@ def test_the_binding_offers_the_view_surface_from_the_snapshot(redis_client, run
     assert binding.model.io == "kept here"
     with pytest.raises(RemoteBindingError):
         binding.poke(lambda model: None)
-    assert binding.runner_owned() is False and binding.passive_reason() == ""
     close()
     assert binding.closed
 

@@ -547,8 +547,6 @@ class MergeResolverModel(BoardModel):
 
     def _press(self, issue_id: int) -> None:
         """A row press: dispatch a fix of that pull on its own branch."""
-        if self._passive_refusal():
-            return
         if issue_id in self._stale:
             return
         row = self._rows.get(issue_id)
