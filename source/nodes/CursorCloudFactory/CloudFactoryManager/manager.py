@@ -11,7 +11,8 @@ is the source of truth rather than anything held in memory:
   is accepted — so a crash in that gap leaves a run instead of a second launch.
   Leftover hashes do not start work.
 * ``poll_runs`` walks that registry, asks Cursor where each run got to, and
-  either hands off (first PR URL: store it, cancel the VM, no stream entry) or
+  either hands off (first PR URL: stop the agent, and only once every run of
+  it is confirmed over store the outcome; no stream entry) or
   publishes CLOUDFINISHED for a real failure. A fix whose ``ref`` is the head
   of a pull that already exists does not treat that URL as the handoff. The
   run is done when Cursor says it finished, and finished with no new URL is
@@ -64,9 +65,21 @@ RECONNECT_WAIT_SEC = 3.0
 MAX_LAUNCH_ATTEMPTS = 3
 # What a run hash waits to do once a failed cancel finally lands. These ride on
 # the hash beside ``cancel_pending``; they are manager state, not wire fields.
-SETTLE_DROP = "drop"
-SETTLE_FIX_URL = "fix_url"
-SETTLE_FIX_DONE = "fix_done"
+SETTLE_DROP = wire.SETTLE_DROP
+SETTLE_FIX_URL = wire.SETTLE_FIX_URL
+SETTLE_FIX_DONE = wire.SETTLE_FIX_DONE
+# A first PR URL on a new pull. The agent is stopped first; only then is the
+# order reported finished and the pull linked to its issue.
+SETTLE_HANDOFF = wire.SETTLE_HANDOFF
+# After a handoff the factory keeps asking Cursor about the agent and cancels any
+# run it finds. cursor-sdk 1.5.5 has no call that ends an agent, and an agent
+# that waited for CI can be given a new run when CI fails, which pushes to the PR
+# already reported finished. A CI cycle takes minutes, so 30 minutes covers one
+# with slack. A run found inside the window restarts it: an agent that will not
+# stay stopped is watched for another full window. The bound keeps the cost
+# finite: one ``list_runs`` per agent every ``WATCH_CHECK_SEC``, then nothing.
+WATCH_AFTER_HANDOFF_SEC = 1800.0
+WATCH_CHECK_SEC = 30.0
 _PR_NUMBER = re.compile(r"/pull/(\d+)(?:$|[/?#])")
 
 
@@ -98,6 +111,9 @@ class CloudFactoryManager:
         self._inbox: FieldInbox | None = None
         self._pending: list[tuple[str, dict[str, Any]]] = []
         self._next_run_poll = 0.0
+        # Monotonic time of the next watch check, per agent. Not persisted: a
+        # restart simply checks every watched agent on its first pass.
+        self._watch_next: dict[str, float] = {}
         self._blocked_until: dict[str, float] = {}
         self._attempts: dict[str, int] = {}
         self._ticket_kind: dict[tuple[str, str, int], str] = {}
@@ -466,6 +482,7 @@ class CloudFactoryManager:
                 continue
             if self._apply_state(agent_id, run, state):
                 settled += 1
+        self._watch_stopped()
         return settled
 
     def _honor_reject(self, agent_id: str, run: dict[str, str]) -> bool:
@@ -527,42 +544,27 @@ class CloudFactoryManager:
                 pr_url = ""
 
         if pr_url:
-            # First PR URL: cancel the VM so a later commit cannot open a
-            # second PR. Do not XADD CLOUDFINISHED — success lives on GitHub.
-            # Call runtime.cancel, not self.cancel: the manager method writes
-            # cancelled and would look like the operator killed a successful run.
-            # A failed cancel keeps the hash (``cancel_pending``) and the next
-            # poll retries the cancel alone; nothing is linked or published twice.
-            if fixing:
-                # The existing pull is the handoff target. Store the URL only
-                # once the VM is stopped (a hash with a URL is no longer polled,
-                # so a cancel that failed would never be retried). Do not write
-                # Closes #N: the number is the pull itself.
-                if self._stop_vm(
-                    agent_id,
-                    run,
-                    {"settle": SETTLE_FIX_URL, "settle_url": pr_url},
-                ):
-                    self.redis.hset(
-                        self.wire.cloudrun_key(agent_id),
-                        mapping={"pr_url": pr_url},
-                    )
-                    self.log.info("Agent %s finished its fix on %s", agent_id, pr_url)
-            else:
-                # The durable row is ``finished`` plus the URL, and the live
-                # hash goes away so it cannot be relaunched or scanned forever.
-                self._link_pull_request(run, pr_url)
-                self._publish(
-                    order_id=run["order_id"],
-                    status=self.wire.STATUS_FINISHED,
-                    agent_id=agent_id,
-                    pr_url=pr_url,
-                    stream=False,
-                )
-                if self._stop_vm(agent_id, run, {"settle": SETTLE_DROP}):
-                    self._drop_run(agent_id, run)
-                self.log.info("Agent %s handed off to GitHub -> %s", agent_id, pr_url)
-            return True
+            # First PR URL. The order is not finished while a run of this agent
+            # can still push to the PR, so stop the agent first: the board shows
+            # it as running ("PR open, stopping agent") until the stop is
+            # confirmed, and ``finished`` is written only then. A failed stop
+            # keeps the hash (``cancel_pending``) and every later poll retries
+            # it alone. Call runtime.cancel, not self.cancel: the manager method
+            # writes cancelled and would look like the operator killed a
+            # successful run.
+            #
+            # A fix on an existing branch stores the URL on the hash once the
+            # agent is stopped (a hash with a URL is no longer polled) and does
+            # not write ``Closes #N``: the number is the pull itself.
+            self.log.info(
+                "Agent %s has a pull request (%s); stopping the agent before "
+                "the order is reported finished",
+                agent_id,
+                pr_url,
+            )
+            return self._hand_off(
+                agent_id, run, SETTLE_FIX_URL if fixing else SETTLE_HANDOFF, pr_url
+            )
 
         if status == self.wire.STATUS_FINISHED:
             # Runtime must not return this; a success with no PR is a failed run.
@@ -654,18 +656,7 @@ class CloudFactoryManager:
         That is not an error and not a new pull request. Stop watching the
         run. ``CLOUDFINISHED`` stays failure and cancel only.
         """
-        if not self._stop_vm(agent_id, run, {"settle": SETTLE_FIX_DONE}):
-            return False
-        self.redis.hset(
-            self.wire.cloudrun_key(agent_id),
-            mapping={"status": self.wire.STATUS_FINISHED},
-        )
-        self.log.info(
-            "Agent %s finished its fix on %s",
-            agent_id,
-            str(run.get("ref") or "") or "its branch",
-        )
-        return True
+        return self._hand_off(agent_id, run, SETTLE_FIX_DONE)
 
     # --- stopping the VM ---
 
@@ -694,25 +685,171 @@ class CloudFactoryManager:
             self.log.warning("Could not mark %s for a cancel retry", agent_id, exc_info=True)
         return False
 
-    def _retry_cancel(self, agent_id: str, run: Mapping[str, Any]) -> bool:
-        """Cancel a VM a previous pass could not stop, then finish what was waiting."""
+    def _hand_off(
+        self, agent_id: str, run: Mapping[str, Any], settle: str, url: str = ""
+    ) -> bool:
+        """Stop an agent that has produced its pull, then record the handoff.
+
+        The hash is marked first, so the board shows the order still running
+        (``LIVE_STOPPING_WITH_PR``) while the stop is confirmed, and so a failed
+        stop is retried by ``poll_runs`` with what to record once it lands.
+        """
+        marks = {"cancel_pending": "1", "settle": settle, "settle_url": url}
+        try:
+            self.redis.hset(self.wire.cloudrun_key(agent_id), mapping=marks)
+        except Exception:  # noqa: BLE001 - the stop below still runs
+            self.log.warning("Could not mark %s as stopping", agent_id, exc_info=True)
+        return self._retry_cancel(agent_id, {**run, **marks}, first=True)
+
+    def _retry_cancel(
+        self, agent_id: str, run: Mapping[str, Any], *, first: bool = False
+    ) -> bool:
+        """Cancel an agent, then finish what was waiting on that stop.
+
+        ``runtime.cancel`` returns only when no run of the agent is live, so
+        what follows (``finished``, the issue link, the hash) is never written
+        for an agent that may still be working.
+        """
         try:
             self.runtime.cancel(agent_id)
         except AgentError as exc:
-            self.log.warning("Could not cancel agent %s yet: %s", agent_id, exc)
+            self.log.warning(
+                "Could not stop agent %s yet; the order stays running: %s", agent_id, exc
+            )
             return False
         key = self.wire.cloudrun_key(agent_id)
         settle = str(run.get("settle") or SETTLE_DROP)
-        if settle == SETTLE_FIX_URL:
-            self.redis.hset(key, mapping={"pr_url": str(run.get("settle_url") or "")})
+        url = str(run.get("settle_url") or "")
+        if settle == SETTLE_HANDOFF:
+            self._link_pull_request(run, url)
+            self._publish(
+                order_id=run["order_id"],
+                status=self.wire.STATUS_FINISHED,
+                agent_id=agent_id,
+                pr_url=url,
+                stream=False,
+            )
+            self._drop_run(agent_id, dict(run))
+            self.log.info("Agent %s stopped and handed off to GitHub -> %s", agent_id, url)
+        elif settle == SETTLE_FIX_URL:
+            self.redis.hset(key, mapping={"pr_url": url})
+            self.redis.hdel(key, "cancel_pending", "settle", "settle_url")
+            self.log.info("Agent %s stopped; its fix is on %s", agent_id, url)
         elif settle == SETTLE_FIX_DONE:
             self.redis.hset(key, mapping={"status": self.wire.STATUS_FINISHED})
-        if settle == SETTLE_DROP:
-            self._drop_run(agent_id, dict(run))
-        else:
             self.redis.hdel(key, "cancel_pending", "settle", "settle_url")
-        self.log.info("Agent %s cancelled on retry", agent_id)
+            self.log.info(
+                "Agent %s stopped; its fix on %s is finished",
+                agent_id,
+                str(run.get("ref") or "") or "its branch",
+            )
+        else:
+            self._drop_run(agent_id, dict(run))
+            if not first:
+                self.log.info("Agent %s cancelled on retry", agent_id)
+        if settle != SETTLE_DROP:
+            self._start_watch(agent_id, run)
         return True
+
+    # --- watching a stopped agent ---
+
+    def _watch_key(self, agent_id: str) -> str:
+        """``CLOUDRUNWATCH:<id>`` (``REMOTERUNWATCH:<id>`` on the remote board).
+
+        Outside the ``<prefix>*`` scan of the run registry, so nothing that reads
+        live runs or claims a ticket sees a watched agent.
+        """
+        return f"{self.wire.CLOUDRUN_PREFIX.rstrip(':')}WATCH:{agent_id}"
+
+    def _start_watch(self, agent_id: str, run: Mapping[str, Any]) -> None:
+        """Keep checking a stopped agent for ``WATCH_AFTER_HANDOFF_SEC``."""
+        key = self._watch_key(agent_id)
+        # The stop that just landed is the first check.
+        self._watch_next[agent_id] = time.monotonic() + WATCH_CHECK_SEC
+        try:
+            self.redis.hset(
+                key,
+                mapping={
+                    "order_id": str(run.get("order_id") or ""),
+                    "until": f"{time.time() + WATCH_AFTER_HANDOFF_SEC:.3f}",
+                    "relapses": "0",
+                },
+            )
+            self._expire_watch(key)
+        except Exception:  # noqa: BLE001 - a missed watch must not undo the handoff
+            self.log.warning("Could not start watching %s", agent_id, exc_info=True)
+
+    def _expire_watch(self, key: str) -> None:
+        """Backstop only: the check removes the key when the window ends."""
+        self.redis.expire(key, max(60, int(WATCH_AFTER_HANDOFF_SEC * 4)))
+
+    def _watch_stopped(self) -> None:
+        """Cancel any run a handed-off agent has started since.
+
+        ``runtime.cancel`` lists every run of the agent (logged: agent id, run
+        ids, statuses) and cancels the live ones, returning their ids. Any id
+        is a run the agent started after it was reported finished: it is logged
+        as a warning and kept on the watch key (``relapses``), and the window
+        restarts.
+        """
+        pattern = f"{self._watch_key('')}*"
+        try:
+            keys = list(self.redis.scan_iter(match=pattern, count=100))
+        except Exception:  # noqa: BLE001
+            self.log.debug("Could not scan the watched agents", exc_info=True)
+            return
+        now = time.monotonic()
+        live = set()
+        for key in keys:
+            agent_id = key[len(pattern) - 1 :]
+            live.add(agent_id)
+            if now < self._watch_next.get(agent_id, 0.0):
+                continue
+            self._watch_next[agent_id] = now + WATCH_CHECK_SEC
+            try:
+                fields = self.redis.hgetall(key)
+                until = float(fields.get("until") or 0)
+            except Exception:  # noqa: BLE001
+                continue
+            window_over = time.time() >= until
+            try:
+                found = list(self.runtime.cancel(agent_id) or [])
+            except AgentError as exc:
+                self.log.warning(
+                    "Watch of handed-off agent %s: could not confirm it is stopped: %s",
+                    agent_id,
+                    exc,
+                )
+                found = []
+            if found:
+                total = int(fields.get("relapses") or 0) + len(found)
+                self.log.warning(
+                    "Handed-off agent %s started run(s) %s after its order was "
+                    "reported finished; cancelled (%d so far)",
+                    agent_id,
+                    ", ".join(found),
+                    total,
+                )
+                try:
+                    self.redis.hset(
+                        key,
+                        mapping={
+                            "relapses": str(total),
+                            "until": f"{time.time() + WATCH_AFTER_HANDOFF_SEC:.3f}",
+                        },
+                    )
+                    self._expire_watch(key)
+                except Exception:  # noqa: BLE001
+                    self.log.debug("Could not extend the watch of %s", agent_id, exc_info=True)
+            elif window_over:
+                self.log.info("Stopped watching handed-off agent %s: no live run", agent_id)
+                try:
+                    self.redis.delete(key)
+                except Exception:  # noqa: BLE001
+                    self.log.debug("Could not end the watch of %s", agent_id, exc_info=True)
+                self._watch_next.pop(agent_id, None)
+        for gone in set(self._watch_next) - live:
+            del self._watch_next[gone]
 
     def _bind_transcripts(self) -> None:
         """Let a dead Send stream see whether ``CLOUDRUN`` is still open."""

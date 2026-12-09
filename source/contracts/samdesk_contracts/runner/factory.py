@@ -69,6 +69,8 @@ from samdesk_contracts.wire.factory import (
 __all__ = [
     "DEFAULT_DEPTH",
     "FactoryModel",
+    "LIVE_STOPPING",
+    "LIVE_STOPPING_WITH_PR",
     "LiveRow",
     "MAX_DEPTH_LIMIT",
     "OrderRow",
@@ -108,6 +110,25 @@ class LiveRow:
     order_id: str
     title: str
     status: str
+
+
+# What the running column says while an agent that reached its handoff is being
+# stopped (the back-end marks the live hash ``cancel_pending`` with a ``settle``
+# kind). The order is not finished until the stop is confirmed.
+LIVE_STOPPING_WITH_PR = "PR open \u00b7 stopping agent"
+LIVE_STOPPING = "finished \u00b7 stopping agent"
+
+
+def _stopping_label(raw: Mapping[str, Any], status: str) -> str:
+    """The running-column status for an agent whose stop is not confirmed yet, else ``""``."""
+    if is_terminal(status) or not str(raw.get("cancel_pending") or "").strip():
+        return ""
+    settle = str(raw.get("settle") or "").strip()
+    if settle in {cloud_wire.SETTLE_HANDOFF, cloud_wire.SETTLE_FIX_URL}:
+        return LIVE_STOPPING_WITH_PR
+    if settle == cloud_wire.SETTLE_FIX_DONE:
+        return LIVE_STOPPING
+    return ""
 
 
 def lamp_tip(kind: str, status: str) -> str:
@@ -454,9 +475,11 @@ class FactoryModel(HostIo, NodeModel):
         for key in client.scan_iter(match=f"{self.wire.CLOUDRUN_PREFIX}*", count=HASH_SCAN_COUNT):
             try:
                 agent_id = self.wire.agent_id_from_key(key)
-                parsed = self.wire.parse_cloudrun(client.hgetall(key))
+                raw = client.hgetall(key)
+                parsed = self.wire.parse_cloudrun(raw)
             except ValueError:
                 continue
+            parsed["stopping"] = _stopping_label(raw, parsed["status"])
             runs[agent_id] = parsed
         return runs
 
@@ -552,7 +575,11 @@ class FactoryModel(HostIo, NodeModel):
                 continue
             if done.get("status") in TERMINAL_STATUSES:
                 continue
-            rows.append(LiveRow(agent_id, run["order_id"], run["title"], status))
+            # An agent that reached its handoff stays running until it is
+            # confirmed stopped, and says so.
+            rows.append(
+                LiveRow(agent_id, run["order_id"], run["title"], run.get("stopping") or status)
+            )
         rows.sort(key=lambda r: (r.status, r.agent_id))
         return rows
 

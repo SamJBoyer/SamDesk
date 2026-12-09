@@ -69,6 +69,11 @@ _LS_REMOTE_TIMEOUT_SEC = 30
 # take this long before the manager thread gives up on it. Streams (Send,
 # ObserveRun) are not bounded here; they run on the loop, not under ``_run``.
 SDK_CALL_TIMEOUT_SEC = 120.0
+# ``cancel`` returns only when no run of the agent is live. Cursor can take a
+# moment to show a cancel, so it lists the runs again up to this many times, this
+# many seconds apart, before it reports the agent as still running.
+CANCEL_VERIFY_CHECKS = 3
+CANCEL_VERIFY_SEC = 1.0
 # Steps a launch can chain under one ``_run``: bridge, create, send, clean-up.
 _LAUNCH_STEPS = 4
 
@@ -462,6 +467,7 @@ class CursorCloudFactory:
         # Observe retries and the conversation fallback. Tests shrink these.
         self.transcript_retry_sec = 2.0
         self.transcript_poll_sec = 3.0
+        self.cancel_verify_sec = CANCEL_VERIFY_SEC
 
     # --- launching ---
 
@@ -709,9 +715,15 @@ class CursorCloudFactory:
             provider_finished=provider_finished,
         )
 
-    def cancel(self, run_key: str) -> None:
+    def cancel(self, run_key: str) -> list[str]:
+        """Stop the agent: cancel every live run, and return only once none is.
+
+        Returns the ids of the runs it had to cancel (empty when every run was
+        already over). Raises ``AgentRunError`` while a run may still be live, so
+        a caller never reports an agent finished that can still push.
+        """
         try:
-            self._run(self._async_cancel(run_key))
+            return self._run(self._async_cancel(run_key))
         except AgentError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -727,29 +739,80 @@ class CursorCloudFactory:
         plainly exists. ``get_run`` is not an option either — it answers
         ``Run <id> not found`` for cloud runs.
         """
+        runs = await self._async_list_runs(agent_id)
+        if not runs:
+            return None
+        return max(runs, key=lambda run: str(getattr(run, "created_at", "") or ""))
+
+    async def _async_list_runs(self, agent_id: str) -> list[Any]:
+        """Every run Cursor has for this agent (``runtime="cloud"``, see above)."""
         client = await self._ensure_client()
         listed = await client.list_runs(
             agent_id, runtime="cloud", api_key=self.api_key
         )
         try:
-            runs = list(listed or [])
+            return list(listed or [])
         except TypeError:
-            runs = []
-        if not runs:
-            return None
-        return max(runs, key=lambda run: str(getattr(run, "created_at", "") or ""))
+            return []
 
-    async def _async_cancel(self, run_key: str) -> None:
-        """Stop the cloud run. ``AsyncAgent.close`` does not.
+    def _log_runs(self, agent_id: str, runs: list[Any], *, check: str) -> None:
+        """One line per check: agent id, then every run id with its status.
 
-        In cursor-sdk 1.0.37 ``AsyncAgent`` has ``close()`` and no ``cancel``.
-        ``close()`` sends ``CloseAgent`` and unregisters local tools, and the
-        VM keeps working. The run stops with ``client.cancel_run(run_id,
-        agent_id=...)`` or, when that method is absent, ``AsyncRun.cancel()``.
+        With this line at handoff and at each later check, a run that was
+        never cancelled, one that was already over when cancel ran, and one that
+        started afterwards can be told apart in the log.
+        """
+        shown = ", ".join(
+            f"{_first_attr(run, 'id', 'run_id', 'runId') or '?'}="
+            f"{_first_attr(run, 'status', 'state') or '?'}"
+            for run in runs
+        )
+        self.log.info(
+            "Cloud agent %s runs at %s: %s", agent_id, check, shown or "none"
+        )
+
+    async def _async_cancel(self, run_key: str) -> list[str]:
+        """Stop the agent: cancel every live run, then confirm none is left.
+
+        ``AsyncAgent.close`` does not stop anything. In cursor-sdk 1.5.5 there
+        is no call that ends an agent, and an agent can hold several runs (one
+        that ended after opening the PR does not stop a later one). So all
+        runs are listed, every live one is cancelled with ``client.cancel_run(
+        run_id, agent_id=...)`` (or ``AsyncRun.cancel()`` when the client has
+        no ``cancel_run``), and the runs are listed again until none is live.
+        Raises ``AgentRunError`` if a run is still live after the checks.
         """
         client = await self._ensure_client()
-        run = await self._async_latest_run(run_key)
-        await self._stop_run(client, run_key, run)
+        runs = await self._async_list_runs(run_key)
+        self._log_runs(run_key, runs, check="stop")
+        if not runs:
+            # Nothing to target: say so rather than call it stopped.
+            await self._stop_run(client, run_key, None)
+            return []
+        live = [run for run in runs if not _provider_already_stopped(run)]
+        if not live:
+            self.log.info("Cloud agent %s already stopped: no live run", run_key)
+            return []
+        cancelled: list[str] = []
+        for attempt in range(CANCEL_VERIFY_CHECKS):
+            for run in live:
+                run_id = _first_attr(run, "id", "run_id", "runId")
+                await self._stop_run(client, run_key, run)
+                if run_id and run_id not in cancelled:
+                    cancelled.append(run_id)
+            if attempt:
+                await asyncio.sleep(self.cancel_verify_sec)
+            runs = await self._async_list_runs(run_key)
+            self._log_runs(run_key, runs, check=f"verify {attempt + 1}")
+            live = [run for run in runs if not _provider_already_stopped(run)]
+            if not live:
+                return cancelled
+        ids = ", ".join(
+            _first_attr(run, "id", "run_id", "runId") or "?" for run in live
+        )
+        raise AgentRunError(
+            f"Cursor agent {run_key} still has live run(s) after cancel: {ids}"
+        )
 
     async def _stop_run(self, client: Any, agent_id: str, run: Any) -> None:
         """Send CancelRun for ``run``. Never treats ``agent.close`` as a stop.

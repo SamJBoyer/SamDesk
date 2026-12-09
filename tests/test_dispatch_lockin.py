@@ -18,6 +18,7 @@ nothing here calls GitHub or Cursor.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from types import SimpleNamespace
@@ -531,9 +532,18 @@ PR_URL = "https://github.com/acme/widgets/pull/31"
 class _Runtime:
     """Scripted polls and a cancel that fails a set number of times."""
 
-    def __init__(self, polls: list[RunStatus], *, cancel_failures: int = 0) -> None:
+    def __init__(
+        self,
+        polls: list[RunStatus],
+        *,
+        cancel_failures: int = 0,
+        found: list[list[str]] | None = None,
+    ) -> None:
         self._polls = list(polls)
         self.cancel_failures = cancel_failures
+        # The run ids each successful ``cancel`` reports it had to cancel.
+        self.found = [list(ids) for ids in (found or [])]
+        self.on_cancel: Any = None
         self.cancel_calls: list[str] = []
         self.poll_calls = 0
 
@@ -548,11 +558,14 @@ class _Runtime:
             return self._polls.pop(0)
         return RunStatus(status=cloud_wire.STATUS_RUNNING)
 
-    def cancel(self, run_key: str) -> None:
+    def cancel(self, run_key: str) -> list[str]:
         self.cancel_calls.append(run_key)
+        if self.on_cancel is not None:
+            self.on_cancel()
         if self.cancel_failures > 0:
             self.cancel_failures -= 1
             raise AgentRunError("cancel timed out")
+        return self.found.pop(0) if self.found else []
 
 
 class _Counted:
@@ -610,16 +623,21 @@ def test_a_failed_cancel_after_a_handoff_is_retried_without_a_second_handoff(
     order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
     assert manager.poll_orders() == 1
 
-    assert manager.poll_runs() == 1  # handed off, but the VM could not be stopped
+    assert manager.poll_runs() == 0  # the agent could not be stopped: not finished
     kept = _runs(redis_client)[AGENT]
     assert kept["cancel_pending"] == "1"
+    assert kept["settle"] == "handoff" and kept["settle_url"] == PR_URL
     assert kept["pr_url"] == ""
-    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
-    assert settled["status"] == cloud_wire.STATUS_FINISHED and settled["pr_url"] == PR_URL
+    assert [agent for agent, _run in manager.live_runs()] == [AGENT]
+    # Nothing was reported or linked while the agent may still be working.
+    assert redis_client.hgetall(cloud_wire.cloudsettled_key(order_id)) == {}
+    assert counted.links == [] and counted.publishes == []
 
-    assert manager.poll_runs() == 0  # the retry settles nothing new
+    assert manager.poll_runs() == 0  # the retry only stops the agent
     assert runtime.cancel_calls == [AGENT, AGENT]
     assert AGENT not in _runs(redis_client)
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED and settled["pr_url"] == PR_URL
     assert runtime.poll_calls == 1  # the retry only cancels; it does not poll
     assert counted.links == [PR_URL]  # linked once
     assert counted.publishes == [cloud_wire.STATUS_FINISHED]  # published once
@@ -645,6 +663,8 @@ def _terminal_runtime(monkeypatch, *, status: str = "finished", cancel_error: Ba
 
         async def cancel_run(self, run_id, *, agent_id=None):
             cancelled.append((run_id, agent_id))
+            # Cursor shows the run over once the cancel (or the refusal) landed.
+            run.status = "finished" if cancel_error is not None else "cancelled"
             if cancel_error is not None:
                 raise cancel_error
 
@@ -856,7 +876,7 @@ def test_a_failed_cancel_of_a_finished_fix_is_retried_then_recorded(
     )
     assert manager.poll_orders() == 1
 
-    assert manager.poll_runs() == 1
+    assert manager.poll_runs() == 0  # not finished while the agent may still run
     kept = _runs(redis_client)[AGENT]
     assert kept["pr_url"] == ""  # not recorded while the VM may still run
     assert kept["cancel_pending"] == "1"
@@ -869,6 +889,227 @@ def test_a_failed_cancel_of_a_finished_fix_is_retried_then_recorded(
     assert manager.live_runs() == []
     assert runtime.cancel_calls == [AGENT, AGENT]
 
+
+# --- #533: finished means the cloud agent is stopped --------------------------------
+
+WATCH_KEY = f"{cloud_wire.CLOUDRUN_PREFIX.rstrip(':')}WATCH:{AGENT}"
+
+
+def _handoff_manager(redis_client, runtime):
+    manager = _cloud_manager(redis_client, runtime)
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
+    assert manager.poll_orders() == 1
+    return manager, order_id
+
+
+@pytest.mark.redis
+def test_a_pr_url_on_a_running_run_is_not_finished_until_the_agent_is_stopped(
+    redis_client, read_stream, monkeypatch
+) -> None:
+    runtime = _Runtime([RunStatus(status=cloud_wire.STATUS_RUNNING, result=PR_URL)])
+    manager, order_id = _handoff_manager(redis_client, runtime)
+    counted = _Counted(manager, monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def at_cancel() -> None:
+        seen["settled"] = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+        seen["run"] = _runs(redis_client)[AGENT]
+        seen["links"] = list(counted.links)
+
+    runtime.on_cancel = at_cancel
+
+    assert manager.poll_runs() == 1
+
+    # While the stop was in flight nothing said finished, and the run was still
+    # on the registry, marked as stopping.
+    assert seen["settled"] == {} and seen["links"] == []
+    assert seen["run"]["cancel_pending"] == "1" and seen["run"]["pr_url"] == ""
+    # After it landed: finished, once, with the URL.
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED and settled["pr_url"] == PR_URL
+    assert AGENT not in _runs(redis_client)
+    assert counted.links == [PR_URL]
+    assert _finished(read_stream) == []
+
+
+@pytest.mark.redis
+def test_a_failed_stop_keeps_the_order_running_until_a_retry_lands(
+    redis_client, read_stream, monkeypatch
+) -> None:
+    runtime = _Runtime(
+        [RunStatus(status=cloud_wire.STATUS_RUNNING, result=PR_URL)], cancel_failures=2
+    )
+    manager, order_id = _handoff_manager(redis_client, runtime)
+    counted = _Counted(manager, monkeypatch)
+
+    for _attempt in range(2):
+        assert manager.poll_runs() == 0
+        assert redis_client.hgetall(cloud_wire.cloudsettled_key(order_id)) == {}
+        assert [agent for agent, _run in manager.live_runs()] == [AGENT]
+    assert counted.publishes == [] and counted.links == []
+
+    manager.poll_runs()
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED and settled["pr_url"] == PR_URL
+    assert AGENT not in _runs(redis_client)
+    assert runtime.cancel_calls == [AGENT] * 3
+    assert counted.publishes == [cloud_wire.STATUS_FINISHED]
+    assert _finished(read_stream) == []
+
+
+@pytest.mark.redis
+def test_a_run_started_after_the_handoff_is_cancelled_and_logged(
+    redis_client, monkeypatch, caplog
+) -> None:
+    runtime = _Runtime(
+        [RunStatus(status=cloud_wire.STATUS_RUNNING, result=PR_URL)],
+        found=[[], ["run-2"], []],
+    )
+    manager, order_id = _handoff_manager(redis_client, runtime)
+    assert manager.poll_runs() == 1
+    assert redis_client.hget(WATCH_KEY, "relapses") == "0"
+    assert runtime.cancel_calls == [AGENT]  # the stop is the first check
+
+    manager._watch_next.clear()  # the next check is due
+    with caplog.at_level(logging.WARNING, logger="CursorCloudFactory.manager"):
+        manager.poll_runs()  # the watch finds run-2, a run the agent started later
+    assert runtime.cancel_calls == [AGENT, AGENT]
+    assert "run-2" in caplog.text and AGENT in caplog.text
+    assert redis_client.hget(WATCH_KEY, "relapses") == "1"
+    # The order stays finished, and nothing new was reported for it.
+    assert (
+        redis_client.hget(cloud_wire.cloudsettled_key(order_id), "status")
+        == cloud_wire.STATUS_FINISHED
+    )
+
+    manager._watch_next.clear()
+    manager.poll_runs()  # a clean check: still inside the (restarted) window
+    assert runtime.cancel_calls == [AGENT] * 3
+    assert redis_client.exists(WATCH_KEY)
+
+
+@pytest.mark.redis
+def test_the_watch_ends_after_its_window_and_stops_asking(
+    redis_client, monkeypatch
+) -> None:
+    import CloudFactoryManager.manager as manager_module
+
+    monkeypatch.setattr(manager_module, "WATCH_AFTER_HANDOFF_SEC", 0.0)
+    runtime = _Runtime([RunStatus(status=cloud_wire.STATUS_RUNNING, result=PR_URL)])
+    manager, _order_id = _handoff_manager(redis_client, runtime)
+    assert manager.poll_runs() == 1
+    assert redis_client.exists(WATCH_KEY)
+
+    manager.poll_runs()  # not due yet: the stop was the first check
+    assert runtime.cancel_calls == [AGENT]
+    manager._watch_next.clear()
+    manager.poll_runs()  # the last check: nothing live, window over
+    assert not redis_client.exists(WATCH_KEY)
+    assert runtime.cancel_calls == [AGENT, AGENT]
+
+    manager._watch_next.clear()
+    manager.poll_runs()
+    assert runtime.cancel_calls == [AGENT, AGENT]  # no further questions
+
+
+def _two_run_runtime(monkeypatch):
+    """The real runtime against a client whose runs the test controls.
+
+    ``runs`` maps run id to status. Cancelling a run ends it. Each ``list_runs``
+    first applies the next scripted change (a run that appears between two
+    calls), then answers.
+    """
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    runs: dict[str, str] = {}
+    script: list[dict[str, str]] = []
+    cancelled: list[tuple[str, str | None]] = []
+    listed: list[int] = []
+
+    def snapshot():
+        return [
+            SimpleNamespace(
+                id=run_id,
+                created_at=f"{index:02d}",
+                status=status,
+                git=SimpleNamespace(
+                    branches=(SimpleNamespace(pr_url=PR_URL),) if run_id == "run-1" else ()
+                ),
+            )
+            for index, (run_id, status) in enumerate(runs.items(), start=1)
+        ]
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            _ = agent_id, runtime, api_key
+            if script:
+                runs.update(script.pop(0))
+            listed.append(len(runs))
+            return snapshot()
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+            runs[run_id] = "cancelled"
+
+    runtime = CursorCloudFactory(api_key="key")
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    monkeypatch.setattr(runtime, "follow", lambda *_args, **_kwargs: None)
+    runtime.cancel_verify_sec = 0.0
+    return runtime, runs, script, cancelled
+
+
+@pytest.mark.redis
+def test_a_new_run_beside_a_finished_one_is_cancelled_before_the_order_is_finished(
+    redis_client, monkeypatch, caplog
+) -> None:
+    """The newest run was over with the PR; Cursor then gave the agent another."""
+    runtime, runs, script, cancelled = _two_run_runtime(monkeypatch)
+    runs["run-1"] = "finished"  # what the poll sees: a finished run with the PR
+    manager = _cloud_manager(redis_client, runtime)
+    order_id = work_wire.dispatch_work(redis_client, TEST_INPUT_ID, _contract())
+    redis_client.hset(
+        cloud_wire.cloudrun_key(AGENT),
+        mapping=cloud_wire.cloudrun_fields(
+            order_id=order_id,
+            repo_url=REPO_URL,
+            title="Document the frame pump",
+            status=cloud_wire.STATUS_RUNNING,
+            run_id="run-1",
+        ),
+    )
+    settled_at_cancel: list[dict[str, str]] = []
+    real_cancel = runtime._send_cancel
+
+    async def spying_cancel(client, agent_id, run):
+        settled_at_cancel.append(redis_client.hgetall(cloud_wire.cloudsettled_key(order_id)))
+        return await real_cancel(client, agent_id, run)
+
+    monkeypatch.setattr(runtime, "_send_cancel", spying_cancel)
+    # Call 1 is the poll, call 2 is the stop: run-2 appears between them.
+    script.extend([{}, {"run-2": "running"}])
+    with caplog.at_level(logging.INFO, logger="CursorCloudFactory.runtime"):
+        assert manager.poll_runs() == 1
+
+    assert cancelled == [("run-2", AGENT)]
+    assert settled_at_cancel == [{}], "nothing was reported before run-2 was cancelled"
+    settled = redis_client.hgetall(cloud_wire.cloudsettled_key(order_id))
+    assert settled["status"] == cloud_wire.STATUS_FINISHED
+    # The handoff log names the agent, every run and its status.
+    assert f"Cloud agent {AGENT} runs at stop: run-1=finished, run-2=running" in caplog.text
+
+    # A third run later is found by the watch and cancelled as well.
+    script.append({"run-3": "running"})
+    manager._watch_next.clear()
+    with caplog.at_level(logging.WARNING, logger="CursorCloudFactory.manager"):
+        manager.poll_runs()
+    assert cancelled == [("run-2", AGENT), ("run-3", AGENT)]
+    assert "run-3" in caplog.text
+    assert redis_client.hget(WATCH_KEY, "relapses") == "1"
 
 def test_fixes_pr_rides_through_the_stage_and_the_switch() -> None:
     from switch_app import payloads_for

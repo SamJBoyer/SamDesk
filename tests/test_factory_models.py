@@ -255,6 +255,46 @@ def test_the_cloud_board_reads_the_registry_on_its_own_timer(host: ModelHost, re
     _run(host, lambda: any(row["order_id"] == late for row in host.call("fac", "LIST_QUEUED_ORDERS")))
 
 
+def test_an_agent_being_stopped_after_its_pr_stays_in_the_running_list(
+    host: ModelHost, redis_client
+) -> None:
+    """Not completed, and not "running": the board says the stop is pending (#533)."""
+    from samdesk_contracts.runner.factory import LIVE_STOPPING_WITH_PR
+
+    order = store_order(redis_client, "fac", title="stopping ticket")
+    agent = seed_cloud_run(redis_client, order, title="stopping ticket")
+    redis_client.hset(
+        cloud_wire.cloudrun_key(agent),
+        mapping={
+            "cancel_pending": "1",
+            "settle": cloud_wire.SETTLE_HANDOFF,
+            "settle_url": f"{REPO}/pull/3",
+        },
+    )
+
+    model = host.add_member("fac", "CursorCloudFactory", CursorCloudFactoryModel).model
+    host.start()
+    _run(host, lambda: model.polls >= 1)
+
+    snap = host.snapshot("fac")["state"]
+    assert [row["order_id"] for row in snap["running"]] == [order]
+    assert snap["running"][0]["status"] == LIVE_STOPPING_WITH_PR
+    assert snap["completed"] == []
+    assert order not in {row["order_id"] for row in snap["queued"]}
+
+    # Once the stop lands the back-end records the outcome and drops the hash.
+    cloud_wire.publish_finished(
+        redis_client,
+        cloud_wire.cloudfinished_fields(
+            order_id=order, status=cloud_wire.STATUS_FINISHED, agent_id=agent, pr_url=f"{REPO}/pull/3"
+        ),
+        stream=False,
+    )
+    redis_client.delete(cloud_wire.cloudrun_key(agent))
+    _run(host, lambda: [r["order_id"] for r in host.snapshot("fac")["state"]["completed"]] == [order])
+    assert host.snapshot("fac")["state"]["running"] == []
+
+
 def test_remove_abort_and_dismiss(host: ModelHost, redis_client) -> None:
     queued = store_order(redis_client, "fac", title="queued ticket")
     running = store_order(redis_client, "fac", title="running ticket")

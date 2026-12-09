@@ -973,18 +973,20 @@ def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
     closed: list[object] = []
     cancelled: list[tuple[str, str | None]] = []
     listed: list[tuple[str, str | None]] = []
+    statuses = {"run-old": "running", "run-new": "running"}
 
     class _Client:
         async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
             listed.append((agent_id, runtime))
             assert api_key == "key"
             return [
-                SimpleNamespace(id="run-old", created_at="01", status="running"),
-                SimpleNamespace(id="run-new", created_at="02", status="running"),
+                SimpleNamespace(id="run-old", created_at="01", status=statuses["run-old"]),
+                SimpleNamespace(id="run-new", created_at="02", status=statuses["run-new"]),
             ]
 
         async def cancel_run(self, run_id, *, agent_id=None):
             cancelled.append((run_id, agent_id))
+            statuses[run_id] = "cancelled"
 
         def _unregister_custom_tools(self, agent_id):
             closed.append(("unregister", agent_id))
@@ -1013,13 +1015,18 @@ def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
 
     with caplog.at_level(logging.INFO, logger="CursorCloudFactory.runtime"):
-        runtime.cancel("bc-03fd7060")
+        stopped = runtime.cancel("bc-03fd7060")
 
-    assert cancelled == [("run-new", "bc-03fd7060")]
-    assert listed == [("bc-03fd7060", "cloud")]
+    # Every live run is cancelled, not only the newest, and the runs are listed
+    # again to confirm none is left.
+    assert cancelled == [("run-old", "bc-03fd7060"), ("run-new", "bc-03fd7060")]
+    assert stopped == ["run-old", "run-new"]
+    assert listed == [("bc-03fd7060", "cloud")] * 2
     assert closed == [], "close() must not stand in for stopping the run"
     assert "via cancel_run()" in caplog.text
     assert "via close()" not in caplog.text
+    assert "runs at stop: run-old=running, run-new=running" in caplog.text
+    assert "runs at verify 1: run-old=cancelled, run-new=cancelled" in caplog.text
 
 
 def test_cancel_uses_run_cancel_when_the_client_cannot(
@@ -1033,12 +1040,14 @@ def test_cancel_uses_run_cancel_when_the_client_cannot(
     class _Run:
         id = "run-9"
         created_at = "02"
+        status = "running"
 
         def __init__(self) -> None:
             self.cancelled = False
 
         async def cancel(self) -> None:
             self.cancelled = True
+            self.status = "cancelled"
 
     run = _Run()
 
@@ -1114,6 +1123,7 @@ def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | No
     from CloudFactoryManager.runtime import CursorCloudFactory
 
     cancelled: list[tuple[str, str | None]] = []
+    state = {"status": status}
 
     class _Client:
         async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
@@ -1122,7 +1132,7 @@ def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | No
                 SimpleNamespace(
                     id="run-done",
                     created_at="01",
-                    status=status,
+                    status=state["status"],
                     git=SimpleNamespace(branches=()),
                 )
             ]
@@ -1130,9 +1140,13 @@ def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | No
         async def cancel_run(self, run_id, *, agent_id=None):
             cancelled.append((run_id, agent_id))
             if cancel_error is not None:
+                if "run_not_cancellable" in str(cancel_error):
+                    state["status"] = "finished"  # it ended before the cancel arrived
                 raise cancel_error
+            state["status"] = "cancelled"
 
     runtime = CursorCloudFactory(api_key="key")
+    runtime.cancel_verify_sec = 0.0
 
     async def fake_client():
         return _Client()
@@ -1165,6 +1179,27 @@ def test_cancel_treats_run_not_cancellable_as_already_stopped(
     )
     runtime.cancel("bc-done")
     assert cancelled == [("run-done", "bc-done")]
+
+
+def test_cancel_raises_while_a_run_still_shows_live_after_the_cancel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stop is accepted but the run never shows as over: not stopped."""
+    runtime, cancelled = _cancel_client(monkeypatch, status="running")
+
+    async def accepted_but_ignored(run_id, *, agent_id=None):
+        cancelled.append((run_id, agent_id))
+
+    async def fake_client():
+        client = await real_client()
+        client.cancel_run = accepted_but_ignored
+        return client
+
+    real_client = runtime._ensure_client
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    with pytest.raises(AgentRunError, match="still has live run.*run-done"):
+        runtime.cancel("bc-done")
+    assert len(cancelled) == 3, "one cancel per check, then it gives up"
 
 
 def test_cancel_of_a_live_run_still_raises_when_the_stop_fails(
