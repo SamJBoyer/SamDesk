@@ -71,6 +71,7 @@ __all__ = [
     "FactoryModel",
     "LIVE_STOPPING",
     "LIVE_STOPPING_WITH_PR",
+    "late_runs_status",
     "LiveRow",
     "MAX_DEPTH_LIMIT",
     "OrderRow",
@@ -117,6 +118,11 @@ class LiveRow:
 # kind). The order is not finished until the stop is confirmed.
 LIVE_STOPPING_WITH_PR = "PR open \u00b7 stopping agent"
 LIVE_STOPPING = "finished \u00b7 stopping agent"
+
+
+def late_runs_status(count: int) -> str:
+    """The completed-row status of a finished order whose agent started late runs."""
+    return f"finished \u00b7 {count} late run(s) cancelled"
 
 
 def _stopping_label(raw: Mapping[str, Any], status: str) -> str:
@@ -460,11 +466,38 @@ class FactoryModel(HostIo, NodeModel):
             client, member_id, live_by_order, finished, handed_off
         )
         result.orders = self._order_queue(client, member_id, queued)
+        late = self._late_runs(client)
+        for row in completed:
+            count = late.get(row.order_id, 0)
+            if count and row.status == STATUS_FINISHED:
+                row.status = late_runs_status(count)
         result.completed = completed
         result.live = self._live_from_runs(runs, finished)
         result.has_error = any(done.get("status") in BAD for done in finished.values()) or any(
             run.get("status") in BAD for run in runs.values()
         )
+
+    def _late_runs(self, client: Any) -> dict[str, int]:
+        """Runs a handed-off agent started after its order was reported finished.
+
+        The back-end counts them on ``<run prefix>WATCH:<agent_id>`` while it
+        watches the stopped agent (``relapses``). Returns order id to count.
+        """
+        prefix = f"{self.wire.CLOUDRUN_PREFIX.rstrip(':')}WATCH:"
+        late: dict[str, int] = {}
+        try:
+            for key in client.scan_iter(match=f"{prefix}*", count=HASH_SCAN_COUNT):
+                fields = client.hgetall(key)
+                try:
+                    count = int(fields.get("relapses") or 0)
+                except ValueError:
+                    continue
+                order_id = str(fields.get("order_id") or "").strip()
+                if order_id and count > 0:
+                    late[order_id] = count
+        except RedisError:
+            return {}
+        return late
 
     def _order_queue(self, client: Any, member_id: str, rows: list[OrderRow]) -> list[OrderRow]:
         """Hook: the queued rows in the order the back-end holds them (remote factory)."""

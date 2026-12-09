@@ -295,6 +295,36 @@ def test_an_agent_being_stopped_after_its_pr_stays_in_the_running_list(
     assert host.snapshot("fac")["state"]["running"] == []
 
 
+def test_a_finished_order_whose_agent_started_late_runs_says_so(
+    host: ModelHost, redis_client
+) -> None:
+    """The back-end's watch counts runs it cancelled after finished (#533)."""
+    from samdesk_contracts.runner.factory import late_runs_status
+
+    order = store_order(redis_client, "fac", title="late ticket")
+    cloud_wire.publish_finished(
+        redis_client,
+        cloud_wire.cloudfinished_fields(
+            order_id=order, status=cloud_wire.STATUS_FINISHED, agent_id="bc-late", pr_url=f"{REPO}/pull/4"
+        ),
+        stream=False,
+    )
+    redis_client.hset(
+        "CLOUDRUNWATCH:bc-late",
+        mapping={"order_id": order, "until": "9999999999", "relapses": "1"},
+    )
+
+    model = host.add_member("fac", "CursorCloudFactory", CursorCloudFactoryModel).model
+    host.start()
+    _run(host, lambda: model.polls >= 1)
+
+    snap = host.snapshot("fac")["state"]
+    assert [row["order_id"] for row in snap["completed"]] == [order]
+    assert snap["completed"][0]["status"] == late_runs_status(1)
+    assert "1 late run" in snap["completed"][0]["status"]
+    assert snap["running"] == []
+
+
 def test_remove_abort_and_dismiss(host: ModelHost, redis_client) -> None:
     queued = store_order(redis_client, "fac", title="queued ticket")
     running = store_order(redis_client, "fac", title="running ticket")

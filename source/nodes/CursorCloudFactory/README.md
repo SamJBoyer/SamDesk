@@ -135,7 +135,9 @@ ends an agent, only `cancel_run` on one run, and an agent can hold several runs
   runs and cancels any new live one. Each is logged as a warning and counted
   (`relapses` on `CLOUDRUNWATCH:<agent_id>`), and the window restarts, so an
   agent that will not stay stopped keeps being watched. A restart of the
-  back-end resumes the watch from Redis.
+  back-end resumes the watch from Redis. The board shows it: while the watch
+  key has `relapses` above 0, the order's completed row reads
+  `finished · N late run(s) cancelled` (it stays under completed).
 - Logs. Every stop and every watch check writes one line to
   `CursorCloudFactory.runtime`: `Cloud agent <id> runs at stop|verify N|...:
   <run>=<status>, ...`. A cancel that never landed (`could not stop agent ...`,
