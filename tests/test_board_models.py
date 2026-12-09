@@ -527,3 +527,23 @@ def test_merge_resolver_a_failed_fix_comes_back_with_its_reason(fake_gh, host, c
     assert host.scheduler.run_until(lambda: state_of(host, "merge")["rows"], timeout=WAIT)
     (row,) = state_of(host, "merge")["rows"]
     assert row["enabled"] is True and "last fix: run failed" in row["tip"]
+
+
+def test_merge_resolver_open_conflicts_are_a_warning_and_a_fault_is_a_failure(
+    fake_gh, host, claims
+) -> None:
+    fake_gh.add_merge_fail(15, "ark", base="main", branch="fix-ark")
+    _model, feed = _merge_board(host)
+    feed.put("repo", URL)
+    host.start()
+    host.call("merge", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: state_of(host, "merge")["rows"], timeout=WAIT)
+    state = state_of(host, "merge")
+    assert state["status"].startswith("Connected") and "1 conflict" in state["status"]
+    assert state["tone"] == "warning"
+
+    # A real fault stays a failure.
+    fake_gh.rate_limited = True
+    host.call("merge", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: state_of(host, "merge")["conn"] == "error", timeout=WAIT)
+    assert state_of(host, "merge")["tone"] == "failure"

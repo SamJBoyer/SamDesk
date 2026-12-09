@@ -33,6 +33,7 @@ from samdesk_contracts.chrome import (
     STATUS_FAIL,
     STATUS_OK,
     STATUS_PENDING,
+    STATUS_WARN,
 )
 from samdesk_contracts.human_gate import (  # noqa: F401 - check_repo and list_merge_prs are io names
     MERGE_CHECK_FAILURE,
@@ -70,7 +71,10 @@ NODE = "MergeResolver"
 PARAM_MAX_DEPTH = "MAX_DEPTH"
 
 COLOR_LIVE = STATUS_OK
-COLOR_CONFLICT = STATUS_FAIL
+# Open conflicts waiting for a fix are the node's normal work: a warning, not a fault.
+COLOR_CONFLICT = STATUS_WARN
+# A real fault (bad repo URL, unreachable GitHub, undelivered or unsent work).
+COLOR_FAULT = STATUS_FAIL
 COLOR_FIXING = STATUS_PENDING
 COLOR_DIM = MUTED
 
@@ -457,7 +461,7 @@ class MergeResolverModel(BoardModel):
             log_fe_error(NODE, "Unsupported repo URL", instance=member)
             return [
                 ("conn", False, url, list_base),
-                ("status", "Unsupported repo URL", COLOR_CONFLICT, "GitHub https or SSH URL required", url, list_base),
+                ("status", "Unsupported repo URL", COLOR_FAULT, "GitHub https or SSH URL required", url, list_base),
             ]
         owner, repo = parsed
         started = time.monotonic()
@@ -466,7 +470,7 @@ class MergeResolverModel(BoardModel):
             log_fe_error(NODE, err or "GitHub unreachable", instance=member)
             return [
                 ("conn", False, url, list_base),
-                ("status", "GitHub unreachable", COLOR_CONFLICT, err or "Connection failed", url, list_base),
+                ("status", "GitHub unreachable", COLOR_FAULT, err or "Connection failed", url, list_base),
             ]
         clear_fe_error(NODE, instance=member)
         client, messages = self._with_client(client, redis_url)
@@ -480,7 +484,7 @@ class MergeResolverModel(BoardModel):
 
     def _failure_messages(self, text: str, exc: BaseException, url: str) -> list[tuple]:
         base = self._list_base
-        return [("conn", False, url, base), ("status", text, COLOR_CONFLICT, str(exc), url, base)]
+        return [("conn", False, url, base), ("status", text, COLOR_FAULT, str(exc), url, base)]
 
     def _fetch_rows(
         self, owner: str, repo: str, list_base: str = ""
@@ -556,14 +560,14 @@ class MergeResolverModel(BoardModel):
         branch = row.branch
         if not branch:
             log_fe_error(NODE, f"No PR branch on #{issue_id}", instance=member)
-            self._set_status(f"No PR branch on #{issue_id}", COLOR_CONFLICT)
+            self._set_status(f"No PR branch on #{issue_id}", COLOR_FAULT)
             return
         base = self._merge_base(row) or "the base it targets"
         url = self._current_repo_url
         parsed = parse_github_repo(url)
         if not parsed:
             log_fe_error(NODE, "Unsupported repo URL", instance=member)
-            self._set_status("Unsupported repo URL", COLOR_CONFLICT, "GitHub https or SSH URL required")
+            self._set_status("Unsupported repo URL", COLOR_FAULT, "GitHub https or SSH URL required")
             return
         owner, repo = parsed
         contract = {
@@ -587,7 +591,7 @@ class MergeResolverModel(BoardModel):
             order_ids = self._dispatch("work_order", contract)
         except WorkUndelivered as exc:
             log_fe_error(NODE, f"Not delivered #{issue_id}: {exc}", exc, instance=member)
-            self._set_status(f"Not delivered #{issue_id}", COLOR_CONFLICT, str(exc))
+            self._set_status(f"Not delivered #{issue_id}", COLOR_FAULT, str(exc))
             if exc.delivered:
                 # Part of the dispatch landed: that fix is in hand.
                 self._mark_sent(issue_id, exc.delivered)
@@ -595,15 +599,15 @@ class MergeResolverModel(BoardModel):
             return
         except WorkUnrouted:
             log_fe_error(NODE, "no WORK_ORDER input", instance=member)
-            self._set_status("no WORK_ORDER input", COLOR_CONFLICT, "cable work_order into Task Stage")
+            self._set_status("no WORK_ORDER input", COLOR_FAULT, "cable work_order into Task Stage")
             return
         except ValueError as exc:
             log_fe_error(NODE, f"Cannot dispatch #{issue_id}: {exc}", exc, instance=member)
-            self._set_status(f"Cannot dispatch #{issue_id}", COLOR_CONFLICT, str(exc))
+            self._set_status(f"Cannot dispatch #{issue_id}", COLOR_FAULT, str(exc))
             return
         except redis.RedisError as exc:
             log_fe_error(NODE, f"Redis publish failed: {exc}", exc, instance=member)
-            self._set_status("Redis publish failed", COLOR_CONFLICT, str(exc))
+            self._set_status("Redis publish failed", COLOR_FAULT, str(exc))
             return
         self._mark_sent(issue_id, order_ids)
         self._release_sent(issue_id)
