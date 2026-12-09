@@ -103,6 +103,8 @@ class OrderRow:
     order_id: str
     title: str
     status: str
+    pr_url: str = ""
+    issue: str = ""
 
 
 @dataclass
@@ -159,7 +161,13 @@ def lamp_tip(kind: str, status: str) -> str:
 
 
 def _order_dict(row: OrderRow) -> dict[str, str]:
-    return {"order_id": row.order_id, "title": row.title, "status": row.status}
+    return {
+        "order_id": row.order_id,
+        "title": row.title,
+        "status": row.status,
+        "pr_url": row.pr_url,
+        "issue": row.issue,
+    }
 
 
 def _live_dict(row: LiveRow) -> dict[str, str]:
@@ -180,6 +188,8 @@ def _orders_from(raw: Any) -> list[OrderRow]:
                     str(item.get("order_id") or ""),
                     str(item.get("title") or ""),
                     str(item.get("status") or ""),
+                    str(item.get("pr_url") or ""),
+                    str(item.get("issue") or ""),
                 )
             )
     return out
@@ -451,7 +461,7 @@ class FactoryModel(HostIo, NodeModel):
         runs = self._scan_runs(client)
         finished = self._finished_by_order(client)
         handed_off = {
-            run["order_id"]
+            run["order_id"]: run["pr_url"]
             for run in runs.values()
             if run["pr_url"] and run["status"] not in FAILURES
         }
@@ -548,7 +558,7 @@ class FactoryModel(HostIo, NodeModel):
         member_id: str,
         live_by_order: dict[str, dict[str, str]],
         finished_by_order: dict[str, dict[str, str]],
-        handed_off: set[str],
+        handed_off: dict[str, str],
     ) -> tuple[list[OrderRow], list[OrderRow]]:
         """Waiting orders, and orders that finished, failed, or were cancelled.
 
@@ -584,11 +594,17 @@ class FactoryModel(HostIo, NodeModel):
                 finished_by_order.get(order_id) or {}
             )
             status = str(done.get("status") or "")
-            pr_url = str(done.get("pr_url") or "")
+            pr_url = str(done.get("pr_url") or "") or handed_off.get(order_id, "")
             success = order_id in handed_off or (bool(pr_url) and status not in FAILURES)
             if success and status not in TERMINAL_STATUSES:
                 status = STATUS_FINISHED
-            row = OrderRow(order_id=order_id, title=parsed["title"], status=status)
+            row = OrderRow(
+                order_id=order_id,
+                title=parsed["title"],
+                status=status,
+                pr_url=pr_url,
+                issue=str(parsed.get("issue") or ""),
+            )
             if status in TERMINAL_STATUSES or success:
                 completed.append(row)
                 continue

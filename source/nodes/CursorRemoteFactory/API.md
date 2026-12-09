@@ -12,8 +12,8 @@ Orders that currently have an agent on the selected remote. Call this to get ids
 abort_cloud_agent(tag_prefix, order_id) -> bool
 Abort a running agent from list_running_cloud_agents. Writes CLOUDFINISHED error so the order stays on the completed column as failed. The BE stops the agent.
 
-list_completed_orders(tag_prefix) -> list:order_id
-Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order.
+list_completed_orders(tag_prefix) -> list:{order_id, title, status, pr_url, issue}
+Orders that finished, failed, or were cancelled. Call this to get ids; pass order_id to get_completed_order_status or dismiss_completed_order. pr_url is the pull request the agent opened ("" when there is none). issue is the issue number the order carries from its WORK package, "" when it has none. Unlike the other two lists, which are order ids, this one returns rows (#461).
 
 get_completed_order_status(tag_prefix, order_id) -> status
 Status of one completed order from list_completed_orders. finished, error, startup_error, or cancelled. Empty when that id is not on the column.

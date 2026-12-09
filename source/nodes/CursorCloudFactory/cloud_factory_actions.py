@@ -55,7 +55,7 @@ ACTIONS: tuple[NodeAction, ...] = (
         name="LIST_COMPLETED_ORDERS",
         fn="cloud_factory_frontend.app.list_completed_orders",
         summary="Orders that finished, failed, or were cancelled.",
-        returns="[{order_id, title, status}]",
+        returns="[{order_id, title, status, pr_url, issue}]",
         read_only=True,
     ),
     NodeAction(
