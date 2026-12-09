@@ -273,6 +273,10 @@ The canvas runs no node logic. Its board views **one** graph's runner, the viewe
 
 **Not yet viewer-aware** (follow-ups): a `set_parameters` from elsewhere does not rebuild a Vision Board view (its notes show on the next attach); the canvas does not send `rename` (MCP does).
 
+### MCP as a requester (#532)
+
+The MCP server (`samdesk_engine.mcp`, `mcp/runners.py`) is a requester of `lifecycle`, `design` and `action` requests, with `sender=mcp`, and a reader of the snapshots. It does not go through the canvas: the Engine's worker thread calls `send_request` and waits for the reply, so a tool returns what the runner answered. It addresses a runner only by graph name; a graph with no `RUNNER:HB:<graph>` heartbeat whose status is `running` is refused before anything is sent (the refusal lists the heartbeats). Reads are `RUNNER:STATE:<graph>` (the document and `rev`, re-read until `rev` reaches the one a design reply named) and `RUNNER:MEMBER:<graph>:<member_id>` (`state`, `outputs`, `parameters`, `backends`, `error`). A `timeout` is reported as an unknown outcome and an `action` is never retried. MCP maps tools to ops as follows: `add_node` is `add_member` (MCP picks the member id), `remove_node` is `remove_member`, `connect` / `disconnect` are the same ops, `set_parameters` is `set_parameters`, `rename_node` is `rename`, `arrange` is one `place` per member that moves, `save_graph` is `save` (a copy under another name is a file copy of the saved file, never started: it shares member ids), `open_graph` / `new_graph` / `close_graph` are lifecycle `start`, `start` with `create=true`, and `stop`, and `call_action` is action `call`.
+
 ---
 
 ## Actions: `RUNNER:ACTION:<graph>`

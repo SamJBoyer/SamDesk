@@ -34,11 +34,11 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 
 ## The graph loop
 
-1. `get_graph` first: **which graph is open, and is it dirty?** The human may be using the canvas. Never discard their work: `save_graph(name=<copy>)` before `new_graph` or `open_graph`.
+1. `list_graphs` first: **which graphs have a running runner?** Every graph tool takes a required `graph` (the graph's name, the file stem in the graphs home) and every result names the graph it acted on, so the human switching the canvas to another graph never redirects you. A graph that is unknown or not running is refused with the list of running ones. `open_graph(graph)` starts a saved graph's runner, `new_graph(graph)` creates and starts an empty one, `close_graph(graph)` stops it (the file stays). A runner owns its graph and writes the file on every edit, so there is nothing to "discard" and nothing to save before switching; `save_graph(graph)` also captures parameter values that actions changed, and `save_graph(graph, name=<copy>)` writes a copy under another name (not started).
 2. `list_catalog` gives node names, pins, parameters and actions. Node names change (TicketDispatcher→IssueSelector, TestDispatcher→BranchSelector, WorkStage→TaskStage); trust the catalog, not memory.
 3. `add_node` (always with a human `nickname`), `connect`, `set_parameters`, then `arrange`.
 4. `describe_graph`: **"Needs attention" must be empty before you dispatch.** It catches a dead factory back-end before you spend money.
-5. `screenshot` to check it reads well, then `save_graph`.
+5. `save_graph`. `screenshot(graph)` is the one tool that needs the canvas: it works only while the canvas is viewing that graph (any other graph is refused, naming the one on screen; MCP never switches the canvas view). Ask the human to view the graph (Supervisor > graphs > view) when you need the picture; otherwise trust `describe_graph`.
 
 **Standard dispatch graph:** Pulse → Issue Selector WHEN (and → MergeResolver WHEN). GhAccessNode REPO → Issue Selector and MergeResolver; GhAccessNode TARGET (BRANCH=`dev`) → Issue Selector TARGET. Issue Selector WORK_ORDER and MergeResolver WORK_ORDER → Task Stage ← Model. Task Stage TASK → CursorCloudFactory. Always include the Pulse (max 60 s), so the graph shows how tickets arrive.
 
@@ -53,14 +53,14 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 ## Dispatch
 
 1. Label the wave. `call_action` → Issue Selector `POLL_REMOTE`.
-2. **Poll `LIST_TICKETS` until the expected ids appear** (about 4 s apart, up to 60 s). Don't use `wait(status_contains=…)` for this: it matches dropdown text and stale status lines (#428).
+2. **Wait for the poll, then confirm with `LIST_TICKETS`.** `wait(graph, member_id, status_contains=…)` matches the member's published status line only (#428), so it is safe for "N agent-ready issue(s)"; `text_contains` matches anywhere in the published state. Then `LIST_TICKETS` until the expected ids appear (about 4 s apart, up to 60 s). `call_action` returns the method's real value, so list actions work.
 3. `SEND_TICKETS(ticket_id)` per issue. Sends are external actions that launch paid agents; say so to the human.
 4. Check the factory's `LIST_QUEUED_ORDERS` and `LIST_RUNNING_CLOUD_AGENTS`. The factory launches one at a time; "queued" is normal.
 
 ## Watch
 
-- Poll the factory's `LIST_RUNNING_CLOUD_AGENTS` and `LIST_COMPLETED_ORDERS` every minute or two, in a background job that emits one line per finished order. Set `PYTHONIOENCODING=utf-8` on Windows, because titles contain "→".
-- **Factory actions address a member of the open graph.** If the human switches graphs, your calls hit the wrong graph or fail. Check `get_graph` first; when the canvas is busy, watch GitHub for the PR instead (`gh pr list --search "<title> in:title"`). The agent keeps running in Cursor's cloud either way.
+- Poll the factory's `LIST_RUNNING_CLOUD_AGENTS` and `LIST_COMPLETED_ORDERS` every minute or two, in a background job that emits one line per finished order. Set `PYTHONIOENCODING=utf-8` on Windows, because titles contain "→". Each completed row is `{order_id, title, status, pr_url, issue}`: read the PR from `pr_url` (#461, fixed).
+- **Factory actions address a member of a named graph** (`graph` + `member_id`), whatever the canvas shows. A call that times out says the outcome is unknown: read the node (`read_node`) before repeating it, and never repeat `call_action` blindly. Watch GitHub for the PR too (`gh pr list --search "<title> in:title"`); the agent keeps running in Cursor's cloud either way.
 
 ## Review and merge
 
@@ -69,7 +69,7 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 3. A conflict goes to SamDesk's MergeResolver: `POLL_REMOTE`, `LIST_TICKETS`, `SEND_TICKET <pr>`. It runs a merge-fix agent on the PR's branch. After the fix, check that the resolution kept both sides (for example, registrations in `samdesk_contracts/chrome.py`).
 4. A PR that branched before a fix landed: `gh pr update-branch <n>` reruns CI on the fixed base. Never push empty commits.
 5. After merging, wait for CI on `dev` to pass before the next wave starts from it.
-6. **Restart the canvas** (`docker restart samdesk-canvas`) to load merged code, **only when no agent is in flight**. Then live-check: `get_graph`, `describe_graph`, and saved graphs reloading under renamed nodes.
+6. **Restart the canvas** (`docker restart samdesk-canvas`) to load merged code, **only when no agent is in flight**. Then live-check: `list_graphs`, `get_graph(graph)`, `describe_graph(graph)`, and saved graphs reloading under renamed nodes.
 7. If the PR didn't say "Closes #N", close the sub-issue with a link to the PR.
 
 ## Record
@@ -81,11 +81,8 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 ## Known quirks (check whether they're fixed before working around them)
 
 All are labelled `samdesk-heal` on GitHub. Check whether an issue is closed before working around it.
-- `wait(status_contains)` returns early on dropdown text or a stale status (#428).
 - Switching graphs stops the factory back-end mid-run: no `Closes #N` on the PR, and no completed state (#458).
-- MCP tools act on whatever graph is open, with no guard against a human switching graphs (#459).
 - `LIST_TICKETS` `url` holds the repo URL, not the issue's link (#460).
-- `LIST_COMPLETED_ORDERS` has no PR URL; find the PR on GitHub by title (#461).
 - Pulse clamps `TIMER_SEC` to 60 s without saying so (#462).
 - `describe_graph` lists MergeResolver's open conflicts under "Needs attention" (#463), and MergeResolver reads "No Git connection" until its first poll (#464).
 - If `output/logs/` is wiped while the canvas runs, back-end launches fail silently; restart the canvas (#465).

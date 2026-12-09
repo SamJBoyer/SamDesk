@@ -61,6 +61,8 @@ _LAMP_OF_CONN = {
     "off": "off",
     "down": "failure",
 }
+# Machine words a node publishes as its status when it publishes no tone.
+_TONE_OF_WORD = {"reachable": "success", "unreachable": "failure", "checking": "pending"}
 _ROW_TEXT_KEYS = ("label", "title", "name", "text", "id", "order_id")
 
 __all__ = ["ToolError", "Workspace"]
@@ -123,7 +125,7 @@ def status_line(state: Mapping[str, Any]) -> tuple[str, str]:
         if isinstance(text, str) and text.strip():
             tone = state.get("tone")
             if not isinstance(tone, str) or not tone:
-                tone = "failure" if key == "fault" else "muted"
+                tone = "failure" if key == "fault" else _TONE_OF_WORD.get(text.strip().lower(), "muted")
             return text.strip(), tone
     return "", "muted"
 

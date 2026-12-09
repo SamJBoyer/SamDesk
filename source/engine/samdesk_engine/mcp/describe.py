@@ -130,7 +130,7 @@ def needs_attention(graph: Mapping[str, Any]) -> list[str]:
                 f"{who}: its back-end state is unknown ({backend.get('detail') or 'Redis unreachable'})."
             )
     for name in graph.get("not_installed") or []:
-        lines.append(f"A member uses node '{name}', which is not installed; it is kept in the file but not hosted.")
+        lines.append(f"A member uses node '{name}', which is not installed; it is kept in the file but does not run.")
     return lines
 
 
@@ -165,7 +165,7 @@ def describe(graph: Mapping[str, Any]) -> dict[str, Any]:
     lines = [head]
     order: list[str] = []
     if not members:
-        lines.append("The board is empty. Call list_catalog, then add_node.")
+        lines.append("The graph is empty. Call list_catalog, then add_node.")
     flows = [g for g in _components(ids, edges) if len(g) > 1]
     loose = [g[0] for g in _components(ids, edges) if len(g) == 1]
     for index, group in enumerate(flows, start=1):

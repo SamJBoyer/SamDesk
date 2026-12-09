@@ -215,16 +215,23 @@ class RunnerClient:
         """Which back-end processes beat (``NODEHB``); None when Redis cannot say."""
         if not unique_ids:
             return {}
-        from samdesk_contracts.node_runtime import heartbeat_key
+        from samdesk_contracts.node_runtime import heartbeat_key, is_reported_node_alive
+        from samdesk_contracts.supervisor_client import running_nodes_key
 
-        def read(client: Any) -> list[Any]:
+        try:
+            client = self.redis
             pipe = client.pipeline()
             for uid in unique_ids:
                 pipe.exists(heartbeat_key(uid))
-            return pipe.execute()
-
-        try:
-            return {uid: bool(ok) for uid, ok in zip(unique_ids, read(self.redis))}
+                pipe.hgetall(running_nodes_key(uid))
+            rows = pipe.execute()
+            out: dict[str, bool] = {}
+            for index, uid in enumerate(unique_ids):
+                beating, registry = rows[2 * index], rows[2 * index + 1]
+                # The same test ``supervisor_status`` applies: a heartbeat, or a
+                # registry row whose process is alive.
+                out[uid] = bool(beating) or bool(registry and is_reported_node_alive(registry, client))
+            return out
         except Exception:  # noqa: BLE001 - a status read never fails the tool
             return None
 

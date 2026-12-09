@@ -66,7 +66,7 @@ def test_server_starts_with_the_engine_and_lists_tools(mcp_harness, mcp) -> None
     assert service.port and service.url.endswith("/mcp")
     tools = mcp.run(lambda c: c.list_tools()).tools
     names = {tool.name for tool in tools}
-    assert {"list_catalog", "get_graph", "describe_graph", "add_node", "screenshot"} <= names
+    assert {"list_catalog", "get_graph", "describe_graph", "add_node", "screenshot", "close_graph"} <= names
     for tool in tools:
         assert tool.description and tool.input_schema and tool.output_schema
         assert tool.annotations is not None
@@ -93,13 +93,16 @@ def test_list_catalog_names_every_node(mcp) -> None:
     assert nodes["IssueSelector"]["parameters"][0]["description"]
 
 
-def test_get_graph_reads_the_open_graph(mcp_harness, mcp) -> None:
+def test_get_graph_reads_the_runners_published_graph(mcp_harness, mcp) -> None:
     empty = mcp.call("get_graph")
     assert empty["members"] == [] and empty["cables"] == []
-    assert empty["name"] == "graph" and empty["dirty"] is False
+    assert empty["name"] == "graph" and empty["graph"] == "graph" and empty["status"] == "running"
+    assert empty["rev"] == 0
 
+    # What a person drops on the canvas is a design command; MCP reads it from the runner.
     pulse = mcp_harness.drop("Pulse")
     graph = mcp.call("get_graph")
+    assert graph["rev"] >= 1
     (member,) = graph["members"]
     assert member["member_id"] == pulse.member_id
     assert member["node"] == "Pulse" and member["nickname"] == "Pulse"
@@ -126,7 +129,7 @@ def test_every_call_lands_in_the_audit_log(mcp_harness, mcp) -> None:
     mcp.call("get_graph")
     assert "Unknown tool" in mcp.error("no_such_tool")
     text = session_log_path("mcp").read_text(encoding="utf-8")
-    assert "call get_graph args={} -> ok" in text
+    assert 'call get_graph args={"graph": "graph"} -> ok' in text
     assert "call no_such_tool" in text and "-> error" in text
 
 
@@ -137,6 +140,35 @@ def test_tools_touch_dear_pygui_on_the_frame_thread_only(mcp_harness, mcp, monke
     graph = mcp.call("get_graph")
     mcp.call("describe_graph")
     mcp.call("read_node", {"member_id": graph["members"][0]["member_id"]})
+    mcp.call_raw("screenshot", {"target": "viewport"})
+    assert violations == []
+
+    # Past the one-time catalog build, only screenshot needs the frame at all.
+    engine = mcp_harness.engine
+    real = engine.call_on_frame
+    frames: list = []
+
+    def counted(fn, *args, **kwargs):
+        frames.append(getattr(fn, "__name__", str(fn)))
+        return real(fn, *args, **kwargs)
+
+    monkeypatch.setattr(engine, "call_on_frame", counted)
+    pulse = mcp.add("Pulse", "Tick")
+    stage = mcp.add("TaskStage", "Stage")
+    mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
+    mcp.call("rename_node", {"member_id": pulse, "nickname": "Every 5 min"})
+    mcp.call("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": "9"}})
+    mcp.call("arrange")
+    mcp.call("describe_graph")
+    mcp.call("read_node", {"member_id": pulse})
+    mcp.call("wait", {"member_id": pulse, "text_contains": "pulses", "seconds": 2})
+    mcp.call("list_graphs")
+    mcp.call("save_graph")
+    mcp.call("disconnect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
+    mcp.call("remove_node", {"member_id": stage})
+    assert frames == []
+    mcp.call_raw("screenshot", {"target": "viewport"})
+    assert frames, "screenshot is the one tool that reads the canvas"
     assert violations == []
 
     # The guard itself works: a Dear PyGui call from another thread is caught.

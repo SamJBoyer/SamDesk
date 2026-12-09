@@ -1,5 +1,6 @@
 """``tools/scripts/mcp_demo.py`` against a harnessed canvas: it builds the
-labelled demo graph, describes it, screenshots it, saves it, and calls no action."""
+labelled demo graph in its runner, describes it, screenshots it (the canvas
+shows ``mcp-demo``), saves it, and calls no action."""
 
 from __future__ import annotations
 
@@ -17,8 +18,7 @@ pytestmark = pytest.mark.canvas
 SCRIPTS = Path(__file__).resolve().parent.parent / "tools" / "scripts"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="MCP graph construction needs synchronous runner replies (follow-up to #492)")
-def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, capsys) -> None:
+def test_demo_builds_describes_screenshots_and_saves(runner_canvas, monkeypatch, tmp_path, capsys) -> None:
     from samdesk_contracts.log_session import session_log_path
     from samdesk_ui.capture import png_size
 
@@ -28,6 +28,10 @@ def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, caps
     finally:
         sys.path.remove(str(SCRIPTS))
 
+    for name in ("SAMDESK_MCP", "SAMDESK_MCP_READONLY", "SAMDESK_MCP_BIND"):
+        monkeypatch.delenv(name, raising=False)
+    # A person points the canvas at the demo graph; MCP never switches the view.
+    mcp_harness = runner_canvas("mcp-demo", mcp=True)
     out = tmp_path / "shots" / "demo.png"
     box: dict = {}
 
@@ -52,8 +56,7 @@ def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, caps
         "Branch", "Cloud agents", "Coder", "Order", "Repo", "Skill", "Stage",
     ]
     assert len(saved["connections"]) == 10
-    # It put the canvas back on the graph that was open.
-    assert mcp_harness.model.path.name == "graph.json"
+    assert mcp_harness.board.viewer.graph == "mcp-demo"
 
     printed = capsys.readouterr().out
     assert "‘Branch’ (BranchSelector)" in printed
@@ -65,6 +68,7 @@ def test_demo_builds_describes_screenshots_and_saves(mcp_harness, tmp_path, caps
         assert old not in printed
     audit = session_log_path("mcp").read_text(encoding="utf-8")
     assert " call arrange " in audit and " call screenshot " in audit
+    assert 'args={"graph": "mcp-demo"' in audit
     assert "call_action" not in audit
 
 

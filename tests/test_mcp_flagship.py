@@ -1,15 +1,20 @@
 """The flagship: an agent builds, explains, runs, and saves a ticket workflow.
 
-Everything goes through the real SDK client over Streamable HTTP. GitHub is
-``fake_gh``; the factory's back-end is a registry row and a listener in the
-test Redis; no external action reaches anything real. Every Dear PyGui call
-is checked to be on the frame thread for the whole run.
+Everything goes through the real SDK client over Streamable HTTP, and MCP
+talks to the graph's runner directly over Redis: the Supervisor in the test
+spawns the real runner for ``bug-intake`` (``tests/runner_fake_gh.py``, the
+runner module with a canned GitHub installed in its own process). The
+factory's back-end is the Supervisor's sleeper process, the factory's WORK
+channel is a listener in the test Redis; no external action reaches anything
+real. The canvas only shows the graph, for ``screenshot``. Every Dear PyGui
+call is checked to be on the frame thread for the whole run.
 """
 
 from __future__ import annotations
 
 import json
-import os
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -19,27 +24,12 @@ pytestmark = pytest.mark.canvas
 
 REPO = "https://github.com/acme/widgets"
 MODEL = "grok-4.7 effort=xhigh"
+RUNNER_WITH_FAKE_GH = Path(__file__).with_name("runner_fake_gh.py")
+GRAPH = "bug-intake"
 
 
-def _fake_running_backend(redis_client, endpoint: str, member_id: str) -> None:
-    """What the Supervisor records for a live back-end of ``member_id``."""
-    uid = f"uid-{member_id}"
-    redis_client.hset(
-        f"RUNNINGNODES:{uid}",
-        mapping={
-            "node_endpoint": endpoint,
-            "unique_id": uid,
-            "parameters": json.dumps({"MEMBER_ID": member_id}),
-            "PID": str(os.getpid()),
-            "status": "running",
-        },
-    )
-    redis_client.hset(f"NODEHB:{uid}", mapping={"pid": str(os.getpid()), "unique_id": uid, "node": endpoint})
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="MCP graph construction needs synchronous runner replies (follow-up to #492)")
 def test_agent_builds_runs_and_saves_a_ticket_workflow(
-    mcp_harness, mcp, fake_gh, redis_client, workorders, monkeypatch, artifacts_dir, tmp_path
+    mcp_harness, mcp, runner_stack, redis_client, workorders, monkeypatch, artifacts_dir, tmp_path
 ) -> None:
     from samdesk_contracts.log_session import session_log_path
     from samdesk_contracts.wire import work as work_wire
@@ -47,8 +37,21 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     from samdesk_ui.capture import png_size
 
     violations = guard_frame_thread(monkeypatch)
-    fake_gh.add_issue(41, "Crash when the list is empty", "Open the app with no items.")
-    fake_gh.add_issue(42, "Typo on the settings page")
+    monkeypatch.setenv(
+        "SAMDESK_TEST_GH_ISSUES",
+        json.dumps(
+            [
+                {"number": 41, "title": "Crash when the list is empty", "body": "Open the app with no items."},
+                {"number": 42, "title": "Typo on the settings page", "body": ""},
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        runner_stack.supervisor.runners,
+        "command",
+        lambda graph: [sys.executable, str(RUNNER_WITH_FAKE_GH), "--graph", graph],
+    )
+    mcp.graph = GRAPH
     calls: list[str] = []
 
     def call(tool: str, args: dict | None = None) -> dict:
@@ -61,8 +64,12 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     def cable(src: str, src_pin: str, dst: str, dst_pin: str) -> None:
         call("connect", {"src_member_id": src, "src_pin": src_pin, "dst_member_id": dst, "dst_pin": dst_pin})
 
+    def rows_of(node: dict) -> list[str]:
+        return [row["text"] for well in node["lists"] if well["name"] == "rows" for row in well["rows"]]
+
     # --- build ---
-    assert call("new_graph", {"name": "bug-intake"})["name"] == "bug-intake"
+    created = call("new_graph", {"graph": GRAPH})
+    assert created["name"] == GRAPH and created["started"] is True and created["members"] == 0
     catalog = {n["name"]: n for n in call("list_catalog")["nodes"]}
     assert catalog["IssueSelector"]["summary"].startswith("Lists open GitHub issues")
     repo = add("GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
@@ -74,14 +81,14 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     cable(intake, "work_order", stage, "work_order")
     cable(coder, "model", stage, "model")
     cable(stage, "task", factory, "task")
-    _fake_running_backend(redis_client, "CursorCloudFactory", factory)
+    assert call("wait", {"member_id": factory, "backend_running": True, "seconds": 20})["met"]
 
     # --- arrange and explain ---
     call("arrange")
     members = {m["member_id"]: m for m in call("get_graph")["members"]}
     x = {mid: members[mid]["position"][0] for mid in members}
     assert x[repo] < x[intake] < x[stage] < x[factory] and x[coder] < x[stage]
-    assert call("wait", {"member_id": repo, "lamp_state": "success", "seconds": 10})["met"]
+    assert call("wait", {"member_id": repo, "lamp_state": "success", "seconds": 15})["met"]
 
     described = call("describe_graph")
     text = described["text"]
@@ -98,9 +105,6 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert f"GIT_URL={REPO}" in text
 
     # --- run, against fakes ---
-    import task_stage_app
-
-    assert task_stage_app.ensure_listen(f"samdesk::{stage}")
     heard = FieldInbox(redis_client, work_wire.work_channel(factory))
     heard.listen()
 
@@ -110,7 +114,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert mcp.action(coder, "USE_MODEL", {"model": MODEL}) is True
     calls.append("call_action")
     assert mcp.action(intake, "POLL_REMOTE") is None
-    polled = call("wait", {"member_id": intake, "status_contains": "2 agent-ready issue", "seconds": 10})
+    polled = call("wait", {"member_id": intake, "status_contains": "2 agent-ready issue", "seconds": 15})
     assert polled["met"], json.dumps(polled["node"])
     calls.append("call_action")
     tickets = mcp.action(intake, "LIST_TICKETS")
@@ -132,14 +136,13 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert order["title"] == "Crash when the list is empty"
     assert order["instructions"] == "Open the app with no items."
     assert order["model"] == MODEL and order["who"] == MODEL
-    assert order["graph"] == "bug-intake"
+    assert order["graph"] == GRAPH
     assert order["graphtype"] == "CursorCloudFactory"
     assert heard.drain(timeout=2.0), "the factory's channel never heard the order"
 
-    # The dispatched ticket has left the board; the other is still offered.
+    # The dispatched ticket has left the list; the other is still offered.
     node = call("read_node", {"member_id": intake})
-    rows = [row["text"] for well in node["lists"] for row in well["rows"]]
-    assert rows == ["Typo on the settings page"], node
+    assert rows_of(node) == ["Typo on the settings page"], node
     assert node["status"] == {
         "text": "WORK_ORDER mode · Dispatched #41 → 1 WORK",
         "tone": "pending",
@@ -149,12 +152,15 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     stage_face = call("read_node", {"member_id": stage})
     assert stage_face["last_error"] == ""
 
-    # --- show ---
+    # --- show: the canvas, which a person points at the graph ---
+    mcp_harness.view_graph(GRAPH)
+    mcp_harness.settle()
     calls.append("screenshot")
     shot = mcp.call_raw("screenshot", {"target": "graph"})
     (png,) = images_of(shot)
     width, height = png_size(png)
     assert (width, height) == (shot.structured_content["width"], shot.structured_content["height"])
+    assert shot.structured_content["graph"] == GRAPH
     assert width > 600 and height > 150 and len(png) > 5000
     (artifacts_dir / "flagship.png").write_bytes(png)
 
@@ -162,11 +168,9 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     saved = call("save_graph")
     assert saved["members"] == 5 and saved["cables"] == 4
     before = call("get_graph")
-    assert before["dirty"] is False
-    call("open_graph", {"name": "graph"})
-    assert call("get_graph")["members"] == []
-    call("open_graph", {"name": "bug-intake"})
-    mcp_harness.pump(5)
+    call("close_graph")
+    assert GRAPH not in call("list_graphs")["running"]
+    call("open_graph", {"graph": GRAPH})
     after = call("get_graph")
 
     def shape(graph: dict) -> tuple:
@@ -179,7 +183,6 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     reloaded = {m["member_id"]: m for m in after["members"]}
     assert reloaded[repo]["parameters"]["GIT_URL"] == REPO
     assert reloaded[coder]["parameters"]["CHOSEN"] == MODEL
-    assert after["dirty"] is False, after["unsaved_changes"]
 
     # --- the audit log has every call, in order ---
     lines = [
@@ -190,7 +193,7 @@ def test_agent_builds_runs_and_saves_a_ticket_workflow(
     assert lines == calls
     assert all("-> ok" in line for line in session_log_path("mcp").read_text(encoding="utf-8").splitlines() if " call " in line)
     backups = list((tmp_path / "graphs" / ".mcp-backup").iterdir())
-    assert any(b.name.endswith("-bug-intake.json") for b in backups)
+    assert any(b.name.endswith(f"-{GRAPH}.json") for b in backups)
 
     # --- nothing touched Dear PyGui off the frame thread ---
     assert violations == []
@@ -206,6 +209,6 @@ def test_read_only_server_blocks_the_whole_build(mcp_harness, mcp, monkeypatch) 
         assert result.is_error, tool.name
         # Refused for being read-only, or for its arguments; never run.
         assert "read-only" in text_of(result) or "Bad arguments" in text_of(result), tool.name
-    assert mcp_harness.model.members == {}
+    assert mcp.call("get_graph")["members"] == []
     described = mcp.call("describe_graph")
-    assert "The board is empty" in described["text"]
+    assert "The graph is empty" in described["text"]

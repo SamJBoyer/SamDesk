@@ -1,4 +1,8 @@
-"""Every MCP tool, resource, and the prompt, through the real SDK client."""
+"""Every MCP tool, resource, and the prompt, through the real SDK client.
+
+The tools talk to graph runners over Redis, by graph name: the ``mcp``
+client acts on the harness's graph (``graph``) unless a test names another.
+"""
 
 from __future__ import annotations
 
@@ -15,11 +19,11 @@ REPO = "https://github.com/acme/widgets"
 
 
 def add(mcp, node: str, nickname: str, **extra) -> str:
-    return mcp.add_and_wait(node, nickname, **extra)
+    return mcp.add(node, nickname, **extra)
 
 
-def member(mcp, member_id: str) -> dict:
-    return next(m for m in mcp.call("get_graph")["members"] if m["member_id"] == member_id)
+def member(mcp, member_id: str, graph: str = "graph") -> dict:
+    return next(m for m in mcp.call("get_graph", {"graph": graph})["members"] if m["member_id"] == member_id)
 
 
 def rect(m: dict) -> tuple[float, float, float, float]:
@@ -32,17 +36,85 @@ def overlap(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
+def saved(tmp_path: Path, graph: str = "graph") -> dict:
+    return json.loads((tmp_path / "graphs" / f"{graph}.json").read_text(encoding="utf-8"))
+
+
+# --- addressing ---
+
+
+def test_every_graph_tool_requires_a_graph_and_names_the_one_it_acted_on(mcp) -> None:
+    tools = mcp.run(lambda c: c.list_tools()).tools
+    graph_scoped = {t.name for t in tools if "graph" in t.input_schema["properties"]}
+    assert graph_scoped == {
+        "get_graph", "describe_graph", "add_node", "remove_node", "connect", "disconnect",
+        "set_parameters", "rename_node", "list_actions", "call_action", "read_node", "arrange",
+        "wait", "screenshot", "open_graph", "new_graph", "close_graph", "save_graph",
+    }
+    for tool in tools:
+        if tool.name in graph_scoped:
+            assert "graph" in tool.input_schema["required"], tool.name
+    message = text_of(mcp.call_bare("get_graph", {}))
+    assert "Bad arguments for get_graph" in message and "graph" in message
+
+    pulse = add(mcp, "Pulse", "Tick")
+    for name, args in (
+        ("get_graph", {}),
+        ("describe_graph", {}),
+        ("read_node", {"member_id": pulse}),
+        ("list_actions", {"member_id": pulse}),
+        ("arrange", {}),
+        ("rename_node", {"member_id": pulse, "nickname": "Tock"}),
+        ("save_graph", {}),
+    ):
+        assert mcp.call(name, args)["graph"] == "graph", name
+
+
+def test_an_unknown_or_stopped_graph_is_refused_with_the_running_graphs(mcp, mcp_harness, runner_stack) -> None:
+    pulse = add(mcp, "Pulse", "Tick")
+    runner_stack.start("second")
+    for tool, args in (
+        ("get_graph", {}),
+        ("describe_graph", {}),
+        ("add_node", {"node": "Pulse", "nickname": "x"}),
+        ("remove_node", {"member_id": pulse}),
+        ("read_node", {"member_id": pulse}),
+        ("call_action", {"member_id": pulse, "action": "PULSE"}),
+        ("arrange", {}),
+        ("save_graph", {}),
+        ("wait", {"member_id": pulse, "status_contains": "x", "seconds": 0}),
+    ):
+        message = mcp.error(tool, {**args, "graph": "nowhere"})
+        assert "No graph runner is running for 'nowhere'" in message, (tool, message)
+        assert "graph" in message and "second" in message, (tool, message)
+    assert "bad graph name" in mcp.error("get_graph", {"graph": "a:b"})
+    # A graph with a file but no runner is refused the same way, naming what runs.
+    runner_stack.write("sleeping")
+    message = mcp.error("get_graph", {"graph": "sleeping"})
+    assert "'sleeping'" in message and "open_graph" in message
+
+
+def test_two_graphs_are_independent(mcp, runner_stack) -> None:
+    runner_stack.start("other")
+    here = add(mcp, "Pulse", "Here")
+    there = mcp.call("add_node", {"graph": "other", "node": "Pulse", "nickname": "There"})
+    assert there["graph"] == "other"
+    assert [m["nickname"] for m in mcp.call("get_graph", {"graph": "graph"})["members"]] == ["Here"]
+    assert [m["nickname"] for m in mcp.call("get_graph", {"graph": "other"})["members"]] == ["There"]
+    assert "No member with id" in mcp.error("remove_node", {"graph": "other", "member_id": here})
+
+
 # --- add / remove / rename ---
 
 
-def test_add_node_labels_places_and_hosts(mcp_harness, mcp) -> None:
-    member_id = add(mcp, "Pulse", "Every 5 min")
-    assert member_id in mcp_harness.model.members
-    assert mcp_harness.model.members[member_id].is_hosted()
+def test_add_node_labels_places_and_runs(mcp_harness, mcp, tmp_path) -> None:
+    added = mcp.call("add_node", {"node": "Pulse", "nickname": "Every 5 min"})
+    member_id = added["member_id"]
+    assert added["graph"] == "graph" and added["member_status"] == "ok"
     assert member(mcp, member_id)["nickname"] == "Every 5 min"
-    # A catalog drop saves the file; so does this.
-    saved = json.loads(mcp_harness.model.path.read_text(encoding="utf-8"))
-    assert saved["members"][member_id]["nickname"] == "Every 5 min"
+    # A design command writes the graph file before it replies.
+    assert saved(tmp_path)["members"][member_id]["nickname"] == "Every 5 min"
+    assert mcp.call("get_graph")["rev"] >= 1
 
 
 def test_add_node_requires_a_nickname_and_a_known_node(mcp) -> None:
@@ -66,13 +138,12 @@ def test_add_node_takes_parameters_and_a_position(mcp) -> None:
     assert m["parameters"]["TIMER_ON"] == "1"
 
 
-def test_auto_placement_never_overlaps_and_follows_the_flow(mcp_harness, mcp) -> None:
+def test_auto_placement_never_overlaps_and_follows_the_flow(mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
     dispatcher = add(mcp, "IssueSelector", "Bug intake")
     stage = add(mcp, "TaskStage", "Stage")
     other = add(mcp, "Pulse", "Tick")
     again = add(mcp, "Pulse", "Tock")
-    mcp_harness.pump(3)
     members = {m["member_id"]: m for m in mcp.call("get_graph")["members"]}
     ids = [gh, dispatcher, stage, other, again]
     for i, a in enumerate(ids):
@@ -83,36 +154,35 @@ def test_auto_placement_never_overlaps_and_follows_the_flow(mcp_harness, mcp) ->
     assert members[stage]["position"][0] > members[dispatcher]["position"][0]
 
 
-def test_remove_node_takes_the_delete_key_path(mcp_harness, mcp) -> None:
+def test_remove_node_stops_the_member_and_cuts_its_cables(mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
     result = mcp.call_raw("remove_node", {"member_id": pulse})
-    assert text_of(result) == "removed Pulse ‘Tick’"
+    assert text_of(result) == "removed Pulse ‘Tick’ from graph"
     graph = mcp.call("get_graph")
     assert [m["member_id"] for m in graph["members"]] == [stage]
     assert graph["cables"] == []
-    assert pulse not in mcp_harness.model.members
     message = mcp.error("remove_node", {"member_id": pulse})
     assert "No member with id" in message and "‘Stage’ (TaskStage)" in message
 
 
-def test_legacy_rename_only_changes_the_view(mcp_harness, mcp) -> None:
+def test_rename_persists_after_save_graph(mcp, tmp_path) -> None:
     pulse = add(mcp, "Pulse", "Tick")
-    result = mcp.call_raw("rename_node", {"member_id": pulse, "nickname": "Every 5 min"})
+    result = mcp.call_raw("rename_node", {"member_id": pulse, "nickname": "  Every   5 min "})
     assert "‘Tick’ to ‘Every 5 min’" in text_of(result)
+    assert result.structured_content["previous"] == "Tick" and result.structured_content["graph"] == "graph"
+    assert member(mcp, pulse)["nickname"] == "Every 5 min"
     mcp.call("save_graph")
-    mcp_harness.settle()
-    # The runner protocol has no nickname operation. A local MCP label cannot
-    # replace the runner's saved design.
-    saved = json.loads(mcp_harness.model.path.read_text(encoding="utf-8"))
-    assert saved["members"][pulse]["nickname"] == "Tick"
+    assert saved(tmp_path)["members"][pulse]["nickname"] == "Every 5 min"
+    assert "nickname must not be blank" in mcp.error("rename_node", {"member_id": pulse, "nickname": "  "})
+    assert "No member with id" in mcp.error("rename_node", {"member_id": "nope", "nickname": "x"})
 
 
 # --- cables ---
 
 
-def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
+def test_connect_validates_pins_and_kinds(mcp) -> None:
     gh = add(mcp, "GhAccessNode", "Repo")
     dispatcher = add(mcp, "IssueSelector", "Bug intake")
     stage = add(mcp, "TaskStage", "Stage")
@@ -123,7 +193,6 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
     assert mcp.call("get_graph")["cables"] == [
         {"src": {"member": gh, "pin": "repo"}, "dst": {"member": dispatcher, "pin": "repo"}, "kind": "repo"}
     ]
-    assert len(mcp_harness.board.cables.links) == 1
 
     bad_pin = mcp.error(
         "connect", {"src_member_id": dispatcher, "src_pin": "ticket", "dst_member_id": stage, "dst_pin": "work_order"}
@@ -137,10 +206,10 @@ def test_connect_validates_pins_and_kinds(mcp_harness, mcp) -> None:
         "connect", {"src_member_id": gh, "src_pin": "repo", "dst_member_id": stage, "dst_pin": "model"}
     )
     assert "repo cannot feed a model pin" in wrong_kind and "has no repo input" in wrong_kind
-    assert len(mcp_harness.board.cables.links) == 1
+    assert len(mcp.call("get_graph")["cables"]) == 1
 
 
-def test_disconnect_cuts_one_cable(mcp_harness, mcp) -> None:
+def test_disconnect_cuts_one_cable(mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     stage = add(mcp, "TaskStage", "Stage")
     ends = {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"}
@@ -153,16 +222,16 @@ def test_disconnect_cuts_one_cable(mcp_harness, mcp) -> None:
 # --- parameters ---
 
 
-def test_set_parameters_merges_rebuilds_and_keeps_cables(mcp_harness, mcp) -> None:
+def test_set_parameters_merges_and_keeps_cables(mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
     result = mcp.call("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": "12"}})
-    assert result["changed"] == ["TIMER_SEC"]
-    mcp_harness.pump(3)
+    assert result["changed"] == ["TIMER_SEC"] and result["graph"] == "graph"
+    assert float(result["parameters"]["TIMER_SEC"]) == 12.0
     m = member(mcp, pulse)
     assert float(m["parameters"]["TIMER_SEC"]) == 12.0
-    assert m["nickname"] == "Tick" and m["hosted"] is True
+    assert m["nickname"] == "Tick" and m["model"] == "ok"
     assert len(mcp.call("get_graph")["cables"]) == 1
     message = mcp.error("set_parameters", {"member_id": pulse, "parameters": {"NOPE": "1"}})
     assert "no parameter 'NOPE'" in message and "TIMER_SEC, TIMER_ON" in message
@@ -171,7 +240,7 @@ def test_set_parameters_merges_rebuilds_and_keeps_cables(mcp_harness, mcp) -> No
 # --- actions ---
 
 
-def test_list_actions_and_call_action(mcp_harness, mcp) -> None:
+def test_list_actions_and_call_action(mcp) -> None:
     model = add(mcp, "Model", "Coder")
     listed = mcp.call("list_actions", {"member_id": model})
     by_name = {a["name"]: a for a in listed["actions"]}
@@ -179,9 +248,11 @@ def test_list_actions_and_call_action(mcp_harness, mcp) -> None:
     assert by_name["LIST_MODELS"]["read_only"] is True
     assert by_name["SELECT_MODEL"]["input_schema"]["required"] == ["model"]
 
-    mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"})
-    mcp.action(model, "USE_MODEL", {"model": "grok-4.7 effort=xhigh"})
-    mcp_harness.wait_until(lambda: member(mcp, model)["parameters"].get("CHOSEN") == "grok-4.7 effort=xhigh")
+    assert mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"}) is True
+    assert mcp.action(model, "USE_MODEL", {"model": "grok-4.7 effort=xhigh"}) is True
+    assert member(mcp, model)["parameters"].get("CHOSEN") == "grok-4.7 effort=xhigh" or mcp.call(
+        "wait", {"member_id": model, "text_contains": "grok-4.7", "seconds": 5}
+    )["met"]
 
     unknown = mcp.error("call_action", {"member_id": model, "action": "DELETE_ALL"})
     assert "no action 'DELETE_ALL'" in unknown and "LIST_MODELS, SHORT_LIST, SELECT_MODEL, USE_MODEL" in unknown
@@ -191,16 +262,28 @@ def test_list_actions_and_call_action(mcp_harness, mcp) -> None:
     assert "model must be str" in wrong
 
 
+def test_call_action_returns_the_methods_real_value_so_list_tools_work(mcp) -> None:
+    model = add(mcp, "Model", "Coder")
+    assert mcp.action(model, "SHORT_LIST") == []
+    mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"})
+    mcp.action(model, "SELECT_MODEL", {"model": "composer-2"})
+    result = mcp.call("call_action", {"member_id": model, "action": "SHORT_LIST"})
+    assert result["result"] == ["grok-4.7 effort=xhigh", "composer-2"]
+    assert result["read_only"] is True and result["graph"] == "graph"
+
+
 # --- read_node / wait ---
 
 
-def test_read_node_reports_the_face(mcp_harness, mcp, fake_gh) -> None:
+def test_read_node_reports_the_published_state(mcp, fake_gh) -> None:
     pulse = add(mcp, "Pulse", "Tick", parameters={"TIMER_SEC": "30"})
     node = mcp.call("read_node", {"member_id": pulse})
-    assert node["nickname"] == "Tick"
+    assert node["graph"] == "graph" and node["nickname"] == "Tick" and node["member_status"] == "ok"
     assert float(node["parameters"]["TIMER_SEC"]) == 30
     assert node["backend"] == {"state": "none", "endpoints": []}
     assert node["last_error"] == ""
+    assert node["state"]["seconds"] == 30 and node["state"]["pulses"] == 0
+    assert node["status"] == {"text": "", "tone": "muted"}
 
 
 def test_wait_times_out_and_says_so(mcp) -> None:
@@ -211,10 +294,22 @@ def test_wait_times_out_and_says_so(mcp) -> None:
     assert "needs one of" in mcp.error("wait", {"member_id": pulse})
 
 
+def test_wait_status_contains_matches_the_status_line_only(mcp) -> None:
+    model = add(mcp, "Model", "Coder")
+    mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"})
+    node = mcp.call("read_node", {"member_id": model})
+    # The Model node publishes no status line; its chosen model is state elsewhere.
+    assert node["status"]["text"] == "" and node["state"]["chosen"] == "grok-4.7 effort=xhigh"
+    missed = mcp.call("wait", {"member_id": model, "status_contains": "grok-4.7", "seconds": 0.3})
+    assert missed["met"] is False
+    found = mcp.call("wait", {"member_id": model, "text_contains": "GROK-4.7", "seconds": 5})
+    assert found["met"] is True
+
+
 # --- arrange / screenshot ---
 
 
-def test_arrange_orders_by_flow_without_overlap(mcp_harness, mcp) -> None:
+def test_arrange_orders_by_flow_without_overlap(mcp) -> None:
     stage = add(mcp, "TaskStage", "Stage", position=[40, 40])
     dispatcher = add(mcp, "IssueSelector", "Bug intake", position=[60, 60])
     gh = add(mcp, "GhAccessNode", "Repo", position=[900, 500])
@@ -246,6 +341,7 @@ def test_screenshot_returns_a_png_of_the_right_size(mcp_harness, mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     stage = add(mcp, "TaskStage", "Stage")
     mcp.call("arrange")
+    mcp_harness.settle()
     whole = mcp.call_raw("screenshot", {"target": "viewport"})
     (png,) = images_of(whole)
     import dearpygui.dearpygui as dpg
@@ -254,6 +350,7 @@ def test_screenshot_returns_a_png_of_the_right_size(mcp_harness, mcp) -> None:
     assert png_size(png) == client
     assert tuple(whole.structured_content["viewport"]) == client
     assert (whole.structured_content["width"], whole.structured_content["height"]) == client
+    assert whole.structured_content["graph"] == "graph"
 
     graph = mcp.call_raw("screenshot", {"target": "graph"})
     (graph_png,) = images_of(graph)
@@ -271,41 +368,85 @@ def test_screenshot_returns_a_png_of_the_right_size(mcp_harness, mcp) -> None:
     _ = stage
 
 
-# --- graph files ---
+def test_screenshot_refuses_a_graph_the_canvas_is_not_showing(mcp_harness, mcp, runner_stack) -> None:
+    runner_stack.start("elsewhere")
+    message = mcp.error("screenshot", {"graph": "elsewhere", "target": "graph"})
+    assert "showing graph 'graph', not 'elsewhere'" in message
+    assert "does not switch the canvas view" in message
+    assert mcp_harness.board.viewer.graph == "graph"
+    # Any other name is refused the same way: the canvas shows another graph.
+    assert "showing graph 'graph', not 'nowhere'" in mcp.error("screenshot", {"graph": "nowhere"})
+
+
+# --- graph files and lifecycle ---
 
 
 def test_graph_files_round_trip(mcp_harness, mcp, tmp_path) -> None:
     graphs = tmp_path / "graphs"
     listed = mcp.call("list_graphs")
-    assert [g["name"] for g in listed["graphs"]] == ["graph"] and listed["graphs"][0]["open"]
+    assert [(g["name"], g["running"]) for g in listed["graphs"]] == [("graph", True)]
+    assert listed["running"] == ["graph"]
 
-    created = mcp.switch_graph("new_graph", "bug-intake")
-    assert created["name"] == "bug-intake" and (graphs / "bug-intake.json").is_file()
-    assert "already exists" in mcp.error("new_graph", {"name": "bug-intake", "discard_changes": True})
-    assert "not a graph name" in mcp.error("new_graph", {"name": "../escape"})
+    created = mcp.call("new_graph", {"graph": "bug-intake"})
+    assert created["name"] == "bug-intake" and created["started"] is True and (graphs / "bug-intake.json").is_file()
+    assert "already exists" in mcp.error("new_graph", {"graph": "bug-intake"})
+    assert "not a graph name" in mcp.error("new_graph", {"graph": "../escape"})
 
-    pulse = add(mcp, "Pulse", "Tick")
-    stage = add(mcp, "TaskStage", "Stage")
-    mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
-    mcp_harness.wait_until(lambda: len(mcp_harness.board.cables.links) == 1)
-    mcp.call("save_graph")
-    mcp.call("save_graph", {"name": "copy"})
-    mcp_harness.wait_until(lambda: (graphs / "copy.json").is_file())
-    assert "already exists" in mcp.error("save_graph", {"name": "graph"})
+    on = {"graph": "bug-intake"}
+    pulse = mcp.call("add_node", {**on, "node": "Pulse", "nickname": "Tick"})["member_id"]
+    stage = mcp.call("add_node", {**on, "node": "TaskStage", "nickname": "Stage"})["member_id"]
+    mcp.call("connect", {**on, "src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
+    assert mcp.call("save_graph", on)["cables"] == 1
+    copied = mcp.call("save_graph", {**on, "name": "copy"})
+    assert copied["copy"]["name"] == "copy" and (graphs / "copy.json").is_file()
+    assert json.loads((graphs / "copy.json").read_text(encoding="utf-8")) == saved(tmp_path, "bug-intake")
+    assert "already exists" in mcp.error("save_graph", {**on, "name": "graph"})
+    assert mcp.call("list_graphs")["running"] == ["bug-intake", "graph"]
+    # The copy is not started: it shares member ids with the original.
+    assert next(g for g in mcp.call("list_graphs")["graphs"] if g["name"] == "copy")["running"] is False
 
-    opened = mcp.switch_graph("open_graph", "graph", discard_changes=True)
-    assert opened["members"] == []
-    reopened = mcp.switch_graph("open_graph", "bug-intake", discard_changes=True)
+    opened = mcp.call("open_graph", {"graph": "copy"})
+    assert opened["started"] is True and opened["members"] == 2 and opened["cables"] == 1
+    assert mcp.call("open_graph", {"graph": "copy"})["started"] is False
+    reopened = mcp.call("get_graph", {"graph": "copy"})
     assert {m["nickname"] for m in reopened["members"]} == {"Tick", "Stage"}
     assert len(reopened["cables"]) == 1
-    missing = mcp.error("open_graph", {"name": "nowhere", "discard_changes": True})
-    assert "no such file" in missing and "unchanged" in missing
+    missing = mcp.error("open_graph", {"graph": "nowhere"})
+    assert "no graph file" in missing.lower() and "nothing was started" in missing
+    # The canvas still shows the graph it showed.
+    assert mcp_harness.board.viewer.graph == "graph"
     assert {g["name"] for g in mcp.call("list_graphs")["graphs"]} == {"graph", "bug-intake", "copy"}
 
 
-def test_first_change_backs_up_the_graph_file(mcp_harness, mcp, tmp_path) -> None:
-    path = mcp_harness.model.path
-    mcp_harness.drop("Pulse")
+def test_close_graph_stops_the_runner_and_keeps_the_file(mcp, tmp_path, runner_stack) -> None:
+    mcp.call("new_graph", {"graph": "temp"})
+    mcp.call("add_node", {"graph": "temp", "node": "Pulse", "nickname": "Tick"})
+    assert "temp" in mcp.call("list_graphs")["running"]
+    closed = mcp.call("close_graph", {"graph": "temp"})
+    assert closed == {"graph": "temp", "stopped": True}
+    assert "temp" not in mcp.call("list_graphs")["running"]
+    assert (tmp_path / "graphs" / "temp.json").is_file()
+    message = mcp.error("get_graph", {"graph": "temp"})
+    assert "No graph runner is running for 'temp'" in message and "graph" in message
+    assert "nothing to close" in mcp.error("close_graph", {"graph": "temp"})
+    # It starts again from its file, with what it held.
+    again = mcp.call("open_graph", {"graph": "temp"})
+    assert again["started"] is True and again["members"] == 1
+
+
+def test_save_graph_as_refuses_an_existing_file_unless_overwrite(mcp, tmp_path) -> None:
+    graphs = tmp_path / "graphs"
+    add(mcp, "Pulse", "Tick")
+    mcp.call("new_graph", {"graph": "keep"})
+    kept = (graphs / "keep.json").read_bytes()
+    assert "already exists" in mcp.error("save_graph", {"name": "keep"})
+    assert (graphs / "keep.json").read_bytes() == kept
+    mcp.call("save_graph", {"name": "keep", "overwrite": True})
+    assert (graphs / "keep.json").read_bytes() != kept
+
+
+def test_first_change_backs_up_the_graph_file(mcp, tmp_path) -> None:
+    path = tmp_path / "graphs" / "graph.json"
     before = path.read_text(encoding="utf-8")
     mcp.call("get_graph")
     backups = tmp_path / "graphs" / ".mcp-backup"
@@ -315,7 +456,6 @@ def test_first_change_backs_up_the_graph_file(mcp_harness, mcp, tmp_path) -> Non
     assert backup.name.endswith("-graph.json") and backup.read_text(encoding="utf-8") == before
     add(mcp, "Pulse", "Tick")
     assert len(list(backups.iterdir())) == 1
-    assert [g["name"] for g in mcp.call("list_graphs")["graphs"]] == ["graph"]
 
 
 # --- narration / read-only ---
@@ -330,14 +470,14 @@ def test_mutating_tools_narrate_on_the_status_strip(mcp_harness, mcp) -> None:
     assert "removed Pulse" in dpg.get_value("bottom_bar::status")
 
 
-def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatch) -> None:
-    pulse = mcp_harness.drop("Pulse").member_id
+def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatch, tmp_path) -> None:
+    pulse = add(mcp, "Pulse", "Tick")
     monkeypatch.setenv("SAMDESK_MCP_READONLY", "1")
     tools = mcp.run(lambda c: c.list_tools()).tools
     mutating = [t.name for t in tools if not t.annotations.read_only_hint]
     assert set(mutating) == {
         "add_node", "remove_node", "connect", "disconnect", "set_parameters", "rename_node",
-        "call_action", "arrange", "open_graph", "new_graph", "save_graph",
+        "call_action", "arrange", "open_graph", "new_graph", "close_graph", "save_graph",
     }
     samples = {
         "add_node": {"node": "Pulse", "nickname": "x"},
@@ -348,19 +488,21 @@ def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatc
         "rename_node": {"member_id": pulse, "nickname": "x"},
         "call_action": {"member_id": pulse, "action": "PULSE"},
         "arrange": {},
-        "open_graph": {"name": "graph"},
-        "new_graph": {"name": "other"},
+        "open_graph": {"graph": "graph"},
+        "new_graph": {"graph": "other"},
+        "close_graph": {},
         "save_graph": {},
     }
-    before = mcp_harness.model.path.read_text(encoding="utf-8")
+    path = tmp_path / "graphs" / "graph.json"
+    before = path.read_text(encoding="utf-8")
     for name in mutating:
         assert "read-only" in mcp.error(name, samples[name]), name
-    assert list(mcp_harness.model.members) == [pulse]
-    assert mcp_harness.model.path.read_text(encoding="utf-8") == before
+    assert [m["member_id"] for m in mcp.call("get_graph")["members"]] == [pulse]
+    assert path.read_text(encoding="utf-8") == before
+    assert not (tmp_path / "graphs" / "other.json").exists()
     # Reading still works, and so does a read-only action.
     assert len(mcp.call("get_graph")["members"]) == 1
-    model = mcp_harness.drop("Model").member_id
-    assert mcp.call("list_actions", {"member_id": model})["actions"]
+    assert mcp.call("list_actions", {"member_id": pulse})["actions"]
 
 
 # --- logs / traces / supervisor ---
@@ -431,31 +573,37 @@ def test_supervisor_status_lists_running_backends(mcp_harness, mcp, redis_client
     assert backend["uptime_seconds"] > 0
     assert status["supervisor"]["state"] == "not started"
     assert status["lock"]["alive"] is True
+    assert [r["graph"] for r in status["runners"]] == ["graph"]
 
 
 # --- resources / prompt ---
 
 
-def test_resources_list_and_read(mcp_harness, mcp) -> None:
+def test_resources_list_and_read(mcp) -> None:
     add(mcp, "Pulse", "Tick")
     listed = mcp.run(lambda c: c.list_resources()).resources
-    assert {str(r.uri) for r in listed} == {
-        "samdesk://catalog", "samdesk://graph", "samdesk://graph/description",
-    }
+    assert {str(r.uri) for r in listed} == {"samdesk://catalog", "samdesk://graphs"}
     templates = mcp.run(lambda c: c.list_resource_templates()).resource_templates
     assert {t.uri_template for t in templates} == {
-        "samdesk://nodes/{name}/api", "samdesk://nodes/{name}/readme", "samdesk://logs/{node}",
+        "samdesk://graphs/{graph}",
+        "samdesk://graphs/{graph}/description",
+        "samdesk://nodes/{name}/api",
+        "samdesk://nodes/{name}/readme",
+        "samdesk://logs/{node}",
     }
 
     def read(uri: str) -> str:
         return mcp.run(lambda c: c.read_resource(uri)).contents[0].text
 
     assert {n["name"] for n in json.loads(read("samdesk://catalog"))["nodes"]} >= {"Pulse", "TaskStage"}
-    assert json.loads(read("samdesk://graph"))["members"][0]["nickname"] == "Tick"
-    assert "‘Tick’ (Pulse)" in read("samdesk://graph/description")
+    assert json.loads(read("samdesk://graphs"))["running"] == ["graph"]
+    assert json.loads(read("samdesk://graphs/graph"))["members"][0]["nickname"] == "Tick"
+    assert "‘Tick’ (Pulse)" in read("samdesk://graphs/graph/description")
     assert "LIST_TICKETS(tag_prefix)" in read("samdesk://nodes/IssueSelector/api")
     assert "Issue Selector" in read("samdesk://nodes/IssueSelector/readme")
     assert "samdesk.mcp" in read("samdesk://logs/mcp")
+    with pytest.raises(Exception):
+        read("samdesk://graphs/nowhere")
     with pytest.raises(Exception):
         read("samdesk://nodes/Pulse/readme")
     with pytest.raises(Exception):
