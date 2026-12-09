@@ -84,9 +84,9 @@ If your session started before the SamDesk MCP server was approved, do not write
 
 ```
 python tools/scripts/samdesk_mcp.py list                                   # one line per tool
-python tools/scripts/samdesk_mcp.py call get_graph
-python tools/scripts/samdesk_mcp.py call add_node --args-file args.json    # a JSON object; PowerShell-safe
-python tools/scripts/samdesk_mcp.py call screenshot --image-out shot.png   # images are saved, the path is printed
+python tools/scripts/samdesk_mcp.py call get_graph --args '{"graph": "bug-intake"}'   # graph tools need "graph" (file stem)
+python tools/scripts/samdesk_mcp.py call add_node --args-file args.json    # a JSON object incl. "graph"; PowerShell-safe
+python tools/scripts/samdesk_mcp.py call screenshot --args '{"graph": "bug-intake"}' --image-out shot.png   # images are saved, the path is printed
 ```
 
 `--json` prints the structured result. The exit status is non-zero when a tool returns an error or the server is unreachable. Stdin is read only with `--args -`. See the script's docstring.

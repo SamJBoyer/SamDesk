@@ -13,8 +13,11 @@ Usage (from the repo, with the ``.venv`` that has the ``mcp`` package)::
 
     python tools/scripts/samdesk_mcp.py list
     python tools/scripts/samdesk_mcp.py list --json
-    python tools/scripts/samdesk_mcp.py call get_graph
-    python tools/scripts/samdesk_mcp.py call describe_graph --json
+    python tools/scripts/samdesk_mcp.py call get_graph --args '{"graph": "bug-intake"}'
+    python tools/scripts/samdesk_mcp.py call describe_graph --args '{"graph": "bug-intake"}' --json
+
+Every graph tool takes a required ``graph`` (the graph file stem). ``open_graph``
+and ``new_graph`` start a runner; ``close_graph`` stops it.
 
 Arguments for ``call`` are one JSON object, taken from the first source that
 applies:
@@ -25,13 +28,13 @@ applies:
 
 PowerShell, no quoting problems: write the JSON to a file::
 
-    Set-Content args.json '{"node": "Pulse", "nickname": "tick"}'
+    Set-Content args.json '{"graph": "bug-intake", "node": "Pulse", "nickname": "tick"}'
     python tools/scripts/samdesk_mcp.py call add_node --args-file args.json
 
 or pipe it (here-string, so quotes survive)::
 
     @'
-    {"node": "Pulse", "nickname": "tick"}
+    {"graph": "bug-intake", "node": "Pulse", "nickname": "tick"}
     '@ | python tools/scripts/samdesk_mcp.py call add_node --args -
 
 Image results (screenshots) are saved to disk and the path is printed instead

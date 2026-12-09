@@ -139,16 +139,16 @@ def test_against_a_real_server(mcp_harness, tmp_path) -> None:
     tools = {t["name"]: t for t in json.loads(out)}
     assert tools["get_graph"]["inputSchema"] and tools["get_graph"]["description"]
 
-    code, out, err = script("call", "get_graph", "--json")
+    code, out, err = script("call", "get_graph", "--args", '{"graph": "graph"}', "--json")
     assert code == 0, err
     assert json.loads(out)["structuredContent"]["members"] == []
 
-    (tmp_path / "a.json").write_text('{"node": "Nope", "nickname": "x"}')
+    (tmp_path / "a.json").write_text('{"graph": "graph", "node": "Nope", "nickname": "x"}')
     code, out, err = script("call", "add_node", "--args-file", "a.json")
     assert code == 1 and err.startswith("error: add_node failed")
-    code, out, err = script("call", "get_graph", "--args", "-", stdin="{}")
+    code, out, err = script("call", "get_graph", "--args", "-", stdin='{"graph": "graph"}')
     assert code == 0, err
 
-    code, out, err = script("call", "screenshot", "--image-out", str(tmp_path / "s.png"))
+    code, out, err = script("call", "screenshot", "--args", '{"graph": "graph", "target": "viewport"}', "--image-out", str(tmp_path / "s.png"))
     assert code == 0, err
     assert (tmp_path / "s.png").read_bytes().startswith(b"\x89PNG")
