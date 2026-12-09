@@ -933,6 +933,7 @@ class GraphRunner:
             "disconnect": self._disconnect,
             "set_parameters": self._set_parameters,
             "place": self._place,
+            "rename": self._rename,
             "save": self._save,
         }.get(request.op)
         if handler is None:
@@ -1056,6 +1057,14 @@ class GraphRunner:
             data["width"], data["height"] = float(size[0]), float(size[1])
             record["data"] = data
         return json.dumps(record, sort_keys=True) != before
+
+    def _rename(self, body: Mapping[str, Any]) -> bool:
+        record = self._record(body["member_id"])
+        label = " ".join(str(body["nickname"]).split())
+        if record.get("nickname") == label:
+            return False
+        record["nickname"] = label
+        return True
 
     def _save(self, _body: Mapping[str, Any]) -> bool:
         changed = False

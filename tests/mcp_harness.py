@@ -19,13 +19,22 @@ import time
 from typing import Any, Awaitable, Callable, Optional
 
 DEFAULT_TIMEOUT = 30.0
+# Tools that take ``graph``: the client names the harness's graph unless a test says otherwise.
+GRAPH_TOOLS = frozenset(
+    {
+        "get_graph", "describe_graph", "add_node", "remove_node", "connect", "disconnect",
+        "set_parameters", "rename_node", "list_actions", "call_action", "read_node", "arrange",
+        "wait", "screenshot", "open_graph", "new_graph", "close_graph", "save_graph",
+    }
+)
 
 
 class McpClient:
     """A connected ``mcp.Client`` on a background loop, pumped by the harness."""
 
-    def __init__(self, harness: Any, url: Optional[str] = None) -> None:
+    def __init__(self, harness: Any, url: Optional[str] = None, graph: str = "graph") -> None:
         self.harness = harness
+        self.graph = graph
         self.url = url or harness.engine.mcp.url
         self._loop = asyncio.new_event_loop()
         self._jobs: Optional[asyncio.Queue] = None
@@ -82,8 +91,19 @@ class McpClient:
         return future.result()
 
     def call_raw(self, tool: str, args: Optional[dict] = None, timeout: float = DEFAULT_TIMEOUT) -> Any:
-        """The ``CallToolResult`` of one tool call, error or not."""
-        return self.run(lambda c: c.call_tool(tool, args or {}), timeout)
+        """The ``CallToolResult`` of one tool call, error or not.
+
+        A graph tool without ``graph`` in ``args`` acts on this client's graph;
+        ``call_bare`` sends the arguments exactly as given.
+        """
+        payload = dict(args or {})
+        if tool in GRAPH_TOOLS:
+            payload.setdefault("graph", self.graph)
+        return self.run(lambda c: c.call_tool(tool, payload), timeout)
+
+    def call_bare(self, tool: str, args: Optional[dict] = None) -> Any:
+        """One tool call with exactly these arguments (no default graph)."""
+        return self.run(lambda c: c.call_tool(tool, args or {}))
 
     def call(self, tool: str, args: Optional[dict] = None, timeout: float = DEFAULT_TIMEOUT) -> dict:
         """Structured content of a successful tool call. Fails the test on a tool error."""
@@ -91,23 +111,9 @@ class McpClient:
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
         return result.structured_content
 
-    def add_and_wait(self, node: str, nickname: str, **extra) -> str:
-        """The legacy MCP add queues a design but cannot return its member id."""
-        before = set(self.harness.model.members)
-        result = self.call_raw("add_node", {"node": node, "nickname": nickname, **extra})
-        if result.is_error:
-            assert "member_id" in text_of(result), text_of(result)
-        self.harness.wait_until(lambda: bool(set(self.harness.model.members) - before),
-                                message=f"the runner to add {nickname}")
-        (member_id,) = set(self.harness.model.members) - before
-        return member_id
-
-    def switch_graph(self, tool: str, name: str, **options) -> dict:
-        self.call(tool, {"name": name, **options})
-        self.harness.wait_until(lambda: self.harness.board.viewer.graph == name,
-                                message=f"viewing {name} after {tool}")
-        self.harness.wait_attached()
-        return self.call("get_graph")
+    def add(self, node: str, nickname: str, **extra) -> str:
+        """Add a node to this client's graph and return its member id."""
+        return self.call("add_node", {"node": node, "nickname": nickname, **extra})["member_id"]
 
     def error(self, tool: str, args: Optional[dict] = None) -> str:
         """The message of a tool call that is expected to fail."""

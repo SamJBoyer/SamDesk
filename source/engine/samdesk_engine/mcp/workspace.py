@@ -1,10 +1,15 @@
-"""The MCP server's hands on the canvas.
+"""The MCP server's hands on SamDesk: the graph runners, by graph name.
 
-Every method here is called on an MCP worker thread. Anything that reads or
-changes Dear PyGui, the graph model, or the board is a small ``_f_*`` function
-handed to ``Engine.call_on_frame``; file and Redis reads stay on the calling
-thread. The Engine never imports the canvas, so the board is reached as
-``engine.panel("canvas").board`` and used through its public methods.
+Every graph-scoped method takes the runner's graph name (the file stem in the
+graphs home). Reads come from ``RUNNER:STATE:<graph>`` and
+``RUNNER:MEMBER:<graph>:<id>``; edits and actions are runner-protocol requests
+whose replies are waited for (``samdesk_engine.mcp.runners``). All of it runs
+on the calling MCP worker thread and never touches the frame.
+
+The frame is used twice: the node catalog is built once on it (front-end specs
+are discovered there), and ``screenshot`` reads the canvas, the one tool that
+needs it. The Engine never imports the canvas, so the board is reached as
+``engine.panel("canvas").board``.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import json
 import shutil
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
@@ -20,38 +26,46 @@ from typing import Any, Callable, Mapping, Optional
 from samdesk_contracts.actions import ActionError, find_action
 from samdesk_contracts.chrome import canonical_node_name, costume_for
 from samdesk_contracts.discovery import iter_node_manifests
-from samdesk_contracts.node_logging import last_fe_error
-from samdesk_contracts.parameters import coerce_parameters, normalize_parameters
+from samdesk_contracts.runner import protocol as rp
 from samdesk_ui import capture
-from samdesk_ui.cables import kinds_compatible, pin_tag
+from samdesk_ui.cables import kinds_compatible
 
 from samdesk_engine.mcp import arrange as layout_math
 from samdesk_engine.mcp import describe as describe_math
-from samdesk_engine.mcp import face
+from samdesk_engine.mcp.errors import ToolError
+from samdesk_engine.mcp.runners import RunnerClient
 
 FRAME_TIMEOUT = 10.0
-# Hosting a node or switching a graph talks to Redis and builds front-ends.
+# Discovering the front-end specs imports every node.
 SLOW_FRAME_TIMEOUT = 60.0
 BACKUP_DIR = ".mcp-backup"
-NODE_PREFIX = "samdesk::"
-# Saved pin names and kinds that seat on their replacement at load.
-_SEATS_ON = {
-    "why": "work_order",
-    "whatwhy": "work_order",
-    "where": "task",
-    "wildcard": "when",
-    "poll": "when",
-    "git": "repo",
-    "gh": "repo",
+GRAPH_SUFFIX = ".json"
+MEMBER_WAIT_SEC = 3.0
+LIST_ROWS = 50
+STATE_TEXT_CHARS = 4000
+# World-size guess for a node whose record carries no size (chrome around the body).
+CHROME_SIZE = (24.0, 64.0)
+# The state keys a status line may come from, first present wins.
+STATUS_KEYS = ("status", "fault", "note")
+_LAMP_OF_TONE = {
+    "success": "success",
+    "failure": "failure",
+    "pending": "pending",
+    "warning": "warning",
+    "muted": "off",
 }
+_LAMP_OF_CONN = {
+    "connected": "success",
+    "connecting": "pending",
+    "error": "failure",
+    "off": "off",
+    "down": "failure",
+}
+# Machine words a node publishes as its status when it publishes no tone.
+_TONE_OF_WORD = {"reachable": "success", "unreachable": "failure", "checking": "pending"}
+_ROW_TEXT_KEYS = ("label", "title", "name", "text", "id", "order_id")
 
-
-class ToolError(Exception):
-    """A tool could not do what was asked. The message tells the model how to recover."""
-
-
-def node_tag(member_id: str) -> str:
-    return f"{NODE_PREFIX}{member_id}"
+__all__ = ["ToolError", "Workspace"]
 
 
 def _plain(value: Any, depth: int = 0) -> Any:
@@ -67,9 +81,94 @@ def _plain(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
+def _bound(value: Any, flags: list[bool]) -> Any:
+    """``value`` with long lists and strings cut; ``flags`` gets True when anything was."""
+    if isinstance(value, str):
+        if len(value) > STATE_TEXT_CHARS:
+            flags.append(True)
+            return value[:STATE_TEXT_CHARS] + "… [cut]"
+        return value
+    if isinstance(value, Mapping):
+        return {str(k): _bound(v, flags) for k, v in value.items()}
+    if isinstance(value, list):
+        if len(value) > 100:
+            flags.append(True)
+            value = value[:100]
+        return [_bound(v, flags) for v in value]
+    return value
+
+
+def _records(document: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The members of a graph document, by member id."""
+    members = document.get("members") or {}
+    if isinstance(members, list):
+        members = {str(r.get("member_id")): r for r in members if isinstance(r, Mapping)}
+    return {str(k): dict(v) for k, v in members.items() if isinstance(v, Mapping)}
+
+
+def _nickname(record: Mapping[str, Any], node: str) -> str:
+    saved = " ".join(str(record.get("nickname") or "").split())
+    if not saved or canonical_node_name(saved) == node:
+        return node
+    return saved
+
+
+def status_line(state: Mapping[str, Any]) -> tuple[str, str]:
+    """``(text, tone)`` of the status line a model's ``state()`` publishes.
+
+    Boards and the Gh node publish ``status`` (boards add ``tone``); a node
+    with no status text but a ``fault`` or ``note`` shows that instead, a
+    fault in the failure tone.
+    """
+    for key in STATUS_KEYS:
+        text = state.get(key)
+        if isinstance(text, str) and text.strip():
+            tone = state.get("tone")
+            if not isinstance(tone, str) or not tone:
+                tone = "failure" if key == "fault" else _TONE_OF_WORD.get(text.strip().lower(), "muted")
+            return text.strip(), tone
+    return "", "muted"
+
+
+def state_lamps(state: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The lamps a state implies: its status tone and its connection phase."""
+    lamps: list[dict[str, str]] = []
+    text, tone = status_line(state)
+    if text:
+        lamps.append({"name": "status", "state": _LAMP_OF_TONE.get(tone, "off")})
+    conn = state.get("conn")
+    if isinstance(conn, str) and conn:
+        lamps.append({"name": "connection", "state": _LAMP_OF_CONN.get(conn, "off")})
+    return lamps
+
+
+def state_lists(state: Mapping[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+    """Every list of records in a state, as ``{name, rows: [{text, id?}]}``."""
+    out: list[dict[str, Any]] = []
+    cut = False
+    for name, value in state.items():
+        if not isinstance(value, list) or not value or not all(isinstance(r, Mapping) for r in value):
+            continue
+        rows = []
+        for row in value[:LIST_ROWS]:
+            text = next((str(row[k]) for k in _ROW_TEXT_KEYS if row.get(k) not in (None, "")), "")
+            item: dict[str, Any] = {"text": text}
+            ident = row.get("id") or row.get("key") or row.get("order_id")
+            if ident not in (None, ""):
+                item["id"] = str(ident)
+            lamps = row.get("lamps")
+            if isinstance(lamps, list):
+                item["lamps"] = lamps
+            rows.append(item)
+        cut = cut or len(value) > LIST_ROWS
+        out.append({"name": str(name), "rows": rows})
+    return out, cut
+
+
 class Workspace:
-    def __init__(self, engine: Any) -> None:
+    def __init__(self, engine: Any, runners: Optional[RunnerClient] = None) -> None:
         self.engine = engine
+        self.runners = runners or RunnerClient()
         self._catalog: Optional[dict[str, dict[str, Any]]] = None
         self._specs: dict[str, Any] = {}
         self._backed_up: set[str] = set()
@@ -89,7 +188,7 @@ class Workspace:
         panel = self.engine.panel("canvas")
         board = getattr(panel, "board", None)
         if board is None:
-            raise ToolError("This Engine hosts no canvas board, so there is no graph to work on.")
+            raise ToolError("This Engine hosts no canvas board, so there is nothing to screenshot.")
         return board
 
     def wait_frames(self, count: int = 2, timeout: float = 5.0) -> None:
@@ -98,6 +197,16 @@ class Workspace:
         deadline = time.monotonic() + timeout
         while int(self.engine.frames) < target and time.monotonic() < deadline:
             time.sleep(0.005)
+
+    def graphs_home(self) -> Path:
+        """Where graph files live: the Supervisor's graphs directory, else the configured home."""
+        supervisor = getattr(self.engine, "supervisor", None)
+        configured = getattr(supervisor, "graphs_dir", None)
+        if configured:
+            return Path(configured)
+        from samdesk_engine.supervisor.running_set import default_graphs_dir
+
+        return default_graphs_dir()
 
     # --- catalog ---
 
@@ -158,29 +267,84 @@ class Workspace:
             )
         return entry
 
-    # --- graph snapshot ---
+    def _backends_of(self, node: str) -> list[str]:
+        spec = self._specs.get(node)
+        return [str(ep) for ep in (getattr(spec, "backends", None) or ()) if ep]
 
-    def _f_snapshot(self) -> dict[str, Any]:
-        board = self._board()
+    def _size_of(self, record: Mapping[str, Any], node: str) -> tuple[float, float]:
+        data = record.get("data") if isinstance(record.get("data"), Mapping) else {}
+        try:
+            width, height = float(data["width"]), float(data["height"])
+            if width > 0 and height > 0:
+                return round(width, 1), round(height, 1)
+        except (KeyError, TypeError, ValueError):
+            pass
+        spec = self._specs.get(node)
+        return (
+            float(getattr(spec, "default_width", 320)) + CHROME_SIZE[0],
+            float(getattr(spec, "default_height", 120)) + CHROME_SIZE[1],
+        )
+
+    # --- graph snapshot (RUNNER:STATE and RUNNER:MEMBER) ---
+
+    def _running(self, graph: Any) -> str:
+        """The graph name when its runner runs; else a refusal listing the running graphs."""
+        return self.runners.require_running(graph)
+
+    def _quoted(self, record: Mapping[str, Any], member_id: str) -> str:
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        return describe_math.quoted({"node": node, "nickname": _nickname(record, node), "member_id": member_id})
+
+    def _record(self, graph: str, state: rp.GraphSnapshot, member_id: str) -> dict[str, Any]:
+        records = _records(state.document)
+        record = records.get(str(member_id))
+        if record is None:
+            known = "; ".join(f"{mid} = {self._quoted(r, mid)}" for mid, r in list(records.items())[:30])
+            raise ToolError(
+                f"No member with id {member_id!r} in graph {graph!r}. "
+                + (f"Members: {known}." if known else "The graph is empty; call add_node first.")
+            )
+        return record
+
+    def graph(self, graph: str) -> dict[str, Any]:
+        """The graph as its runner publishes it: members with live state, and cables."""
+        name = self._running(graph)
+        catalog = self.catalog()
+        state = self.runners.state(name)
+        records = _records(state.document)
+        snapshots = self.runners.members(name, list(records))
+        uids = sorted({uid for s in snapshots.values() for uid in s.backends.values()})
+        alive = self.runners.backends_alive(uids)
         members = []
-        for member in board.model.members.values():
-            tag = member.hosted_tag()
-            live = member.read_live_parameters() if member.is_hosted() else {}
-            width, height = board.member_world_size(member)
+        not_installed: list[str] = []
+        for member_id, record in records.items():
+            node = canonical_node_name(str(record.get("node_name") or ""))
+            entry = catalog.get(node)
+            if entry is None:
+                not_installed.append(str(record.get("node_name") or "?"))
+            snap = snapshots.get(member_id)
+            text, tone = status_line(snap.state) if snap else ("", "muted")
+            position = record.get("position") or [0.0, 0.0]
+            declared = {(p["name"], p["role"]): p for p in (entry or {}).get("pins", [])}
+            width, height = self._size_of(record, node)
             members.append(
                 {
-                    "member_id": member.member_id,
-                    "node": member.name,
-                    "nickname": member.nickname,
-                    "position": [float(member.position[0]), float(member.position[1])],
-                    "size": [round(width, 1), round(height, 1)],
-                    "parameters": {**member.parameters, **live},
-                    "declared": list(member.spec.parameters or ()),
-                    "hosted": bool(member.is_hosted()),
-                    "backends": [str(ep) for ep in (member.spec.backends or ()) if ep],
-                    "live_pins": face.read_pins(tag),
-                    "face": face.read_face(tag),
-                    "error": last_fe_error(tag),
+                    "member_id": member_id,
+                    "node": node,
+                    "nickname": _nickname(record, node),
+                    "position": [float(position[0]), float(position[1])],
+                    "size": [width, height],
+                    "parameters": dict(snap.parameters if snap else (record.get("parameters") or {})),
+                    "status": text,
+                    "tone": tone,
+                    "error": snap.error if snap else "",
+                    "model": snap.status if snap else "pending",
+                    "backend": self._backend_state(self._backends_of(node), snap, alive),
+                    "pins": [
+                        {"name": p["name"], "kind": p["kind"], "role": p["role"], "required": bool(p.get("required"))}
+                        for p in declared.values()
+                    ],
+                    "summary": (entry or {}).get("summary", ""),
                 }
             )
         cables = [
@@ -189,184 +353,84 @@ class Workspace:
                 "dst": {"member": c["dst"]["member_id"], "pin": c["dst"]["name"]},
                 "kind": c["kind"],
             }
-            for c in board.cables.export_connections()
+            for c in state.document.get("connections") or []
+            if isinstance(c, Mapping)
         ]
-        not_installed = sorted(
-            {str(r.get("node_name") or "?") for r in board.model.opaque_members.values()}
-        )
         return {
-            "path": str(board.model.path),
-            "saves_blocked": str(board.model.saves_blocked or ""),
+            "graph": name,
+            "path": state.path,
+            "name": name,
+            "status": state.status,
+            "rev": state.rev,
             "members": members,
             "cables": cables,
-            "not_installed": not_installed,
-            "zoom": float(board.zoom),
+            "not_installed": sorted(set(not_installed)),
         }
 
-    def graph(self) -> dict[str, Any]:
-        """The open graph: path, dirty flag, members with live state, and cables."""
-        raw = self.frame(self._f_snapshot)
-        catalog = self.catalog()
-        running = self._running_backends()
-        members = []
-        for m in raw["members"]:
-            entry = catalog.get(m["node"], {})
-            declared = {(p["name"], p["role"]): p for p in entry.get("pins", [])}
-            pins = [
-                {
-                    "name": pin["name"],
-                    "kind": pin["kind"],
-                    "role": pin["role"],
-                    "required": bool(declared.get((pin["name"], pin["role"]), {}).get("required")),
-                }
-                for pin in m["live_pins"]
-            ]
-            status = m["face"]["status"]
-            members.append(
-                {
-                    "member_id": m["member_id"],
-                    "node": m["node"],
-                    "nickname": m["nickname"],
-                    "position": m["position"],
-                    "size": m["size"],
-                    "parameters": m["parameters"],
-                    "status": status["text"],
-                    "tone": status["tone"],
-                    "error": m["error"],
-                    "hosted": m["hosted"],
-                    "backend": self._backend_state(m, running),
-                    "pins": pins,
-                    "summary": entry.get("summary", ""),
-                }
-            )
-        dirty, reasons = self._dirty(raw)
-        return {
-            "path": raw["path"],
-            "name": Path(raw["path"]).stem,
-            "dirty": dirty,
-            "unsaved_changes": reasons,
-            "members": members,
-            "cables": raw["cables"],
-            "not_installed": raw["not_installed"],
-        }
-
-    def describe(self) -> dict[str, Any]:
-        return describe_math.describe(self.graph())
-
-    def _dirty(self, raw: Mapping[str, Any]) -> tuple[bool, list[str]]:
-        """Compare the live graph with its file. Reasons are short and capped."""
-        path = Path(raw["path"])
-        try:
-            document = json.loads(path.read_text(encoding="utf-8") or "{}")
-        except FileNotFoundError:
-            return True, ["the graph has never been saved"]
-        except (OSError, ValueError) as exc:
-            return True, [f"the file cannot be read ({exc})"]
-        records = document.get("members") if isinstance(document, dict) else None
-        if isinstance(records, list):
-            records = {str(r.get("member_id")): r for r in records if isinstance(r, dict)}
-        if not isinstance(records, dict):
-            return True, ["the file is not a graph"]
-        reasons: list[str] = []
-        hosted_ids = set()
-        for m in raw["members"]:
-            hosted_ids.add(m["member_id"])
-            label = describe_math.quoted(m)
-            record = records.get(m["member_id"])
-            if not isinstance(record, dict):
-                reasons.append(f"{label} is not in the file")
-                continue
-            saved_nick = " ".join(str(record.get("nickname") or "").split())
-            if not saved_nick or canonical_node_name(saved_nick) == m["node"]:
-                saved_nick = m["node"]
-            if saved_nick != m["nickname"]:
-                reasons.append(f"{label} was renamed")
-            position = record.get("position") or [0.0, 0.0]
-            try:
-                moved = (
-                    abs(float(position[0]) - m["position"][0]) > 0.5
-                    or abs(float(position[1]) - m["position"][1]) > 0.5
-                )
-            except (TypeError, ValueError, IndexError):
-                moved = True
-            if moved:
-                reasons.append(f"{label} moved")
-            saved = normalize_parameters(
-                record.get("parameters") if isinstance(record.get("parameters"), dict) else None,
-                tuple(m["declared"]) or None,
-            )
-            live = {k: v for k, v in m["parameters"].items() if str(v) != ""}
-            saved = {k: v for k, v in saved.items() if str(v) != ""}
-            if live != saved:
-                changed = sorted(k for k in set(live) | set(saved) if live.get(k) != saved.get(k))
-                reasons.append(f"{label} parameters changed ({', '.join(changed)})")
-        opaque = set(records) - hosted_ids
-        gone = [k for k in opaque if canonical_node_name(str(records[k].get("node_name") or "")) in self.catalog()]
-        if gone:
-            reasons.append(f"{len(gone)} member(s) in the file are no longer on the board")
-
-        def key(src: str, src_pin: str, dst: str, dst_pin: str) -> tuple[str, str, str, str]:
-            return src, _SEATS_ON.get(src_pin, src_pin), dst, _SEATS_ON.get(dst_pin, dst_pin)
-
-        live_cables = {
-            key(c["src"]["member"], c["src"]["pin"], c["dst"]["member"], c["dst"]["pin"])
-            for c in raw["cables"]
-        }
-        saved_cables = set()
-        for conn in document.get("connections") or []:
-            try:
-                src, dst = conn["src"], conn["dst"]
-                if src["member_id"] in hosted_ids and dst["member_id"] in hosted_ids:
-                    saved_cables.add(key(src["member_id"], src["name"], dst["member_id"], dst["name"]))
-            except (TypeError, KeyError):
-                continue
-        if live_cables != saved_cables:
-            added, cut = len(live_cables - saved_cables), len(saved_cables - live_cables)
-            reasons.append(f"cables changed ({added} new, {cut} cut)")
-        return bool(reasons), reasons[:12]
-
-    # --- back-ends (Redis, off the frame thread) ---
-
-    def _running_backends(self) -> Optional[dict[tuple[str, str], dict[str, str]]]:
-        """``(endpoint, member_id)`` -> registry row, or None when Redis cannot be read."""
-        try:
-            from samdesk_contracts import SupervisorClient
-
-            client = SupervisorClient()
-            if not client.redis_ok():
-                return None
-            rows: dict[tuple[str, str], dict[str, str]] = {}
-            for entry in client.list_running():
-                endpoint = (entry.get("node_endpoint") or "").strip()
-                try:
-                    member = str(coerce_parameters(entry.get("parameters")).get("MEMBER_ID") or "")
-                except Exception:
-                    member = ""
-                rows[(endpoint, member.strip())] = entry
-            return rows
-        except Exception:
-            return None
+    def describe(self, graph: str) -> dict[str, Any]:
+        described = describe_math.describe(self.graph(graph))
+        return {**described, "graph": str(graph)}
 
     @staticmethod
-    def _backend_state(member: Mapping[str, Any], running: Optional[Mapping]) -> dict[str, Any]:
-        endpoints = list(member.get("backends") or [])
+    def _backend_state(
+        endpoints: list[str], snap: Optional[rp.MemberSnapshot], alive: Optional[Mapping[str, bool]]
+    ) -> dict[str, Any]:
         if not endpoints:
             return {"state": "none", "endpoints": []}
-        if running is None:
+        if alive is None:
             return {"state": "unknown", "endpoints": endpoints, "detail": "Redis unreachable"}
-        up = [ep for ep in endpoints if (ep, member["member_id"]) in running]
+        have = snap.backends if snap else {}
+        up = [ep for ep in endpoints if have.get(ep) and alive.get(have[ep])]
+        return {"state": "running" if len(up) == len(endpoints) else "not running", "endpoints": endpoints}
+
+    def read_node(self, graph: str, member_id: str) -> dict[str, Any]:
+        """What the member's model publishes now: status line, lamps, lists, state, parameters."""
+        name = self._running(graph)
+        state = self.runners.state(name)
+        record = self._record(name, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        snap = self.runners.member(name, member_id)
+        alive = None
+        if snap is not None:
+            alive = self.runners.backends_alive(sorted(set(snap.backends.values())))
+        published = dict(snap.state) if snap else {}
+        text, tone = status_line(published)
+        lists, list_cut = state_lists(published)
+        flags: list[bool] = []
+        bounded = _bound(_plain(published), flags)
         return {
-            "state": "running" if len(up) == len(endpoints) else "not running",
-            "endpoints": endpoints,
+            "graph": name,
+            "member_id": member_id,
+            "node": node,
+            "nickname": _nickname(record, node),
+            "member_status": snap.status if snap else "pending",
+            "status": {"text": text, "tone": tone},
+            "lamps": state_lamps(published),
+            "lists": lists,
+            "state": bounded,
+            "outputs": _bound(_plain(snap.outputs), flags) if snap else {},
+            "parameters": dict(snap.parameters if snap else (record.get("parameters") or {})),
+            "backend": self._backend_state(self._backends_of(node), snap, alive),
+            "last_error": snap.error if snap else "",
+            "truncated": bool(flags) or list_cut,
         }
+
+    def _await_member(self, graph: str, member_id: str) -> Optional[rp.MemberSnapshot]:
+        """A new member's first snapshot (written just after its ``design`` event)."""
+        deadline = time.monotonic() + MEMBER_WAIT_SEC
+        while True:
+            snap = self.runners.member(graph, member_id)
+            if snap is not None or time.monotonic() >= deadline:
+                return snap
+            time.sleep(0.05)
+
+    # --- supervisor status ---
 
     @staticmethod
     def _runners_from_redis(client: Any, now: datetime) -> list[dict[str, Any]]:
         """Runners as Redis shows them (``RUNNER:GRAPHS`` and each
         ``RUNNER:HB:<graph>``), for an Engine whose Supervisor is not the one
         running them. No uptime or back-ends: only the owner knows those."""
-        from samdesk_contracts.runner import protocol as rp
-
         rows: list[dict[str, Any]] = []
         for graph in sorted(client.smembers(rp.GRAPHS_KEY) or ()):
             beat = client.hgetall(rp.heartbeat_key(graph)) or {}
@@ -395,6 +459,8 @@ class Workspace:
         return rows
 
     def supervisor_status(self) -> dict[str, Any]:
+        from samdesk_contracts.parameters import coerce_parameters
+
         supervisor = getattr(self.engine, "supervisor", None)
         status: dict[str, Any] = {
             "supervisor": {
@@ -463,65 +529,15 @@ class Workspace:
             status["redis"] = f"error: {type(exc).__name__}"
         return status
 
-    # --- members ---
+    # --- design: members ---
 
-    def _member(self, graph: Mapping[str, Any], member_id: str) -> dict[str, Any]:
-        for member in graph["members"]:
-            if member["member_id"] == member_id:
-                return member
-        known = "; ".join(
-            f"{m['member_id']} = {describe_math.quoted(m)}" for m in graph["members"][:30]
-        )
-        raise ToolError(
-            f"No member with id {member_id!r} on the open graph. "
-            + (f"Members: {known}." if known else "The board is empty; call add_node first.")
-        )
-
-    def _f_member_brief(self, member_id: str) -> Optional[dict[str, Any]]:
-        member = self._board().model.members.get(member_id)
-        if member is None:
-            return None
-        return {
-            "member_id": member.member_id,
-            "node": member.name,
-            "nickname": member.nickname,
-            "tag": member.hosted_tag(),
-            "hosted": bool(member.is_hosted()),
-        }
-
-    def member_brief(self, member_id: str) -> dict[str, Any]:
-        brief = self.frame(self._f_member_brief, str(member_id))
-        if brief is None:
-            self._member(self.graph(), str(member_id))  # raises with the member list
-            raise ToolError(f"No member with id {member_id!r}.")
-        return brief
-
-    def read_node(self, member_id: str) -> dict[str, Any]:
-        graph = self.graph()
-        member = self._member(graph, member_id)
-        snapshot = self.frame(lambda: face.read_face(node_tag(member_id)))
-        return {
-            "member_id": member_id,
-            "node": member["node"],
-            "nickname": member["nickname"],
-            "title": snapshot["title"],
-            "caption": snapshot["caption"],
-            "status": snapshot["status"],
-            "lamps": snapshot["lamps"],
-            "lists": snapshot["lists"],
-            "texts": snapshot["texts"],
-            "buttons": snapshot["buttons"],
-            "inputs": snapshot["inputs"],
-            "combos": snapshot["combos"],
-            "parameters": member["parameters"],
-            "backend": member["backend"],
-            "last_error": member["error"],
-            "hosted": member["hosted"],
-            "truncated": snapshot["truncated"],
-        }
+    def _design(self, graph: str, builder: Callable[..., rp.Request], what: str, *args: Any, **kw: Any) -> dict[str, Any]:
+        """One design command; the reply's ``rev`` and ``changed``."""
+        return self.runners.design(self.runners.build(builder, graph, *args, **kw), what)
 
     def add_node(
         self,
+        graph: str,
         node: str,
         nickname: str,
         position: Optional[list[float]] = None,
@@ -532,74 +548,69 @@ class Workspace:
         if not label:
             raise ToolError("nickname is required: label the node for the person watching, e.g. 'Bug intake'.")
         values = self._check_parameters(entry, parameters)
+        name = self._running(graph)
+        state = self.runners.state(name)
+        where = position if position is not None else self._auto_place(entry, state)
+        member_id = str(uuid.uuid4())
+        record: dict[str, Any] = {
+            "member_id": member_id,
+            "node_name": entry["name"],
+            "nickname": label,
+            "position": [float(where[0]), float(where[1])],
+        }
+        if values:
+            record["parameters"] = values
+        result = self._design(name, rp.design_add_member, f"adding {entry['name']}", record)
+        snap = self._await_member(name, member_id)
+        return {
+            "graph": name,
+            "member_id": member_id,
+            "node": entry["name"],
+            "nickname": label,
+            "position": [float(where[0]), float(where[1])],
+            "member_status": snap.status if snap else "pending",
+            "error": snap.error if snap else "",
+            "rev": result.get("rev"),
+        }
 
-        def run() -> dict[str, Any]:
-            board = self._board()
-            where = position
-            if where is None:
-                where = self._f_auto_place(board, entry)
-            member = board.add_node(
-                entry["name"],
-                position=(float(where[0]), float(where[1])),
-                parameters=values or None,
-                nickname=label,
+    def _layout_members(self, state: rp.GraphSnapshot) -> list[dict[str, Any]]:
+        catalog = self.catalog()
+        out = []
+        for member_id, record in _records(state.document).items():
+            node = canonical_node_name(str(record.get("node_name") or ""))
+            position = record.get("position") or [0.0, 0.0]
+            width, height = self._size_of(record, node)
+            out.append(
+                {
+                    "member_id": member_id,
+                    "x": float(position[0]),
+                    "y": float(position[1]),
+                    "width": width,
+                    "height": height,
+                    "pins": (catalog.get(node) or {}).get("pins", []),
+                }
             )
-            return {
-                "member_id": member.member_id,
-                "node": member.name,
-                "nickname": member.nickname,
-                "position": [float(member.position[0]), float(member.position[1])],
-                "hosted": bool(member.is_hosted()),
-            }
+        return out
 
-        added = self.frame(run, timeout=SLOW_FRAME_TIMEOUT)
-        if position is None and added["hosted"]:
-            # The size was a guess until the node laid out. Now that it has,
-            # step it clear of anything it landed on.
-            self.wait_frames(2)
-            added["position"] = self.frame(lambda: self._f_settle(added["member_id"]))
-        return added
-
-    def _f_settle(self, member_id: str) -> list[float]:
-        board = self._board()
-        member = board.model.members.get(member_id)
-        if member is None:
-            return [0.0, 0.0]
-        size = board.member_world_size(member)
-        x, y = float(member.position[0]), float(member.position[1])
-        taken = []
-        for other in board.model.members.values():
-            if other is member:
-                continue
-            width, height = board.member_world_size(other)
-            ox, oy = float(other.position[0]), float(other.position[1])
-            taken.append((ox, oy, ox + width, oy + height))
-        spot = layout_math.free_slot(size, taken, (x, y))
-        if spot != (x, y):
-            board.move_members({member_id: spot})
-        return [float(member.position[0]), float(member.position[1])]
-
-    def _f_auto_place(self, board: Any, entry: Mapping[str, Any]) -> tuple[float, float]:
+    def _auto_place(self, entry: Mapping[str, Any], state: rp.GraphSnapshot) -> tuple[float, float]:
         """Right of a member that can feed this node, left of one it can feed,
         else the first free grid slot. Never on top of another node."""
         spec = self._specs.get(entry["name"])
         size = (
-            float(getattr(spec, "default_width", 320)) + 24.0,
-            float(getattr(spec, "default_height", 120)) + 64.0,
+            float(getattr(spec, "default_width", 320)) + CHROME_SIZE[0],
+            float(getattr(spec, "default_height", 120)) + CHROME_SIZE[1],
         )
         taken = []
         feeders: list[tuple[float, float, float]] = []
         fed: list[tuple[float, float, float]] = []
         wants = {p["kind"] for p in entry["pins"] if p["role"] == "in"}
         gives = {p["kind"] for p in entry["pins"] if p["role"] == "out"}
-        for member in board.model.members.values():
-            width, height = board.member_world_size(member)
-            x, y = float(member.position[0]), float(member.position[1])
+        for member in self._layout_members(state):
+            x, y, width, height = member["x"], member["y"], member["width"], member["height"]
             taken.append((x, y, x + width, y + height))
-            pins = face.read_pins(member.hosted_tag())
-            if wants & {p["kind"] for p in pins if p["role"] == "out"}:
+            if wants & {p["kind"] for p in member["pins"] if p["role"] == "out"}:
                 feeders.append((x + width, y, x))
-            if gives & {p["kind"] for p in pins if p["role"] == "in"}:
+            if gives & {p["kind"] for p in member["pins"] if p["role"] == "in"}:
                 fed.append((x, y, x))
         if feeders:
             right, y, _x = max(feeders)
@@ -626,47 +637,75 @@ class Workspace:
             values[str(name)] = value if isinstance(value, str) else json.dumps(value) if isinstance(value, (list, dict)) else str(value)
         return values
 
-    def remove_node(self, member_id: str) -> dict[str, Any]:
-        brief = self.member_brief(member_id)
-        removed = self.frame(
-            lambda: self._board().delete_members([member_id]), timeout=SLOW_FRAME_TIMEOUT
-        )
-        if member_id not in removed:
-            raise ToolError(f"{member_id} could not be removed; call get_graph to see the board.")
-        return brief
+    def remove_node(self, graph: str, member_id: str) -> dict[str, Any]:
+        name = self._running(graph)
+        state = self.runners.state(name)
+        record = self._record(name, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        brief = {"graph": name, "member_id": member_id, "node": node, "nickname": _nickname(record, node)}
+        result = self._design(name, rp.design_remove_member, f"removing {member_id}", member_id)
+        return {**brief, "rev": result.get("rev")}
 
-    def rename_node(self, member_id: str, nickname: str) -> dict[str, Any]:
-        brief = self.member_brief(member_id)
+    def rename_node(self, graph: str, member_id: str, nickname: str) -> dict[str, Any]:
         label = " ".join(str(nickname or "").split())
         if not label:
             raise ToolError("nickname must not be blank.")
-        new = self.frame(lambda: self._board().rename_member(member_id, label))
-        return {**brief, "nickname": new, "previous": brief["nickname"]}
+        name = self._running(graph)
+        state = self.runners.state(name)
+        record = self._record(name, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        previous = _nickname(record, node)
+        result = self._design(name, rp.design_rename, f"renaming {member_id}", member_id, label)
+        return {
+            "graph": name,
+            "member_id": member_id,
+            "node": node,
+            "nickname": label,
+            "previous": previous,
+            "rev": result.get("rev"),
+        }
 
-    def set_parameters(self, member_id: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
-        brief = self.member_brief(member_id)
-        values = self._check_parameters(self._entry(brief["node"]), parameters)
+    def set_parameters(self, graph: str, member_id: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
+        name = self._running(graph)
+        state = self.runners.state(name)
+        record = self._record(name, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        values = self._check_parameters(self._entry(node), parameters)
         if not values:
             raise ToolError("parameters is empty; pass at least one {name: value}.")
-        after = self.frame(
-            lambda: self._board().set_member_parameters(member_id, values),
-            timeout=SLOW_FRAME_TIMEOUT,
-        )
-        return {**brief, "parameters": dict(after), "changed": sorted(values)}
+        before = dict(record.get("parameters") or {})
+        result = self._design(name, rp.design_set_parameters, f"setting parameters on {member_id}", member_id, values)
+        after_state = self.runners.state(name, at_least=int(result.get("rev") or 0))
+        after = dict(self._record(name, after_state, member_id).get("parameters") or {})
+        return {
+            "graph": name,
+            "member_id": member_id,
+            "node": node,
+            "nickname": _nickname(record, node),
+            "parameters": after,
+            "changed": sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)),
+            "rev": result.get("rev"),
+        }
 
-    # --- cables ---
+    # --- design: cables ---
 
-    def _pin(self, graph: Mapping[str, Any], member_id: str, pin: str, role: str) -> tuple[dict, dict]:
-        member = self._member(graph, member_id)
+    def _pin(self, graph: str, state: rp.GraphSnapshot, member_id: str, pin: str, role: str) -> tuple[dict, dict]:
+        record = self._record(graph, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        pins = (self._entry(node)["pins"]) if node in self.catalog() else []
+        member = {
+            "member_id": member_id,
+            "node": node,
+            "nickname": _nickname(record, node),
+            "pins": pins,
+        }
         wanted = str(pin or "").strip()
-        for candidate in member["pins"]:
+        for candidate in pins:
             if candidate["name"] == wanted and candidate["role"] == role:
                 return member, candidate
         side = "output" if role == "out" else "input"
-        options = [
-            f"{p['name']} ({p['kind']})" for p in member["pins"] if p["role"] == role
-        ]
-        other = [p["name"] for p in member["pins"] if p["role"] != role and p["name"] == wanted]
+        options = [f"{p['name']} ({p['kind']})" for p in pins if p["role"] == role]
+        other = [p["name"] for p in pins if p["role"] != role and p["name"] == wanted]
         hint = (
             f" '{wanted}' is an {'input' if role == 'out' else 'output'} there; "
             "src must be an output and dst an input."
@@ -678,10 +717,19 @@ class Workspace:
             + (f"Its {side} pins: {', '.join(options)}." if options else f"It has no {side} pins.")
         )
 
-    def connect(self, src_member_id: str, src_pin: str, dst_member_id: str, dst_pin: str) -> dict[str, Any]:
-        graph = self.graph()
-        src_member, src = self._pin(graph, src_member_id, src_pin, "out")
-        dst_member, dst = self._pin(graph, dst_member_id, dst_pin, "in")
+    @staticmethod
+    def _connection(src_id: str, src_pin: str, dst_id: str, dst_pin: str, kind: str) -> dict[str, Any]:
+        return {
+            "src": {"member_id": src_id, "name": src_pin, "role": "out"},
+            "dst": {"member_id": dst_id, "name": dst_pin, "role": "in"},
+            "kind": kind,
+        }
+
+    def connect(self, graph: str, src_member_id: str, src_pin: str, dst_member_id: str, dst_pin: str) -> dict[str, Any]:
+        name = self._running(graph)
+        state = self.runners.state(name)
+        src_member, src = self._pin(name, state, src_member_id, src_pin, "out")
+        dst_member, dst = self._pin(name, state, dst_member_id, dst_pin, "in")
         if not kinds_compatible({"kind": src["kind"]}, {"kind": dst["kind"]}):
             fits = [p["name"] for p in dst_member["pins"] if p["role"] == "in" and p["kind"] == src["kind"]]
             raise ToolError(
@@ -692,53 +740,57 @@ class Workspace:
                     else f"{describe_math.quoted(dst_member)} has no {src['kind']} input."
                 )
             )
-        linked, note = self.frame(
-            lambda: self._board().connect(
-                pin_tag(node_tag(src_member_id), src["name"], "out"),
-                pin_tag(node_tag(dst_member_id), dst["name"], "in"),
-            )
-        )
-        if not linked:
-            raise ToolError(f"The cable was refused: {note}")
+        connection = self._connection(src_member_id, src["name"], dst_member_id, dst["name"], src["kind"])
+        result = self._design(name, rp.design_connect, "connecting the pins", connection)
         return {
+            "graph": name,
             "src": {"member": src_member_id, "pin": src["name"]},
             "dst": {"member": dst_member_id, "pin": dst["name"]},
             "kind": src["kind"],
-            "note": note,
+            "note": "" if result.get("changed") else "already cabled; nothing changed",
+            "rev": result.get("rev"),
             "labels": [describe_math.quoted(src_member), describe_math.quoted(dst_member)],
         }
 
-    def disconnect(self, src_member_id: str, src_pin: str, dst_member_id: str, dst_pin: str) -> dict[str, Any]:
-        graph = self.graph()
-        src_member, src = self._pin(graph, src_member_id, src_pin, "out")
-        dst_member, dst = self._pin(graph, dst_member_id, dst_pin, "in")
-        cut = self.frame(
-            lambda: self._board().disconnect(
-                pin_tag(node_tag(src_member_id), src["name"], "out"),
-                pin_tag(node_tag(dst_member_id), dst["name"], "in"),
-            )
-        )
-        if not cut:
+    def disconnect(
+        self, graph: str, src_member_id: str, src_pin: str, dst_member_id: str, dst_pin: str
+    ) -> dict[str, Any]:
+        name = self._running(graph)
+        state = self.runners.state(name)
+        src_member, src = self._pin(name, state, src_member_id, src_pin, "out")
+        dst_member, dst = self._pin(name, state, dst_member_id, dst_pin, "in")
+        connection = self._connection(src_member_id, src["name"], dst_member_id, dst["name"], src["kind"])
+        result = self._design(name, rp.design_disconnect, "cutting the cable", connection)
+        if not result.get("changed"):
             raise ToolError(
                 f"There is no cable from {describe_math.quoted(src_member)}.{src['name']} to "
                 f"{describe_math.quoted(dst_member)}.{dst['name']}. Call get_graph for the cables."
             )
         return {
+            "graph": name,
             "src": {"member": src_member_id, "pin": src["name"]},
             "dst": {"member": dst_member_id, "pin": dst["name"]},
             "kind": src["kind"],
+            "rev": result.get("rev"),
             "labels": [describe_math.quoted(src_member), describe_math.quoted(dst_member)],
         }
 
     # --- actions ---
 
-    def actions(self, member_id: str) -> dict[str, Any]:
-        brief = self.member_brief(member_id)
-        entry = self._entry(brief["node"])
-        return {**{k: brief[k] for k in ("member_id", "node", "nickname")}, "actions": entry["actions"]}
+    def _brief(self, graph: str, member_id: str) -> dict[str, Any]:
+        name = self._running(graph)
+        state = self.runners.state(name)
+        record = self._record(name, state, member_id)
+        node = canonical_node_name(str(record.get("node_name") or ""))
+        return {"graph": name, "member_id": member_id, "node": node, "nickname": _nickname(record, node)}
 
-    def find_action(self, member_id: str, action: str) -> tuple[dict[str, Any], Any]:
-        brief = self.member_brief(member_id)
+    def actions(self, graph: str, member_id: str) -> dict[str, Any]:
+        brief = self._brief(graph, member_id)
+        entry = self._entry(brief["node"])
+        return {**brief, "actions": entry["actions"]}
+
+    def find_action(self, graph: str, member_id: str, action: str) -> tuple[dict[str, Any], Any]:
+        brief = self._brief(graph, member_id)
         self._entry(brief["node"])
         spec = self._specs.get(brief["node"])
         actions = tuple(getattr(spec, "actions", ()) or ())
@@ -752,47 +804,61 @@ class Workspace:
         return brief, found
 
     def call_action(self, brief: Mapping[str, Any], action: Any, args: Optional[Mapping[str, Any]]) -> Any:
+        """Check ``args`` against the catalog, then ask the runner; its return value comes back."""
         try:
             kwargs = action.check_args(args)
-            fn = action.resolve()
         except ActionError as exc:
             raise ToolError(str(exc)) from exc
-        if not brief["hosted"]:
-            raise ToolError(f"{brief['node']} is not hosted on the board, so its actions cannot run.")
-        return _plain(self.frame(lambda: fn(brief["tag"], **kwargs), timeout=SLOW_FRAME_TIMEOUT))
+        return _plain(self.runners.action(brief["graph"], brief["member_id"], action.name, kwargs or None))
 
-    # --- layout and view ---
+    # --- layout ---
 
-    def arrange(self) -> dict[str, Any]:
-        graph = self.graph()
-        sizes = {m["member_id"]: (m["size"][0], m["size"][1]) for m in graph["members"]}
-        current = {m["member_id"]: (m["position"][0], m["position"][1]) for m in graph["members"]}
-        edges = [(c["src"]["member"], c["dst"]["member"]) for c in graph["cables"]]
+    def arrange(self, graph: str) -> dict[str, Any]:
+        graph_payload = self.graph(graph)
+        name = graph_payload["graph"]
+        members = graph_payload["members"]
+        sizes = {m["member_id"]: (m["size"][0], m["size"][1]) for m in members}
+        current = {m["member_id"]: (m["position"][0], m["position"][1]) for m in members}
+        edges = [(c["src"]["member"], c["dst"]["member"]) for c in graph_payload["cables"]]
         placed = layout_math.arrange(sizes, edges, current)
-
-        def run() -> None:
-            board = self._board()
-            board.move_members(placed)
-            board.fit_view()
-
-        self.frame(run)
-        self.wait_frames(3)
+        rev = graph_payload["rev"]
+        for member in members:
+            mid = member["member_id"]
+            target = placed[mid]
+            if abs(target[0] - current[mid][0]) <= 0.5 and abs(target[1] - current[mid][1]) <= 0.5:
+                continue
+            result = self._design(name, rp.design_place, f"placing {mid}", mid, [target[0], target[1]])
+            rev = max(rev, int(result.get("rev") or 0))
         return {
+            "graph": name,
+            "rev": rev,
             "positions": [
                 {
                     "member_id": m["member_id"],
                     "nickname": m["nickname"],
                     "position": [placed[m["member_id"]][0], placed[m["member_id"]][1]],
                 }
-                for m in graph["members"]
-            ]
+                for m in members
+            ],
         }
 
-    def screenshot(self, target: str, member_id: Optional[str]) -> tuple[bytes, dict[str, Any]]:
+    # --- screenshot (the one tool that needs the canvas) ---
+
+    def screenshot(self, graph: str, target: str, member_id: Optional[str]) -> tuple[bytes, dict[str, Any]]:
+        name = self.runners.check_graph(graph)
+        viewing = str(self.frame(lambda: getattr(self._board().viewer, "graph", "") or ""))
+        if viewing != name:
+            raise ToolError(
+                (f"The canvas is showing graph {viewing!r}, not {name!r}. " if viewing else
+                 f"The canvas is showing no graph, not {name!r}. ")
+                + "screenshot captures only what is on screen, and this server does not switch the "
+                "canvas view: ask the person to view it (Supervisor > graphs > view), or "
+                "read the graph with get_graph / describe_graph instead."
+            )
         if target == "member":
             if not member_id:
                 raise ToolError("target 'member' needs member_id.")
-            self.member_brief(member_id)
+            self._brief(name, member_id)
 
         def box() -> Optional[tuple[float, float, float, float]]:
             board = self._board()
@@ -851,6 +917,7 @@ class Workspace:
             left, top, right, bottom = frame.clamp(None)
         png = frame.png((left, top, right, bottom))
         return png, {
+            "graph": name,
             "target": target,
             "width": right - left,
             "height": bottom - top,
@@ -858,21 +925,17 @@ class Workspace:
             "bytes": len(png),
         }
 
-    # --- graph files ---
-
-    def _f_files(self) -> dict[str, Any]:
-        board = self._board()
-        return {
-            "home": str(board.graphs_home()),
-            "open": str(board.graph_path()),
-            "choices": [str(p) for p in board.graph_choices()],
-        }
+    # --- graph files and lifecycle ---
 
     def list_graphs(self) -> dict[str, Any]:
-        files = self.frame(self._f_files)
+        home = self.graphs_home()
+        running = self.runners.running_graphs()
+        try:
+            files = sorted(p for p in home.glob(f"*{GRAPH_SUFFIX}") if p.is_file() and not p.name.startswith("."))
+        except OSError:
+            files = []
         graphs = []
-        for raw in files["choices"]:
-            path = Path(raw)
+        for path in files:
             try:
                 stat = path.stat()
                 modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="seconds")
@@ -882,19 +945,25 @@ class Workspace:
             graphs.append(
                 {
                     "name": path.stem,
-                    "path": raw,
-                    "open": raw == files["open"],
+                    "path": str(path),
+                    "running": path.stem in running,
+                    "status": running.get(path.stem, "not running"),
                     "modified": modified,
                     "bytes": size,
                 }
             )
-        return {"home": files["home"], "open": files["open"], "graphs": graphs}
+        return {
+            "home": str(home),
+            "graphs": graphs,
+            "running": [g for g in running],
+            "not_responding": self.runners.not_responding(),
+        }
 
     @staticmethod
     def _graph_name(name: str) -> str:
         text = str(name or "").strip()
-        if text.lower().endswith(".json"):
-            text = text[:-5]
+        if text.lower().endswith(GRAPH_SUFFIX):
+            text = text[: -len(GRAPH_SUFFIX)]
         if not text or any(ch in text for ch in '/\\:*?"<>|') or text.startswith("."):
             raise ToolError(
                 f"{name!r} is not a graph name. Use a plain name such as 'bug-intake' "
@@ -902,95 +971,99 @@ class Workspace:
             )
         return text
 
-    def _refuse_if_dirty(self, discard_changes: bool) -> None:
-        if discard_changes:
-            return
-        graph = self.graph()
-        if graph["dirty"]:
+    def _started(self, name: str, started: Mapping[str, Any]) -> dict[str, Any]:
+        state = self.runners.state(name)
+        return {
+            "graph": name,
+            "name": name,
+            "path": state.path,
+            "members": len(_records(state.document)),
+            "cables": len(state.document.get("connections") or []),
+            "started": bool(started.get("started")),
+            "runner_id": str(started.get("runner_id") or state.runner_id),
+        }
+
+    def open_graph(self, graph: str) -> dict[str, Any]:
+        """Start the runner of a saved graph (no-op when it already runs)."""
+        stem = self._graph_name(graph)
+        path = self.graphs_home() / f"{stem}{GRAPH_SUFFIX}"
+        if not path.is_file():
             raise ToolError(
-                f"The open graph ‘{graph['name']}’ has unsaved changes "
-                f"({'; '.join(graph['unsaved_changes'][:4])}). Call save_graph first, "
-                "or pass discard_changes=true to leave them behind."
+                f"There is no graph file {path.name} in the graphs home, so nothing was started. "
+                "Call list_graphs for the names, or new_graph to create one."
             )
+        return self._started(stem, self.runners.start(stem, create=False))
 
-    def _switch(self, fn: Callable[[Any], None]) -> dict[str, Any]:
-        def run() -> dict[str, Any]:
-            board = self._board()
-            try:
-                fn(board)
-            except Exception as exc:  # GraphError, OSError: the open graph is intact
-                if type(exc).__name__ in ("GraphError", "OSError", "PermissionError", "FileNotFoundError"):
-                    return {"error": str(exc)}
-                raise
-            return {
-                "path": str(board.graph_path()),
-                "members": len(board.model.members),
-                "cables": len(board.model.connections),
-            }
+    def new_graph(self, graph: str) -> dict[str, Any]:
+        """Create an empty graph file and start its runner."""
+        stem = self._graph_name(graph)
+        path = self.graphs_home() / f"{stem}{GRAPH_SUFFIX}"
+        if path.exists():
+            raise ToolError(
+                f"{path.name} already exists. Pick another name, or open_graph to run it."
+            )
+        return self._started(stem, self.runners.start(stem, create=True))
 
-        result = self.frame(run, timeout=SLOW_FRAME_TIMEOUT)
-        if "error" in result:
-            raise ToolError(f"{result['error']}. The open graph is unchanged. Call list_graphs for valid names.")
-        self.wait_frames(3)
-        result["name"] = Path(result["path"]).stem
-        return result
+    def close_graph(self, graph: str) -> dict[str, Any]:
+        """Stop a graph's runner (its back-ends stop too); the file stays."""
+        name = self.runners.check_graph(graph)
+        running = self.runners.running_graphs()
+        if name not in running and name not in self.runners.not_responding():
+            raise ToolError(
+                f"No graph runner is running for {name!r}, so there is nothing to close. {self.runners.running_text()}"
+            )
+        result = self.runners.stop(name)
+        return {"graph": name, "stopped": bool(result.get("stopped"))}
 
-    def open_graph(self, name: str, discard_changes: bool) -> dict[str, Any]:
-        stem = self._graph_name(name)
-        self._refuse_if_dirty(discard_changes)
-        return self._switch(lambda board: board.load_graph(self._path_for(board, stem)))
-
-    def new_graph(self, name: str, discard_changes: bool) -> dict[str, Any]:
-        stem = self._graph_name(name)
-        self._refuse_if_dirty(discard_changes)
-        return self._switch(lambda board: board.new_graph(self._path_for(board, stem)))
-
-    def save_graph(self, name: Optional[str], overwrite: bool) -> dict[str, Any]:
-        if not name:
-
-            def save_open(board: Any) -> None:
-                if board.model.saves_blocked:
-                    raise ToolError(
-                        f"Saving this graph is blocked ({board.model.saves_blocked}), so nothing "
-                        "was written. Call save_graph with a name to save a copy instead."
-                    )
-                board.save_graph()
-
-            return self._switch(save_open)
-        stem = self._graph_name(name)
-
-        def save_as(board: Any) -> None:
-            target = self._path_for(board, stem)
-            replaces = target.exists() and target.resolve() != Path(board.graph_path()).resolve()
-            if replaces and not overwrite:
+    def save_graph(self, graph: str, name: Optional[str], overwrite: bool) -> dict[str, Any]:
+        """Save the live graph (design ``save``); with ``name``, also write a copy under that name."""
+        running = self._running(graph)
+        target: Optional[Path] = None
+        if name:
+            stem = self._graph_name(name)
+            target = self.graphs_home() / f"{stem}{GRAPH_SUFFIX}"
+            own = self.runners.state(running).path
+            if stem != running and target.exists() and not overwrite:
                 raise ToolError(
-                    f"{target.name} already exists. Pick another name, or pass "
-                    "overwrite=true to replace it."
+                    f"{target.name} already exists. Pick another name, or pass overwrite=true to replace it."
                 )
-            if replaces:
+            if stem == running or (own and Path(own).resolve() == target.resolve()):
+                target = None
+        result = self._design(running, rp.design_save, "saving the graph")
+        state = self.runners.state(running, at_least=int(result.get("rev") or 0))
+        out: dict[str, Any] = {
+            "graph": running,
+            "name": running,
+            "path": state.path,
+            "members": len(_records(state.document)),
+            "cables": len(state.document.get("connections") or []),
+            "rev": result.get("rev"),
+        }
+        if target is not None:
+            if target.exists():
                 # Another graph's file is about to be replaced: keep what it held.
                 self.backup_file(target)
-            board.save_graph_as(target)
-
-        return self._switch(save_as)
-
-    @staticmethod
-    def _path_for(board: Any, stem: str) -> Path:
-        """``<graphs home>/<stem>.json``. The name is used as given: the board's
-        own helper drops everything after a dot, so ``v1.2`` would become ``v1``."""
-        return Path(board.graphs_home()) / f"{stem}.json"
+            try:
+                shutil.copyfile(state.path, target)
+            except OSError as exc:
+                raise ToolError(
+                    f"{running!r} was saved, but the copy {target.name} could not be written ({exc})."
+                ) from exc
+            out["copy"] = {"name": target.stem, "path": str(target)}
+        return out
 
     # --- backup ---
 
-    def backup_open_graph(self) -> Optional[str]:
-        """Copy the open graph's file aside before the first change of this
-        Engine session. Returns the backup path the first time, else None.
+    def backup_graph(self, graph: str) -> Optional[str]:
+        """Copy the graph's file aside before the first change of this Engine
+        session. Returns the backup path the first time, else None.
 
         The path counts as backed up only once the copy exists, and the lock
         is held while copying, so a failed copy is retried by the next call
         and a second call cannot change the graph before the first copy ends.
         """
-        path = Path(self.frame(lambda: str(self._board().graph_path())))
+        name = self._running(graph)
+        path = Path(self.runners.state(name).path)
         key = str(path)
         with self._lock:
             if key in self._backed_up:

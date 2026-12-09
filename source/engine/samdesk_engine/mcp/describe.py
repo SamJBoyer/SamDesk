@@ -106,8 +106,8 @@ def needs_attention(graph: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     for member in members:
         who = quoted(member)
-        if not member.get("hosted", True):
-            lines.append(f"{who} is not on the board: its front-end failed to build.")
+        if member.get("model") == "no_model":
+            lines.append(f"{who} has no model in its graph runner yet, so it does not run there.")
             continue
         for pin in member.get("pins") or []:
             if not pin.get("required"):
@@ -130,7 +130,7 @@ def needs_attention(graph: Mapping[str, Any]) -> list[str]:
                 f"{who}: its back-end state is unknown ({backend.get('detail') or 'Redis unreachable'})."
             )
     for name in graph.get("not_installed") or []:
-        lines.append(f"A member uses node '{name}', which is not installed; it is kept in the file but not hosted.")
+        lines.append(f"A member uses node '{name}', which is not installed; it is kept in the file but does not run.")
     return lines
 
 
@@ -157,7 +157,7 @@ def describe(graph: Mapping[str, Any]) -> dict[str, Any]:
         for c in cables
         if c["src"]["member"] in by_id and c["dst"]["member"] in by_id
     ]
-    name = PurePath(str(graph.get("path") or "graph")).stem
+    name = str(graph.get("graph") or "") or PurePath(str(graph.get("path") or "graph")).stem
     head = (
         f"Graph ‘{name}’: {len(members)} node{'' if len(members) == 1 else 's'}, "
         f"{len(cables)} cable{'' if len(cables) == 1 else 's'}."
@@ -165,7 +165,7 @@ def describe(graph: Mapping[str, Any]) -> dict[str, Any]:
     lines = [head]
     order: list[str] = []
     if not members:
-        lines.append("The board is empty. Call list_catalog, then add_node.")
+        lines.append("The graph is empty. Call list_catalog, then add_node.")
     flows = [g for g in _components(ids, edges) if len(g) > 1]
     loose = [g[0] for g in _components(ids, edges) if len(g) == 1]
     for index, group in enumerate(flows, start=1):

@@ -57,6 +57,7 @@ def _every_request() -> list[p.Request]:
         p.design_set_parameters(g, "m1", {"TIMER_SEC": "2"}),
         p.design_place(g, "m1", (10, 20)),
         p.design_place(g, "m1", (10, 20), size=(240, 120)),
+        p.design_rename(g, "m1", "Every 5 min"),
         p.design_save(g),
         p.action_call(g, "m1", "PULSE"),
         p.action_call(g, "m1", "SEND_TICKET", {"ticket_id": "12"}),
@@ -123,8 +124,8 @@ def test_timeout_out_of_range(timeout: int) -> None:
 
 def test_unknown_op_missing_field_and_extra_kwarg() -> None:
     fields = p.design_save("ark").fields()
-    fields["op"] = "rename"
-    with pytest.raises(p.ProtocolError, match="no op 'rename'"):
+    fields["op"] = "teleport"
+    with pytest.raises(p.ProtocolError, match="no op 'teleport'"):
         p.parse_request(fields)
     fields = p.design_remove_member("ark", "m1").fields()
     del fields["member_id"]

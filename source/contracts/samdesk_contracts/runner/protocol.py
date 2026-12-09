@@ -124,6 +124,7 @@ OPS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
         "disconnect": {"connection": "connection"},
         "set_parameters": {"member_id": "id", "parameters": "params"},
         "place": {"member_id": "id", "position": "point", "size": "point?"},
+        "rename": {"member_id": "id", "nickname": "text"},
         "save": {},
     },
     ACTION: {
@@ -615,6 +616,10 @@ def design_place(
         size=None if size is None else list(size),
         **kw,
     )
+
+
+def design_rename(graph: str, member_id: str, nickname: str, **kw: Any) -> Request:
+    return request(DESIGN, "rename", graph, member_id=member_id, nickname=nickname, **kw)
 
 
 def design_save(graph: str, **kw: Any) -> Request:
