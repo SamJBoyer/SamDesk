@@ -140,6 +140,7 @@ class GateIssue:
     number: int
     title: str
     body: str = ""
+    url: str = ""
 
 
 @dataclass
@@ -643,6 +644,7 @@ def list_labeled_issues(
                 number=int(number),
                 title=item.get("title") or f"Issue #{number}",
                 body=item.get("body") or "",
+                url=str(item.get("html_url") or ""),
             )
         )
     return True, issues, ""
