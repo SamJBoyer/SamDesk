@@ -61,7 +61,9 @@ def _wait(predicate, timeout: float = 10.0, step: float = 0.02) -> bool:
     return bool(predicate())
 
 
-def store_order(client, member_id: str = "", *, title: str = "Fix the lamp") -> str:
+def store_order(
+    client, member_id: str = "", *, title: str = "Fix the lamp", issue: str = ""
+) -> str:
     """A WORK hash as a stage leaves it (no publish: nothing launches)."""
     order_id = work_wire.new_order_id()
     contract = {
@@ -72,6 +74,8 @@ def store_order(client, member_id: str = "", *, title: str = "Fix the lamp") -> 
     }
     if member_id:
         contract["input_id"] = member_id
+    if issue:
+        contract["issue"] = issue
     client.hset(work_wire.work_key(order_id), mapping=work_wire.stringify_work(contract))
     return order_id
 
@@ -323,6 +327,75 @@ def test_a_finished_order_whose_agent_started_late_runs_says_so(
     assert snap["completed"][0]["status"] == late_runs_status(1)
     assert "1 late run" in snap["completed"][0]["status"]
     assert snap["running"] == []
+
+
+def test_a_completed_cloud_order_lists_its_pr_url_and_issue(host: ModelHost, redis_client) -> None:
+    """#461: the row carries the pull request and the issue; both are "" when unknown."""
+    handed = store_order(redis_client, "fac", title="handed off", issue="42")
+    seed_cloud_run(
+        redis_client, handed, agent_id="bc-handed", status=cloud_wire.STATUS_FINISHED,
+        pr_url=f"{REPO}/pull/7",
+    )
+    settled = store_order(redis_client, "fac", title="settled, no issue")
+    cloud_wire.publish_finished(
+        redis_client,
+        cloud_wire.cloudfinished_fields(
+            order_id=settled, status=cloud_wire.STATUS_FINISHED, agent_id="bc-s", pr_url=f"{REPO}/pull/8"
+        ),
+        stream=False,
+    )
+    failed = store_order(redis_client, "fac", title="failed", issue="9")
+    cloud_wire.publish_finished(
+        redis_client,
+        cloud_wire.cloudfinished_fields(order_id=failed, status=cloud_wire.STATUS_ERROR, agent_id="bc-f"),
+        stream=False,
+    )
+    queued = store_order(redis_client, "fac", title="queued", issue="5")
+
+    host.add_member("fac", "CursorCloudFactory", CursorCloudFactoryModel)
+    host.start()
+    _run(host, lambda: len(host.call("fac", "LIST_COMPLETED_ORDERS")) == 3)
+
+    rows = {row["order_id"]: row for row in host.call("fac", "LIST_COMPLETED_ORDERS")}
+    assert rows[handed]["pr_url"] == f"{REPO}/pull/7" and rows[handed]["issue"] == "42"
+    assert rows[handed]["status"] == cloud_wire.STATUS_FINISHED and rows[handed]["title"] == "handed off"
+    assert rows[settled]["pr_url"] == f"{REPO}/pull/8" and rows[settled]["issue"] == ""
+    assert rows[failed]["pr_url"] == "" and rows[failed]["issue"] == "9"
+    assert set(rows[handed]) == {"order_id", "title", "status", "pr_url", "issue"}
+    (queued_row,) = [r for r in host.call("fac", "LIST_QUEUED_ORDERS") if r["order_id"] == queued]
+    assert queued_row["pr_url"] == "" and queued_row["issue"] == "5"
+
+
+def test_a_completed_remote_order_lists_its_pr_url_and_issue(host: ModelHost, redis_client) -> None:
+    done = store_order(redis_client, "rem", title="remote done", issue="17")
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(
+            order_id=done, status=remote_wire.STATUS_FINISHED, agent_id="bc-r", pr_url=f"{REPO}/pull/11"
+        ),
+        stream=False,
+    )
+    plain = store_order(redis_client, "rem", title="remote cancelled")
+    remote_wire.publish_finished(
+        redis_client,
+        remote_wire.cloudfinished_fields(order_id=plain, status=remote_wire.STATUS_CANCELLED, agent_id=""),
+        stream=False,
+    )
+
+    host.add_member("rem", "CursorRemoteFactory", CursorRemoteFactoryModel)
+    host.start()
+    _run(host, lambda: len(host.call("rem", "list_completed_orders")) == 2)
+
+    rows = {row["order_id"]: row for row in host.call("rem", "list_completed_orders")}
+    assert rows[done] == {
+        "order_id": done,
+        "title": "remote done",
+        "status": remote_wire.STATUS_FINISHED,
+        "pr_url": f"{REPO}/pull/11",
+        "issue": "17",
+    }
+    assert rows[plain]["pr_url"] == "" and rows[plain]["issue"] == ""
+    assert host.call("rem", "get_completed_order_status", {"order_id": done}) == remote_wire.STATUS_FINISHED
 
 
 def test_remove_abort_and_dismiss(host: ModelHost, redis_client) -> None:

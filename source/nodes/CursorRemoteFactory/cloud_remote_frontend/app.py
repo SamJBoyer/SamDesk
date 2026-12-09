@@ -222,7 +222,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
     def list_running_cloud_agents(self) -> list[str]:
         return self.request("list_running_cloud_agents")
 
-    def list_completed_orders(self) -> list[str]:
+    def list_completed_orders(self) -> list[dict[str, str]]:
         return self.request("list_completed_orders")
 
     def get_completed_order_status(self, order_id: str) -> str:
@@ -275,8 +275,8 @@ def abort_cloud_agent(tag_prefix: str, order_id: str) -> bool:
     return False if fe is None else fe.abort_cloud_agent(order_id)
 
 
-def list_completed_orders(tag_prefix: str) -> list[str]:
-    """list_completed_orders — order ids that finished, failed, or were cancelled."""
+def list_completed_orders(tag_prefix: str) -> list[dict[str, str]]:
+    """list_completed_orders — orders that finished, failed, or were cancelled, with their PR URL and issue."""
     fe = _fe(tag_prefix)
     return [] if fe is None else fe.list_completed_orders()
 
