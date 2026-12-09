@@ -221,8 +221,13 @@ def test_pulse_parameters_are_normalized_and_clamped(host: ModelHost) -> None:
     host.start()
     host.call("p", "set_timer", {"on": True, "seconds": 0.001})
     assert model.state()["seconds"] == 0.05
-    host.set_parameters("p", {"TIMER_SEC": "999"})
-    assert model.state() == {"timer_on": True, "seconds": 60.0, "pulses": 0}
+    host.set_parameters("p", {"TIMER_SEC": "300"})
+    assert model.state()["seconds"] == 300.0
+    host.set_parameters("p", {"TIMER_SEC": "5000"})
+    assert model.state() == {"timer_on": True, "seconds": 3600.0, "pulses": 0}
+    # The clamped value is what the model publishes and the graph file keeps.
+    assert model.parameters()["TIMER_SEC"] == "3600.0"
+    assert host.snapshot("p")["parameters"]["TIMER_SEC"] == "3600.0"
     with pytest.raises(RunnerError) as caught:
         host.call("p", "set_timer", {"on": "yes", "seconds": 1})
     assert caught.value.code == E_BAD_REQUEST

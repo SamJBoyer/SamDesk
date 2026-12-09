@@ -23,7 +23,7 @@ PARAM_TIMER_SEC = "TIMER_SEC"
 PARAM_TIMER_ON = "TIMER_ON"
 
 MIN_INTERVAL = 0.05
-MAX_INTERVAL = 60.0
+MAX_INTERVAL = 3600.0
 DEFAULT_INTERVAL = 1.0
 
 
@@ -48,7 +48,7 @@ INPUTS: tuple[NodeAction, ...] = (
         summary="Arm or disarm the timer and set its interval (the checkbox and the seconds field).",
         params=(
             ActionParam("on", "bool", "Whether the timer is armed."),
-            ActionParam("seconds", "float", "Seconds between pulses, clamped to 0.05..60."),
+            ActionParam("seconds", "float", "Seconds between pulses, clamped to 0.05..3600."),
         ),
         returns="nothing",
     ),

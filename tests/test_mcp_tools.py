@@ -237,6 +237,24 @@ def test_set_parameters_merges_and_keeps_cables(mcp) -> None:
     assert "no parameter 'NOPE'" in message and "TIMER_SEC, TIMER_ON" in message
 
 
+def test_pulse_takes_minutes_and_reports_a_clamp(mcp, tmp_path) -> None:
+    added = mcp.call("add_node", {"node": "Pulse", "nickname": "Slow", "parameters": {"TIMER_SEC": 300}})
+    assert float(added["parameters"]["TIMER_SEC"]) == 300.0 and added["adjusted"] == {}
+    pulse = added["member_id"]
+    result = mcp.call("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": 5000}})
+    assert result["parameters"]["TIMER_SEC"] == "3600.0"
+    assert result["adjusted"] == {"TIMER_SEC": {"requested": "5000", "effective": "3600.0"}}
+    assert "Adjusted by the node" in text_of(mcp.call_raw("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": 7000}}))
+    assert saved(tmp_path)["members"][pulse]["parameters"]["TIMER_SEC"] == "3600.0"
+    # Asking for what the node keeps is not an adjustment, even as 300 against 300.0.
+    kept = mcp.call("set_parameters", {"member_id": pulse, "parameters": {"TIMER_SEC": "300"}})
+    assert kept["adjusted"] == {}
+    clamped = mcp.call("add_node", {"node": "Pulse", "nickname": "Fast", "parameters": {"TIMER_SEC": 5000}})
+    assert clamped["parameters"]["TIMER_SEC"] == "3600.0"
+    assert clamped["adjusted"]["TIMER_SEC"] == {"requested": "5000", "effective": "3600.0"}
+    assert member(mcp, clamped["member_id"])["parameters"]["TIMER_SEC"] == "3600.0"
+
+
 # --- actions ---
 
 

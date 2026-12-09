@@ -202,6 +202,16 @@ def _describe_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     return ToolResult(described["text"], described)
 
 
+def _adjusted_note(adjusted: dict[str, dict[str, str]]) -> str:
+    """A short sentence naming each parameter the node changed, or nothing."""
+    if not adjusted:
+        return ""
+    parts = ", ".join(
+        f"{name} asked {a['requested']}, kept {a['effective']}" for name, a in sorted(adjusted.items())
+    )
+    return f" Adjusted by the node (see parameters for the effective values): {parts}."
+
+
 def _add_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     added = ws.add_node(
         args["graph"], args["node"], args["nickname"], args.get("position"), args.get("parameters")
@@ -211,6 +221,7 @@ def _add_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
         text += " (its node has no model yet, so it does not run in the runner)"
     elif added["member_status"] == "error":
         text += f" (its model failed to build: {added['error']})"
+    text += _adjusted_note(added["adjusted"])
     return ToolResult(text, added)
 
 
@@ -243,9 +254,10 @@ def _disconnect(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 def _set_parameters(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     result = ws.set_parameters(args["graph"], args["member_id"], args["parameters"])
-    data = {k: result[k] for k in ("graph", "member_id", "node", "nickname", "parameters", "changed", "rev")}
+    data = {k: result[k] for k in ("graph", "member_id", "node", "nickname", "parameters", "adjusted", "changed", "rev")}
     names = ", ".join(sorted(args["parameters"]))
-    return ToolResult(f"set {names} on {result['node']} ‘{result['nickname']}’", data)
+    text = f"set {names} on {result['node']} ‘{result['nickname']}’" + _adjusted_note(result["adjusted"])
+    return ToolResult(text, data)
 
 
 def _rename_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
@@ -599,7 +611,10 @@ TOOLS: tuple[Tool, ...] = (
         "runner builds it and the reply says whether its model is running. nickname is required: "
         "a short human label ('Bug intake') shown above the node, so the person watching can "
         "follow. Leave position out to have it placed beside the node it connects to, without "
-        "overlap. Returns member_id. Next: connect its pins, then arrange.",
+        "overlap. Returns member_id, the node's effective parameters, and `adjusted` "
+        "({NAME: {requested, effective}}) for any value the node changed (for example clamped "
+        "into its range); check it, the node does not refuse a value it can adjust. Next: "
+        "connect its pins, then arrange.",
         _obj(
             {
                 "graph": _GRAPH,
@@ -620,6 +635,8 @@ TOOLS: tuple[Tool, ...] = (
                 "node": _STR,
                 "nickname": _STR,
                 "position": {"type": "array"},
+                "parameters": {"type": "object"},
+                "adjusted": {"type": "object"},
                 "member_status": {"enum": ["ok", "no_model", "error", "pending"]},
                 "error": _STR,
                 "rev": _INT,
@@ -675,8 +692,11 @@ TOOLS: tuple[Tool, ...] = (
         "Merge {NAME: value} into one member's graph parameters. Only names the node declares "
         "(see list_catalog); an unknown name errors with the valid list. The runner applies "
         "them to the node's model live (a back-end parameter restarts the back-end); its id, "
-        "position, nickname, and cables stay. Parameters are not "
-        "secrets and never hold a credential or a host path.",
+        "position, nickname, and cables stay. Returns the effective `parameters` after the node "
+        "has applied them and `adjusted` ({NAME: {requested, effective}}) for any value the "
+        "node changed (for example clamped into its range): check it, the node does not refuse "
+        "a value it can adjust. Parameters are not secrets and never hold a credential or a "
+        "host path.",
         _obj(
             {
                 "graph": _GRAPH,
@@ -686,7 +706,7 @@ TOOLS: tuple[Tool, ...] = (
             ("graph", "member_id", "parameters"),
         ),
         _out(
-            {**_REV, "member_id": _STR, "node": _STR, "nickname": _STR, "parameters": {"type": "object"}, "changed": {"type": "array"}},
+            {**_REV, "member_id": _STR, "node": _STR, "nickname": _STR, "parameters": {"type": "object"}, "adjusted": {"type": "object"}, "changed": {"type": "array"}},
             ("graph", "member_id", "parameters"),
         ),
         _set_parameters,
