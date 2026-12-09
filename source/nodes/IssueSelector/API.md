@@ -2,6 +2,7 @@
 
 LIST_TICKETS(tag_prefix) → [{id, title, url, failed, reason}, ...]
 Tickets on the board. Call this to get ids; pass id to SEND_TICKETS.
+`url` is the issue's own page (the repo URL when GitHub sent none).
 `failed` is `1` when the newest order errored, and `reason` is the short cause.
 Empty when that tag is not hosted.
 

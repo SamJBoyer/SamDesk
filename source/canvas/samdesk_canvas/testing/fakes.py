@@ -441,7 +441,12 @@ class FakeGh:
         label = str(query.get("labels") or "")
         state = str(query.get("state") or "open")
         payload = [
-            {"number": issue.number, "title": issue.title, "body": issue.body}
+            {
+                "number": issue.number,
+                "title": issue.title,
+                "body": issue.body,
+                "html_url": f"https://github.com/acme/widgets/issues/{issue.number}",
+            }
             for issue in self.issues
             if (not label or label in issue.labels) and issue.state == state
         ]

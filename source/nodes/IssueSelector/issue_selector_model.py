@@ -154,7 +154,7 @@ def labeled_tickets(
                 id=issue.number,
                 name=issue.title,
                 body=issue.body,
-                url="",
+                url=issue.url,
                 failed=state == FAILED,
                 reason=reason,
             )
@@ -486,7 +486,7 @@ class IssueSelectorModel(BoardModel):
         if failed:
             note = f"{note}, {failed} failed"
         for ticket in tickets:
-            ticket.url = repo_url
+            ticket.url = ticket.url or repo_url  # GitHub gave no issue URL: the repo's
         return messages + [("status", note, STATUS_OK, url), ("sync", tickets, url)]
 
     def _fetch_labeled(

@@ -258,6 +258,33 @@ def test_issue_selector_polls_labeled_issues_and_hides_claimed_ones(fake_gh, hos
     assert seen == [set()]
 
 
+def test_issue_selector_rows_carry_each_issues_own_url(fake_gh, host, claims) -> None:
+    fake_gh.add_issue(41, "first", "One.")
+    fake_gh.add_issue(42, "second", "Two.")
+    _model, feed = _issue_board(host)
+    feed.put("repo", URL)
+    host.start()
+    host.call("gate", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: len(state_of(host, "gate")["rows"]) == 2, timeout=WAIT)
+    urls = {row["id"]: row["url"] for row in host.call("gate", "LIST_TICKETS")}
+    assert urls == {"41": f"{URL}/issues/41", "42": f"{URL}/issues/42"}
+
+
+def test_issue_selector_row_url_falls_back_to_the_repo(fake_gh, host, claims, monkeypatch) -> None:
+    fake_gh.add_issue(41, "bare", "No url in the payload.")
+    monkeypatch.setattr(
+        fake_gh,
+        "_list_issues",
+        lambda _query: (True, [{"number": 41, "title": "bare", "body": "x"}], ""),
+    )
+    _model, feed = _issue_board(host)
+    feed.put("repo", URL)
+    host.start()
+    host.call("gate", "POLL_REMOTE")
+    assert host.scheduler.run_until(lambda: state_of(host, "gate")["rows"], timeout=WAIT)
+    assert [row["url"] for row in host.call("gate", "LIST_TICKETS")] == [URL]
+
+
 def test_issue_selector_refuses_to_guess_without_redis(fake_gh, host, monkeypatch) -> None:
     fake_gh.add_issue(41, "free", "Do it.")
     monkeypatch.setattr(issue_selector_model, "redis_connect", lambda _url=None: None)
