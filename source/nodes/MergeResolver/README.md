@@ -21,6 +21,13 @@ when GitHub cannot be reached. No cable leaves it red. The hover text is
 (`base main`, or `every base`). The TARGET row shows that same base. A long
 branch is shortened on the face; the tooltip keeps the whole name.
 
+The status line reads `Connected · N conflicts` in the warning colour (orange):
+conflicts waiting for a fix are this node's normal work, so they are a
+`warning` tone and `describe_graph` does not list them under "Needs attention".
+It was red before. Blue (`fixing`) is unchanged. Faults (unsupported repo URL,
+GitHub unreachable, not delivered, Redis publish failed, cannot dispatch, no PR
+branch, no WORK_ORDER input) stay red and are listed there.
+
 The list reserves that many rows
 whether or not they are filled, and scrolls past them. A row is the pull.
 It has no status lamp. A pull with no head branch stays visible and its

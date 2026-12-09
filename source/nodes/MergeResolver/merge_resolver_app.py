@@ -40,6 +40,7 @@ from samdesk_ui.cables import (  # noqa: F401 - dispatch resolves here (tests pa
 from merge_resolver_model import (  # noqa: F401 - re-exported for older callers and tests
     COLOR_CONFLICT,
     COLOR_DIM,
+    COLOR_FAULT,
     COLOR_FIXING,
     COLOR_LIVE,
     FIX_INSTRUCTIONS,
