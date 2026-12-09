@@ -2,8 +2,9 @@
 
 Sends Cursor cloud agents to work on a repo and open a pull request. One order
 in, a GitHub PR out via Cursor `auto_create_pr`. CursorCloudFactory does **not**
-publish success `CLOUDFINISHED`; it cancels the VM on the first PR URL so a
-later commit cannot open a second PR. A fix ordered onto a branch that already
+publish success `CLOUDFINISHED`; it stops the agent on the first PR URL so a
+later commit cannot open a second PR. The order is reported finished only after
+the agent is confirmed stopped (below). A fix ordered onto a branch that already
 has a pull request is the exception: that URL is already there, so the run
 stays up until Cursor reports finished, and finished is a handoff onto the
 existing pull even when no new URL appears. `CLOUDFINISHED` is failures and
@@ -39,8 +40,8 @@ after the ping does the same and leaves those rows on the board.
   for a cloud agent and which carries no PR, so polling it reports `running`
   forever. `get_run` is no help either — it answers `Run <id> not found` for
   cloud runs. The PR is at `run.git.branches[*].pr_url`.
-- Stopping that run is `client.cancel_run(run_id, agent_id=...)`, or
-  `AsyncRun.cancel()` when the client has no `cancel_run`. `AsyncAgent` has
+- Stopping the agent is `client.cancel_run(run_id, agent_id=...)` for each live
+  run, or `AsyncRun.cancel()` when the client has no `cancel_run`. `AsyncAgent` has
   no `cancel`. `close()` sends `CloseAgent` and only drops the local handle,
   so the VM keeps working and spending. Reject, abort, the first-PR handoff,
   and a failed run call that stop. A send that fails after `create` uses the
@@ -112,6 +113,40 @@ never `status=finished` — and is capped with `MAXLEN ~`. The same outcome is
 also stored on `CLOUDSETTLED`, which is what a later poll trusts after the
 stream has trimmed.
 
+## Finished means the agent is stopped
+
+When the factory reports an order `finished`, its cloud agent is stopped and
+nothing from it reaches GitHub afterwards. cursor-sdk 1.5.5 has no call that
+ends an agent, only `cancel_run` on one run, and an agent can hold several runs
+(for example a new one that Cursor starts to act on a CI failure). So:
+
+- The first PR URL does not report anything. The back-end marks the live hash
+  (`cancel_pending`, `settle=handoff`) and stops the agent: `runtime.cancel`
+  lists **every** run of the agent, cancels each live one, and lists again until
+  none is live (up to `CANCEL_VERIFY_CHECKS` checks, `CANCEL_VERIFY_SEC` apart).
+  Only then does the manager link the pull to its issue (`Closes #N`), write
+  `CLOUDSETTLED` `finished` with the URL and drop the hash.
+- While that is in progress, and while a failed stop is being retried, the order
+  stays in the **running** column with the status `PR open · stopping agent`.
+  It is not under completed.
+- After the handoff the factory keeps watching the agent for
+  `WATCH_AFTER_HANDOFF_SEC` (30 minutes, in `manager.py`: a CI cycle is minutes,
+  so one cycle plus slack). Every `WATCH_CHECK_SEC` (30 s) it lists the agent's
+  runs and cancels any new live one. Each is logged as a warning and counted
+  (`relapses` on `CLOUDRUNWATCH:<agent_id>`), and the window restarts, so an
+  agent that will not stay stopped keeps being watched. A restart of the
+  back-end resumes the watch from Redis. The board shows it: while the watch
+  key has `relapses` above 0, the order's completed row reads
+  `finished · N late run(s) cancelled` (it stays under completed).
+- Logs. Every stop and every watch check writes one line to
+  `CursorCloudFactory.runtime`: `Cloud agent <id> runs at stop|verify N|...:
+  <run>=<status>, ...`. A cancel that never landed (`could not stop agent ...`,
+  `cancel_pending` on the hash), a cancel aimed at a run that had already ended
+  (`already <status>; cancel is not applicable` beside the run list), and a run
+  Cursor started later (`started run(s) ... after its order was reported
+  finished`) can be told apart from those lines.
+- A fix on an existing branch follows the same stop-then-record order.
+
 ## A cancel that fails is retried
 
 Every stop of a VM (the first-PR handoff, a failed run, a finished fix) goes
@@ -119,8 +154,8 @@ through one path. If `cancel` raises, the run may still be running and billing,
 so its `CLOUDRUN` hash is kept and marked `cancel_pending` (with what to do
 once it lands). The outcome is already recorded, so each later poll only
 retries the cancel, without asking Cursor about the run again, and then drops
-the hash or records the fix. Nothing is published to `CLOUDFINISHED`, written
-to `CLOUDSETTLED`, or linked to the issue a second time. A run Cursor has
+the hash or records the fix. For a handoff nothing is published, written to
+`CLOUDSETTLED`, or linked to the issue until the cancel lands, and never twice. A run Cursor has
 already finished, failed, or cancelled is not still billing: `cancel_run`
 answers `[run_not_cancellable]` and `AsyncRun.cancel` refuses a terminal
 status. That stop counts as done, the live hash is dropped, and the order

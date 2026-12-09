@@ -56,6 +56,15 @@ CLOUDSETTLED_PREFIX = "CLOUDSETTLED:"
 # Counter, not a hash. The name must not match ``CLOUDSETTLED:*``.
 CLOUDSETTLED_SEQ = "CLOUDSETTLED_SEQ"
 CLOUD_AGENT_ID_PREFIX = "bc-"
+# Manager state on a ``CLOUDRUN`` hash whose agent is being stopped
+# (``cancel_pending``): what to record once the stop is confirmed. Not wire
+# fields; ``parse_cloudrun`` leaves them out. A reader (the board) treats a
+# ``handoff`` / ``fix_url`` / ``fix_done`` run that is not yet terminal as still
+# running, "stopping agent", not finished.
+SETTLE_DROP = "drop"
+SETTLE_HANDOFF = "handoff"
+SETTLE_FIX_URL = "fix_url"
+SETTLE_FIX_DONE = "fix_done"
 
 __all__ = [
     "CLOUDFINISHED_MAXLEN",
@@ -67,6 +76,10 @@ __all__ = [
     "DEFAULT_MODEL",
     "DEFAULT_STARTING_REF",
     "RUN_STATUSES",
+    "SETTLE_DROP",
+    "SETTLE_FIX_DONE",
+    "SETTLE_FIX_URL",
+    "SETTLE_HANDOFF",
     "STATUS_CANCELLED",
     "STATUS_ERROR",
     "STATUS_FINISHED",

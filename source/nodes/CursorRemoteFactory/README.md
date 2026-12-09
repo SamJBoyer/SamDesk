@@ -35,6 +35,11 @@ set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:
 `running`. Handoff, error, and cancel delete that hash. The durable outcome
 is the shared `CLOUDSETTLED:<order_id>` row. `CLOUDFINISHED` is still failure
 and cancel only, shared with CursorCloudFactory.
+The back-end is CursorCloudFactory's, so the handoff rule is too: an order is
+finished only once the agent is confirmed stopped (every run cancelled), it
+shows as running with "PR open · stopping agent" until then, and the stopped
+agent is watched for 30 minutes (`REMOTERUNWATCH:<agent_id>`). See "Finished
+means the agent is stopped" in CursorCloudFactory's README.
 The two boards do not list each other's running agents. The complete
 column lists orders that finished, failed, or were cancelled. Aborting a
 running agent writes `error`, so that order stays on the column as failed.
