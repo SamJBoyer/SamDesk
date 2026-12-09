@@ -30,8 +30,8 @@ Out of scope here, as in #492: Redis ACLs, Redis persistence, enforcing who may 
 | canvas (human) → Supervisor | `RUNNER:LIFECYCLE` | start, stop, reload a graph |
 | runner → Supervisor | `RUNNER:BACKEND` | keep or release a member's back-end |
 | Supervisor → runner | `RUNNER:CONTROL:<graph>` | stop, reload (in process) |
-| canvas (human) → runner | `RUNNER:DESIGN:<graph>` | add / remove member, connect / disconnect, set parameters, place, save |
-| canvas (operator) → runner | `RUNNER:ACTION:<graph>` | call a node action or a view input |
+| canvas (human), MCP → runner | `RUNNER:DESIGN:<graph>` | add / remove member, connect / disconnect, set parameters, place, rename, save |
+| canvas (operator), MCP → runner | `RUNNER:ACTION:<graph>` | call a node action or a view input |
 | replier → requester | `RUNNER:REPLY:<id>` | the one reply to request `<id>` |
 | runner → viewers | `RUNNER:EVENTS:<graph>` | status, design, member, when, error |
 
@@ -54,11 +54,11 @@ All in the bus database (db 0, `REDIS_URL`).
 
 | Key | Type | Writer | Readers |
 |-----|------|--------|---------|
-| `RUNNER:LIFECYCLE` | stream | canvas | Supervisor (group `supervisor`) |
+| `RUNNER:LIFECYCLE` | stream | canvas, MCP | Supervisor (group `supervisor`) |
 | `RUNNER:BACKEND` | stream | runners | Supervisor (group `supervisor`) |
 | `RUNNER:CONTROL:<graph>` | stream | Supervisor | that runner (group `runner`) |
-| `RUNNER:DESIGN:<graph>` | stream | canvas | that runner (group `runner`) |
-| `RUNNER:ACTION:<graph>` | stream | canvas (later: MCP) | that runner (group `runner`) |
+| `RUNNER:DESIGN:<graph>` | stream | canvas, MCP | that runner (group `runner`) |
+| `RUNNER:ACTION:<graph>` | stream | canvas, MCP | that runner (group `runner`) |
 | `RUNNER:REPLY:<id>` | stream (TTL 60 s) | whoever serves request `<id>` | that requester |
 | `RUNNER:GRAPHS` | set | Supervisor | panel, viewers |
 | `RUNNER:HB:<graph>` | hash (TTL 15 s) | runner | Supervisor, panel, viewers |
@@ -271,7 +271,7 @@ The canvas runs no node logic. Its board views **one** graph's runner, the viewe
 
 **Viewing a graph that is not running** (decided in #504). Viewing never starts a graph: viewing from the graphs tab, switching among running graphs, and the graph `graphs/CURRENT` names at boot attach a link and nothing else. A viewed graph with no runner shows an empty board and a banner (`... is not running · start it from Supervisor > graphs, or Graph > Open`); once something starts it, the board attaches by itself. A runner that is not responding or has failed keeps the last board, with a banner saying so; Redis down is shown the same way. The canvas never falls back to running the logic itself. The Graph menu's lifecycle items are explicit human actions: **Open** sends `lifecycle start` and views the graph once it is started (the file must be in the graphs home, where runners load graphs from); **New** sends `lifecycle start` with `create=true` (the Supervisor writes the empty file) and views it; **Delete Graph** sends `lifecycle stop`, deletes the file and views the next graph file; **Save As** sends `save`, then writes a copy of the live document under the new name and does not start it (the copy shares the original's member ids, and two running graphs cannot hold one member's back-end: `ensure` `conflict`). At shutdown the operator app sends the viewed graph `save` (waiting at most 3 s), so parameters changed by actions reach the file, as the old Capture-on-exit did.
 
-**Not yet viewer-aware** (follow-ups): a `set_parameters` from elsewhere does not rebuild a Vision Board view (its notes show on the next attach); `nickname` has no design op, so renaming a member is not sent; MCP tools that read node widgets or the open graph no longer work (the board card for #504 lists them).
+**Not yet viewer-aware** (follow-ups): a `set_parameters` from elsewhere does not rebuild a Vision Board view (its notes show on the next attach); the canvas does not send `rename` (MCP does).
 
 ---
 
@@ -295,6 +295,7 @@ Records use the graph-file shapes exactly, so the graph JSON format does not cha
 | `disconnect` | `connection` | Cuts that cable |
 | `set_parameters` | `member_id`, `parameters` (at least one) | `model.set_parameters`; unknown names are `bad_request`. A `no_model` or `error` member has nothing to check names against: its graph strings are kept as given (written to the file, and handed to a model built later) |
 | `place` | `member_id`, `position` `[x, y]`, optional `size` `[w, h]` | Updates the member record (`position`, `data.width` / `data.height`). No model sees it |
+| `rename` | `member_id`, `nickname` (non-blank; runs of whitespace collapse to one space) | Sets the member record's `nickname`. No model sees it. `changed: false` when it already reads so |
 | `save` | none | Captures every model's `parameters()` into the document, then writes the file |
 
 Every applied command bumps `rev`, emits a `design` event, and writes the graph file atomically (temp file and rename, as `GraphModel` does), so the file always matches the live design after a reply. A command that changes nothing (`changed: false`) leaves `rev` and the file alone, except `save`, which always writes. When the write fails the change is still live: the reply is `failed` and its detail says so, and an `error` event is emitted. `save` exists for parameters: values changed by operator actions and view inputs live in the models and reach the file only on `save` (today's Capture). Reply `result`: `{"rev": n, "changed": bool}`. A module drop is a sequence of `add_member` and `connect` commands.

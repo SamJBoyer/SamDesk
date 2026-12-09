@@ -393,6 +393,15 @@ def test_design_commands_apply_live_and_persist(redis_client, graphs, start_runn
     rec = read_graph_document(path).members["c9"]
     assert rec["position"] == [10.0, 20.0] and rec["data"] == {"width": 300.0, "height": 200.0}
 
+    renamed = ask(redis_client, rp.design_rename("alpha", "c9", "  Tick   counter "))
+    assert renamed.ok and renamed.result["changed"] is True
+    assert read_graph_document(path).members["c9"]["nickname"] == "Tick counter"
+    same = ask(redis_client, rp.design_rename("alpha", "c9", "Tick counter"))
+    assert same.ok and same.result == {"rev": renamed.result["rev"], "changed": False}
+    assert ask(redis_client, rp.design_rename("alpha", "nope", "x")).error == rp.E_UNKNOWN_MEMBER
+    with pytest.raises(rp.ProtocolError):  # a blank label is refused by the writer
+        rp.design_rename("alpha", "c9", "   ")
+
     disconnected = ask(redis_client, rp.design_disconnect("alpha", cable))
     assert disconnected.ok and disconnected.result["changed"] is True
     assert cable not in read_graph_document(path).connections
