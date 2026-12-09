@@ -1,12 +1,17 @@
 """Center panel: the node_editor board that hosts SamDesk FE nodes.
 
 The board itself is :class:`DisplayEngine` (``self.board``); this panel wires it
-into the engine's frame, input, and menus.
+into the engine's frame, input, and menus. Since #504 the board views the
+selected graph's runner (``board.viewer``); ``CANVAS:VIEW`` (the graphs tab's
+**view**) switches which runner it views and sends nothing.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import dearpygui.dearpygui as dpg
+from samdesk_contracts.pubsub import CANVAS_VIEW, STATUS, TONE_OK, TONE_WARN, Fields
 from samdesk_ui.panel import CENTER, Panel, Pointer
 
 from samdesk_canvas.board.display_engine import (
@@ -17,7 +22,7 @@ from samdesk_canvas.board.display_engine import (
     REF_NODE,
     DisplayEngine,
 )
-from samdesk_canvas.board.graph_model import GraphModel
+from samdesk_canvas.board.graph_model import GraphModel, graph_path_for_name
 from samdesk_canvas.board.theme import reset_node_themes
 
 GRAPH_MENU = "Graph"
@@ -29,9 +34,12 @@ class CanvasPanel(Panel):
     slot = CENTER
     tag = EDITOR_HOST_TAG
 
-    def __init__(self, model: GraphModel, *, save_on_shutdown: bool = False) -> None:
-        """``save_on_shutdown`` writes the open graph when the engine stops.
-        The operator app sets it; harnesses leave it off.
+    def __init__(
+        self, model: GraphModel, *, save_on_shutdown: bool = False
+    ) -> None:
+        """``save_on_shutdown`` saves the viewed graph when the engine stops (a
+        ``save`` design command to its runner). The operator app sets it;
+        harnesses leave it off.
         """
         super().__init__()
         self.board = DisplayEngine(model)
@@ -94,6 +102,42 @@ class CanvasPanel(Panel):
                 dpg.bind_item_theme(REF_NODE, ref_theme)
         board.pointer_elsewhere = self._pointer_elsewhere
         board.bind()
+        self.subscribe(CANVAS_VIEW, self._on_view)
+
+    # --- the viewed graph (#505, #504) ---
+
+    def viewed_graph(self) -> str:
+        """The graph the canvas views."""
+        return self.board.viewed_graph()
+
+    def view_graph(self, graph: str, path: Path | None = None) -> bool:
+        """Make ``graph`` the viewed graph. True when it is viewed afterwards.
+
+        The one place a view choice lands (``CANVAS:VIEW``). The board
+        unsubscribes from the old runner and subscribes to this one; it sends
+        nothing on any stream, so nothing starts or stops in any runner. A
+        graph that is not running is viewed anyway: the board says so and
+        builds nothing until its runner publishes (runner.md, "Viewing a graph
+        that is not running"). ``CANVAS:GRAPH`` follows, so the graphs tab and
+        the Graph menu see the switch.
+        """
+        target = Path(path) if path else graph_path_for_name(graph)
+        if self.board.viewed_graph() == graph and self.board.viewer.link is not None:
+            return True
+        try:
+            self.board.view_graph(graph, target)
+        except Exception as exc:  # noqa: BLE001 - a bad name must not kill the UI
+            self.publish(STATUS, {"text": f"view {graph}: {exc}", "tone": TONE_WARN})
+            return False
+        self.publish(STATUS, {"text": f"viewing {graph}", "tone": TONE_OK})
+        return True
+
+    def _on_view(self, fields: Fields) -> None:
+        graph = str(fields.get("graph") or "").strip()
+        if not graph:
+            return
+        path = str(fields.get("path") or "").strip()
+        self.view_graph(graph, Path(path) if path else None)
 
     def ready(self) -> None:
         self.board.host_all_members()
@@ -116,7 +160,7 @@ class CanvasPanel(Panel):
         board = self.board
         try:
             if self.save_on_shutdown and self._board_ready:
-                board.save_graph()
+                board.viewer.save_now()
         finally:
             self._board_ready = False
             board.pointer_elsewhere = None

@@ -9,7 +9,9 @@ a bare ``json.load``.
 
 Persistence is ``{"members": {member_id: {...}}, "connections": [...]}``.
 Older files without ``connections`` still load (as an empty cable list).
-A save writes a temp file in the same directory and replaces the graph, so a
+Reading and validating a file, the legacy-kind rewrite, and the atomic write
+are shared with graph runners in ``samdesk_contracts.graph_file``; this module
+re-exports them under their old names. A save writes a temp file in the same directory and replaces the graph, so a
 crash or a failed dump leaves the previous file intact. A member whose node is
 not installed is not hosted, but its record and its cables stay in the model
 as opaque data and are written back unchanged.
@@ -19,18 +21,24 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
-from uuid import uuid4
 
-from samdesk_ui.cables import PIN_KINDS
-
+from samdesk_contracts.graph_file import (
+    GraphDocument,
+    GraphError,
+    atomic_write_json as _atomic_write_json,
+    check_member_shape as _check_member_shape,
+    read_connection as _read_connection,
+    read_connection_end as _read_connection_end,
+    read_connections as _read_connections,
+    read_graph_document,
+)
 from samdesk_contracts.paths import resolve_worktree_root
 
-from samdesk_canvas.board.samdesk_member import TYPE_DISCRIMINATOR, SamDeskMember
+from samdesk_canvas.board.samdesk_member import SamDeskMember
 from samdesk_canvas.board.samdesk_registry import get_fe_spec
 
 log = logging.getLogger("samdesk.canvas")
@@ -80,18 +88,6 @@ def default_graph_path() -> Path:
     if env:
         return graphs_dir() / "default.json"
     return DEFAULT_GRAPH_PATH
-
-
-class GraphError(Exception):
-    """The file is not a usable graph. The message is shown in the graph bar."""
-
-
-@dataclass
-class GraphDocument:
-    """Validated graph file: members by id plus typed cables."""
-
-    members: dict[str, dict[str, Any]]
-    connections: list[dict[str, Any]] = field(default_factory=list)
 
 
 def available_graphs(directory: Optional[Path] = None) -> list[Path]:
@@ -219,171 +215,6 @@ def boot_graph_path() -> Path:
     return read_last_graph_path() or default_graph_path()
 
 
-def read_graph_document(path: Any) -> GraphDocument:
-    """Validate ``path`` as a graph and return members plus connections.
-
-    Raises :class:`GraphError` with a message worth showing an operator who just
-    picked the wrong ``.json``.
-    """
-    file_path = Path(path)
-    label = file_path.name
-
-    try:
-        text = file_path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise GraphError(f"{label}: no such file") from exc
-    except (OSError, UnicodeDecodeError) as exc:
-        raise GraphError(f"{label}: cannot read ({exc})") from exc
-
-    try:
-        document = json.loads(text or "{}")
-    except json.JSONDecodeError as exc:
-        raise GraphError(f"{label}: not valid JSON (line {exc.lineno})") from exc
-
-    if not isinstance(document, dict):
-        raise GraphError(f"{label}: not a graph (top level is not an object)")
-    if "members" not in document:
-        raise GraphError(f"{label}: not a graph (no 'members')")
-
-    raw_members = document["members"]
-    if isinstance(raw_members, dict):
-        entries = list(raw_members.items())
-    elif isinstance(raw_members, list):
-        entries = [(None, member) for member in raw_members]
-    else:
-        raise GraphError(f"{label}: not a graph ('members' is not an object)")
-
-    records: dict[str, dict[str, Any]] = {}
-    for key, member in entries:
-        if not isinstance(member, dict):
-            raise GraphError(f"{label}: member {key or '?'} is not an object")
-        member_type = member.get("type", TYPE_DISCRIMINATOR)
-        if member_type != TYPE_DISCRIMINATOR:
-            raise GraphError(f"{label}: unknown member type {member_type!r}")
-        _check_member_shape(label, key, member)
-        node_name = member.get("node_name") or (member.get("data") or {}).get("node_name")
-        if not node_name:
-            raise GraphError(f"{label}: member {key or '?'} has no node_name")
-        member_id = str(member.get("member_id") or key or uuid4())
-        record = dict(member)
-        record["member_id"] = member_id
-        record["node_name"] = str(node_name)
-        records[member_id] = record
-    return GraphDocument(
-        members=records,
-        connections=_read_connections(label, document),
-    )
-
-
-def _is_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
-
-
-def _check_member_shape(label: str, key: Any, member: Mapping[str, Any]) -> None:
-    """Refuse member fields that would crash population instead of loading.
-
-    A missing field is fine (it takes its default). One that is present with
-    the wrong shape would otherwise raise ``TypeError`` / ``ValueError`` /
-    ``IndexError`` out of ``SamDeskMember.from_member_dict``.
-    """
-    who = f"{label}: member {key or member.get('member_id') or '?'}"
-    position = member.get("position")
-    if "position" in member and (
-        not isinstance(position, (list, tuple))
-        or len(position) < 2
-        or not _is_number(position[0])
-        or not _is_number(position[1])
-    ):
-        raise GraphError(f"{who} position is not a pair of numbers")
-    data = member.get("data")
-    if data is not None and not isinstance(data, dict):
-        raise GraphError(f"{who} data is not an object")
-    if isinstance(data, dict):
-        for size in ("width", "height"):
-            if size in data and not _is_number(data[size]):
-                raise GraphError(f"{who} data.{size} is not a number")
-    parameters = member.get("parameters")
-    if parameters is not None and not isinstance(parameters, dict):
-        raise GraphError(f"{who} parameters is not an object")
-
-
-def _read_connections(label: str, document: Mapping[str, Any]) -> list[dict[str, Any]]:
-    if "connections" not in document:
-        return []
-    raw = document["connections"]
-    if not isinstance(raw, list):
-        raise GraphError(f"{label}: not a graph ('connections' is not a list)")
-    return [_read_connection(label, index, item) for index, item in enumerate(raw)]
-
-
-def _read_connection(label: str, index: int, item: Any) -> dict[str, Any]:
-    if not isinstance(item, dict):
-        raise GraphError(f"{label}: connection {index} is not an object")
-    src = _read_connection_end(label, index, "src", item.get("src"))
-    dst = _read_connection_end(label, index, "dst", item.get("dst"))
-    kind = item.get("kind")
-    if kind is None:
-        raise GraphError(f"{label}: connection {index} has no kind")
-    kind_text = str(kind).strip()
-    # Clock cables that are no longer kinds. The live link is WHEN.
-    if kind_text in {"wildcard", "poll"}:
-        kind_text = "when"
-    # The repo cable used to be kind git, then kind gh. The live link is REPO.
-    if kind_text in {"git", "gh"}:
-        kind_text = "repo"
-    # The request cable used to be kind whatwhy. The live link is WORK_ORDER.
-    if kind_text == "whatwhy":
-        kind_text = "work_order"
-    # The factory cable used to be kind where. The live link is TASK.
-    if kind_text == "where":
-        kind_text = "task"
-    if kind_text not in PIN_KINDS:
-        raise GraphError(f"{label}: connection {index} has unknown kind {kind_text!r}")
-    return {"src": src, "dst": dst, "kind": kind_text}
-
-
-def _read_connection_end(
-    label: str, index: int, which: str, end: Any
-) -> dict[str, str]:
-    if not isinstance(end, dict):
-        raise GraphError(f"{label}: connection {index} {which} is not an object")
-    member_id = str(end.get("member_id") or "").strip()
-    name = str(end.get("name") or "").strip()
-    role = str(end.get("role") or "").strip()
-    expected = "out" if which == "src" else "in"
-    if not member_id or not name:
-        raise GraphError(f"{label}: connection {index} {which} is incomplete")
-    if role != expected:
-        raise GraphError(
-            f"{label}: connection {index} {which} role must be {expected!r}"
-        )
-    return {"member_id": member_id, "name": name, "role": role}
-
-
-def _atomic_write_json(path: Path, payload: Any) -> None:
-    """Replace ``path`` with ``payload`` as JSON.
-
-    ``open(path, "w")`` truncates before the dump finishes, so a crash, a full
-    disk, or a ``TypeError`` leaves the file empty or cut off. Write the whole
-    document aside, then ``replace`` — the same pattern as ``remember_last_graph``.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        tmp.replace(path)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-
-
 def write_empty_graph(path: Any) -> Path:
     """Create ``path`` as a graph with no members. Refuses to replace a file."""
     target = Path(path)
@@ -433,6 +264,10 @@ class GraphModel:
         # Set when this file failed to load. ``save`` then leaves it alone so
         # an empty board cannot overwrite the graph the operator still has.
         self.saves_blocked: str = ""
+        # Set while the canvas views this graph's runner (#504): the runner
+        # owns the file and writes it after every design command, so the
+        # canvas never writes it (``save`` and the member ops leave it alone).
+        self.runner_owns_file: bool = False
 
     # --- persistence ---
 
@@ -533,6 +368,9 @@ class GraphModel:
         self._member_order = prepared.order
 
     def save(self) -> None:
+        if self.runner_owns_file:
+            log.debug("Not writing %s: its graph runner owns the file", self.path)
+            return
         if self.saves_blocked:
             log.warning("Not saving %s: %s", self.path, self.saves_blocked)
             return

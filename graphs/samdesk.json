@@ -10,7 +10,8 @@
         -431.35475099999945
       ],
       "parameters": {
-        "GIT_URL": "https://github.com/SamJBoyer/SamDesk.git"
+        "GIT_URL": "https://github.com/SamJBoyer/SamDesk.git",
+        "BRANCH": "dev"
       },
       "data": {
         "width": 280.0,
@@ -43,8 +44,8 @@
       "nickname": "MergeResolver",
       "node_name": "MergeResolver",
       "position": [
-        607.9141988708782,
-        -193.89583716225707
+        596.0000000000001,
+        -176.0800000000001
       ],
       "parameters": {
         "MAX_DEPTH": "7"
@@ -55,33 +56,14 @@
         "node_name": "MergeResolver"
       }
     },
-    "e0f25675-a99a-4bbb-837d-8f16b9b5523d": {
-      "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-      "type": "samdesk",
-      "nickname": "IssueSelector",
-      "node_name": "IssueSelector",
-      "position": [
-        604.07,
-        -406.5800000000001
-      ],
-      "parameters": {
-        "ISSUE_LABEL": "agent-ready",
-        "MAX_DEPTH": "2"
-      },
-      "data": {
-        "width": 340.0,
-        "height": 141.0,
-        "node_name": "IssueSelector"
-      }
-    },
     "5d3a3994-2442-4dd4-9757-ab53e02d175e": {
       "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
       "type": "samdesk",
       "nickname": "TaskStage",
       "node_name": "TaskStage",
       "position": [
-        1032.4644462809915,
-        -307.58589256198354
+        1116.0,
+        -316.0800000000001
       ],
       "parameters": {},
       "data": {
@@ -115,8 +97,8 @@
       "nickname": "Switch",
       "node_name": "Switch",
       "position": [
-        1188.7289000000003,
-        -303.0380000000001
+        1306.0,
+        -316.0800000000001
       ],
       "parameters": {
         "ROUTE": "upper"
@@ -133,8 +115,8 @@
       "nickname": "CursorRemoteFactory",
       "node_name": "CursorRemoteFactory",
       "position": [
-        1359.3684506529958,
-        62.939443259479006
+        1572.0,
+        -144.0
       ],
       "parameters": {
         "MACHINE": "",
@@ -158,7 +140,7 @@
       "parameters": {
         "MAX_DEPTH": "2",
         "SHORT_LIST": "grok-4.7 context=256k reasoning_effort=xhigh fast=false|composer-2.5 fast=true",
-        "CHOSEN": "composer-2.5 fast=true"
+        "CHOSEN": "grok-4.7 context=256k reasoning_effort=xhigh fast=false"
       },
       "data": {
         "width": 668.0,
@@ -172,29 +154,14 @@
       "nickname": "BranchSelector",
       "node_name": "BranchSelector",
       "position": [
-        613.8735867768596,
-        19.51372727272718
+        596.0000000000001,
+        150.0
       ],
       "parameters": {
-        "MAX_DEPTH": "6"
-      },
-      "data": {
-        "width": 340.0,
-        "height": 141.0,
-        "node_name": "BranchSelector"
-      }
-    },
-    "739b88d8-1236-4892-ab20-6bafc0f8697e": {
-      "member_id": "739b88d8-1236-4892-ab20-6bafc0f8697e",
-      "type": "samdesk",
-      "nickname": "BranchSelector",
-      "node_name": "BranchSelector",
-      "position": [
-        215.0,
-        34.0
-      ],
-      "parameters": {
-        "MAX_DEPTH": "2"
+        "PR": "0",
+        "GREEN": "0",
+        "RED": "0",
+        "MAX_DEPTH": "12"
       },
       "data": {
         "width": 340.0,
@@ -208,16 +175,36 @@
       "nickname": "CursorCloudFactory",
       "node_name": "CursorCloudFactory",
       "position": [
-        1590.0,
-        -242.0
+        1572.0,
+        -406.5800000000001
       ],
       "parameters": {
-        "MAX_DEPTH": "2"
+        "MAX_DEPTH": "4"
       },
       "data": {
         "width": 684.0,
         "height": 152.0,
         "node_name": "CursorCloudFactory"
+      }
+    },
+    "dcf62815-197b-4628-b380-1bb96743a196": {
+      "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        596.0000000000001,
+        -431.35475099999945
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2",
+        "MUX": "work_order"
+      },
+      "data": {
+        "width": 460.0,
+        "height": 301.0,
+        "node_name": "IssueSelector"
       }
     }
   },
@@ -268,7 +255,7 @@
         "role": "out"
       },
       "dst": {
-        "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
+        "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
         "name": "when",
         "role": "in"
       },
@@ -282,66 +269,105 @@
       },
       "dst": {
         "member_id": "0792a5db-b3b6-418e-b362-fc8e9fb4b56c",
-        "name": "where",
+        "name": "task",
         "role": "in"
       },
-      "kind": "where"
+      "kind": "task"
+    },
+    {
+      "src": {
+        "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
+        "name": "upper",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "6fc768bb-bdea-4405-ba29-3e41a6624984",
+        "name": "task",
+        "role": "in"
+      },
+      "kind": "task"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
         "member_id": "9da69ba7-4647-418b-be72-d6e64292c2ae",
-        "name": "gh",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
     },
     {
       "src": {
         "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
-        "name": "gh",
+        "name": "repo",
         "role": "out"
       },
       "dst": {
-        "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "gh",
+        "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
+        "name": "repo",
         "role": "in"
       },
-      "kind": "gh"
+      "kind": "repo"
+    },
+    {
+      "src": {
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "target",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
+        "name": "target",
+        "role": "in"
+      },
+      "kind": "target"
     },
     {
       "src": {
         "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "where",
+        "name": "task",
         "role": "out"
       },
       "dst": {
         "member_id": "4276827b-d8d5-4c2b-aeae-278f76ba52a5",
-        "name": "where",
+        "name": "task",
         "role": "in"
       },
-      "kind": "where"
+      "kind": "task"
     },
     {
       "src": {
-        "member_id": "6feaa4bd-508a-4824-a74c-e9a916652bff",
+        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
+        "name": "work_order",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
+        "name": "work_order",
+        "role": "in"
+      },
+      "kind": "work_order"
+    },
+    {
+      "src": {
+        "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
         "name": "when",
         "role": "out"
       },
@@ -354,29 +380,16 @@
     },
     {
       "src": {
-        "member_id": "74050296-0b46-45b3-8717-dea0107ff55f",
-        "name": "whatwhy",
+        "member_id": "dcf62815-197b-4628-b380-1bb96743a196",
+        "name": "work_order",
         "role": "out"
       },
       "dst": {
         "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "whatwhy",
+        "name": "work_order",
         "role": "in"
       },
-      "kind": "whatwhy"
-    },
-    {
-      "src": {
-        "member_id": "e0f25675-a99a-4bbb-837d-8f16b9b5523d",
-        "name": "whatwhy",
-        "role": "out"
-      },
-      "dst": {
-        "member_id": "5d3a3994-2442-4dd4-9757-ab53e02d175e",
-        "name": "whatwhy",
-        "role": "in"
-      },
-      "kind": "whatwhy"
+      "kind": "work_order"
     }
   ]
 }

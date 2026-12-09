@@ -4,6 +4,12 @@ Open Graph asks for any ``.json``. The Graphs submenu lists the graphs home.
 Save, Save As, and Delete act on the open graph. New Graph creates the next
 free ``untitled`` file and opens it. Every operation reports :class:`GraphError`
 on the status line rather than raising into the UI.
+
+Since #504 the board is a viewer of the graph's runner: Open and New are the
+human's lifecycle actions (``lifecycle start``, then view the graph), Save is a
+``save`` design command, Save As writes a copy that is not started, and Delete
+stops the graph before deleting its file. Each runs on a worker; the board
+reports the outcome on the status line when it arrives.
 """
 
 from __future__ import annotations
@@ -165,6 +171,17 @@ class FileExplorerPanel(Panel):
     # --- callbacks ---
 
     def _load(self, path: Path) -> None:
+        if getattr(self.board, "viewer", None) is not None:
+            # Open: start the graph's runner, then view it (the board reports).
+            try:
+                self.board.load_graph(path)
+            except GraphError as exc:
+                self._status(str(exc), TONE_WARN)
+            except Exception as exc:  # noqa: BLE001 - a bad graph must not kill the UI
+                log.exception("Opening graph %s failed", path)
+                self._status(f"{path.name}: {exc}", TONE_WARN)
+            self.refresh()
+            return
         try:
             self.board.load_graph(path)
         except GraphError as exc:
@@ -228,7 +245,8 @@ class FileExplorerPanel(Panel):
         except (GraphError, OSError) as exc:
             self._status(str(exc), TONE_WARN)
             return
-        self._status(f"new {path.stem}", TONE_OK)
+        if getattr(self.board, "viewer", None) is None:
+            self._status(f"new {path.stem}", TONE_OK)
 
     def _on_save(self, sender=None, app_data=None, user_data=None) -> None:
         try:
@@ -236,6 +254,8 @@ class FileExplorerPanel(Panel):
         except (GraphError, OSError) as exc:
             self._status(str(exc), TONE_WARN)
             return
+        if getattr(self.board, "viewer", None) is not None:
+            return  # the runner writes the file; the board reports when it has
         params = sum(
             len(member.parameters) for member in self.board.model.members.values()
         )
@@ -274,7 +294,8 @@ class FileExplorerPanel(Panel):
             return
         dpg.set_value(NAME_TAG, "")
         self._cancel_save_as()
-        self._status(f"saved {path.stem}", TONE_OK)
+        if getattr(self.board, "viewer", None) is None:
+            self._status(f"saved {path.stem}", TONE_OK)
 
     def _on_delete(self, sender=None, app_data=None, user_data=None) -> None:
         deleted = self.board.graph_path()
@@ -283,4 +304,5 @@ class FileExplorerPanel(Panel):
         except (GraphError, OSError) as exc:
             self._status(str(exc), TONE_WARN)
             return
-        self._status(f"deleted {deleted.stem}", TONE_OK)
+        if getattr(self.board, "viewer", None) is None:
+            self._status(f"deleted {deleted.stem}", TONE_OK)

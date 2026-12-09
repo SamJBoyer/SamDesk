@@ -12,6 +12,7 @@ from samdesk_ui.mux import (
     next_index,
     selection_tooltip,
     selected_index,
+    set_mux_tooltip,
     slot_points,
 )
 
@@ -85,13 +86,26 @@ def _mux(member) -> str:
 
 
 def _add(harness, side: str, mux: str = "signal", position=(80.0, 80.0)):
-    member = harness.board.add_node(
+    """Ask the runner for a CableMux (``add_member``); its view arrives with the design event."""
+    member_id = harness.board.viewer.add_node(
         "CableMux",
         position=position,
         parameters={"SIDE": side, "MUX": mux},
     )
-    harness.pump(3)
-    return member
+    assert member_id, "the viewer sent no add_member"
+    harness.wait_until(
+        lambda: member_id in harness.model.members,
+        message="the runner to add the CableMux",
+    )
+    harness.settle()
+    return harness.model.members[member_id]
+
+
+def _saved(harness) -> dict:
+    """Ask the runner to save, then read the graph file it wrote."""
+    harness.board.save_graph()
+    harness.settle()
+    return json.loads(harness.graph_path.read_text(encoding="utf-8"))
 
 
 def _click(tag: str) -> None:
@@ -119,6 +133,21 @@ def _live(tag: str) -> bool:
     meta = dpg.get_item_user_data(tag)
     assert isinstance(meta, dict)
     return bool(meta["live"])
+
+
+def test_a_custom_tooltip_survives_a_click(harness) -> None:
+    """A multiplexer status line stays on the ring when the selection steps."""
+    member = _add(harness, "out")
+    tag = _mux(member)
+    line = "WORK_ORDER mode · factory picks the branch"
+    set_mux_tooltip(tag, line)
+
+    import dearpygui.dearpygui as dpg
+
+    assert dpg.get_value(f"{tag}::tip_text") == line
+    _click(tag)
+    harness.pump(1)
+    assert dpg.get_value(f"{tag}::tip_text") == line
 
 
 def test_clicking_the_body_cycles_clockwise_and_wraps(harness) -> None:
@@ -151,17 +180,15 @@ def test_switching_cuts_cables_from_the_model_and_the_file(harness) -> None:
         _pin(src, "signal", "out"), _pin(dst, "signal", "in")
     )
     assert ok, note
-    harness.board.save_graph()
-    saved = json.loads(harness.model.path.read_text(encoding="utf-8"))
-    assert len(saved["connections"]) == 1
+    harness.settle()
+    assert len(_saved(harness)["connections"]) == 1
 
     _click(_mux(src))
-    harness.pump(1)
+    harness.settle()
 
     assert harness.model.connections == []
     assert harness.board.cables.links == {}
-    harness.board.save_graph()
-    saved = json.loads(harness.model.path.read_text(encoding="utf-8"))
+    saved = _saved(harness)
     assert saved["connections"] == []
     assert saved["members"][src.member_id]["parameters"]["MUX"] == "gate"
     assert saved["members"][src.member_id]["parameters"]["SIDE"] == "out"
@@ -197,19 +224,27 @@ def test_the_selection_survives_save_and_load(harness) -> None:
     member = _add(harness, "out", mux="signal", position=(80.0, 120.0))
     _click(_mux(member))
     _click(_mux(member))
-    harness.pump(1)
+    harness.settle()
     assert layout.mux_selected(_mux(member)) == ("color", "color")
 
-    harness.board.save_graph()
-    harness.load_graph(harness.model.path)
+    saved = _saved(harness)
+    assert saved["members"][member.member_id]["parameters"]["MUX"] == "color"
+
+    # Close the view and view the graph again: the views are rebuilt from the
+    # runner's design.
+    harness.board.viewer.detach()
+    harness.pump(2)
+    harness.view_graph("graph")
+    harness.wait_until(
+        lambda: member.member_id in harness.model.members and layout.mux_selected(_mux(member)) is not None,
+        message="the CableMux view to be rebuilt",
+    )
 
     tag = _mux(member)
     assert layout.mux_selected(tag) == ("color", "color")
     assert _live(_pin(member, "color", "out")) is True
     assert _live(_pin(member, "signal", "out")) is False
     assert _live(_pin(member, "gate", "out")) is False
-    saved = json.loads(harness.model.path.read_text(encoding="utf-8"))
-    assert saved["members"][member.member_id]["parameters"]["MUX"] == "color"
     assert harness.model.connections == []
 
 

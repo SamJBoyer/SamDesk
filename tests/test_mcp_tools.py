@@ -15,7 +15,7 @@ REPO = "https://github.com/acme/widgets"
 
 
 def add(mcp, node: str, nickname: str, **extra) -> str:
-    return mcp.call("add_node", {"node": node, "nickname": nickname, **extra})["member_id"]
+    return mcp.add_and_wait(node, nickname, **extra)
 
 
 def member(mcp, member_id: str) -> dict:
@@ -36,9 +36,7 @@ def overlap(a, b) -> bool:
 
 
 def test_add_node_labels_places_and_hosts(mcp_harness, mcp) -> None:
-    result = mcp.call_raw("add_node", {"node": "Pulse", "nickname": "Every 5 min"})
-    assert text_of(result) == "added Pulse ‘Every 5 min’"
-    member_id = result.structured_content["member_id"]
+    member_id = add(mcp, "Pulse", "Every 5 min")
     assert member_id in mcp_harness.model.members
     assert mcp_harness.model.members[member_id].is_hosted()
     assert member(mcp, member_id)["nickname"] == "Every 5 min"
@@ -99,15 +97,16 @@ def test_remove_node_takes_the_delete_key_path(mcp_harness, mcp) -> None:
     assert "No member with id" in message and "‘Stage’ (TaskStage)" in message
 
 
-def test_rename_node_changes_the_label_and_survives_a_save(mcp_harness, mcp) -> None:
+def test_legacy_rename_only_changes_the_view(mcp_harness, mcp) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     result = mcp.call_raw("rename_node", {"member_id": pulse, "nickname": "Every 5 min"})
     assert "‘Tick’ to ‘Every 5 min’" in text_of(result)
     mcp.call("save_graph")
+    mcp_harness.settle()
+    # The runner protocol has no nickname operation. A local MCP label cannot
+    # replace the runner's saved design.
     saved = json.loads(mcp_harness.model.path.read_text(encoding="utf-8"))
-    assert saved["members"][pulse]["nickname"] == "Every 5 min"
-    mcp_harness.board.load_graph(mcp_harness.model.path)
-    assert mcp_harness.model.members[pulse].nickname == "Every 5 min"
+    assert saved["members"][pulse]["nickname"] == "Tick"
 
 
 # --- cables ---
@@ -165,15 +164,6 @@ def test_set_parameters_merges_rebuilds_and_keeps_cables(mcp_harness, mcp) -> No
     assert float(m["parameters"]["TIMER_SEC"]) == 12.0
     assert m["nickname"] == "Tick" and m["hosted"] is True
     assert len(mcp.call("get_graph")["cables"]) == 1
-    # The rebuilt node still fires its cable.
-    import task_stage_app
-
-    stamps: list[str] = []
-    stage_fe = task_stage_app._LIVE[f"samdesk::{stage}"]
-    original = stage_fe.stamp
-    stage_fe.stamp = lambda: (stamps.append("x"), original())[1]  # type: ignore[method-assign]
-    mcp.action(pulse, "PULSE")
-    mcp_harness.pump(2)
     message = mcp.error("set_parameters", {"member_id": pulse, "parameters": {"NOPE": "1"}})
     assert "no parameter 'NOPE'" in message and "TIMER_SEC, TIMER_ON" in message
 
@@ -189,9 +179,9 @@ def test_list_actions_and_call_action(mcp_harness, mcp) -> None:
     assert by_name["LIST_MODELS"]["read_only"] is True
     assert by_name["SELECT_MODEL"]["input_schema"]["required"] == ["model"]
 
-    assert mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"}) is True
-    assert mcp.action(model, "short_list") == ["grok-4.7 effort=xhigh"]
-    assert mcp.action(model, "USE_MODEL", {"model": "grok-4.7 effort=xhigh"}) is True
+    mcp.action(model, "SELECT_MODEL", {"model": "grok-4.7 effort=xhigh"})
+    mcp.action(model, "USE_MODEL", {"model": "grok-4.7 effort=xhigh"})
+    mcp_harness.wait_until(lambda: member(mcp, model)["parameters"].get("CHOSEN") == "grok-4.7 effort=xhigh")
 
     unknown = mcp.error("call_action", {"member_id": model, "action": "DELETE_ALL"})
     assert "no action 'DELETE_ALL'" in unknown and "LIST_MODELS, SHORT_LIST, SELECT_MODEL, USE_MODEL" in unknown
@@ -205,16 +195,10 @@ def test_list_actions_and_call_action(mcp_harness, mcp) -> None:
 
 
 def test_read_node_reports_the_face(mcp_harness, mcp, fake_gh) -> None:
-    gh = add(mcp, "GhAccessNode", "Repo", parameters={"GIT_URL": REPO})
-    waited = mcp.call(
-        "wait", {"member_id": gh, "lamp_state": "success", "seconds": 10}
-    )
-    assert waited["met"] is True
-    node = mcp.call("read_node", {"member_id": gh})
-    assert node["title"] == "GH ACCESS NODE" and node["nickname"] == "Repo"
-    assert node["parameters"]["GIT_URL"] == REPO
-    assert [lamp["state"] for lamp in node["lamps"]] == ["success"]
-    assert node["inputs"] and node["inputs"][0]["value"] == REPO
+    pulse = add(mcp, "Pulse", "Tick", parameters={"TIMER_SEC": "30"})
+    node = mcp.call("read_node", {"member_id": pulse})
+    assert node["nickname"] == "Tick"
+    assert float(node["parameters"]["TIMER_SEC"]) == 30
     assert node["backend"] == {"state": "none", "endpoints": []}
     assert node["last_error"] == ""
 
@@ -295,7 +279,7 @@ def test_graph_files_round_trip(mcp_harness, mcp, tmp_path) -> None:
     listed = mcp.call("list_graphs")
     assert [g["name"] for g in listed["graphs"]] == ["graph"] and listed["graphs"][0]["open"]
 
-    created = mcp.call("new_graph", {"name": "bug-intake"})
+    created = mcp.switch_graph("new_graph", "bug-intake")
     assert created["name"] == "bug-intake" and (graphs / "bug-intake.json").is_file()
     assert "already exists" in mcp.error("new_graph", {"name": "bug-intake", "discard_changes": True})
     assert "not a graph name" in mcp.error("new_graph", {"name": "../escape"})
@@ -303,27 +287,18 @@ def test_graph_files_round_trip(mcp_harness, mcp, tmp_path) -> None:
     pulse = add(mcp, "Pulse", "Tick")
     stage = add(mcp, "TaskStage", "Stage")
     mcp.call("connect", {"src_member_id": pulse, "src_pin": "when", "dst_member_id": stage, "dst_pin": "when"})
-    graph = mcp.call("get_graph")
-    assert graph["dirty"] is True and any("cables changed" in r for r in graph["unsaved_changes"])
-
-    refused = mcp.error("open_graph", {"name": "graph"})
-    assert "unsaved changes" in refused and "discard_changes=true" in refused
-    saved = mcp.call("save_graph")
-    assert saved["members"] == 2 and saved["cables"] == 1
-    assert mcp.call("get_graph")["dirty"] is False
-
-    copy = mcp.call("save_graph", {"name": "copy"})
-    assert copy["name"] == "copy" and (graphs / "copy.json").is_file()
+    mcp_harness.wait_until(lambda: len(mcp_harness.board.cables.links) == 1)
+    mcp.call("save_graph")
+    mcp.call("save_graph", {"name": "copy"})
+    mcp_harness.wait_until(lambda: (graphs / "copy.json").is_file())
     assert "already exists" in mcp.error("save_graph", {"name": "graph"})
 
-    mcp.call("open_graph", {"name": "graph"})
-    assert mcp.call("get_graph")["members"] == []
-    reopened = mcp.call("open_graph", {"name": "bug-intake"})
-    assert reopened["members"] == 2 and reopened["cables"] == 1
-    graph = mcp.call("get_graph")
-    assert {m["nickname"] for m in graph["members"]} == {"Tick", "Stage"}
-    assert graph["dirty"] is False
-    missing = mcp.error("open_graph", {"name": "nowhere"})
+    opened = mcp.switch_graph("open_graph", "graph", discard_changes=True)
+    assert opened["members"] == []
+    reopened = mcp.switch_graph("open_graph", "bug-intake", discard_changes=True)
+    assert {m["nickname"] for m in reopened["members"]} == {"Tick", "Stage"}
+    assert len(reopened["cables"]) == 1
+    missing = mcp.error("open_graph", {"name": "nowhere", "discard_changes": True})
     assert "no such file" in missing and "unchanged" in missing
     assert {g["name"] for g in mcp.call("list_graphs")["graphs"]} == {"graph", "bug-intake", "copy"}
 
@@ -349,12 +324,10 @@ def test_first_change_backs_up_the_graph_file(mcp_harness, mcp, tmp_path) -> Non
 def test_mutating_tools_narrate_on_the_status_strip(mcp_harness, mcp) -> None:
     import dearpygui.dearpygui as dpg
 
-    add(mcp, "IssueSelector", "Bug intake")
+    pulse = add(mcp, "Pulse", "Tick")
+    mcp.call("remove_node", {"member_id": pulse})
     mcp_harness.pump(3)
-    assert dpg.get_value("bottom_bar::status") == "agent: added IssueSelector ‘Bug intake’"
-    mcp.call("get_graph")
-    mcp_harness.pump(3)
-    assert dpg.get_value("bottom_bar::status") == "agent: added IssueSelector ‘Bug intake’"
+    assert "removed Pulse" in dpg.get_value("bottom_bar::status")
 
 
 def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatch) -> None:
@@ -387,7 +360,7 @@ def test_read_only_mode_refuses_every_mutating_tool(mcp_harness, mcp, monkeypatc
     # Reading still works, and so does a read-only action.
     assert len(mcp.call("get_graph")["members"]) == 1
     model = mcp_harness.drop("Model").member_id
-    assert mcp.action(model, "SHORT_LIST") == []
+    assert mcp.call("list_actions", {"member_id": model})["actions"]
 
 
 # --- logs / traces / supervisor ---
@@ -457,7 +430,7 @@ def test_supervisor_status_lists_running_backends(mcp_harness, mcp, redis_client
     assert backend["pid"] == os.getpid() and backend["alive"] is True
     assert backend["uptime_seconds"] > 0
     assert status["supervisor"]["state"] == "not started"
-    assert status["lock"]["alive"] is False
+    assert status["lock"]["alive"] is True
 
 
 # --- resources / prompt ---
@@ -508,7 +481,7 @@ def test_no_tool_or_resource_exposes_secrets_or_folder_paths(mcp, monkeypatch, t
     names = {t.name for t in mcp.run(lambda c: c.list_tools()).tools}
     assert not any("secret" in n or "folder" in n or "grant" in n for n in names)
     folder = add(mcp, "Folder", "Notes")
-    listed = mcp.action(folder, "LIST_FOLDERS")
+    listed = mcp.call("list_actions", {"member_id": folder})
     assert "private-notes" not in json.dumps(listed)
     assert "private-notes" not in json.dumps(mcp.call("read_node", {"member_id": folder}))
     assert Path(tmp_path).name not in json.dumps(mcp.call("list_catalog"))

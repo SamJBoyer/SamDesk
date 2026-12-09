@@ -1,9 +1,9 @@
-"""Smoke tests for piloting the real canvas.
+"""Smoke tests for piloting the real canvas viewer.
 
 These assert the harness itself reaches production code: the chrome the
-SamDesk Engine builds, the Catalog drop path, tag-addressable FE widgets, Delete
-on the selected node, and a readable screenshot. If any of these break, every scenario in
-`test_nodeflow.py` becomes untrustworthy rather than merely failing.
+SamDesk Engine builds, the Catalog drop path, runner-backed node views, Delete
+on the selected node, and a readable screenshot. If any of these break,
+canvas-level integration tests cannot be trusted.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import dearpygui.dearpygui as dpg
 import pytest
 from conftest import ROOT, signal_poll
 from samdesk_canvas.testing import HarnessTimeout, WidgetMissing
+from samdesk_engine.mcp.face import read_face
 
 pytestmark = pytest.mark.canvas
 
@@ -105,7 +106,7 @@ def test_catalog_offers_the_installed_frontends(harness) -> None:
         assert dpg.does_item_exist(f"{CATALOG_TAG}::{palette_key(name)}"), name
 
 
-def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
+def test_drop_shows_the_runner_member_and_persists_the_graph(harness) -> None:
     driver = harness.drop("IssueSelector")
 
     assert driver.member_id in harness.model.members
@@ -128,7 +129,7 @@ def test_drop_hosts_the_fe_and_persists_the_member(harness, tmp_path) -> None:
     assert driver.exists("max_depth")
     assert not driver.exists("git_url")
 
-    saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+    saved = json.loads(harness.graph_path.read_text(encoding="utf-8"))
     member = saved["members"][driver.member_id]
     assert member["type"] == "samdesk"
     assert member["node_name"] == "IssueSelector"
@@ -149,6 +150,13 @@ def test_widgets_are_writable_and_callbacks_are_real(harness) -> None:
     # A label change remembers the target. It does not fetch.
     harness.pump(2)
     assert driver.get("status_text") == "WORK_ORDER mode · needs REPO"
+    assert driver.shown("status_text") is False
+    tip = str(dpg.get_value(f"{driver.tag_prefix}::mux::tip_text"))
+    assert "WORK_ORDER mode · needs REPO" in tip
+    assert "click switches" in tip
+    face = read_face(driver.tag_prefix)
+    assert face["status"]["text"] == "WORK_ORDER mode · needs REPO"
+    assert all("needs REPO" not in item["text"] for item in face["texts"])
 
 
 def test_addressing_a_missing_widget_fails_loudly(harness) -> None:

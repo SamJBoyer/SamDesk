@@ -7,6 +7,16 @@ import pytest
 from model_app import ModelNode, matching_models
 
 
+def _bound_theme(item: str) -> str:
+    import dearpygui.dearpygui as dpg
+
+    theme = dpg.get_item_theme(item)
+    if not theme:
+        return ""
+    return str(dpg.get_item_alias(theme) or "")
+
+
+@pytest.mark.usefixtures("offline_preview")
 def test_depth_keeps_the_newest_models() -> None:
     node = ModelNode({"MAX_DEPTH": "2", "SHORT_LIST": "a|b|c", "CHOSEN": "a"})
     assert node.short_list() == ["b", "c"]
@@ -29,6 +39,7 @@ def test_search_matches_inside_the_model_string() -> None:
     assert matching_models(catalog, "nope") == []
 
 
+@pytest.mark.usefixtures("offline_preview")
 def test_use_model_picks_a_queued_row() -> None:
     node = ModelNode({"SHORT_LIST": "grok-4.7|composer-2.5", "CHOSEN": "composer-2.5"})
     assert node.use_model("grok-4.7") is True
@@ -38,7 +49,7 @@ def test_use_model_picks_a_queued_row() -> None:
 
 
 @pytest.fixture
-def model_ui():
+def model_ui(offline_preview):
     import dearpygui.dearpygui as dpg
 
     dpg.create_context()
@@ -78,9 +89,16 @@ def test_search_filters_the_dropdown_and_a_click_selects_the_output(model_ui) ->
     assert not dpg.does_item_exist("host::chosen")
     assert not dpg.does_item_exist("host::short")
 
-    button = "host::queue_btn_0"
+    assert not dpg.does_item_exist("host::queue_lamp_0")
+    assert not dpg.does_item_exist("host::queue_dot_0")
+    assert _bound_theme("host::queue_btn_0") == "model::queue_selected"
+    assert _bound_theme("host::queue_btn_1") == "model::queue_row"
+
+    button = "host::queue_btn_1"
     dpg.get_item_callback(button)(button, None, dpg.get_item_user_data(button))
-    assert node._chosen == "composer-2.5 fast=true"
+    assert node._chosen == "grok-4.7 effort=xhigh"
+    assert _bound_theme("host::queue_btn_1") == "model::queue_selected"
+    assert _bound_theme("host::queue_btn_0") == "model::queue_row"
 
 
 def test_the_depth_incrementor_shrinks_the_queue(model_ui) -> None:

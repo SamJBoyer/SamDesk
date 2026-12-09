@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from samdesk_contracts.chrome import CHROME, HAIRLINE, scale_rgb
 from samdesk_ui.cables import PIN_KINDS, add_pin, current_graph, pin_label_color
@@ -180,6 +180,7 @@ class _Mux:
     draw_tag: str
     custom_tooltip: Optional[str] = None
     zoom: float = 1.0
+    on_change: Optional[Callable[[str], None]] = None
     _clicking: bool = False
 
     def selected(self) -> tuple[str, str]:
@@ -199,15 +200,22 @@ class _Mux:
         """
         if self._clicking:
             return self.selected()[0]
+        return self._move_to(next_index(self.index, len(self.positions)))
+
+    def _move_to(self, index: int) -> str:
+        """Cut cables on these pins, light ``index``, repaint, then tell the node."""
         self._clicking = True
         try:
             self._cut()
-            self.index = next_index(self.index, len(self.positions))
+            self.index = int(index)
             self._apply_pins()
             self.paint(self.zoom)
-            return self.selected()[0]
+            name = self.selected()[0]
         finally:
             self._clicking = False
+        if self.on_change is not None:
+            self.on_change(name)
+        return name
 
     def _cut(self) -> None:
         bus = current_graph()
@@ -330,6 +338,7 @@ def cable_mux(
     node_tag: str | None = None,
     scope=None,
     tooltip: str | None = None,
+    on_change: Optional[Callable[[str], None]] = None,
 ) -> str:
     """Circular switch of 2–4 pins, all ``role`` (``in`` or ``out``).
 
@@ -394,6 +403,7 @@ def cable_mux(
         pin_tags=tuple(pin_tags),
         draw_tag=str(tag),
         custom_tooltip=tooltip,
+        on_change=on_change,
     )
     _MUXES[str(tag)] = state
     state._apply_pins()
@@ -420,12 +430,45 @@ def cable_mux(
     return str(tag)
 
 
+def set_mux_tooltip(tag: str, text: str) -> None:
+    """Hover line for a multiplexer. Empty restores the generated line.
+
+    A click still rewrites the tip from this text, so the line survives a step.
+    """
+    state = _MUXES.get(str(tag))
+    if state is None:
+        return
+    state.custom_tooltip = str(text).strip() or None
+    import dearpygui.dearpygui as dpg
+
+    tip = f"{state.tag}::tip_text"
+    if dpg.does_item_exist(tip):
+        dpg.set_value(tip, state.tooltip_text())
+
+
 def mux_click(tag: str) -> str:
     """What a click on the body does. Returns the newly selected name."""
     state = _MUXES.get(str(tag))
     if state is None:
         return ""
     return state.advance()
+
+
+def mux_select(tag: str, name: str) -> bool:
+    """Light the position ``name`` the way clicks would: its cables are cut first.
+
+    For a node whose model changed the live position on its own (a restore,
+    a design parameter). False when ``tag`` is gone, ``name`` is not a
+    position, or it is already live.
+    """
+    state = _MUXES.get(str(tag))
+    if state is None or state._clicking:
+        return False
+    names = [position for position, _kind in state.positions]
+    if name not in names or names.index(name) == state.index:
+        return False
+    state._move_to(names.index(name))
+    return True
 
 
 def mux_selected(tag: str) -> tuple[str, str] | None:

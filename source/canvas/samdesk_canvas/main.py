@@ -41,7 +41,8 @@ def default_panels(
     graph_bar: bool = True,
     save_on_shutdown: bool = False,
 ) -> list[Panel]:
-    """Top file explorer, left catalog, center canvas, right supervisor, bottom status."""
+    """Top file explorer, left catalog, center canvas, right supervisor, bottom status.
+    """
     canvas = CanvasPanel(model, save_on_shutdown=save_on_shutdown)
     panels: list[Panel] = []
     if graph_bar:

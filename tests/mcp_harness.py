@@ -91,6 +91,24 @@ class McpClient:
         assert not result.is_error, f"{tool} failed: {text_of(result)}"
         return result.structured_content
 
+    def add_and_wait(self, node: str, nickname: str, **extra) -> str:
+        """The legacy MCP add queues a design but cannot return its member id."""
+        before = set(self.harness.model.members)
+        result = self.call_raw("add_node", {"node": node, "nickname": nickname, **extra})
+        if result.is_error:
+            assert "member_id" in text_of(result), text_of(result)
+        self.harness.wait_until(lambda: bool(set(self.harness.model.members) - before),
+                                message=f"the runner to add {nickname}")
+        (member_id,) = set(self.harness.model.members) - before
+        return member_id
+
+    def switch_graph(self, tool: str, name: str, **options) -> dict:
+        self.call(tool, {"name": name, **options})
+        self.harness.wait_until(lambda: self.harness.board.viewer.graph == name,
+                                message=f"viewing {name} after {tool}")
+        self.harness.wait_attached()
+        return self.call("get_graph")
+
     def error(self, tool: str, args: Optional[dict] = None) -> str:
         """The message of a tool call that is expected to fail."""
         result = self.call_raw(tool, args)

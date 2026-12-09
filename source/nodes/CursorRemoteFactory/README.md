@@ -23,8 +23,11 @@ sender (`WorkUndelivered`) and is not recovered.
 
 | Half | What it does |
 |------|----------------|
-| FE (`cloud_remote_frontend/app.py`) | Remote dropdown, depth, queued orders, running agents, and a complete column. `MAX_DEPTH` reserves that many rows in each well |
+| Model (`cloud_remote_model.py`) | The machine list, the target machine (`MACHINE`, written to `CLOUDTARGET`), queued orders in the BE's `CLOUDQUEUE` order, running agents, and a complete column; the actions. Runs in the headless graph runner. Declares the BE with `MACHINE` |
+| View (`cloud_remote_frontend/app.py`) | Remote dropdown, depth, and the three wells, drawn from the model. `MAX_DEPTH` reserves that many rows in each well |
 | BE (`CloudRemoteManager/`) | Publish the machine list, launch onto the selected name, follow the run |
+
+The dropdown, abort and remove buttons send actions to the runner. Its model writes the machine selection to `CLOUDTARGET`.
 
 Launch options are CursorCloudFactory's, plus `env.type = machine` and `env.name`
 set to the dropdown value. `REMOTERUN:<agent_id>` is the live registry:

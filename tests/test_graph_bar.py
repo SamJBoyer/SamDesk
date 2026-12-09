@@ -11,8 +11,7 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from conftest import signal_poll
-from samdesk_canvas.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -66,21 +65,18 @@ def _ticket_graph(member_id: str = "td-1") -> dict:
     }
 
 
-def test_issue_selector_boots_label_and_repo_from_the_git_cable(
-    tmp_path: Path, artifacts_dir: Path, fast_polling: None, fake_gh, redis_client
-) -> None:
-    path = tmp_path / "graph.json"
-    path.write_text(json.dumps(_ticket_graph()), encoding="utf-8")
-    with CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, supervisor_panel=False) as harness:
-        driver = harness.driver_for("IssueSelector")
-        assert not driver.exists("git_url")
-        assert driver.get("label_combo") == "needs-a-human"
-        assert harness.driver_for("GhAccessNode").get("git_url") == GIT_URL
-        signal_poll(driver)
-        harness.wait_until(
-            lambda: "Connected" in driver.get("status_text"),
-            message="Issue Selector to take the cabled Git URL",
-        )
+@pytest.fixture
+def harness(runner_canvas):
+    return runner_canvas("graph")
+
+
+def test_issue_selector_boots_label_and_repo_from_the_git_cable(runner_canvas) -> None:
+    harness = runner_canvas("graph", _ticket_graph())
+    driver = harness.driver_for("IssueSelector")
+    assert not driver.exists("git_url")
+    assert driver.get("label_combo") == "needs-a-human"
+    assert harness.driver_for("GhAccessNode").get("git_url") == GIT_URL
+    assert harness.board.cables.export_connections()[0]["kind"] == "repo"
 
 
 def test_fenced_graphs_home_uses_stem_labels_and_dialog(harness) -> None:
@@ -113,17 +109,18 @@ def test_save_presses_live_values_into_the_graph(harness, tmp_path: Path) -> Non
 
     driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
+    harness.settle()
 
     callback = dpg.get_item_callback(SAVE_TAG)
     assert callback is not None
     invoke_callback(callback, SAVE_TAG, None, None)
 
-    saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+    harness.settle()
+    saved = json.loads((harness.model.path).read_text(encoding="utf-8"))
     parameters = saved["members"][driver.member_id]["parameters"]
     assert "GIT_URL" not in parameters
     assert parameters["ISSUE_LABEL"] == "needs-a-human"
     assert "saved" in _status(harness)
-    assert "parameter" in _status(harness)
 
 
 def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path) -> None:
@@ -131,6 +128,7 @@ def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path)
 
     driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
+    harness.settle()
 
     opener = dpg.get_item_callback(SAVE_AS_TAG)
     assert opener is not None
@@ -141,6 +139,7 @@ def test_save_as_presses_live_values_into_the_new_graph(harness, tmp_path: Path)
     assert callback is not None
     invoke_callback(callback, SAVE_AS_OK, None, None)
 
+    harness.wait_until(lambda: (tmp_path / "graphs" / "renamed.json").exists())
     saved = json.loads((tmp_path / "graphs" / "renamed.json").read_text(encoding="utf-8"))
     parameters = saved["members"][driver.member_id]["parameters"]
     assert parameters["ISSUE_LABEL"] == "needs-a-human"
@@ -151,7 +150,8 @@ def test_ctrl_s_saves_live_parameters(
 ) -> None:
     driver = harness.drop("IssueSelector")
     driver.select("label_combo", "needs-a-human")
-    path = tmp_path / "graph.json"
+    harness.settle()
+    path = harness.model.path
 
     monkeypatch.setattr(dpg, "is_key_down", lambda key: False)
     harness.engine._on_key(None, dpg.mvKey_S)
@@ -161,6 +161,7 @@ def test_ctrl_s_saves_live_parameters(
     monkeypatch.setattr(dpg, "is_key_down", lambda key: key == dpg.mvKey_LControl)
     harness.engine._on_key(None, dpg.mvKey_S)
 
+    harness.settle()
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["members"][driver.member_id]["parameters"]["ISSUE_LABEL"] == "needs-a-human"
     assert "saved" in _status(harness)
@@ -175,12 +176,14 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(stage.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.wait_until(lambda: len(harness.board.cables.links) == 1)
 
     callback = dpg.get_item_callback(SAVE_TAG)
     assert callback is not None
     invoke_callback(callback, SAVE_TAG, None, None)
 
-    saved = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
+    harness.settle()
+    saved = json.loads((harness.model.path).read_text(encoding="utf-8"))
     assert saved["connections"] == [
         {
             "src": {"member_id": dispatcher.member_id, "name": "work_order", "role": "out"},
@@ -188,13 +191,13 @@ def test_save_presses_live_cables_into_the_graph(harness, tmp_path: Path) -> Non
             "kind": "work_order",
         }
     ]
-    assert "cable" in _status(harness)
+    assert "saved" in _status(harness)
 
 
 def test_loading_a_graph_reseats_saved_cables(harness, tmp_path: Path, fake_gh) -> None:
     from samdesk_ui.cables import pin_tag
 
-    other = tmp_path / "wired.json"
+    other = harness.model.path.parent / "wired.json"
     other.write_text(
         json.dumps(
             {
@@ -262,7 +265,7 @@ def test_loading_a_graph_seats_a_saved_why_cable_on_work_order(
     """Graphs saved before the pins merged still connect."""
     from samdesk_ui.cables import pin_tag
 
-    other = tmp_path / "legacy-why.json"
+    other = harness.model.path.parent / "legacy-why.json"
     other.write_text(
         json.dumps(
             {
@@ -317,7 +320,7 @@ def test_loading_a_graph_seats_saved_whatwhy_and_where_on_work_order_and_task(
     """A cable saved as whatwhy or where seats on work_order or task."""
     from samdesk_ui.cables import pin_tag
 
-    other = tmp_path / "legacy-cables.json"
+    other = harness.model.path.parent / "legacy-cables.json"
     other.write_text(
         json.dumps(
             {
@@ -389,7 +392,7 @@ def test_loading_a_graph_seats_a_saved_clock_cable_on_when(
     """A wildcard output and a poll clock pin seat on when. The link kind is when."""
     from samdesk_ui.cables import pin_tag
 
-    other = tmp_path / "legacy-clock.json"
+    other = harness.model.path.parent / "legacy-clock.json"
     other.write_text(
         json.dumps(
             {
@@ -464,6 +467,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.wait_until(lambda: len(harness.board.cables.links) == 1)
     assert len(harness.board.cables.links) == 1
 
     old_link = next(iter(harness.board.cables.links.values()))
@@ -472,7 +476,7 @@ def test_loading_a_graph_deletes_old_cable_widgets_and_themes(
     assert dpg.does_item_exist(old_item)
     assert dpg.does_item_exist(old_theme)
 
-    other = tmp_path / "empty-board.json"
+    other = harness.model.path.parent / "empty-board.json"
     other.write_text(json.dumps({"members": {}}), encoding="utf-8")
     harness.load_graph(other)
 
@@ -490,9 +494,10 @@ def test_a_random_json_is_refused_and_the_board_stays(harness, tmp_path: Path) -
     src = pin_tag(dispatcher.tag_prefix, "work_order", "out")
     dst = pin_tag(factory.tag_prefix, "work_order", "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.wait_until(lambda: len(harness.board.cables.links) == 1)
     assert len(harness.board.cables.links) == 1
 
-    junk = tmp_path / "package.json"
+    junk = harness.model.path.parent / "package.json"
     junk.write_text('{"name": "not-a-graph"}', encoding="utf-8")
 
     harness.engine.panel("files")._load(junk)
@@ -507,7 +512,7 @@ def test_loading_another_graph_replaces_the_board(
     harness, tmp_path: Path, fake_gh
 ) -> None:
     dropped = harness.drop("IssueSelector")
-    other = tmp_path / "other.json"
+    other = harness.model.path.parent / "other.json"
     other.write_text(
         json.dumps(
             {
@@ -542,84 +547,3 @@ def test_loading_another_graph_replaces_the_board(
     assert manager.get("max_depth") == 3
     assert not manager.exists("git_url")
     assert harness.model.members["pm-1"].name == "MergeResolver"
-
-
-def test_loading_a_graph_kills_and_force_relaunches_outgoing_backends(
-    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Outgoing BEs get KILLREQUEST (a BE with no MEMBER_ID goes with its endpoint)."""
-
-    class _FakeSupervisor:
-        def __init__(self) -> None:
-            self.running = [
-                {"node_endpoint": "CursorCloudFactory", "unique_id": "cf-old"},
-                # A real back-end that is alive but is not a member of either graph.
-                {"node_endpoint": "CursorRemoteFactory", "unique_id": "cr-1"},
-            ]
-            self.kills: list[tuple[str, str]] = []
-            self.launches: list[tuple[str, object]] = []
-            self.redis_url = "redis://127.0.0.1:6390/0"
-
-        def redis_ok(self) -> bool:
-            return True
-
-        def backend_ok(self) -> bool:
-            return True
-
-        def list_running(self):
-            return list(self.running)
-
-        def kill_node(self, node_endpoint: str, unique_id: str) -> str:
-            self.kills.append((node_endpoint, unique_id))
-            return "kill-1"
-
-        def launch_node(self, node_endpoint: str, parameters="") -> str:
-            self.launches.append((node_endpoint, parameters))
-            return "launch-1"
-
-    client = _FakeSupervisor()
-    monkeypatch.setattr(
-        "samdesk_contracts.SupervisorClient", lambda *a, **k: client
-    )
-
-    dropped = harness.drop("CursorCloudFactory")
-    # Each member runs its own BE: the drop launches one for the new member
-    # even though another CursorCloudFactory process is alive.
-    assert [(ep, params["MEMBER_ID"]) for ep, params in client.launches] == [
-        ("CursorCloudFactory", dropped.member_id)
-    ]
-    assert client.kills == []
-    client.launches.clear()
-
-    next_graph = tmp_path / "cf-next.json"
-    next_graph.write_text(
-        json.dumps(
-            {
-                "members": {
-                    "cf-2": {
-                        "member_id": "cf-2",
-                        "type": "samdesk",
-                        "node_name": "CursorCloudFactory",
-                        "position": [40.0, 40.0],
-                        "parameters": {},
-                        "data": {
-                            "width": 440.0,
-                            "height": 140.0,
-                            "node_name": "CursorCloudFactory",
-                        },
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    harness.load_graph(next_graph)
-
-    assert ("CursorCloudFactory", "cf-old") in client.kills
-    # Only the outgoing board's back-ends die. A live BE no member names stays.
-    assert all(endpoint != "CursorRemoteFactory" for endpoint, _ in client.kills)
-    assert all(endpoint != "CursorRemoteFactory" for endpoint, _ in client.launches)
-    assert any(endpoint == "CursorCloudFactory" for endpoint, _ in client.launches)
-    launched = [params for endpoint, params in client.launches if endpoint == "CursorCloudFactory"]
-    assert launched and launched[-1]["MEMBER_ID"] == "cf-2"

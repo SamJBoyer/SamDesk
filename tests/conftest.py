@@ -9,10 +9,13 @@ older editable install is on the interpreter's path.
 
 from __future__ import annotations
 
+import contextlib
+
 import os
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from urllib.parse import urlparse
 
 import pytest
@@ -24,6 +27,7 @@ sys.path[:0] = [
     str(SOURCE / part)
     for part in (
         "contracts",
+        "runtime",
         "ui",
         "engine",
         "canvas",
@@ -166,6 +170,13 @@ def _isolate_samdesk_logs(tmp_path, monkeypatch):
     monkeypatch.delenv("SAMDESK_LOGS_DIR", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_running_set(tmp_path, monkeypatch):
+    """A Supervisor started by a test boots an empty running set, never the
+    developer's ``graphs/RUNNING`` (which would spawn graph runners)."""
+    monkeypatch.setenv("SAMDESK_RUNNING_FILE", str(tmp_path / "RUNNING"))
+
+
 WORK_CONTRACT_FIELDS = frozenset(
     {
         "order_id",
@@ -263,16 +274,77 @@ def artifacts_dir(request: pytest.FixtureRequest) -> Path:
 
 
 @pytest.fixture
+def offline_preview():
+    """Build standalone node views with the developer preview's model binding."""
+    from preview_binding import bind_preview_models
+
+    with bind_preview_models():
+        yield
+
+
+@pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shorten FE background poll intervals so tests do not wait on real cadence."""
-    import gh_access_app
+    import gh_access_model
     from cloud_factory_frontend import app as cloud_factory_app
 
     for module in (
         cloud_factory_app,
-        gh_access_app,
+        gh_access_model,
     ):
         monkeypatch.setattr(module, "POLL_INTERVAL_SEC", FAST_POLL_SEC)
+
+
+@contextlib.contextmanager
+def inprocess_canvas(tmp_path: Path, artifacts_dir: Path, monkeypatch: pytest.MonkeyPatch, **options: Any):
+    """A viewer canvas attached to a graph runner on a thread of this process.
+
+    The runner is the real ``GraphRunner`` (``harness.runner``), so a test can
+    patch node doubles with monkeypatch and read a member's model with
+    ``harness.live_model``; the canvas still talks to it only over Redis.
+    """
+    import json
+    import threading
+    import uuid
+
+    from samdesk_ui import frame_pump
+    from samdesk_canvas.testing import CanvasHarness
+    from samdesk_runtime.runner import GraphRunner
+
+    graphs_root = tmp_path / "graphs"
+    graphs_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
+    frame_pump.reset()
+    graph_path = graphs_root / "graph.json"
+    graph_path.write_text(json.dumps({"members": {}, "connections": []}), encoding="utf-8")
+    runner = GraphRunner(
+        "graph",
+        runner_id=uuid.uuid4().hex,
+        redis_url=os.environ["REDIS_URL"],
+        graphs_root=graphs_root,
+        supervisor_grace=None,
+        hard_exit=False,
+        heartbeat_interval=0.5,
+    )
+    runner.open()
+    runner_thread = threading.Thread(target=runner.serve, daemon=True)
+    runner_thread.start()
+    assert wait_for(
+        lambda: runner.redis.exists("RUNNER:STATE:graph"), timeout=10
+    ), "in-process graph runner did not publish its initial state"
+
+    options.setdefault("supervisor_panel", False)
+    canvas = CanvasHarness(graph_path=graph_path, artifacts_dir=artifacts_dir, **options)
+    canvas.runner = runner
+    canvas.boot()
+    try:
+        yield canvas
+    finally:
+        canvas.shutdown()
+        runner.scheduler.stop()
+        runner_thread.join(timeout=5)
+        runner.close()
+        frame_pump.reset()
 
 
 @pytest.fixture
@@ -282,61 +354,17 @@ def harness(
     fast_polling: None,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A booted canvas on an isolated graph, torn down completely afterwards."""
-    from samdesk_ui import frame_pump
-    from samdesk_canvas.testing import CanvasHarness
-
-    graphs_root = tmp_path / "graphs"
-    graphs_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
-    frame_pump.reset()
-    canvas = CanvasHarness(
-        graph_path=tmp_path / "graph.json",
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=False,
-    )
-    canvas.boot()
-    try:
+    """A viewer canvas attached to an in-process runner on an isolated graph."""
+    with inprocess_canvas(tmp_path, artifacts_dir, monkeypatch) as canvas:
         yield canvas
-    finally:
-        canvas.shutdown()
-        frame_pump.reset()
 
 
 @pytest.fixture
-def mcp_harness(
-    tmp_path: Path,
-    artifacts_dir: Path,
-    fast_polling: None,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A booted canvas whose Engine serves MCP on a free port (``engine.mcp.url``).
-
-    The open graph is ``graph.json`` inside the fenced graphs home, so graph
-    names resolve and backups stay under ``tmp_path``.
-    """
-    from samdesk_ui import frame_pump
-    from samdesk_canvas.testing import CanvasHarness
-
-    graphs_root = tmp_path / "graphs"
-    graphs_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs_root))
-    monkeypatch.delenv("SAMDESK_MCP", raising=False)
-    monkeypatch.delenv("SAMDESK_MCP_READONLY", raising=False)
-    monkeypatch.delenv("SAMDESK_MCP_BIND", raising=False)
-    frame_pump.reset()
-    canvas = CanvasHarness(
-        graph_path=graphs_root / "graph.json",
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=False,
-        mcp=True,
-    )
-    canvas.boot()
-    try:
-        yield canvas
-    finally:
-        canvas.shutdown()
-        frame_pump.reset()
+def mcp_harness(runner_canvas, monkeypatch):
+    """Serve MCP from the operator viewer attached to a fenced graph runner."""
+    for name in ("SAMDESK_MCP", "SAMDESK_MCP_READONLY", "SAMDESK_MCP_BIND"):
+        monkeypatch.delenv(name, raising=False)
+    return runner_canvas("graph", mcp=True)
 
 
 @pytest.fixture
@@ -425,17 +453,24 @@ def wire_pins(harness, output, output_pin: str, input, input_pin: str):
     src = pin_tag(output.tag_prefix, output_pin, "out")
     dst = pin_tag(input.tag_prefix, input_pin, "in")
     harness.board.on_link("graph_editor", (src, dst))
+    harness.settle()  # the cable is a design command: wait for the runner's answer
     return input
 
 
 def attach_model(harness, input, model: str):
     """Drop a Model node, put ``model`` on the short list, and cable it into ``input``."""
-    from model_app import select_model, use_model
-
     node = harness.drop("Model")
-    assert select_model(node.tag_prefix, model)
-    assert use_model(node.tag_prefix, model)
+    assert harness.act(node, "SELECT_MODEL", model=model)
+    assert harness.act(node, "USE_MODEL", model=model)
     return wire_pins(harness, node, "model", input, "model")
+
+
+def wait_listening(harness, driver, timeout: float = 5.0) -> None:
+    """Wait until the runner has subscribed ``driver``'s WORK channel (an address sink)."""
+    harness.settle()
+    sub = harness.runner.host.member(driver.member_id).work_subscription
+    assert sub is not None, f"{driver.node_name} is not an address sink"
+    assert sub.wait_ready(timeout), f"{driver.node_name} never subscribed WORK:{driver.member_id}"
 
 
 def wait_delivered(harness, workorders, factory):
@@ -457,21 +492,22 @@ def attach_factory(harness, output, manager=None):
 
     The stage subscribes before this returns, so a later dispatch is not lost.
     """
-    from task_stage_app import ensure_listen
-
     stage = harness.drop("TaskStage")
     wire_pins(harness, output, "work_order", stage, "work_order")
     factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "task", factory, "task")
-    assert ensure_listen(stage.tag_prefix)
+    wait_listening(harness, stage)
     if manager is not None:
         manager.set_input_id(factory.member_id)
         manager.ensure_listen()
     return factory
 
 
-def signal_poll(driver) -> None:
-    """Fire a node's poll the way a WHEN cable would."""
+def signal_poll(driver, harness=None) -> None:
+    """Fire a board's poll the way a WHEN cable would (a POLL_REMOTE request)."""
+    if harness is not None:
+        harness.act(driver, "POLL_REMOTE")
+        return
     name = getattr(driver, "node_name", "")
     if name == "MergeResolver":
         from merge_resolver_app import poll_remote
@@ -501,3 +537,172 @@ def read_stream(redis_client):
         return list(redis_client.xrange(stream))
 
     return _read
+
+
+# --- the canvas as a viewer (#504) -------------------------------------------------
+#
+# ``runner_stack`` is a real Supervisor (in this process, as the Engine runs it)
+# that spawns the real runner module (``python -m samdesk_runtime.runner``) for
+# each graph started with ``stack.start(name, document)``, on the test Redis.
+# Factory back-ends are swapped for a sleeping process (no Cursor calls).
+# ``runner_canvas`` boots the operator board (a viewer) on one of those graphs.
+# Both are function-scoped: canvas tests are forked one per process on Linux.
+
+SLEEPER_ARGV = [sys.executable, "-c", "import time; time.sleep(300)"]
+
+
+def wait_for(predicate, timeout: float = 20.0, step: float = 0.05) -> bool:
+    """Poll ``predicate`` (no frames pumped) until it holds or ``timeout`` passes."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(step)
+    return bool(predicate())
+
+
+def ask_runner(client, request):
+    """Send any runner-protocol request and wait for its reply (tests only)."""
+    from samdesk_contracts.runner.requester import send_request
+
+    return send_request(client, request)
+
+
+class RunnerStack:
+    """The Supervisor plus the graphs it runs. See the section comment above."""
+
+    def __init__(self, client, graphs: Path, supervisor) -> None:
+        self.client = client
+        self.graphs = graphs
+        self.supervisor = supervisor
+
+    def write(self, name: str, document: dict | None = None) -> Path:
+        import json
+
+        path = self.graphs / f"{name}.json"
+        path.write_text(
+            json.dumps(document or {"members": {}, "connections": []}, indent=2), encoding="utf-8"
+        )
+        return path
+
+    def start(self, name: str, document: dict | None = None, *, write: bool = True) -> Path:
+        """Write ``graphs/<name>.json`` and ``lifecycle start`` it; return once it runs."""
+        from samdesk_contracts.runner import protocol as rp
+
+        path = self.write(name, document) if write else self.graphs / f"{name}.json"
+        reply = ask_runner(self.client, rp.lifecycle_start(name, sender="test"))
+        assert reply.ok, reply
+        assert self.wait_running(name), f"runner for {name} did not come up"
+        return path
+
+    def wait_running(self, name: str, timeout: float = 30.0) -> bool:
+        from samdesk_contracts.runner import protocol as rp
+
+        def up() -> bool:
+            beat = self.client.hgetall(rp.heartbeat_key(name))
+            return beat.get("status") == rp.GRAPH_RUNNING and bool(
+                self.client.exists(rp.state_key(name))
+            )
+
+        return wait_for(up, timeout)
+
+    def stop(self, name: str) -> None:
+        from samdesk_contracts.runner import protocol as rp
+
+        reply = ask_runner(self.client, rp.lifecycle_stop(name, sender="test"))
+        assert reply.ok, reply
+
+    def state(self, name: str):
+        from samdesk_contracts.runner import protocol as rp
+
+        fields = self.client.hgetall(rp.state_key(name))
+        return rp.parse_graph_snapshot(fields) if fields else None
+
+    def member(self, name: str, member_id: str):
+        from samdesk_contracts.runner import protocol as rp
+
+        fields = self.client.hgetall(rp.member_key(name, member_id))
+        return rp.parse_member_snapshot(fields) if fields else None
+
+
+@pytest.fixture
+def runner_stack(redis_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request):
+    from samdesk_contracts import BeSpec
+    from samdesk_engine.supervisor import Supervisor
+    from samdesk_engine.supervisor.runners import RestartPolicy
+
+    graphs = tmp_path / "graphs"
+    graphs.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("SAMDESK_GRAPHS_ROOT", str(graphs))
+    sleepers = {
+        name: BeSpec(name=name, argv=list(SLEEPER_ARGV))
+        for name in ("CursorCloudFactory", "CursorRemoteFactory")
+    }
+    # A test may exercise a real back-end with injected provider doubles.
+    for name, script in getattr(request, "param", {}).items():
+        sleepers[name] = BeSpec(name=name, argv=[sys.executable, str(script)])
+    monkeypatch.setattr(
+        "samdesk_engine.supervisor.executor.discover_backends", lambda: dict(sleepers)
+    )
+    supervisor = Supervisor(
+        graphs_dir=graphs,
+        running_file=graphs / "RUNNING",
+        runner_stop_grace=3.0,
+        runner_heartbeat_grace=15.0,
+        runner_monitor_interval=0.1,
+        restart_policy=RestartPolicy(
+            backoff_base=0.1, backoff_max=0.5, max_restarts=3, stable_seconds=60
+        ),
+    )
+    assert supervisor.start()
+    assert supervisor.wait_ready(20)
+    try:
+        yield RunnerStack(redis_client, graphs, supervisor)
+    finally:
+        supervisor.stop()
+
+
+@pytest.fixture
+def runner_canvas(runner_stack, artifacts_dir: Path):
+    """``make(name, document=None, start=True)`` boots the viewer board on ``graphs/<name>.json``."""
+    from samdesk_ui import frame_pump
+    from samdesk_canvas.testing import CanvasHarness
+
+    made: list = []
+
+    def make(name: str = "view", document: dict | None = None, *, start: bool = True, **options):
+        if start:
+            path = runner_stack.start(name, document)
+        else:
+            path = runner_stack.write(name, document)
+        frame_pump.reset()
+        options.setdefault("supervisor_panel", False)
+        canvas = CanvasHarness(graph_path=path, artifacts_dir=artifacts_dir, **options)
+        made.append(canvas)
+        canvas.boot()
+        if start:
+            canvas.wait_attached()
+        return canvas
+
+    try:
+        yield make
+    finally:
+        for canvas in made:
+            canvas.shutdown()
+        frame_pump.reset()
+
+@pytest.fixture
+def node_graph(redis_client, monkeypatch):
+    """Node composition without a viewport; only GitHub and the vendor are faked."""
+    import redis
+    import model_model
+    from node_graph import NodeGraph
+
+    monkeypatch.setattr(model_model, "load_catalog", lambda: [])
+    graph = NodeGraph(lambda: redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True))
+    try:
+        yield graph
+    finally:
+        graph.close()

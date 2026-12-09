@@ -1,65 +1,52 @@
-"""Pulse — a WHEN timer and tap. Incoming WHEN calls PULSE."""
+"""Pulse view: the timer row and the tap pad. Logic lives in ``pulse_model``.
+
+The view renders the model's state (``timer_on``, ``seconds``, ``pulses``)
+and forwards input: the pad and the public ``pulse`` call send ``PULSE``; the
+checkbox and the seconds field send ``set_timer``. A widget can change with
+no callback (a test or a tool sets it), so :meth:`PulseNode.frame` forwards
+an edit it sees. The pad flash is view-only motion, started by a new pulse.
+"""
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from samdesk_ui import layout
-from samdesk_ui.cables import (
-    add_when_pin,
-    current_graph,
-    emit_when,
-)
+from samdesk_ui.cables import add_when_pin
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import BUTTON, GATE, MUTED
-from samdesk_contracts.parameters import coerce_parameters
 
-PARAM_TIMER_SEC = "TIMER_SEC"
-PARAM_TIMER_ON = "TIMER_ON"
+from pulse_model import (  # noqa: F401 - re-exported for older callers
+    DEFAULT_INTERVAL,
+    MAX_INTERVAL,
+    MIN_INTERVAL,
+    PARAM_TIMER_ON,
+    PARAM_TIMER_SEC,
+    PulseModel,
+    clamp_interval,
+)
 
 ROW_H = layout.ROW_H
 TIMER_W = layout.W_XS
 PULSE_W = layout.W_XS
 DEFAULT_WIDTH = layout.W_L + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = ROW_H + 2 * layout.NODE_PADDING[1]
-MIN_INTERVAL = 0.05
-MAX_INTERVAL = 60.0
-DEFAULT_INTERVAL = 1.0
+FLASH_SEC = 0.16
 
 _LIVE: dict[str, "PulseNode"] = {}
 
 
-def _truthy(value: str) -> bool:
-    return value.strip().lower() in {"1", "true", "yes", "on"}
+class PulseNode(ModelView):
+    model_class = PulseModel
 
-
-def _clamp_interval(value: object) -> float:
-    try:
-        seconds = float(value)
-    except (TypeError, ValueError):
-        seconds = DEFAULT_INTERVAL
-    if seconds < MIN_INTERVAL:
-        return MIN_INTERVAL
-    if seconds > MAX_INTERVAL:
-        return MAX_INTERVAL
-    return seconds
-
-
-class PulseNode:
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._interval = _clamp_interval(values.get(PARAM_TIMER_SEC, DEFAULT_INTERVAL))
-        self._timer_on = _truthy(values.get(PARAM_TIMER_ON, "0"))
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._busy = False
+        super().__init__(parameters)
         self._flash = 0.0
-        self._timer_acc = 0.0
+        self._pulses_seen: Optional[int] = None
+        self._timer_seen: Optional[tuple[bool, float]] = None
         self._idle_theme: int | str | None = None
         self._hot_theme: int | str | None = None
-
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
 
     def build_ui(
         self,
@@ -71,16 +58,11 @@ class PulseNode:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
+        state = self.state()
         self._idle_theme = self._pad_theme(BUTTON)
         self._hot_theme = self._pad_theme(GATE)
 
-        add_when_pin(
-            tag_prefix,
-            role="in",
-            node="Pulse",
-            on_pulse=self.pulse,
-            caption="",
-        )
+        add_when_pin(tag_prefix, role="in", node="Pulse", caption="")
         with self._layout, dpg.node_attribute(
             parent=parent, attribute_type=dpg.mvNode_Attr_Static
         ) as body:
@@ -88,13 +70,13 @@ class PulseNode:
             with layout.row(body, self._tag("timer_row")):
                 dpg.add_checkbox(
                     tag=self._tag("timer_on"),
-                    default_value=self._timer_on,
+                    default_value=bool(state["timer_on"]),
                     label="",
                 )
                 self._tooltip(self._tag("timer_on"), "arm the timer")
                 dpg.add_input_float(
                     tag=self._tag("timer"),
-                    default_value=self._interval,
+                    default_value=float(state["seconds"]),
                     width=TIMER_W,
                     min_value=MIN_INTERVAL,
                     max_value=MAX_INTERVAL,
@@ -115,8 +97,8 @@ class PulseNode:
                 self._tooltip(self._tag("pulse"), "fire a pulse")
         add_when_pin(tag_prefix, role="out", node="Pulse", caption="")
         dpg.bind_item_theme(self._tag("pulse"), self._idle_theme)
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
 
     def _pad_theme(self, face: tuple[int, int, int, int]):
         with dpg.theme() as theme:
@@ -130,57 +112,41 @@ class PulseNode:
         with dpg.tooltip(tag):
             dpg.add_text(text, color=MUTED)
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
+    # --- view ---------------------------------------------------------------
 
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-            bind = getattr(bus, "bind_when", None)
-            if callable(bind):
-                bind(f"{key}::when.in", self.pulse)
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
-        self._flash = max(0.0, self._flash - dt / 0.16)
+    def render(self, state: dict[str, Any]) -> None:
+        pulses = int(state.get("pulses", 0))
+        if self._pulses_seen is not None and pulses != self._pulses_seen:
+            self._flash = 1.0
+        self._pulses_seen = pulses
+        on = bool(state.get("timer_on"))
+        seconds = float(state.get("seconds", DEFAULT_INTERVAL))
+        if dpg.does_item_exist(self._tag("timer_on")):
+            dpg.set_value(self._tag("timer_on"), on)
+        if dpg.does_item_exist(self._tag("timer")):
+            dpg.set_value(self._tag("timer"), seconds)
+            self._timer_seen = (on, float(dpg.get_value(self._tag("timer"))))
         self._paint_pad()
-        if not dpg.does_item_exist(self._tag("timer_on")):
+
+    def frame(self, dt: float) -> None:
+        self._flash = max(0.0, self._flash - dt / FLASH_SEC)
+        self._paint_pad()
+        self._forward_timer()
+
+    def _forward_timer(self) -> None:
+        """Send ``set_timer`` when the checkbox or the field differs from what was last drawn."""
+        on_tag, timer_tag = self._tag("timer_on"), self._tag("timer")
+        if not (dpg.does_item_exist(on_tag) and dpg.does_item_exist(timer_tag)):
             return
-        armed = bool(dpg.get_value(self._tag("timer_on")))
-        if not armed:
-            self._timer_acc = 0.0
+        seen = (bool(dpg.get_value(on_tag)), float(dpg.get_value(timer_tag)))
+        if seen == self._timer_seen:
             return
-        interval = _clamp_interval(dpg.get_value(self._tag("timer")))
-        self._timer_acc += dt
-        while self._timer_acc >= interval:
-            self._timer_acc -= interval
-            self.pulse()
+        self._timer_seen = seen
+        self.request("set_timer", on=seen[0], seconds=seen[1])
 
     def pulse(self) -> None:
-        """Fire one pulse: flash the pad and emit on the WHEN output."""
-        if self._busy:
-            return
-        self._busy = True
-        try:
-            self._flash = 1.0
-            self._paint_pad()
-            emit_when(self._root_tag)
-        finally:
-            self._busy = False
+        """PULSE on the hosted model."""
+        self.request("PULSE")
 
     def _on_pad(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
@@ -199,6 +165,7 @@ class PulseNode:
         self._idle_theme = None
         self._hot_theme = None
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(
@@ -226,11 +193,8 @@ def pulse(tag_prefix: str) -> None:
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:
-    timer_tag = f"{tag_prefix}::timer"
-    arm_tag = f"{tag_prefix}::timer_on"
-    out: dict[str, str] = {}
-    if dpg.does_item_exist(timer_tag):
-        out[PARAM_TIMER_SEC] = str(_clamp_interval(dpg.get_value(timer_tag)))
-    if dpg.does_item_exist(arm_tag):
-        out[PARAM_TIMER_ON] = "1" if dpg.get_value(arm_tag) else "0"
-    return out
+    node = _LIVE.get(tag_prefix)
+    if node is None:
+        return {}
+    node._forward_timer()
+    return node.hosted.parameters()

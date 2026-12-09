@@ -261,8 +261,8 @@ def node_theme_for(name: str):
                 dpg.mvNodeCol_NodeOutline, costume.title_color, category=dpg.mvThemeCat_Nodes
             )
             # Each node attribute takes this vertical gap. Issue Selector's
-            # output pins are attributes under the list; the gap would be an
-            # empty strip. The ring is one control row, so those pins sit tight.
+            # output pins are already their own rows. Extra item spacing would
+            # open a second gap, so this node stays at 0.
             spacing_y = 0 if name == "IssueSelector" else 5
             zoomable_style(dpg.mvStyleVar_ItemSpacing, 8, spacing_y)
             zoomable_style(dpg.mvStyleVar_FramePadding, 4, 3)

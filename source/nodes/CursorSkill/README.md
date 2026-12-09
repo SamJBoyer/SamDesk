@@ -6,6 +6,6 @@ REPO and TARGET are inputs on the left. COMMAND is the output on the right. The 
 
 Choosing a skill holds the text of its `SKILL.md` as `instructions`, with `title` the first line. One line comes first, naming the skill and the path, then the file. The choice is the `SKILL` parameter. REPO is read as `repo_url` and TARGET as `ref`.
 
-The lamp and the status line use the same colors as GH Access Node: grey idle, blue listing, green connected, orange rate limited, red error. An unreachable repo is an error. A repo that exists with no `.cursor/skills` directory is connected and empty.
+The lamp uses the same colors as GH Access Node: grey idle, blue listing, green connected, orange rate limited, red error. Hovering it names that state. An unreachable repo is an error. A repo that exists with no `.cursor/skills` directory is connected and empty.
 
 Reads go through `samdesk_contracts.human_gate` (`github_request`), including ETag and rate-limit handling. This node does not read the local checkout.

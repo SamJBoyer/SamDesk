@@ -482,7 +482,8 @@ def _supervisor_status(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     status = ws.supervisor_status()
     return ToolResult(
         f"supervisor {status['supervisor']['state']}, redis {status['redis']}, "
-        f"{len(status['backends'])} back-end(s) running",
+        f"{len(status['backends'])} back-end(s) running, "
+        f"{len(status.get('runners') or [])} graph runner(s)",
         status,
     )
 
@@ -833,11 +834,18 @@ TOOLS: tuple[Tool, ...] = (
         "supervisor_status",
         "Back-end process status",
         "List the running back-end processes (endpoint, the member each serves, pid, alive, "
-        "uptime) and the Supervisor's state and lock. Use it when describe_graph says a "
-        "back-end is not running.",
+        "uptime), the graph runners (graph, status, pid, alive, uptime, heartbeat age, "
+        "member back-ends) and the Supervisor's state and lock. Use it when describe_graph "
+        "says a back-end is not running.",
         _obj({}),
         _out(
-            {"supervisor": {"type": "object"}, "redis": _STR, "lock": {"type": "object"}, "backends": {"type": "array"}},
+            {
+                "supervisor": {"type": "object"},
+                "redis": _STR,
+                "lock": {"type": "object"},
+                "backends": {"type": "array"},
+                "runners": {"type": "array"},
+            },
             ("supervisor", "backends"),
         ),
         _supervisor_status,

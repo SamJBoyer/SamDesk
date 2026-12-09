@@ -2,9 +2,16 @@
 
 The canvas panel (``panels/canvas.py``) owns one of these as its board. The
 SamDesk Engine owns the viewport, chrome, and frame; this class owns what is
-on the board: drop, delete, cables, zoom / pan, BE launch, and graph files.
-It reports to other panels over local pub/sub (``ENGINE:STATUS``,
-``CANVAS:SELECTED``, ``CANVAS:GRAPH``).
+on the board: drop, delete, cables, zoom / pan, and graph files. It reports to
+other panels over local pub/sub (``ENGINE:STATUS``, ``CANVAS:SELECTED``,
+``CANVAS:GRAPH``).
+
+Since #504 the board is a **viewer** of the selected graph's runner
+(``self.viewer``, :class:`samdesk_canvas.board.viewer.BoardViewer`): it runs
+no node logic and launches no back-end; every design edit is a design command
+and the board follows the runner's document. Selection, zoom, pan, layout and
+the minimap stay here.
+
 """
 
 from __future__ import annotations
@@ -32,17 +39,14 @@ from samdesk_canvas.board.graph_model import (
     graph_path_for_name,
     graphs_dir,
     is_graph_file,
-    remember_last_graph,
-    write_empty_graph,
 )
 from samdesk_canvas.board.samdesk_member import (
     NODE_EDITOR,
     SamDeskMember,
-    destroy_hosted_node,
     hosted_node_tag,
     member_id_from_hosted_tag,
 )
-from samdesk_canvas.board.samdesk_registry import get_fe_spec, parse_palette_key
+from samdesk_canvas.board.samdesk_registry import parse_palette_key
 from samdesk_canvas.board.modules import next_module_name, parse_module_key, read_module, save_module
 from samdesk_canvas.board.theme import apply_theme_zoom
 from samdesk_canvas.board.zoom import (
@@ -56,9 +60,6 @@ from samdesk_canvas.board.zoom import (
     world_to_display,
     zoom_after_wheel,
 )
-
-# A running back-end: ``(endpoint, member_id)``. Each graph member has its own.
-BackendKey = tuple[str, str]
 
 log = logging.getLogger("samdesk.canvas")
 
@@ -201,7 +202,10 @@ def magnet_delta(
 
 class DisplayEngine:
     def __init__(self, model: GraphModel) -> None:
+        from samdesk_canvas.board.viewer import BoardViewer
+
         self.model = model
+        self.viewer = BoardViewer(self)
         self._selected_member_id: Optional[str] = None
         self.minimap = True
         self.zoom = 1.0
@@ -338,10 +342,7 @@ class DisplayEngine:
         except Exception:
             selected_links = []
         for item in selected_links:
-            self.cables.on_delink(NODE_EDITOR, item)
-        if selected_links:
-            self._store_connections()
-            self.note(self.cables.last_note)
+            self.note(self.viewer.cut_cable(item))
 
         try:
             selected = list(dpg.get_selected_nodes(NODE_EDITOR) or [])
@@ -364,42 +365,8 @@ class DisplayEngine:
             pass
 
     def delete_members(self, member_ids: Iterable[str]) -> list[str]:
-        """Remove these members: their BEs, cables, records, and hosted nodes.
-
-        The Delete key's path once the selection is known; also what an agent
-        calls. Returns the ids that were on the board and are now gone.
-        """
-        removed = []
-        for member_id in member_ids:
-            member = self.model.members.get(member_id)
-            if member is not None and member not in removed:
-                removed.append(member)
-        if removed:
-            removed_ids = {member.member_id for member in removed}
-            staying = self._backend_endpoints_for(
-                member
-                for member_id, member in self.model.members.items()
-                if member_id not in removed_ids
-            )
-            # Each member has its own BE. A BE started before MEMBER_ID was
-            # recorded goes only when no remaining member lists its endpoint.
-            self._kill_running_backends(
-                self._backend_keys_for(removed),
-                orphan_endpoints=self._backend_endpoints_for(removed) - staying,
-            )
-            for member in removed:
-                node_tag = hosted_node_tag(member.member_id)
-                self.cables.forget_node(node_tag)
-                self._store_connections()
-                self.model.delete_node(member.member_id)
-                destroy_hosted_node(node_tag)
-                log.info(
-                    "Deleted node %s member_id=%s",
-                    member.name,
-                    member.member_id,
-                )
-            self._notify_graph_changed()
-        return [member.member_id for member in removed]
+        """Request removal of the selected members and their back-ends."""
+        return self.viewer.remove_members(member_ids)
 
     def on_key_press(self, sender, app_data, user_data=None) -> None:
         if app_data not in (dpg.mvKey_Delete, dpg.mvKey_Back):
@@ -445,29 +412,11 @@ class DisplayEngine:
         position: tuple[float, float],
         parameters: Optional[Mapping[str, str]] = None,
         nickname: Optional[str] = None,
-    ) -> SamDeskMember:
-        """Host one catalog node at a world position and launch its BE.
-
-        What a catalog drop does once it knows where the pointer is; also what
-        an agent calls. Raises ``KeyError`` when the node is not installed.
-        """
-        member = self.model.add_samdesk_node(
-            name,
-            position=(float(position[0]), float(position[1])),
-            parameters=parameters,
-            nickname=nickname,
+    ) -> Optional[SamDeskMember]:
+        """Request a new node. Its view appears with the runner's design event."""
+        self.viewer.add_node(
+            name, position=position, parameters=parameters, nickname=nickname
         )
-        self._maybe_launch_backend(member)
-        member.open_on_graph(parent=NODE_EDITOR)
-        # The node theme is created at 1×. Scale it before the board measures,
-        # or a drop while zoomed lays out against full-size item gaps.
-        apply_theme_zoom(self.zoom)
-        self.apply_member_view(member)
-        self.cables.apply_zoom_hooks(self.zoom)
-        self._notify_graph_changed()
-        return member
-
-    # --- modules ---
 
     def make_module(self) -> Optional[Path]:
         """Save the selected nodes, their live parameters, and their cables as a module."""
@@ -493,254 +442,16 @@ class DisplayEngine:
         except GraphError as exc:
             self.note(str(exc))
             return
-        members, cables = self.model.add_module(document, origin)
-        launched: set[BackendKey] = set()
-        for member in members:
-            self._maybe_launch_backend(member, launched=launched)
-            member.open_on_graph(parent=NODE_EDITOR)
-        apply_theme_zoom(self.zoom)
-        for member in members:
-            self.apply_member_view(member)
-        self.cables.apply_zoom_hooks(self.zoom)
-        self.cables.restore_connections(cables)
-        self._store_connections()
-        self._notify_graph_changed()
+        self.viewer.drop_module(document, origin)
 
-    def _backend_endpoints_for(self, members: Iterable[SamDeskMember]) -> set[str]:
-        """FeSpec.backends listed on graph members, not on chrome panels."""
-        endpoints: set[str] = set()
-        for member in members:
-            spec = member.spec
-            if spec is None:
-                continue
-            endpoints.update(str(ep) for ep in (spec.backends or ()) if ep)
-        return endpoints
-
-    def _backend_keys_for(self, members: Iterable[SamDeskMember]) -> set[BackendKey]:
-        """``(endpoint, member_id)`` for every BE these members run."""
-        keys: set[BackendKey] = set()
-        for member in members:
-            spec = member.spec
-            if spec is None:
-                continue
-            keys.update((str(ep), member.member_id) for ep in (spec.backends or ()) if ep)
-        return keys
-
-    @staticmethod
-    def _running_key(entry: dict[str, str]) -> BackendKey:
-        """``(endpoint, MEMBER_ID)`` of a ``list_running`` row; ``""`` member when unrecorded."""
-        from samdesk_contracts.parameters import coerce_parameters
-
-        endpoint = (entry.get("node_endpoint") or "").strip()
+    def host_all_members(self) -> None:
+        """Attach to the runner for the boot graph."""
+        name = Path(str(self.model.path or "")).stem
         try:
-            member = str(coerce_parameters(entry.get("parameters")).get("MEMBER_ID") or "")
-        except Exception:
-            member = ""
-        return endpoint, member.strip()
-
-    @staticmethod
-    def _backend_parameters(member: SamDeskMember) -> dict[str, str]:
-        """What a BE launched for ``member`` starts with, ``MEMBER_ID`` included."""
-        spec = member.spec
-        parameters = dict(spec.backend_parameters or {}) if spec is not None else {}
-        parameters["MEMBER_ID"] = member.member_id
-        return parameters
-
-    def _backend_launches(
-        self, members: Iterable[SamDeskMember]
-    ) -> dict[BackendKey, dict[str, str]]:
-        """``(endpoint, member_id)`` -> launch parameters, as ``host_all_members``
-        would send them. Each member runs its own BE."""
-        plan: dict[BackendKey, dict[str, str]] = {}
-        for member in members:
-            spec = member.spec
-            if spec is None:
-                continue
-            for endpoint in spec.backends or ():
-                if endpoint:
-                    plan[(str(endpoint), member.member_id)] = self._backend_parameters(member)
-        return plan
-
-    def _reusable_backends(
-        self, outgoing: set[BackendKey], wanted: dict[BackendKey, dict[str, str]]
-    ) -> set[BackendKey]:
-        """Outgoing BEs the incoming graph can keep.
-
-        Kept only when the incoming graph lists the endpoint and the running
-        process was launched with the parameters it would be launched with now.
-        Anything unknowable (Redis or the Supervisor down, no recorded
-        parameters) is not kept, so a graph switch falls back to kill + launch.
-        """
-        candidates = outgoing & set(wanted)
-        if not candidates:
-            return set()
-        try:
-            from samdesk_contracts import SupervisorClient
-            from samdesk_contracts.parameters import coerce_parameters
-
-            client = SupervisorClient()
-            if not client.redis_ok() or not client.backend_ok():
-                return set()
-            running = client.list_running()
-        except Exception:
-            log.exception("Could not read running BEs on graph switch")
-            return set()
-        keep: set[BackendKey] = set()
-        for key in candidates:
-            want = coerce_parameters(wanted[key])
-            for entry in running:
-                if self._running_key(entry) != key:
-                    continue
-                if coerce_parameters(entry.get("parameters")) == want:
-                    keep.add(key)
-                    log.info(
-                        "Keeping running BE %s member_id=%s across the graph switch", *key
-                    )
-                    break
-        return keep
-
-    def _kill_running_backends(
-        self,
-        keys: set[BackendKey],
-        *,
-        orphan_endpoints: set[str] | frozenset[str] = frozenset(),
-    ) -> set[BackendKey]:
-        """Queue KILLREQUEST for running BEs whose ``(endpoint, member)`` is in ``keys``.
-
-        A row with no recorded ``MEMBER_ID`` (launched by hand, or before the
-        canvas recorded it) is killed when its endpoint is in
-        ``orphan_endpoints``. Fire-and-forget: the old process may still appear
-        in ``list_running`` when the next launch goes out. Returns the keys
-        asked to die so the caller can force-relaunch those only. Redis or the
-        Supervisor being down is logged and ignored.
-        """
-        if not keys and not orphan_endpoints:
-            return set()
-        killed: set[BackendKey] = set()
-        try:
-            from samdesk_contracts import SupervisorClient
-
-            client = SupervisorClient()
-            if not client.redis_ok():
-                log.warning(
-                    "Skip BE kill on graph switch: Redis not reachable at %s",
-                    client.redis_url,
-                )
-                return set()
-            if not client.backend_ok():
-                log.warning(
-                    "Skip BE kill on graph switch: no Supervisor alive on this Redis"
-                )
-                return set()
-            for entry in client.list_running():
-                key = self._running_key(entry)
-                endpoint, member = key
-                unique_id = (entry.get("unique_id") or "").strip()
-                if not endpoint or not unique_id:
-                    continue
-                if key not in keys and not (not member and endpoint in orphan_endpoints):
-                    continue
-                entry_id = client.kill_node(endpoint, unique_id)
-                killed.add(key)
-                log.info(
-                    "KILLREQUEST %s unique_id=%s -> %s",
-                    endpoint,
-                    unique_id,
-                    entry_id,
-                )
-        except Exception:
-            log.exception("BE kill on graph switch failed; continuing load")
-        return killed
-
-    def _maybe_launch_backend(
-        self,
-        member: Optional[SamDeskMember],
-        *,
-        force_relaunch: frozenset[BackendKey] | set[BackendKey] | None = None,
-        launched: set[BackendKey] | None = None,
-    ) -> None:
-        """XADD LAUNCHREQUEST for each BE the hosted FeSpec lists.
-
-        The spec is the member's own — built around its graph parameters — so
-        ``backend_parameters`` is whatever subset that node wants its BE to
-        start with. ``MEMBER_ID`` is always the graph member id so a WORK
-        input BE can subscribe to ``WORK:<member_id>``.
-
-        Each member runs its own BE, keyed ``(endpoint, member_id)``: a second
-        member of one type gets a second process, and a re-added node (new
-        member id) gets a fresh one even while the old one is still exiting.
-        Keys in ``force_relaunch`` are launched even if ``list_running`` still
-        shows them (async kill after a graph switch).
-        """
-        if member is None:
-            return
-        spec = member.spec
-        endpoints = tuple(spec.backends) if spec is not None else ()
-        if not endpoints:
-            return
-        node_name = spec.name
-        parameters = self._backend_parameters(member)
-        force = frozenset(force_relaunch or ())
-        launched_now = launched if launched is not None else set()
-        try:
-            from samdesk_contracts import SupervisorClient
-
-            client = SupervisorClient()
-            if not client.redis_ok():
-                log.warning(
-                    "Skip BE launch for %s: Redis not reachable at %s",
-                    node_name,
-                    client.redis_url,
-                )
-                return
-            if not client.backend_ok():
-                log.warning(
-                    "Skip BE launch for %s: no Supervisor alive on this Redis "
-                    "(the Engine starts it on launch; use Supervisor panel start be)",
-                    node_name,
-                )
-                return
-            already = {self._running_key(entry) for entry in client.list_running()}
-            for endpoint in endpoints:
-                key = (str(endpoint), member.member_id)
-                if key in launched_now:
-                    log.info(
-                        "BE %s member_id=%s already requested this pass; skip LAUNCHREQUEST",
-                        *key,
-                    )
-                    continue
-                if key in already and key not in force:
-                    log.info("BE %s member_id=%s already alive; skip LAUNCHREQUEST", *key)
-                    continue
-                entry_id = client.launch_node(endpoint, parameters=parameters)
-                launched_now.add(key)
-                log.info("LAUNCHREQUEST %s member_id=%s -> %s", endpoint, member.member_id, entry_id)
-        except Exception:
-            log.exception("BE launch failed for SamDesk node %s", node_name)
-
-    # --- SamDesk node hosting ---
-
-    def host_member(self, member: SamDeskMember) -> None:
-        member.open_on_graph(parent=NODE_EDITOR)
-        self.apply_member_view(member)
-
-    def host_all_members(
-        self, *, force_relaunch: frozenset[BackendKey] | set[BackendKey] | None = None
-    ) -> None:
-        """Host each of the graph's FEs and start the BEs their FeSpecs list."""
-        force = frozenset(force_relaunch or ())
-        launched: set[BackendKey] = set()
-        for member in self.model.members.values():
-            self.host_member(member)
-            self._maybe_launch_backend(
-                member, force_relaunch=force, launched=launched
-            )
-        apply_theme_zoom(self.zoom)
-        self.cables.apply_zoom_hooks(self.zoom)
-        seated = self.cables.restore_connections(self.model.connections)
-        if seated:
-            log.info("Seated %s saved cable(s)", seated)
-        self._sync_ref_node()
+            self.viewer.view(name, Path(self.model.path))
+        except Exception as exc:  # noqa: BLE001 - a bad name must not stop the boot
+            log.warning("Cannot view %s: %s", self.model.path, exc)
+            self.viewer.view_nothing()
 
     def sync_members(self) -> None:
         """Sync node positions into the model and refresh selection chrome."""
@@ -901,13 +612,9 @@ class DisplayEngine:
     # --- agent operations (the MCP server, through Engine.call_on_frame) ---
 
     def connect(self, pin_a: str, pin_b: str) -> tuple[bool, str]:
-        """Cable two pins by tag, the way a drag between them does.
-
-        Returns ``(linked, note)``; ``note`` is the status line the drag would
-        have shown (``linked  a.out  →  b.in`` or ``blocked — …``).
-        """
-        self.on_link(NODE_EDITOR, (pin_a, pin_b))
-        note = str(self.cables.last_note or "")
+        """Request a cable between two pins and return the status shown for the drag."""
+        note = self.viewer.connect_pins((pin_a, pin_b))
+        self.cables.last_note = note
         return note.startswith(("linked", "already linked")), note
 
     def disconnect(self, src_pin: str, dst_pin: str) -> bool:
@@ -934,66 +641,18 @@ class DisplayEngine:
             )
             member.position = [float(world[0]), float(world[1])]
             self.apply_member_view(member)
+            self.viewer.place(member)
         self.cables.apply_zoom_hooks(self.zoom)
 
     def set_member_parameters(
         self, member_id: str, values: Mapping[str, str]
     ) -> dict[str, str]:
-        """Merge ``values`` into a member's graph parameters and rebuild its FE.
-
-        A node takes its parameters when it is built, so the node is hosted
-        again around the merged values, as it would be on the next graph load:
-        same member id, position, nickname, and cables. Values the operator
-        typed and has not saved yet are kept (they are read first). A BE whose
-        launch parameters changed is stopped and launched again. Returns the
-        member's parameters afterwards.
-        """
-        member = self.model.members[member_id]
-        merged = dict(member.parameters)
-        merged.update(member.read_live_parameters())
-        merged.update({str(k): str(v) for k, v in values.items()})
-        spec = get_fe_spec(member.name, parameters=merged)
-        if spec is None:
-            raise KeyError(f"Unknown SamDesk FE node: {member.name}")
-        before = self._backend_parameters(member)
-        node_tag = member.hosted_tag()
-        prefix = f"{node_tag}::"
-        self._store_connections()
-        cables = [
-            dict(conn)
-            for conn in self.model.connections
-            if member_id in (conn["src"]["member_id"], conn["dst"]["member_id"])
-        ]
-        # Cables first, while the pins still exist (see ``CableGraph.reset``).
-        self.cables.forget_node(node_tag)
-        self.cables.hooks.pop(node_tag, None)
-        for key in [k for k in self.cables.hooks if str(k).startswith(prefix)]:
-            self.cables.hooks.pop(key, None)
-        member.destroy_node()
-        self._height_pads.pop(member_id, None)
-        member.spec = spec
-        member.set_parameters(merged)
-        member.open_on_graph(parent=NODE_EDITOR)
-        apply_theme_zoom(self.zoom)
-        self.apply_member_view(member)
-        self.cables.apply_zoom_hooks(self.zoom)
-        self.cables.restore_connections(cables)
-        self._store_connections()
-        if spec.backends and self._backend_parameters(member) != before:
-            keys = self._backend_keys_for([member])
-            self._maybe_launch_backend(
-                member, force_relaunch=self._kill_running_backends(keys)
-            )
-        return dict(member.parameters)
+        """Send the edited parameters to the member's runner."""
+        return self.viewer.set_parameters(member_id, values)
 
     def new_graph(self, path: Path) -> None:
-        """Create an empty graph file at ``path`` and open it.
-
-        Raises ``GraphError`` when the file exists; the open graph is intact then.
-        """
-        self.load_graph(write_empty_graph(path))
-
-    # --- graph file operations (driven by the file explorer) ---
+        """Ask the Supervisor to create and start a graph, then view it."""
+        self.viewer.new_graph(Path(path))
 
     def _notify_graph_changed(self) -> None:
         pubsub.publish(
@@ -1017,91 +676,36 @@ class DisplayEngine:
         return choices
 
     def load_graph(self, path: Path) -> None:
-        """Open another graph: validate, swap the board, launch the BEs it needs.
+        """Ask the Supervisor to start the graph, then view it."""
+        self.viewer.open_graph(Path(path))
 
-        ``GraphError`` propagates so the bar can show why a file was refused;
-        the open graph is still intact when it does.
+    def view_graph(self, graph: str, path: Optional[Path] = None) -> None:
+        """Attach to the selected graph without changing its lifecycle."""
+        self.viewer.view(graph, Path(path) if path else None)
 
-        Back-ends stay up across a switch. A running BE is kept when the
-        incoming graph has the same member on the same endpoint and would
-        launch it with the same parameters (it listens on
-        ``WORK:<MEMBER_ID>``). Only the rest are killed and relaunched.
-
-        Order matters: while old pins still exist, delete live cable widgets and
-        their themes; kill outgoing member backends; then tear down frontends,
-        seat the new graph, and LAUNCHREQUEST even if a just-killed endpoint is
-        still listed in ``list_running``.
-        """
-        candidate = Path(path)
-        # Validate and build before tearing cables or the board so refusal
-        # leaves both intact.
-        prepared = self.model.prepare(candidate)
-
-        outgoing = self._backend_keys_for(self.model.members.values())
-        wanted = self._backend_launches(prepared.members.values())
-        keep = self._reusable_backends(outgoing, wanted)
-        self.cables.reset()
-        force_relaunch = self._kill_running_backends(
-            outgoing - keep,
-            orphan_endpoints=self._backend_endpoints_for(self.model.members.values()),
-        )
-        self.model.load_from(candidate, prepared=prepared)
-        remember_last_graph(self.model.path)
-        self.host_all_members(force_relaunch=force_relaunch)
-        self._notify_graph_changed()
-
-    def _prepare_save(self) -> None:
-        """Pull positions, live parameters, and cables into the model."""
-        self.sync_members()
-        self.model.capture_parameters()
-        self._store_connections()
+    def viewed_graph(self) -> str:
+        """Return the name of the viewed graph."""
+        return self.viewer.graph
 
     def save_graph(self) -> None:
-        """Write the open graph, including live parameters and cables."""
-        self._prepare_save()
-        self.model.save()
-        self._notify_graph_changed()
+        """Ask the runner to capture its members and save the graph."""
+        self.viewer.save()
 
     def save_graph_as(self, path: Path) -> None:
-        self._prepare_save()
-        self.model.save_as(path)
-        remember_last_graph(self.model.path)
-        self._notify_graph_changed()
+        """Write a copy of the viewed graph."""
+        self.viewer.save_as(Path(path))
 
     def delete_graph(self) -> None:
-        """Delete the open graph's file, then fall back to another one.
-
-        The fallback is the first other graph that loads. The swap happens
-        first and the file is deleted only once it succeeded, so a fallback
-        that fails leaves the deleted graph open and its file in place (and
-        nothing autosaves it back). With nothing to fall back to the board is
-        cleared, and the model keeps pointing at the deleted path so a later
-        Save recreates it.
-        """
+        """Stop the current graph, remove its file and view the next available graph."""
         doomed = self.model.path
-        refused: Optional[GraphError] = None
-        for fallback in available_graphs():
-            if fallback == doomed or not is_graph_file(fallback):
-                continue
-            try:
-                self.load_graph(fallback)
-            except GraphError as exc:
-                log.warning("Fallback graph %s not usable: %s", fallback.name, exc)
-                refused = refused or exc
-                continue
-            self.model.delete_file(doomed)
-            # load_graph announced the swap while the old file was still listed.
-            self._notify_graph_changed()
-            return
-        if refused is not None:
-            raise GraphError(f"{doomed.name} not deleted: {refused}")
-        self.model.delete_file()
-        outgoing_keys = self._backend_keys_for(self.model.members.values())
-        outgoing = self._backend_endpoints_for(self.model.members.values())
-        self.cables.reset()
-        self._kill_running_backends(outgoing_keys, orphan_endpoints=outgoing)
-        self.model.close_all()
-        self._notify_graph_changed()
+
+        def next_graph() -> Optional[Path]:
+            return next(
+                (path for path in available_graphs() if path != doomed and is_graph_file(path)),
+                None,
+            )
+
+        self.viewer.delete_graph(next_graph)
 
     def _store_connections(self) -> None:
         """Copy live cables into the graph document (disk write is the caller's)."""
@@ -1172,6 +776,7 @@ class DisplayEngine:
         self.cables.ensure_themes()
 
     def shutdown_bus(self) -> None:
+        self.viewer.shutdown()
         bind_graph(None)
         self.cables.reset()
 
@@ -1180,19 +785,18 @@ class DisplayEngine:
         pubsub.publish(pubsub.STATUS, {"text": text, "tone": pubsub.TONE_NOTE})
 
     def on_link(self, sender, app_data, user_data=None) -> None:
-        note = self.cables.on_link(sender, app_data)
-        self._store_connections()
-        if note:
-            self.note(note)
+        """Request a cable between the dragged pins."""
+        self.note(self.viewer.connect_pins(app_data))
 
     def on_delink(self, sender, app_data, user_data=None) -> None:
-        note = self.cables.on_delink(sender, app_data)
-        self._store_connections()
-        self.note(note)
+        """Request removal of a cable."""
+        self.note(self.viewer.cut_cable(app_data))
 
     def clear_cables(self) -> None:
-        self.note(self.cables.clear_links())
-        self._store_connections()
+        """Request removal of all visible cables."""
+        for item in list(self.cables.links):
+            self.viewer.cut_cable(item)
+        self.note("cutting every cable")
 
     def on_wheel(self, sender, app_data, user_data=None) -> None:
         try:
@@ -1521,6 +1125,9 @@ class DisplayEngine:
         ):
             self.apply_member_view(member)
             self.cables.apply_zoom_hooks(self.zoom)
+        if changed:
+            # A settled drag is a design edit: ``place``.
+            self.viewer.place(member)
 
     def _apply_zoom_to_member(self, member: SamDeskMember) -> None:
         apply_theme_zoom(self.zoom)
@@ -1528,7 +1135,11 @@ class DisplayEngine:
         self.cables.apply_zoom_hooks(self.zoom)
 
     def tick(self, dt: float) -> None:
-        """Advance cable animation and arrow-key panning by the frame time."""
+        """Advance cable animation and arrow-key panning by the frame time.
+
+        A viewer first applies what its runner published since the last frame.
+        """
+        self.viewer.drain()
         self._pan_with_arrows(dt)
         self.cables.tick(dt)
         self._clamp_scroll()

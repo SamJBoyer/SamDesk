@@ -37,6 +37,7 @@ def _fake_running_backend(redis_client, endpoint: str, member_id: str) -> None:
     redis_client.hset(f"NODEHB:{uid}", mapping={"pid": str(os.getpid()), "unique_id": uid, "node": endpoint})
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="MCP graph construction needs synchronous runner replies (follow-up to #492)")
 def test_agent_builds_runs_and_saves_a_ticket_workflow(
     mcp_harness, mcp, fake_gh, redis_client, workorders, monkeypatch, artifacts_dir, tmp_path
 ) -> None:

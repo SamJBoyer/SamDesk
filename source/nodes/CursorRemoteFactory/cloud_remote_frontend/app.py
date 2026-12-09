@@ -1,8 +1,16 @@
-"""Cursor Remote Factory: remote dropdown, queued, running, and completed orders."""
+"""Cursor Remote Factory view: remote dropdown, queued, running, and completed orders.
+
+Logic lives in ``cloud_remote_model``: the lists (the queue in the back-end's
+``CLOUDQUEUE`` order), the machine list, and the target machine it writes to
+``CLOUDTARGET:<member_id>``. This module draws the model's state on the Cursor
+Cloud Factory's board and forwards the dropdown (``choose_remote``) and the
+public calls. Older names (``node._machine``, ``node._machines``) are
+properties on the model.
+"""
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 import dearpygui.dearpygui as dpg
 from cloud_factory_frontend.app import (
@@ -13,11 +21,11 @@ from cloud_factory_frontend.app import (
     CursorCloudFactoryFE,
     _clamp_depth,
 )
+from samdesk_contracts import redis_connect  # noqa: F401 - the model resolves it here (io_name)
 from samdesk_ui import layout
-from samdesk_ui.cables import member_id_from_node
-from samdesk_contracts.wire import remote as remote_wire
-from samdesk_contracts.wire.factory import STATUS_ERROR, STATUS_STARTUP_ERROR
-from redis.exceptions import RedisError
+from samdesk_contracts.wire.factory import STATUS_ERROR
+
+from cloud_remote_model import PARAM_MACHINE, CursorRemoteFactoryModel
 
 # Same three wells as the Cursor Cloud Factory, plus the remote row above them.
 DEFAULT_WIDTH = FACTORY_BOARD_W + 2 * layout.NODE_PADDING[0]
@@ -29,20 +37,44 @@ _LIVE: dict[str, "CursorRemoteFactoryFE"] = {}
 class CursorRemoteFactoryFE(CursorCloudFactoryFE):
     """Cursor Cloud Factory board plus the remote the next launch targets."""
 
+    model_class = CursorRemoteFactoryModel
+
     def __init__(
         self,
         *,
         machine: str = "",
         parameters: Optional[Mapping[str, str]] = None,
     ) -> None:
-        super().__init__({} if parameters is None else parameters)
-        self.wire = remote_wire
+        values = dict(parameters or {})
+        name = str(machine or "").strip()
+        if name:
+            values[PARAM_MACHINE] = name
+        super().__init__(values)
         self._side_lamp = False
-        self._machine = str(machine or "").strip()
-        self._machines: list[str] = []
         self._updating_combo = False
-        if not hasattr(self, "_layout"):
-            self._layout = layout.LayoutScope()
+        self._combo_drawn: Optional[tuple[tuple[str, ...], str]] = None
+
+    # --- older names ---------------------------------------------------------------
+
+    @property
+    def _machine(self) -> str:
+        return str(self.model.machine)
+
+    @_machine.setter
+    def _machine(self, value: str) -> None:
+        self.hosted.poke(lambda model: model._remember_machine(str(value or "").strip()))
+
+    @property
+    def _machines(self) -> list[str]:
+        return self.model.machines
+
+    @_machines.setter
+    def _machines(self, value: list[str]) -> None:
+        def apply(model: Any) -> None:
+            model.machines = [str(name) for name in value]
+            model.changed()
+
+        self.hosted.poke(apply)
 
     def _pin_node(self) -> str:
         return "CursorRemoteFactory"
@@ -61,6 +93,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
             parent = self._content_parent
         cells: list[tuple] = []
         if self._depth_enabled:
+            self._depth_drawn = self._max_depth
             cells.append(
                 (
                     "int",
@@ -112,8 +145,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         combo = self._tag("remote_combo")
         if dpg.does_item_exist(combo):
             dpg.configure_item(combo, height_mode=dpg.mvComboHeight_Small)
-        if self._machine:
-            self._write_target(self._machine)
+        self._combo_drawn = (tuple(self._combo_items()), self._machine)
 
     def build_ui(
         self,
@@ -123,6 +155,7 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         width: int = DEFAULT_WIDTH,
         height: int = DEFAULT_HEIGHT,
     ) -> None:
+        _LIVE[tag_prefix] = self
         super().build_ui(parent, tag_prefix=tag_prefix, width=width, height=height)
         # The parent board registers itself on the CursorCloudFactory map. This
         # node answers the same methods, but only through its own map.
@@ -135,25 +168,9 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         super().shutdown()
         _LIVE.pop(self._root_tag, None)
 
-    def _queued_from_work(
-        self, client, live_by_order, finished_by_order, handed_off
-    ):
-        rows = super()._queued_from_work(
-            client, live_by_order, finished_by_order, handed_off
-        )
-        input_id = member_id_from_node(self._root_tag)
-        if not input_id or not rows:
-            return rows
-        try:
-            raw = client.lrange(remote_wire.cloudqueue_key(input_id), 0, -1)
-        except RedisError:
-            return rows
-        order = remote_wire.parse_queue_ids(raw)
-        if not order:
-            return rows
-        index = {order_id: pos for pos, order_id in enumerate(order)}
-        rows.sort(key=lambda row: (index.get(row.order_id, len(index)), row.order_id))
-        return rows
+    def render(self, state: dict[str, Any]) -> None:
+        super().render(state)
+        self._draw_combo()
 
     def _refresh_widgets(self) -> None:
         super()._refresh_widgets()
@@ -165,29 +182,27 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
             if dpg.does_item_exist(tag):
                 dpg.move_item(tag, parent=parent)
 
-    def _poll(self, force: bool = False) -> None:
-        before = self._last_poll
-        super()._poll(force=force)
-        if self._last_poll == before and not force:
-            return
-        self._limit_error_lamp()
-        self._sync_machines()
-        if self._machine:
-            self._write_target(self._machine)
-        self._paint_lamps()
-
-    def _limit_error_lamp(self) -> None:
-        """A Cursor Cloud Factory failure on the shared stream is not this board's."""
-        bad = {STATUS_ERROR, STATUS_STARTUP_ERROR}
-        self._has_error = any(
-            row.status in bad for row in (*self._orders, *self._live, *self._completed)
-        )
-
     def _combo_items(self) -> list[str]:
         items = list(self._machines)
         if self._machine and self._machine not in items:
             items.insert(0, self._machine)
         return items or [""]
+
+    def _draw_combo(self) -> None:
+        """Put the model's machine list and choice on the dropdown when they change."""
+        tag = self._tag("remote_combo")
+        if not dpg.does_item_exist(tag):
+            return
+        wanted = (tuple(self._combo_items()), self._machine)
+        if wanted == self._combo_drawn:
+            return
+        self._updating_combo = True
+        try:
+            dpg.configure_item(tag, items=list(wanted[0]))
+            dpg.set_value(tag, wanted[1])
+        finally:
+            self._updating_combo = False
+        self._combo_drawn = wanted
 
     def _on_machine_changed(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, user_data
@@ -196,49 +211,25 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
         name = str(app_data or "").strip()
         if name == self._machine:
             return
-        self._machine = name
-        self._write_target(name)
-        if self._link_down:
-            self._paint_lamps()
-
-    def _write_target(self, name: str) -> bool:
-        input_id = member_id_from_node(self._root_tag)
-        if not input_id:
-            return False
-        if not self._connect_redis():
-            self._link_down = True
-            return False
-        client = self._redis
-        assert client is not None
-        try:
-            client.hset(remote_wire.cloudtarget_key(input_id), mapping={"machine": name})
-        except RedisError as exc:
-            self._redis = None
-            self._link_down = True
-            self._report_error(f"Redis write failed: {exc}", exc)
-            return False
-        return True
+        self.request("choose_remote", name=name)
+        # A refused choice (a runner hosts this member) puts the model's back.
+        self._combo_drawn = None
+        self._draw_combo()
 
     def list_queued_orders(self) -> list[str]:
-        return [row.order_id for row in self._orders]
+        return self.request("list_queued_orders")
 
     def list_running_cloud_agents(self) -> list[str]:
-        return [row.order_id for row in self._live]
+        return self.request("list_running_cloud_agents")
 
     def list_completed_orders(self) -> list[str]:
-        return [row.order_id for row in self._completed]
+        return self.request("list_completed_orders")
 
     def get_completed_order_status(self, order_id: str) -> str:
-        order_id = str(order_id or "").strip()
-        row = next((item for item in self._completed if item.order_id == order_id), None)
-        return "" if row is None else row.status
+        return str(self.request("get_completed_order_status", order_id=str(order_id or "")))
 
     def abort_cloud_agent(self, order_id: str) -> bool:
-        order_id = str(order_id or "").strip()
-        row = next((item for item in self._live if item.order_id == order_id), None)
-        if row is None:
-            return False
-        return self._cancel(row.order_id, row.agent_id, self.wire.STATUS_ERROR)
+        return bool(self.request("abort_cloud_agent", order_id=str(order_id or "")))
 
     def _on_abort_live(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
@@ -246,51 +237,14 @@ class CursorRemoteFactoryFE(CursorCloudFactoryFE):
             (row.order_id for row in self._live if row.agent_id == self._selected_live),
             "",
         )
-        self.abort_cloud_agent(order_id)
+        if order_id:
+            self.abort_cloud_agent(order_id)
 
     def list_available_remote(self) -> list[str]:
-        return list(self._machines)
+        return self.request("list_available_remote")
 
     def select_available_remote(self, remote_id: str) -> bool:
-        remote_id = str(remote_id or "").strip()
-        if not remote_id or remote_id not in self._machines:
-            return False
-        if not self._write_target(remote_id):
-            return False
-        self._machine = remote_id
-        tag = self._tag("remote_combo")
-        if dpg.does_item_exist(tag):
-            self._updating_combo = True
-            try:
-                dpg.configure_item(tag, items=self._combo_items())
-                dpg.set_value(tag, remote_id)
-            finally:
-                self._updating_combo = False
-        return True
-
-    def _sync_machines(self) -> None:
-        if self._redis is None:
-            return
-        try:
-            raw = self._redis.hget(remote_wire.CLOUDMACHINES_KEY, "names")
-        except RedisError as exc:
-            self._redis = None
-            self._link_down = True
-            self._report_error(f"Redis read failed: {exc}", exc)
-            return
-        names = remote_wire.parse_machine_names(raw)
-        if names == self._machines:
-            return
-        self._machines = names
-        tag = self._tag("remote_combo")
-        if not dpg.does_item_exist(tag):
-            return
-        self._updating_combo = True
-        try:
-            dpg.configure_item(tag, items=self._combo_items())
-            dpg.set_value(tag, self._machine)
-        finally:
-            self._updating_combo = False
+        return bool(self.request("select_available_remote", remote_id=str(remote_id or "")))
 
 
 def _fe(tag_prefix: str) -> Optional[CursorRemoteFactoryFE]:
@@ -351,13 +305,24 @@ def select_available_remote(tag_prefix: str, remote_id: str) -> bool:
     return False if fe is None else fe.select_available_remote(remote_id)
 
 
+def choose_remote(tag_prefix: str, name: str) -> bool:
+    """The dropdown's view input (not public API)."""
+    fe = _fe(tag_prefix)
+    return False if fe is None else bool(fe.request("choose_remote", name=name))
+
+
+def set_max_depth(tag_prefix: str, depth: int) -> int:
+    """The depth field's view input (not public API)."""
+    fe = _fe(tag_prefix)
+    return _clamp_depth(depth) if fe is None else int(fe.request("set_max_depth", depth=depth))
+
+
 def read_parameters(tag_prefix: str) -> dict[str, str]:
     fe = _fe(tag_prefix)
-    machine = "" if fe is None else fe._machine
-    out = {"MACHINE": machine}
-    depth_tag = f"{tag_prefix}::max_depth"
-    if dpg.does_item_exist(depth_tag):
-        out[PARAM_MAX_DEPTH] = str(_clamp_depth(dpg.get_value(depth_tag)))
+    out = {"MACHINE": "" if fe is None else fe._machine}
+    if fe is not None and dpg.does_item_exist(f"{tag_prefix}::max_depth"):
+        fe._forward_depth_edit()
+        out[PARAM_MAX_DEPTH] = str(fe._max_depth)
     return out
 
 
@@ -422,6 +387,7 @@ def preview_fixtures(state: str):
         node = _LIVE.get(tag_prefix)
         if node is None:
             return
+        node._poll = lambda force=False: None
         node._orders = list(queued[state])
         node._live = list(running[state])
         node._completed = list(completed[state])
@@ -430,18 +396,10 @@ def preview_fixtures(state: str):
         node._machine = "devbox"
         node._link_down = False
         node._has_error = False
-        node._poll = lambda force=False: None
         node._selected_queue = node._orders[0].order_id if node._orders else ""
         node._selected_live = node._live[0].agent_id if node._live else ""
         node._selected_complete = node._completed[0].order_id if node._completed else ""
-        combo = node._tag("remote_combo")
-        if dpg.does_item_exist(combo):
-            node._updating_combo = True
-            try:
-                dpg.configure_item(combo, items=node._combo_items())
-                dpg.set_value(combo, node._machine)
-            finally:
-                node._updating_combo = False
+        node._draw_combo()
         node._refresh_widgets()
 
     return {"feed": feed}

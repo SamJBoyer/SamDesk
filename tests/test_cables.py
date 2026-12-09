@@ -200,40 +200,30 @@ def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> N
 
 
 @pytest.mark.canvas
-def test_a_worker_sees_an_addressing_cable_before_the_next_frame(harness) -> None:
-    """A TASK cable seated after the last tick is already in the worker copy.
+def test_an_addressing_cable_reaches_the_runner_once_answered(harness) -> None:
+    """A TASK cable drawn on the canvas addresses the sink in the runner, and a cut stops it.
 
-    TaskStage reads inputs off the frame thread. The copy used to update only
-    at the end of ``tick``, so an order that arrived in that gap was consumed
-    and dropped (``no TASK input``).
+    TaskStage dispatches from the graph runner, which reads its addressing
+    cables from the runner's bus. Once the ``connect`` (or ``disconnect``)
+    design command is answered, that bus already holds the change, so an
+    order that arrives next is not dropped (``no TASK input``).
     """
-    import threading
-
     from conftest import wire_pins
 
     stage = harness.drop("TaskStage")
     factory = harness.drop("CursorCloudFactory")
     wire_pins(harness, stage, "task", factory, "task")
-    pin = pin_tag(stage.tag_prefix, "task", "out")
-    seen: list[list[dict[str, str]]] = []
-
-    def read() -> None:
-        seen.append(harness.board.cables.addressed_inputs(pin))
-
-    worker = threading.Thread(target=read, name="listener")
-    worker.start()
-    worker.join(5)
-    assert seen == [
-        [{"input_id": factory.member_id, "graphtype": "CursorCloudFactory"}]
+    harness.settle()
+    bus = harness.runner.host.bus
+    assert bus.addressed_inputs(stage.member_id, "task") == [
+        {"input_id": factory.member_id, "graphtype": "CursorCloudFactory"}
     ]
 
     item = next(iter(harness.board.cables.links))
-    harness.board.cables.on_delink(None, item)
-    seen.clear()
-    worker = threading.Thread(target=read, name="listener")
-    worker.start()
-    worker.join(5)
-    assert seen == [[]]
+    harness.board.on_delink(None, item)
+    harness.settle()
+    assert harness.board.cables.links == {}
+    assert bus.addressed_inputs(stage.member_id, "task") == []
 
 
 def test_forgetting_a_node_drops_its_pulse_handlers_and_values() -> None:

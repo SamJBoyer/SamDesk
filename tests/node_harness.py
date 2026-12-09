@@ -30,6 +30,7 @@ SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
     "contracts",
+    "runtime",
     "ui",
     "engine",
     "canvas",
@@ -260,7 +261,10 @@ class NodeStage:
         if parameters:
             spec = get_fe_spec(name, parameters) or spec
         self.member = SamDeskMember(spec, position=NODE_POS, parameters=parameters)
-        self.member.open_on_graph()
+        from preview_binding import bind_preview_models
+
+        with bind_preview_models():
+            self.member.open_on_graph()
         self.zoom = 1.0
         self.set_zoom(1.0)
         self.pump(WARMUP_FRAMES)

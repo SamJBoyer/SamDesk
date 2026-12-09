@@ -1,7 +1,7 @@
 """Where the running checkout keeps its code and its ``output/``.
 
-``source/`` holds one directory per core package (``contracts/``, ``ui/``,
-``engine/``, ``canvas/``) plus ``nodes/``. The Supervisor is part of the Engine
+``source/`` holds one directory per core package (``contracts/``, ``runtime/``,
+``ui/``, ``engine/``, ``canvas/``) plus ``nodes/``. The Supervisor is part of the Engine
 package (``engine/samdesk_engine/supervisor/``). Its location is read from
 this file, never from the working directory or from whichever package happens
 to be importable, so a stale install cannot send back-ends or the logs to
@@ -25,7 +25,7 @@ OUTPUT_DIRNAME = "output"
 CANVAS_LOGS_DIRNAME = "logs"
 
 # Directories under source/ that each hold exactly one samdesk_* package.
-CORE_PACKAGE_DIRS = ("contracts", "ui", "engine", "canvas")
+CORE_PACKAGE_DIRS = ("contracts", "runtime", "ui", "engine", "canvas")
 
 
 def resolve_source_root() -> Path:

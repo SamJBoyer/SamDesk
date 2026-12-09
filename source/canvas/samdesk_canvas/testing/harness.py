@@ -9,6 +9,12 @@ control to ``Engine.run()``.
 ``harness.engine`` is the SamDesk Engine hosting every panel; ``harness.board``
 is the canvas panel's board (``DisplayEngine``): drop, cables, zoom, graph files.
 
+The board is a viewer of the graph's runner. The graph must be in the graphs
+home and running (``runner_canvas`` in ``tests/conftest.py`` starts a Supervisor
+that runs the real runner module). Design edits are design commands;
+:meth:`CanvasHarness.settle` pumps until the runner answers and the board shows
+the result. This harness never runs node logic in the canvas process.
+
 The viewport is shown on the framebuffer origin (Xvfb). A minimized viewport
 renders nothing and ``output_frame_buffer``
 writes an empty PNG. These tests need a display; they are not headless.
@@ -93,6 +99,9 @@ class CanvasHarness:
         mcp: bool = False,
     ) -> None:
         self.graph_path = Path(graph_path)
+        self.viewer = True
+        # A GraphRunner on a thread of this process (tests), for live_model.
+        self.runner: Any = None
         self.width = width
         self.height = height
         self.viewport_pos = viewport_pos
@@ -149,9 +158,9 @@ class CanvasHarness:
     def shutdown(self) -> None:
         """Tear the board and the engine down, leaving no module state behind.
 
-        Members are deleted first so each FE's cleanup callable runs and its
-        polling thread stops. ``Engine.shutdown`` then shuts every panel down,
-        resets the shared ``frame_pump`` and pub/sub, and destroys the context.
+        Detach the viewer before the Engine shuts down its panels, resets the
+        shared ``frame_pump`` and pub/sub, and destroys the context. Node logic
+        and its polling threads belong to the graph runner, not this process.
         """
         if not self._booted:
             return
@@ -251,6 +260,82 @@ class CanvasHarness:
 
     # --- board ---
 
+    def settle(self, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> None:
+        """Viewer board: pump until every design command and action has been answered,
+        the runner's newest design is on the board, and no view holds back a render."""
+        viewer = self.board.viewer
+
+        def quiet() -> bool:
+            link = viewer.link
+            if link is None or not link.idle() or viewer.lifecycle_busy:
+                return False
+            return not any(live.busy() for live in self._bindings())
+
+        self.wait_until(quiet, timeout=timeout, message="the runner to answer and the board to follow")
+        self.pump(2)
+
+    def act(self, driver: Any, action: str, /, **args: Any) -> Any:
+        """Send one action request to ``driver``'s member and return the runner's result.
+
+        This is the request a click sends, but it waits for the reply the way the
+        protocol's requester does (``send_request``), so a test can read an
+        action's answer. A refused or unanswered request raises ``AssertionError``.
+        The board is settled afterwards.
+        """
+        from samdesk_contracts.runner import protocol as rp
+        from samdesk_contracts.runner.requester import send_request
+
+        member_id = str(getattr(driver, "member_id", driver))
+        graph = self.board.viewer.graph
+        assert graph, "no graph is viewed"
+        request = rp.action_call(graph, member_id, action, dict(args))
+        reply = send_request(self._request_client(), request)
+        if not reply.ok:
+            raise AssertionError(f"{action} on {member_id} refused: {reply.code} {reply.detail}")
+        self.settle()
+        return reply.result
+
+    def live_model(self, driver: Any) -> Any:
+        """The member's model inside the runner, when the test hosts that runner in process.
+
+        Set ``harness.runner`` (a ``GraphRunner``) to use it. Reading the model
+        from the test thread is a test-only shortcut; the canvas never does.
+        """
+        runner = getattr(self, "runner", None)
+        assert runner is not None, "live_model needs an in-process runner (harness.runner)"
+        member_id = str(getattr(driver, "member_id", driver))
+        model = runner.host.model(member_id)
+        assert model is not None, f"the runner hosts no model for {member_id}"
+        return model
+
+    def _request_client(self) -> Any:
+        client = getattr(self, "_requests", None)
+        if client is None:
+            from samdesk_contracts.supervisor_client import redis_connect
+
+            client = self._requests = redis_connect()
+        return client
+
+    def wait_attached(self, *, timeout: float = 20.0) -> None:
+        """Viewer board: pump until the board shows the viewed graph's runner."""
+        self.wait_until(
+            lambda: self.board.viewer.link is not None and self.board.viewer.link.document is not None,
+            timeout=timeout,
+            message=f"the board to attach to {self.board.viewer.graph}'s runner",
+        )
+        self._sync_drivers()
+        self.pump(2)
+
+    def _bindings(self) -> list[Any]:
+        from samdesk_ui.runner_view import RunnerBinding
+
+        out = []
+        for hooks in list(getattr(self.board.cables, "hooks", {}).values()):
+            owner = getattr(hooks.evaluate, "__self__", None)
+            if isinstance(owner, RunnerBinding):
+                out.append(owner)
+        return out
+
     def drop(
         self,
         node_name: str,
@@ -268,6 +353,16 @@ class CanvasHarness:
         self.board.on_graph_drop(
             self._node_editor, self._palette_key(node_name), None
         )
+        # ``add_member``: the node arrives with the runner's design event.
+        try:
+            self.wait_until(
+                lambda: bool(set(self.model.members) - before),
+                timeout=DEFAULT_TIMEOUT_SEC,
+                message=f"the runner to add {node_name}",
+                screenshot=False,
+            )
+        except HarnessTimeout:
+            pass
         created = set(self.model.members) - before
         if not created:
             raise AssertionError(
@@ -283,14 +378,30 @@ class CanvasHarness:
 
         self._sync_drivers()
         self.pump(settle_frames)
+        self.settle()
         return self._drivers[member_id]
 
     def load_graph(self, path: Path) -> None:
-        """Open another graph through the engine's real load path."""
+        """Open another graph through the engine's real load path.
+
+        Viewer board: Graph > Open, which starts the graph's runner and views it.
+        """
         self.graph_path = Path(path)
         self.board.load_graph(self.graph_path)
+        self.wait_until(
+            lambda: self.board.viewer.graph == self.graph_path.stem
+            and not self.board.viewer.lifecycle_busy,
+            timeout=40.0,
+            message=f"{self.graph_path.stem} to start and be viewed",
+        )
+        self.wait_attached()
         self._sync_drivers()
         self.pump(3)
+
+    def view_graph(self, graph: str) -> None:
+        """Viewer board: view another graph (sends nothing) and wait for its runner."""
+        self.board.view_graph(graph)
+        self.wait_attached()
 
     def _sync_drivers(self) -> None:
         members = getattr(self.model, "members", None) or {}
@@ -309,6 +420,9 @@ class CanvasHarness:
         if member is None:
             return
         member.position = [x, y]
+        viewer = getattr(self.board, "viewer", None)
+        if viewer is not None:
+            viewer.place(member)
         apply = getattr(self.board, "apply_member_view", None)
         if callable(apply):
             apply(member)
@@ -341,20 +455,18 @@ class CanvasHarness:
         """
         if self.model is None:
             return
-        # Drop cable widgets while the pins still exist. Deleting a node that
-        # still owns a link access-violates inside Dear PyGui.
-        if self.board is not None:
+        viewer = getattr(self.board, "viewer", None) if self.board is not None else None
+        if viewer is not None:
+            # Stop viewing: the runner keeps its graph (nothing is sent).
             try:
-                self.board.cables.clear_links()
+                viewer.detach()
             except Exception:
                 pass
-        try:
-            self.model.close_all()
-        except Exception:
-            pass
+            self._drivers.clear()
+            if self._booted:
+                self.pump(2)
+            return
         self._drivers.clear()
-        if self._booted:
-            self.pump(2)
 
     # --- observation ---
 

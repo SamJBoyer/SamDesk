@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import attach_git, signal_poll
-
-pytestmark = pytest.mark.canvas
+from test_board_models import WAIT, _merge_board, claims, host, server  # noqa: F401 - fixtures
 
 REPO_URL = "https://github.com/acme/widgets"
 
@@ -41,23 +40,34 @@ def _cable_branch(harness, git, gate, branch: str) -> None:
         pin_tag(gate.tag_prefix, "target", "in"),
     )
     assert ok, note
-    harness.pump(2)
+    harness.settle()
+
+
+def _poll(harness, gate) -> None:
+    """Fire WHEN on the board once the cabled repo has reached the runner's model."""
+    harness.wait_until(
+        lambda: bool(harness.live_model(gate)._current_repo_url),
+        message="the repo to reach Merge Resolver",
+    )
+    signal_poll(gate, harness)
 
 
 def _spy_list(monkeypatch):
-    import merge_resolver_app as app
+    """Record the ``base`` of each ``list_merge_prs`` the runner's model makes."""
+    import merge_resolver_model as model
 
     seen: list = []
-    real = app.list_merge_prs
+    real = model.list_merge_prs
 
     def spy(*args, **kwargs):
         seen.append(kwargs.get("base", "MISSING"))
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(app, "list_merge_prs", spy)
+    monkeypatch.setattr(model, "list_merge_prs", spy)
     return seen
 
 
+@pytest.mark.canvas
 def test_cabled_target_is_the_list_base_and_a_main_conflict_appears(
     fake_gh, harness, monkeypatch
 ) -> None:
@@ -71,16 +81,21 @@ def test_cabled_target_is_the_list_base_and_a_main_conflict_appears(
     assert gate.exists("target.in")
     git = attach_git(harness, gate, REPO_URL)
     _cable_branch(harness, git, gate, "main")
-    signal_poll(gate)
+    _poll(harness, gate)
 
     harness.wait_for_widget(gate, "issue_btn_15")
     assert not gate.exists("issue_btn_16")
     assert seen == ["main"]
+    assert _lamp_tip(gate).startswith("green: connected · blue: connecting · red: error")
+    assert "grey" not in _lamp_tip(gate)
     assert "base main" in _lamp_tip(gate)
     assert "base main" in _status_tip(gate)
+    assert gate.shown("status_text") is False
+    assert gate.shown("base_text") is True
     assert _base_face(gate) == "main"
 
 
+@pytest.mark.canvas
 def test_no_target_lists_conflicts_on_every_base(fake_gh, harness, monkeypatch) -> None:
     """No TARGET cable does not fall back to ``dev``. Both bases show."""
     fake_gh.branches = ["main", "dev"]
@@ -90,7 +105,7 @@ def test_no_target_lists_conflicts_on_every_base(fake_gh, harness, monkeypatch) 
 
     gate = harness.drop("MergeResolver")
     attach_git(harness, gate, REPO_URL)
-    signal_poll(gate)
+    _poll(harness, gate)
 
     harness.wait_for_widget(gate, "issue_btn_15")
     assert gate.exists("issue_btn_16")
@@ -99,6 +114,7 @@ def test_no_target_lists_conflicts_on_every_base(fake_gh, harness, monkeypatch) 
     assert _base_face(gate) == "every base"
 
 
+@pytest.mark.canvas
 def test_changing_target_clears_the_old_base_until_the_next_poll(
     fake_gh, harness
 ) -> None:
@@ -110,21 +126,26 @@ def test_changing_target_clears_the_old_base_until_the_next_poll(
     gate = harness.drop("MergeResolver")
     git = attach_git(harness, gate, REPO_URL)
     _cable_branch(harness, git, gate, "main")
-    signal_poll(gate)
+    _poll(harness, gate)
     harness.wait_for_widget(gate, "issue_btn_15")
 
     git.select("branch", "dev")
-    harness.pump(4)
+    harness.settle()
+    harness.wait_until(
+        lambda: harness.live_model(gate)._list_base == "dev" and not gate.exists("issue_btn_15"),
+        message="the new TARGET to clear the board",
+    )
     assert not gate.exists("issue_btn_15")
     assert not gate.exists("issue_btn_16")
 
-    signal_poll(gate)
+    _poll(harness, gate)
     harness.wait_for_widget(gate, "issue_btn_16")
     assert not gate.exists("issue_btn_15")
     assert "base dev" in _lamp_tip(gate)
     assert _base_face(gate) == "dev"
 
 
+@pytest.mark.canvas
 def test_an_issue_target_is_not_a_branch(fake_gh, harness, monkeypatch) -> None:
     """``#N`` is ignored. The tooltip says so, and the list is every base."""
     fake_gh.branches = ["#15", "main", "dev"]
@@ -135,7 +156,7 @@ def test_an_issue_target_is_not_a_branch(fake_gh, harness, monkeypatch) -> None:
     gate = harness.drop("MergeResolver")
     git = attach_git(harness, gate, REPO_URL)
     _cable_branch(harness, git, gate, "#15")
-    signal_poll(gate)
+    _poll(harness, gate)
 
     harness.wait_for_widget(gate, "issue_btn_15")
     assert gate.exists("issue_btn_16")
@@ -147,43 +168,21 @@ def test_an_issue_target_is_not_a_branch(fake_gh, harness, monkeypatch) -> None:
     assert _base_face(gate) == "every base"
 
 
-@pytest.fixture
-def dpg_context():
-    import dearpygui.dearpygui as dpg
+def test_empty_row_base_uses_the_cabled_target(fake_gh, host, server, claims) -> None:
+    """Fix instructions use the cabled branch when the pull names no base (headless model)."""
+    from merge_resolver_model import GateRow
+    from samdesk_contracts.wire.work import load_work
 
-    dpg.create_context()
-    try:
-        yield dpg
-    finally:
-        dpg.destroy_context()
+    model, feed = _merge_board(host)
+    server.client().pubsub().subscribe("WORK:factory")
+    feed.put("repo", REPO_URL)
+    feed.put("target", "main")
+    host.start()
+    assert host.scheduler.run_until(lambda: model._list_base == "main", timeout=WAIT)
+    model._rows[15] = GateRow(15, "conflict", f"{REPO_URL}/pull/15", "feature", "")
 
-
-def test_empty_row_base_uses_the_cabled_target(dpg_context, monkeypatch) -> None:
-    """Fix instructions use the cabled branch when the pull names no base."""
-    import merge_resolver_app as app
-    from merge_resolver_app import GateRow, MergeResolver
-
-    monkeypatch.setattr(MergeResolver, "_connect_redis", lambda self: None)
-    sent: list[dict] = []
-
-    def capture(_client, _root, contract, **_kwargs):
-        sent.append(dict(contract))
-        return ["order-1"]
-
-    monkeypatch.setattr(app, "dispatch_to_connected_inputs", capture)
-    resolver = MergeResolver()
-    resolver._redis = object()
-    resolver._current_repo_url = REPO_URL
-    resolver._root_tag = "merge"
-    resolver._list_base = "main"
-    resolver._rows[15] = GateRow(
-        15, "conflict", f"{REPO_URL}/pull/15", "feature", ""
-    )
-    app._LIVE["merge"] = resolver
-    try:
-        assert app.send_ticket("merge", 15) is True
-    finally:
-        app._LIVE.pop("merge", None)
-    text = sent[0]["instructions"]
+    assert host.call("merge", "SEND_TICKET", {"ticket_id": "15"}) is True
+    (order_key,) = [key for key in server.hashes if key.startswith("WORK:")]
+    text = load_work(server.client(), order_key)["instructions"]
     assert "into `main`" in text
     assert "into `dev`" not in text

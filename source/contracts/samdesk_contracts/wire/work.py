@@ -14,7 +14,7 @@ only a PUBLISH does.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from samdesk_contracts.wire._fields import (
     bool_field,
@@ -176,6 +176,142 @@ def dispatch_work(
             input_id=input,
         )
     return order_id
+
+
+def dispatch_to_inputs(
+    redis: Any,
+    inputs: Sequence[Mapping[str, str]],
+    contract: Mapping[str, Any],
+    *,
+    output_id: str,
+    graph: str = "",
+    pin: str = "work_order",
+) -> list[str]:
+    """Post ``contract`` to every addressed input of one output, one order each.
+
+    ``inputs`` are ``{"input_id", "graphtype"}`` maps in cable order (the
+    sink member id and its node name). Each order gets ``graphtype`` and
+    ``graph`` when the contract has none, this ``output_id``, and a fresh
+    ``order_id``. The canvas (``samdesk_ui.cables.dispatch_to_connected_inputs``)
+    and a graph runner's headless bus both send through here, so the two
+    stamp the same fields.
+
+    Raises ``WorkUnrouted`` with no input. When some inputs have no listener
+    the rest are still sent, then ``WorkUndelivered`` names the missed ones
+    and lists the delivered order ids.
+    """
+    if not inputs:
+        raise WorkUnrouted(f"no {pin.upper()} input connected")
+    order_ids: list[str] = []
+    missed: list[WorkUndelivered] = []
+    for target in inputs:
+        payload = dict(contract)
+        payload.setdefault("graphtype", target.get("graphtype") or "")
+        payload.setdefault("graph", graph)
+        payload["output_id"] = output_id
+        payload["order_id"] = new_order_id()
+        try:
+            order_ids.append(dispatch_work(redis, target["input_id"], payload))
+        except WorkUndelivered as exc:
+            # Keep going: one dead input must not strand the others.
+            missed.append(exc)
+    if missed:
+        first = missed[0]
+        raise WorkUndelivered(
+            f"{len(missed)} of {len(inputs)} {pin.upper()} input(s) have no listener "
+            f"({', '.join(m.input_id for m in missed)})",
+            order_id=first.order_id,
+            input_id=first.input_id,
+            delivered=order_ids,
+        )
+    return order_ids
+
+
+def forward_inputs(
+    inputs: Sequence[Mapping[str, str]], *, sender: str
+) -> list[dict[str, str]]:
+    """The inputs a forward may address: named ones, never the sender itself.
+
+    A forward back to its own input would arrive again and be forwarded again.
+    """
+    me = stripped(sender)
+    kept: list[dict[str, str]] = []
+    for target in inputs:
+        input_id = stripped(target.get("input_id"))
+        if input_id and input_id != me:
+            kept.append({"input_id": input_id, "graphtype": str(target.get("graphtype") or "")})
+    return kept
+
+
+def forward_payloads(
+    fields: Mapping[str, Any], inputs: Sequence[Mapping[str, str]]
+) -> list[tuple[str, dict[str, Any]]]:
+    """One payload per input for an order that is passed on, not made here.
+
+    The first keeps the order's ``order_id`` (claims and factory runs follow
+    it); further inputs get a fresh one when dispatched. ``where`` and
+    ``graphtype`` become the destination's node name when it has one, and the
+    old ``input_id`` is dropped (``dispatch_work`` sets the new one). Nothing
+    else is stamped: no ``output_id`` or ``graph`` of the forwarder.
+    """
+    routed: list[tuple[str, dict[str, Any]]] = []
+    for index, target in enumerate(inputs):
+        payload = {key: value for key, value in dict(fields).items() if key != "input_id"}
+        place = str(target.get("graphtype") or "").strip()
+        if place:
+            payload["where"] = place
+            payload["graphtype"] = place
+        if index:
+            payload.pop("order_id", None)
+        routed.append((str(target["input_id"]), payload))
+    return routed
+
+
+def forward_to_inputs(
+    redis: Any,
+    inputs: Sequence[Mapping[str, str]],
+    fields: Mapping[str, Any],
+    *,
+    sender: str,
+    pin: str = "task",
+    payloads: Optional[Callable[..., Any]] = None,
+) -> list[str]:
+    """Pass an order on to every addressed input of one output.
+
+    What Task Stage and Switch do with an order that arrived on their
+    addressing input: the WORK hash keeps its identity (``forward_payloads``),
+    unlike :func:`dispatch_to_inputs`, which makes a new order per input. The
+    canvas (``samdesk_ui.cables.forward_to_connected_inputs``) and a graph
+    runner's headless bus both forward through here.
+
+    ``payloads`` replaces :func:`forward_payloads` (a view routes it through
+    its own module). Raises ``WorkUnrouted`` with no input other than the
+    sender. When some inputs have no listener the rest are still sent, then
+    ``WorkUndelivered`` reads ``not listening — <ids> missed order <id>`` and
+    lists the delivered order ids.
+    """
+    targets = forward_inputs(inputs, sender=sender)
+    if not targets:
+        raise WorkUnrouted(f"no {pin.upper()} input connected")
+    build = payloads if payloads is not None else forward_payloads
+    order_ids: list[str] = []
+    missed: list[WorkUndelivered] = []
+    for input_id, payload in build(fields, targets):
+        try:
+            order_ids.append(dispatch_work(redis, input_id, payload))
+        except WorkUndelivered as exc:
+            # One dead input must not strand the others.
+            missed.append(exc)
+    if missed:
+        first = missed[0]
+        order = stripped(fields.get("order_id")) or "order"
+        raise WorkUndelivered(
+            f"not listening — {', '.join(m.input_id for m in missed)} missed order {order}",
+            order_id=first.order_id,
+            input_id=first.input_id,
+            delivered=order_ids,
+        )
+    return order_ids
 
 
 def load_work(redis: Any, key: str) -> dict[str, str]:

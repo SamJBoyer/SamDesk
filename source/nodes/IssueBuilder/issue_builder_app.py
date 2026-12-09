@@ -1,34 +1,73 @@
-"""Git Issue Builder — a chat that defines a request and files a GitHub issue."""
+"""Git Issue Builder view: the chat box, the model dropdown and the lamp.
+
+Logic lives in ``issue_builder_model``: the draft, the retry that Capture keeps,
+the filing (the model writes the issue up, photos are uploaded, the issue is
+opened) and the lamp's state. The view draws ``state()`` and forwards input:
+each edit of the chat is ``set_draft``, a dropdown pick is ``set_model``, a
+pasted photo is ``add_photo`` and Ctrl+Enter is ``FILE_ISSUE``. Word wrap and
+the lamp's blink are view-only motion.
+
+The I/O helpers the old node had here (``_define_issue``, ``github_request``,
+``resolve_github_token``, ``_upload_attachment``) are re-exported. The model in
+a graph runner uses its own module's; the developer preview binding points
+``io`` here (``HostIo.io_name``).
+"""
 
 from __future__ import annotations
 
+import base64
 import ctypes
-import json
-import queue
-import re
 import struct
 import subprocess
-import tempfile
-import threading
+import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
-from typing import Mapping, NamedTuple, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 import dearpygui.dearpygui as dpg
-from samdesk_contracts import clear_fe_error, log_fe_error
+from samdesk_contracts import log_fe_error  # noqa: F401 - older callers import it from here
 from samdesk_ui import layout
-from samdesk_ui.cables import add_repo_pin, cable_field, connected_repo, current_graph
+from samdesk_ui.cables import add_repo_pin, current_graph
+from samdesk_ui.hosted_model import ModelView
 from samdesk_contracts.chrome import MUTED, STATUS_FAIL, STATUS_OK, STATUS_PENDING, scale_rgb
-from samdesk_contracts.human_gate import (
+
+import issue_builder_model as _model
+from issue_builder_model import (  # noqa: F401 - re-exported for older callers and tests
+    _MAX_PHOTO_BYTES,
+    _MAX_PHOTOS,
+    _PHOTO_ONLY,
+    _PROMPT,
+    _TOKEN_MISSING,
+    DEFAULT_MODEL,
+    LAMP_BAD,
+    LAMP_GOOD,
+    LAMP_IDLE,
+    LAMP_WORKING,
+    MODEL_OPTIONS,
+    PARAM_DRAFT,
+    PARAM_MODEL,
+    PARAM_PENDING,
+    PARAM_SETTLED,
+    Filed,
+    IssueBuilderModel,
+    _attachment_url,
+    _chosen_model,
+    _Closed,
+    _define_issue,
+    _next_request,
+    _norm,
+    _one_line,
+    _parse_issue,
+    _photo_name,
+    _request_to_send,
+    _short,
+    _sniff_image,
+    _upload_attachment,
     github_request,
     parse_github_repo,
     resolve_github_token,
 )
-from samdesk_contracts.parameters import coerce_parameters
 
 # Dear PyGui segfaults if asked about items before create_context. Preview
 # fixtures run at import time, so the wrap path has to know the context
@@ -56,21 +95,6 @@ def _destroy_context(*args, **kwargs):
 dpg.create_context = _create_context
 dpg.destroy_context = _destroy_context
 
-PARAM_DRAFT = "DRAFT"
-PARAM_PENDING = "PENDING"
-PARAM_SETTLED = "SETTLED"
-PARAM_MODEL = "MODEL"
-MODEL_OPTIONS = ("composer-2.5", "grok-4.7", "claude-opus-5-5")
-DEFAULT_MODEL = "composer-2.5"
-_TOKEN_MISSING = "GH_TOKEN or GITHUB_TOKEN is not set"
-_PHOTO_ONLY = "see the attached photo"
-_MAX_PHOTOS = 8
-_MAX_PHOTO_BYTES = 8_000_000
-
-LAMP_IDLE = "idle"
-LAMP_WORKING = "working"
-LAMP_GOOD = "good"
-LAMP_BAD = "bad"
 LAMP_BLINK_SEC = 0.4
 COLOR_OK = STATUS_OK
 COLOR_ERR = STATUS_FAIL
@@ -86,178 +110,37 @@ DEFAULT_HEIGHT = (
 
 _LIVE: dict[str, "IssueBuilder"] = {}
 
-_PROMPT = """\
-Define this request as one GitHub issue. Do not address the user. Reply with text only, in exactly this shape:
 
-TITLE: <one line>
-BODY:
-<issue body>
+def _attach_pictures(
+    owner: str,
+    repo: str,
+    pictures: Sequence[tuple[bytes, str]],
+) -> str:
+    """Markdown image lines for ``pictures``, uploaded onto ``owner/repo``."""
+    return _model._attach_pictures(owner, repo, pictures, io=sys.modules[__name__])
 
-Photos, if any, are attached to the issue separately. Do not invent image links.
 
-Request:
-{request}
-"""
+def _file_request(
+    request: str,
+    repo_url: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    pictures: Sequence[tuple[bytes, str]] = (),
+    closed=None,
+) -> Filed:
+    """Define ``request`` and open it on ``repo_url`` (``issue_builder_model._file_request``).
 
-def _label(name: str) -> str:
-    """A title or body label, including bold and heading marks models add.
-
-    ``**TITLE:**`` puts the colon inside the bold. ``**TITLE**:`` puts it
-    outside. Both are one label.
+    The helpers it calls resolve on this module first, so a test that patches
+    ``_define_issue`` or ``github_request`` here intercepts them.
     """
-    return (
-        rf"(?:[#>\-]{{0,3}}\s*)?(?:\*\*|__)?"
-        rf"{name}"
-        rf"(?:\*\*|__)?\s*:\s*(?:\*\*|__)?"
+    return _model._file_request(
+        request,
+        repo_url,
+        model=model,
+        pictures=pictures,
+        closed=closed,
+        io=sys.modules[__name__],
     )
-
-
-# Models often bold the labels or put a sentence in front of them.
-_TITLE_BODY = re.compile(
-    rf"(?is)(?:^|\n)\s*{_label('title')}\s*(.+?)\n+\s*{_label('body')}\s*(.*)\Z",
-)
-
-
-class _Closed(Exception):
-    """The node went away before the issue was opened."""
-
-
-class Filed(NamedTuple):
-    title: str
-    body: str
-    number: int
-    request: str
-
-
-def _model_cwd() -> str:
-    path = Path(tempfile.gettempdir()) / "samdesk-issue-builder"
-    path.mkdir(exist_ok=True)
-    return str(path)
-
-
-def _unwrap_fence(raw: str) -> str:
-    lines = raw.splitlines()
-    if lines and lines[0].startswith("```"):
-        lines = lines[1:]
-    if lines and lines[-1].strip().startswith("```"):
-        lines = lines[:-1]
-    return "\n".join(lines).strip()
-
-
-def _strip_fence(text: str) -> str:
-    raw = (text or "").strip()
-    if raw.startswith("```"):
-        return _unwrap_fence(raw)
-    # A preamble, then one fenced issue. A code sample in the body stays put
-    # unless that sample itself has a title and a body.
-    fenced = re.search(r"```[^\n]*\n(.*?)```", raw, re.DOTALL)
-    if fenced and _TITLE_BODY.search(fenced.group(1)):
-        return fenced.group(1).strip()
-    return raw
-
-
-def _one_line(text: str) -> str:
-    line = " ".join((text or "").split())
-    if len(line) > 200:
-        return line[:199].rstrip() + "…"
-    return line
-
-
-def _label_value(line: str, name: str) -> str | None:
-    match = re.match(
-        rf"(?is)\s*{_label(name)}\s*(.*?)\s*$",
-        line,
-    )
-    if match is None:
-        return None
-    return match.group(1).strip()
-
-
-def _parse_issue(text: str, fallback: str) -> tuple[str, str]:
-    raw = _strip_fence(text)
-    title = ""
-    body = ""
-    match = _TITLE_BODY.search(raw)
-    if match:
-        title = match.group(1).strip()
-        body = match.group(2).strip()
-    else:
-        lines = raw.splitlines()
-        for index, line in enumerate(lines):
-            found = _label_value(line, "title")
-            if found is None:
-                continue
-            title = found
-            rest = lines[index + 1 :]
-            if rest and _label_value(rest[0], "body") is not None:
-                rest = rest[1:]
-            body = "\n".join(rest).strip()
-            break
-        else:
-            kept = [line.strip() for line in lines if line.strip()]
-            if kept:
-                title = kept[0]
-                body = "\n".join(kept[1:]).strip()
-    title = _one_line(title) or _one_line(fallback)
-    if not title:
-        raise RuntimeError("empty")
-    if not body:
-        body = (fallback or "").strip() or title
-    return title, body
-
-
-def _chosen_model(value: str) -> str:
-    raw = (value or "").strip()
-    if raw in MODEL_OPTIONS:
-        return raw
-    return DEFAULT_MODEL
-
-
-def _define_issue(request: str, model: str = DEFAULT_MODEL) -> tuple[str, str]:
-    """Ask the model for a title and body. No tools, so it only returns text."""
-    request = (request or "").strip()
-    if not request:
-        raise RuntimeError("empty")
-    try:
-        from cursor_sdk import Agent, AgentOptions, LocalAgentOptions
-    except ImportError as exc:
-        raise RuntimeError("no model") from exc
-    try:
-        result = Agent.prompt(
-            _PROMPT.format(request=request),
-            AgentOptions(
-                model=_chosen_model(model),
-                local=LocalAgentOptions(cwd=_model_cwd()),
-                tools=[],
-            ),
-        )
-    except RuntimeError:
-        raise
-    except Exception as exc:
-        raise RuntimeError("model") from exc
-    status = str(getattr(result, "status", "") or "")
-    if status and status != "finished":
-        raise RuntimeError("model")
-    return _parse_issue(str(getattr(result, "result", "") or ""), request)
-
-
-def _short(err: str) -> str:
-    text = " ".join((err or "failed").split())
-    if len(text) > 48:
-        return text[:47].rstrip() + "…"
-    return text or "failed"
-
-
-def _sniff_image(data: bytes) -> str:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "image/webp"
-    return ""
 
 
 def _system_clipboard_image() -> tuple[bytes, str] | None:
@@ -283,199 +166,6 @@ def _system_clipboard_image() -> tuple[bytes, str] | None:
 
 def _clipboard_image() -> tuple[bytes, str] | None:
     return _system_clipboard_image()
-
-
-def _photo_name(index: int, mime: str) -> str:
-    ext = {
-        "image/png": "png",
-        "image/jpeg": "jpg",
-        "image/gif": "gif",
-        "image/webp": "webp",
-    }.get(mime, "png")
-    return f"photo-{index}.{ext}"
-
-
-def _attachment_url(payload: object) -> str:
-    """First GitHub attachment URL in an upload response."""
-    if isinstance(payload, str) and payload.startswith("http"):
-        return payload
-    if isinstance(payload, dict):
-        for key in ("href", "url", "src", "browser_download_url"):
-            found = _attachment_url(payload.get(key))
-            if found:
-                return found
-        for value in payload.values():
-            found = _attachment_url(value)
-            if found:
-                return found
-    if isinstance(payload, list):
-        for item in payload:
-            found = _attachment_url(item)
-            if found:
-                return found
-    return ""
-
-
-def _upload_attachment(repo_id: int, data: bytes, mime: str, name: str) -> str:
-    """Upload one image. Returns the URL that renders in an issue body."""
-    token = resolve_github_token()
-    if not token:
-        raise RuntimeError(_TOKEN_MISSING)
-    query = urllib.parse.urlencode(
-        {
-            "name": name,
-            "content_type": mime or "application/octet-stream",
-            "repository_id": str(repo_id),
-        }
-    )
-    url = f"https://uploads.github.com/user-attachments/assets?{query}"
-    request = urllib.request.Request(
-        url,
-        data=data,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "Content-Type": mime or "application/octet-stream",
-            "User-Agent": "SamDesk",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            raw = response.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError("photo") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError("photo") from exc
-    except TimeoutError as exc:
-        raise RuntimeError("photo") from exc
-    try:
-        parsed = json.loads(raw) if raw.strip() else {}
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("photo") from exc
-    found = _attachment_url(parsed)
-    if not found:
-        raise RuntimeError("photo")
-    return found
-
-
-def _attach_pictures(
-    owner: str,
-    repo: str,
-    pictures: Sequence[tuple[bytes, str]],
-) -> str:
-    """Markdown image lines for ``pictures``, uploaded onto ``owner/repo``."""
-    usable = [(bytes(data), mime) for data, mime in pictures if data]
-    if not usable:
-        return ""
-    ok, payload, err = github_request("GET", f"/repos/{owner}/{repo}")
-    if not ok or not isinstance(payload, dict):
-        raise RuntimeError(_short(err or "photo"))
-    try:
-        repo_id = int(payload["id"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError("photo") from exc
-    lines: list[str] = []
-    for index, (data, mime) in enumerate(usable, start=1):
-        url = _upload_attachment(
-            repo_id,
-            data,
-            mime or "image/png",
-            _photo_name(index, mime),
-        )
-        lines.append(f"![photo]({url})")
-    return "\n".join(lines)
-
-
-def _file_request(
-    request: str,
-    repo_url: str,
-    *,
-    model: str = DEFAULT_MODEL,
-    pictures: Sequence[tuple[bytes, str]] = (),
-    closed=None,
-) -> Filed:
-    """Define ``request`` and open it on ``repo_url``.
-
-    ``closed`` is checked before the model runs, again before pictures are
-    uploaded, and again before the issue is opened. A node that shut down
-    during any of those waits does not open the issue.
-    Pasted photos are uploaded and appended to the body. The model reply is
-    not shown to the user.
-    """
-    request = (request or "").strip()
-    if not request:
-        raise RuntimeError("empty")
-    url = (repo_url or "").strip()
-    if not url:
-        raise RuntimeError("unplugged")
-    parsed = parse_github_repo(url)
-    if parsed is None:
-        raise RuntimeError("unread")
-    if not resolve_github_token():
-        raise RuntimeError(_TOKEN_MISSING)
-    if closed is not None and closed():
-        raise _Closed()
-    title, body = _define_issue(request, model)
-    if closed is not None and closed():
-        raise _Closed()
-    owner, repo = parsed
-    if closed is not None and closed():
-        raise _Closed()
-    attached = _attach_pictures(owner, repo, pictures)
-    if closed is not None and closed():
-        raise _Closed()
-    if attached:
-        body = f"{body.rstrip()}\n\n{attached}"
-    if closed is not None and closed():
-        raise _Closed()
-    ok, payload, err = github_request(
-        "POST",
-        f"/repos/{owner}/{repo}/issues",
-        body={"title": title, "body": body},
-    )
-    if not ok or not isinstance(payload, dict):
-        raise RuntimeError(_short(err or "github"))
-    try:
-        number = int(payload["number"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError("github") from exc
-    return Filed(title=title, body=body, number=number, request=request)
-
-
-def _norm(text: str) -> str:
-    return (text or "").replace("\r\n", "\n").strip()
-
-
-def _next_request(text: str, shown: str, pending: str) -> str:
-    """The request to send. An unchanged failure retries ``pending``.
-
-    An unchanged success has an empty ``pending``, so submitting again does
-    not open a second issue. A photo-only failure leaves the chat blank and
-    still retries ``pending``.
-    """
-    text_n = _norm(text)
-    shown_n = _norm(shown)
-    pending_n = _norm(pending)
-    if shown_n and text_n == shown_n:
-        return pending_n
-    if not text_n:
-        if pending_n and not shown_n:
-            return pending_n
-        return ""
-    return text_n
-
-
-def _request_to_send(text: str, shown: str, pending: str, photos: int) -> str:
-    """What submit should file, including a photo pasted onto a settled draft."""
-    request = _next_request(text, shown, pending)
-    if request:
-        return request
-    if photos and not _norm(pending):
-        typed = _norm(text)
-        if not _norm(shown) or typed == _norm(shown):
-            return typed or _PHOTO_ONLY
-    return ""
 
 
 def _lamp_color(state: str, now: float) -> tuple[int, int, int, int]:
@@ -744,28 +434,61 @@ def _ctrl_down() -> bool:
     return False
 
 
-class IssueBuilder:
+
+
+class IssueBuilder(ModelView):
+    model_class = IssueBuilderModel
+
     def __init__(self, parameters: Optional[Mapping[str, str]] = None) -> None:
-        values = coerce_parameters(parameters)
-        self._draft = values.get(PARAM_DRAFT, "")
-        self._root_tag = "primary"
-        self._layout = layout.LayoutScope()
-        self._ui_queue: queue.Queue = queue.Queue()
-        self._stop = threading.Event()
-        self._worker: Optional[threading.Thread] = None
-        self._busy = False
-        self._model_choice = _chosen_model(values.get(PARAM_MODEL, ""))
-        self._photos: list[tuple[bytes, str]] = []
-        self._lamp = LAMP_IDLE
-        self._note = ""
-        # A captured result keeps submit from filing the same text again.
-        # PENDING is the request a failure retries; empty means it already filed.
-        self._pending = values.get(PARAM_PENDING, "")
-        self._shown = self._draft if values.get(PARAM_SETTLED, "") == "1" else ""
+        super().__init__(parameters)
+        state = self.state()
+        # What the widgets were last given or last sent, so an edit that fired
+        # no callback (a test or a tool's ``set_value``) is found by comparing.
+        self._sent = str(state["draft"])
+        self._sent_model = str(state["model"])
+        self._lamp_now = str(state["lamp"])
+        self._drawn_tip: Optional[str] = None
+        self._drawn_photos: Optional[int] = None
         self._visual_wrap = False
 
-    def _tag(self, suffix: str) -> str:
-        return f"{self._root_tag}::{suffix}"
+    def _hosted_options(self) -> dict[str, Any]:
+        # The model resolves ``_file_request``, ``resolve_github_token`` ... on
+        # this module first, so tests that patch them here still intercept.
+        return {"io": sys.modules[__name__]}
+
+    # --- older names: the model's state --------------------------------------
+
+    @property
+    def _draft(self) -> str:
+        return str(self.state()["draft"])
+
+    @property
+    def _shown(self) -> str:
+        return str(self.state()["shown"])
+
+    @property
+    def _pending(self) -> str:
+        return str(self.state()["pending"])
+
+    @property
+    def _lamp(self) -> str:
+        return str(self.state()["lamp"])
+
+    @property
+    def _note(self) -> str:
+        return str(self.state()["note"])
+
+    @property
+    def _busy(self) -> bool:
+        return self._lamp == LAMP_WORKING
+
+    @property
+    def _model_choice(self) -> str:
+        return str(self.state()["model"])
+
+    @property
+    def _photos(self) -> list[tuple[bytes, str]]:
+        return self.model.photos  # type: ignore[attr-defined]
 
     def build_ui(
         self,
@@ -777,6 +500,9 @@ class IssueBuilder:
     ) -> None:
         self._root_tag = tag_prefix
         _ = width, height
+        state = self.state()
+        self._sent = str(state["draft"])
+        self._sent_model = str(state["model"])
 
         repo_pin = add_repo_pin(tag_prefix, role="in", node="IssueBuilder", caption="")
         for spacer in dpg.get_item_children(repo_pin, 1) or ():
@@ -801,7 +527,7 @@ class IssueBuilder:
                         self._tag("model"),
                         {
                             "items": list(MODEL_OPTIONS),
-                            "default_value": self._model_choice,
+                            "default_value": str(state["model"]),
                             "tooltip": "model that writes the issue",
                         },
                     ),
@@ -827,7 +553,7 @@ class IssueBuilder:
                     multiline=True,
                     width=TEXT_W,
                     height=TEXT_H,
-                    default_value=self._draft,
+                    default_value=str(state["draft"]),
                     hint="request",
                     on_enter=True,
                     no_horizontal_scroll=True,
@@ -841,83 +567,116 @@ class IssueBuilder:
                 self._visual_wrap = _enable_visual_wrap(self._tag("chat"))
                 self._bind_paste(self._tag("chat"))
 
-        dpg.set_item_user_data(parent, self.attach())
         _LIVE[tag_prefix] = self
+        dpg.set_item_user_data(parent, self.attach())
+        self.render(self.state())
+
+    # --- view -----------------------------------------------------------------
+
+    def render(self, state: dict[str, Any]) -> None:
+        """Draw the model's state: the lamp and its tip, the photo tip, and any outside edit."""
+        self._lamp_now = str(state.get("lamp") or LAMP_IDLE)
+        if not _DPG_LIVE:
+            return
+        draft = str(state.get("draft") or "")
+        chat = self._tag("chat")
+        if dpg.does_item_exist(chat) and draft != self._sent:
+            # The draft changed outside the view (a design command, a reload).
+            self._sent = draft
+            dpg.set_value(chat, draft)
+        model = str(state.get("model") or DEFAULT_MODEL)
+        pick = self._tag("model")
+        if dpg.does_item_exist(pick) and model != self._sent_model:
+            self._sent_model = model
+            dpg.set_value(pick, model)
+        tip = str(state.get("tip") or "")
+        if tip != self._drawn_tip and dpg.does_item_exist(f"{self._tag('stat_dl')}::hover::tip"):
+            self._drawn_tip = tip
+            self._set_tip(f"{self._tag('stat_dl')}::hover::tip", tip)
+        photos = int(state.get("photos") or 0)
+        if photos != self._drawn_photos and dpg.does_item_exist(f"{chat}::tip"):
+            self._drawn_photos = photos
+            self._refresh_photo_tip(photos)
         self._paint_lamp()
 
-    def zoomable_items(self) -> list[tuple[str, float, float | None]]:
-        return self._layout.zoomable_items()
-
-    def attach(self):
-        bus = current_graph()
-        key = self._root_tag
-        if bus is not None:
-            bus.attach(
-                key,
-                evaluate=self.evaluate,
-                apply_zoom=self._layout.apply_zoom,
-                zoomable=self.zoomable_items(),
-            )
-
-        def close() -> None:
-            self.shutdown()
-            live = current_graph()
-            if live is not None:
-                live.detach(key)
-
-        return close
-
-    def evaluate(self, dt: float) -> None:
+    def frame(self, dt: float) -> None:
         _ = dt
         if not self._visual_wrap:
             self._visual_wrap = _enable_visual_wrap(self._tag("chat"))
-        self._drain()
         self._apply_wrap()
-        self._follow_text()
+        self._send_draft()
+        self._send_model()
         self._paint_lamp()
 
     def file_issue(self) -> None:
-        """FILE_ISSUE. Define the chat text and open it on the cabled repo.
-
-        The model does not write back into the chat. The status light blinks
-        until the issue is open, then stays lit.
-        """
-        if self._busy:
-            return
+        """FILE_ISSUE on the hosted model: what the chat shows now is what is filed."""
         self._apply_wrap()
-        text = self._read()
-        request = _request_to_send(text, self._shown, self._pending, len(self._photos))
-        if not request:
-            return
-        url = cable_field(connected_repo(self._root_tag), "repo_url")
-        self._pending = request
-        self._shown = _norm(text)
-        if not url:
-            log_fe_error("IssueBuilder", "unplugged", instance=self._root_tag)
-            self._fail("unplugged")
-            return
-        if not resolve_github_token():
-            log_fe_error(
-                "IssueBuilder", _TOKEN_MISSING, instance=self._root_tag
-            )
-            self._fail(_TOKEN_MISSING)
-            return
-        self._busy = True
-        self._lamp = LAMP_WORKING
-        self._note = ""
-        self._paint_lamp()
-        pictures = tuple(self._photos)
-        self._worker = threading.Thread(
-            target=self._work,
-            args=(request, url, self._model(), pictures),
-            name="issue-builder",
-            daemon=True,
-        )
-        self._worker.start()
+        self._send_draft()
+        self._send_model()
+        self.request("FILE_ISSUE")
 
     def _on_submit(self, sender=None, app_data=None, user_data=None) -> None:
         _ = sender, app_data, user_data
         self.file_issue()
+
+    # --- forwarding what the widgets hold -----------------------------------
+
+    def _read(self) -> Optional[str]:
+        """The chat's text, or ``None`` while there is no chat widget."""
+        if not _DPG_LIVE:
+            return None
+        tag = self._tag("chat")
+        if not dpg.does_item_exist(tag):
+            return None
+        return dpg.get_value(tag) or ""
+
+    def _write(self, text: str) -> None:
+        if not _DPG_LIVE:
+            return
+        tag = self._tag("chat")
+        if dpg.does_item_exist(tag):
+            dpg.set_value(tag, text)
+
+    def _send_draft(self) -> None:
+        text = self._read()
+        if text is None or text == self._sent:
+            return
+        self._sent = text
+        self.request("set_draft", text=text)
+
+    def _send_model(self) -> None:
+        if not _DPG_LIVE:
+            return
+        tag = self._tag("model")
+        if not dpg.does_item_exist(tag):
+            return
+        choice = _chosen_model(dpg.get_value(tag) or "")
+        if choice != self._sent_model:
+            self._sent_model = choice
+            self.request("set_model", model=choice)
+
+    def _apply_wrap(self) -> None:
+        """Break a line once it would draw past the field.
+
+        Visual word wrap already keeps the line on screen and leaves the
+        user's newlines alone. The newline fallback is only for builds that
+        cannot turn that wrap on. The model is told it is a reflow, so a
+        settled text stays settled.
+        """
+        if self._visual_wrap:
+            return
+        text = self._read()
+        if text is None:
+            return
+        wrapped = _wrap(text)
+        if wrapped == text:
+            return
+        self._send_draft()
+        self._write(wrapped)
+        self._sent = wrapped
+        self.request("set_draft", text=wrapped, rewrap=True)
+
+    # --- photos ------------------------------------------------------------------
 
     def _bind_paste(self, chat: str) -> None:
         _ = chat
@@ -944,7 +703,7 @@ class IssueBuilder:
         self._take_clipboard_photo()
 
     def _take_clipboard_photo(self) -> bool:
-        if len(self._photos) >= _MAX_PHOTOS:
+        if int(self.state()["photos"]) >= _MAX_PHOTOS:
             return False
         shot = _clipboard_image()
         if not shot:
@@ -955,156 +714,23 @@ class IssueBuilder:
         sniffed = _sniff_image(data) or (mime if mime.startswith("image/") else "")
         if not sniffed:
             return False
-        self._photos.append((bytes(data), sniffed))
-        self._refresh_photo_tip()
-        return True
+        kept = self.request(
+            "add_photo", data=base64.b64encode(bytes(data)).decode("ascii"), mime=sniffed
+        )
+        return bool(kept)
 
-    def _work(
-        self,
-        request: str,
-        repo_url: str,
-        model: str,
-        pictures: tuple[tuple[bytes, str], ...],
-    ) -> None:
-        try:
-            _file_request(
-                request,
-                repo_url,
-                model=model,
-                pictures=pictures,
-                closed=self._stop.is_set,
-            )
-        except _Closed:
-            return
-        except RuntimeError as exc:
-            if self._stop.is_set():
-                return
-            note = str(exc) or "failed"
-            log_fe_error("IssueBuilder", note, exc, instance=self._root_tag)
-            self._ui_queue.put(("error", request, note))
-            return
-        except Exception as exc:
-            if self._stop.is_set():
-                return
-            log_fe_error("IssueBuilder", "model", exc, instance=self._root_tag)
-            self._ui_queue.put(("error", request, "model"))
-            return
-        if self._stop.is_set():
-            return
-        self._ui_queue.put(("filed", request))
-
-    def _drain(self) -> None:
-        if self._stop.is_set():
-            return
-        while True:
-            try:
-                item = self._ui_queue.get_nowait()
-            except queue.Empty:
-                return
-            self._busy = False
-            filed = item[0] == "filed"
-            self._settle(item[1], ok=filed, note="" if filed else item[2])
-            if item[0] == "filed":
-                clear_fe_error("IssueBuilder", instance=self._root_tag)
-                self._photos.clear()
-                self._refresh_photo_tip()
-
-    def _settle(self, request: str, *, ok: bool, note: str) -> None:
-        current = _norm(self._read())
-        request_n = _norm(request)
-        if not current and request_n == _PHOTO_ONLY:
-            self._shown = ""
-        elif current == request_n:
-            self._shown = current
-        else:
-            self._shown = request_n
-        if ok:
-            self._pending = ""
-            self._lamp = LAMP_GOOD
-            self._note = ""
-        else:
-            self._pending = request
-            self._lamp = LAMP_BAD
-            self._note = _short(note)
-        self._paint_lamp()
-
-    def _fail(self, note: str) -> None:
-        self._busy = False
-        self._lamp = LAMP_BAD
-        self._note = _short(note)
-        self._paint_lamp()
-
-    def _model(self) -> str:
-        if not _DPG_LIVE:
-            return self._model_choice
-        tag = self._tag("model")
-        if not dpg.does_item_exist(tag):
-            return self._model_choice
-        return _chosen_model(dpg.get_value(tag) or "")
-
-    def _read(self) -> str:
-        if not _DPG_LIVE:
-            return ""
-        tag = self._tag("chat")
-        if not dpg.does_item_exist(tag):
-            return ""
-        return dpg.get_value(tag) or ""
-
-    def _write(self, text: str) -> None:
-        if not _DPG_LIVE:
-            return
-        tag = self._tag("chat")
-        if dpg.does_item_exist(tag):
-            dpg.set_value(tag, text)
-
-    def _apply_wrap(self) -> None:
-        """Break a line once it would draw past the field.
-
-        Visual word wrap already keeps the line on screen and leaves the
-        user's newlines alone. The newline fallback is only for builds that
-        cannot turn that wrap on.
-        """
-        if self._visual_wrap:
-            return
-        text = self._read()
-        wrapped = _wrap(text)
-        if wrapped == text:
-            return
-        if _norm(self._shown) == _norm(text):
-            self._shown = wrapped
-        if _norm(self._pending) == _norm(text):
-            self._pending = wrapped
-        self._write(wrapped)
-
-    def _follow_text(self) -> None:
-        if self._busy or self._lamp not in (LAMP_GOOD, LAMP_BAD):
-            return
-        if _norm(self._read()) == _norm(self._shown):
-            return
-        self._lamp = LAMP_IDLE
-        self._note = ""
+    # --- drawing -------------------------------------------------------------------
 
     def _paint_lamp(self) -> None:
         if not _DPG_LIVE:
             return
         dot = self._tag("stat")
         if dpg.does_item_exist(dot):
-            color = _lamp_color(self._lamp, time.monotonic())
+            color = _lamp_color(self._lamp_now, time.monotonic())
             dpg.configure_item(dot, fill=color, color=color)
-            dpg.set_item_user_data(dot, self._lamp)
-        self._set_tip(f"{self._tag('stat_dl')}::hover::tip", self._lamp_tip())
+            dpg.set_item_user_data(dot, self._lamp_now)
 
-    def _lamp_tip(self) -> str:
-        if self._lamp == LAMP_WORKING:
-            return "filing"
-        if self._lamp == LAMP_GOOD:
-            return "issue open"
-        if self._lamp == LAMP_BAD:
-            return self._note or "failed"
-        return "blinks while filing · solid when the issue is open"
-
-    def _refresh_photo_tip(self) -> None:
-        count = len(self._photos)
+    def _refresh_photo_tip(self, count: int) -> None:
         if count == 1:
             text = "1 photo. ctrl+enter files a git issue"
         elif count:
@@ -1121,18 +747,11 @@ class IssueBuilder:
             return
 
     def shutdown(self) -> None:
-        self._stop.set()
-        worker = self._worker
-        if (
-            worker is not None
-            and worker.is_alive()
-            and worker is not threading.current_thread()
-        ):
-            worker.join(timeout=0.2)
         registry = self._tag("paste")
         if _DPG_LIVE and dpg.does_item_exist(registry):
             dpg.delete_item(registry)
         _LIVE.pop(self._root_tag, None)
+        super().shutdown()
 
 
 def build_ui(
@@ -1152,24 +771,18 @@ def build_ui(
 
 
 def read_parameters(tag_prefix: str) -> dict[str, str]:
-    tag = f"{tag_prefix}::chat"
-    if not dpg.does_item_exist(tag):
-        return {}
-    text = dpg.get_value(tag) or ""
-    saved = {PARAM_DRAFT: text}
-    model_tag = f"{tag_prefix}::model"
-    if dpg.does_item_exist(model_tag):
-        saved[PARAM_MODEL] = _chosen_model(dpg.get_value(model_tag) or "")
+    """What Capture saves: the draft as it reads now, the model, and the retry.
+
+    An edit since the chat settled is a new draft. The retry belongs to the
+    text it settled, not to whatever the user typed over it (the model keeps
+    ``PENDING`` / ``SETTLED`` in step with ``DRAFT``).
+    """
     node = _LIVE.get(tag_prefix)
-    # An edit since we settled the chat is a new draft. The retry belongs to
-    # the text we settled, not to whatever the user typed over it.
-    if node is None:
-        return saved
-    if node._shown or node._pending:
-        if _norm(text) == _norm(node._shown):
-            saved[PARAM_PENDING] = node._pending
-            saved[PARAM_SETTLED] = "1"
-    return saved
+    if node is None or node._read() is None:
+        return {}
+    node._send_draft()
+    node._send_model()
+    return node.hosted.parameters()
 
 
 def file_issue(tag_prefix: str) -> None:
