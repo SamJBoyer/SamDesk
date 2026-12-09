@@ -36,7 +36,8 @@ from samdesk_contracts.secrets import RedactingFormatter, redact, redact_json
 from samdesk_engine.mcp import icon, settings
 from samdesk_engine.mcp.prompts import PROMPTS, render_prompt
 from samdesk_engine.mcp.tools import BY_NAME, TOOLS, Tool, ToolResult, read_log
-from samdesk_engine.mcp.workspace import ToolError, Workspace
+from samdesk_engine.mcp.errors import ToolError
+from samdesk_engine.mcp.workspace import Workspace
 
 log = logging.getLogger("samdesk.engine")
 # The audit log: every tool call, in ``output/logs/<session>/mcp.md`` only.
@@ -51,17 +52,24 @@ START_TIMEOUT = 10.0
 STOP_TIMEOUT = 6.0
 
 URI_CATALOG = "samdesk://catalog"
-URI_GRAPH = "samdesk://graph"
-URI_DESCRIPTION = "samdesk://graph/description"
-GRAPH_URIS = (URI_GRAPH, URI_DESCRIPTION)
+URI_GRAPHS = "samdesk://graphs"
+URI_GRAPH_TEMPLATE = "samdesk://graphs/{graph}"
+URI_DESCRIPTION_TEMPLATE = "samdesk://graphs/{graph}/description"
+
+
+def graph_uris(graph: str) -> tuple[str, str]:
+    """The two resource URIs of one graph: its JSON and its plain-English description."""
+    return f"{URI_GRAPHS}/{graph}", f"{URI_GRAPHS}/{graph}/description"
 
 INSTRUCTIONS = (
-    "SamDesk is a live canvas of typed nodes and cables that form agentic workflows "
-    "(issues, task stages, coding-agent factories). These tools build, wire, run, and "
-    "explain the graph the operator is watching. Start with list_catalog and get_graph. "
+    "SamDesk runs typed nodes and cables as agentic workflows (issues, task stages, "
+    "coding-agent factories), one runner process per graph. These tools build, wire, run, and "
+    "explain a graph by its name: every graph tool takes `graph` (the file stem; see "
+    "list_graphs, open_graph, new_graph). Start with list_catalog and list_graphs. "
     "Give every node a nickname. After building: arrange, describe_graph (fix its 'Needs "
-    "attention' list), screenshot, save_graph. Tell the user before calling an action "
-    "marked external or destructive. Secrets never pass through this server."
+    "attention' list), save_graph; screenshot works only for the graph the canvas is showing. "
+    "Tell the user before calling an action marked external or destructive. Secrets never "
+    "pass through this server."
 )
 
 
@@ -87,6 +95,7 @@ class McpService:
         self._bus = InMemorySubscriptionBus()
         self._validators: dict[str, Draft202012Validator] = {}
         self._graph_sub: Any = None
+        self._touched: set[str] = set()
         self.calls = 0
 
     # --- lifecycle ---
@@ -168,20 +177,27 @@ class McpService:
         self._close_audit_log()
 
     def attach_bus(self, bus: Any) -> None:
-        """Follow ``CANVAS:GRAPH`` so graph resources announce their changes.
+        """Follow ``CANVAS:GRAPH`` (the canvas changed a graph) so the graph resources of
+        every graph this server has touched announce a change.
         The Engine calls this in ``boot()``, once its bus is bound."""
         self._graph_sub = bus.subscribe(
             pubsub.CANVAS_GRAPH, lambda _fields: self.graph_changed(), owner="mcp"
         )
 
-    def graph_changed(self) -> None:
-        """Tell subscribed clients the graph resources changed. Any thread."""
+    def graph_changed(self, graph: Optional[str] = None) -> None:
+        """Tell subscribed clients the graph resources changed: ``graph``'s, or every
+        graph this server has touched. Any thread."""
         loop = self._loop
         if loop is None or loop.is_closed():
             return
+        if graph:
+            self._touched.add(graph)
+        uris = [URI_GRAPHS]
+        for name in [graph] if graph else sorted(self._touched):
+            uris.extend(graph_uris(name))
 
         async def publish() -> None:
-            for uri in GRAPH_URIS:
+            for uri in uris:
                 await self._bus.publish(ResourceUpdated(uri=uri))
 
         try:
@@ -350,12 +366,12 @@ class McpService:
         # call_action is decided per action: a read-only action still runs.
         if settings.read_only() and not tool.read_only and tool.name != "call_action":
             raise ToolError(
-                f"This server is read-only ({settings.ENV_READONLY}=1): {tool.name} changes the "
-                "graph and is refused. Reading tools (get_graph, describe_graph, read_node, "
-                "screenshot, get_logs) still work."
+                f"This server is read-only ({settings.ENV_READONLY}=1): {tool.name} changes "
+                "something and is refused. Reading tools (get_graph, describe_graph, read_node, "
+                "list_graphs, screenshot, get_logs) still work."
             )
         self._check_args(tool, args)
-        backup = self.workspace.backup_open_graph() if tool.changes_graph else None
+        backup = self.workspace.backup_graph(args["graph"]) if tool.changes_graph else None
         return tool.handler(self.workspace, args), backup
 
     async def _call_tool(self, ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
@@ -391,8 +407,8 @@ class McpService:
             self.engine.pubsub.publish(
                 pubsub.STATUS, {"text": f"agent: {narration}", "tone": pubsub.TONE_NOTE}
             )
-            if tool.changes_graph:
-                self.graph_changed()
+            if tool.changes_graph or "graph" in args:
+                self.graph_changed(str(args["graph"]) if "graph" in args else None)
         content: list[Any] = [types.TextContent(type="text", text=summary)]
         for image in result.images:
             content.append(
@@ -415,18 +431,11 @@ class McpService:
                     mime_type="application/json",
                 ),
                 types.Resource(
-                    name="graph",
-                    title="Open graph",
-                    uri=URI_GRAPH,
-                    description="The graph open on the canvas: members, live status, cables (JSON).",
+                    name="graphs",
+                    title="Graphs",
+                    uri=URI_GRAPHS,
+                    description="The graph files and which have a running runner (JSON).",
                     mime_type="application/json",
-                ),
-                types.Resource(
-                    name="graph-description",
-                    title="Graph description",
-                    uri=URI_DESCRIPTION,
-                    description="The open graph in plain English, with its 'Needs attention' list.",
-                    mime_type="text/plain",
                 ),
             ]
         )
@@ -434,6 +443,20 @@ class McpService:
     async def _list_resource_templates(self, ctx: Any, params: Any) -> types.ListResourceTemplatesResult:
         return types.ListResourceTemplatesResult(
             resource_templates=[
+                types.ResourceTemplate(
+                    name="graph",
+                    title="A running graph",
+                    uri_template=URI_GRAPH_TEMPLATE,
+                    description="One running graph: members, live status, cables (JSON).",
+                    mime_type="application/json",
+                ),
+                types.ResourceTemplate(
+                    name="graph-description",
+                    title="A running graph in plain English",
+                    uri_template=URI_DESCRIPTION_TEMPLATE,
+                    description="One running graph in plain English, with its 'Needs attention' list.",
+                    mime_type="text/plain",
+                ),
                 types.ResourceTemplate(
                     name="node-api",
                     title="Node API.md",
@@ -463,11 +486,14 @@ class McpService:
         ws = self.workspace
         if uri == URI_CATALOG:
             return "application/json", _json({"nodes": list(ws.catalog().values())})
-        if uri == URI_GRAPH:
-            return "application/json", _json(ws.graph())
-        if uri == URI_DESCRIPTION:
-            return "text/plain", ws.describe()["text"]
+        if uri == URI_GRAPHS:
+            return "application/json", _json(ws.list_graphs())
         parts = uri.split("/") if uri.startswith("samdesk://") else []
+        # samdesk://graphs/{graph} -> ['samdesk:', '', 'graphs', graph]
+        if len(parts) == 4 and parts[2] == "graphs" and parts[3]:
+            return "application/json", _json(ws.graph(parts[3]))
+        if len(parts) == 5 and parts[2] == "graphs" and parts[3] and parts[4] == "description":
+            return "text/plain", ws.describe(parts[3])["text"]
         # samdesk://nodes/{name}/api -> ['samdesk:', '', 'nodes', name, 'api']
         if len(parts) == 5 and parts[2] == "nodes" and parts[4] in ("api", "readme"):
             filename = "API.md" if parts[4] == "api" else "README.md"
@@ -477,7 +503,8 @@ class McpService:
             head = "[older lines not shown]\n" if tail["truncated"] else ""
             return "text/plain", head + "\n".join(tail["lines"])
         raise ToolError(
-            f"Unknown resource {uri!r}. Resources: {URI_CATALOG}, {URI_GRAPH}, {URI_DESCRIPTION}, "
+            f"Unknown resource {uri!r}. Resources: {URI_CATALOG}, {URI_GRAPHS}, {URI_GRAPH_TEMPLATE}, "
+            f"{URI_DESCRIPTION_TEMPLATE}, "
             "samdesk://nodes/{name}/api, samdesk://nodes/{name}/readme, samdesk://logs/{node}."
         )
 

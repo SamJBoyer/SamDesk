@@ -24,7 +24,8 @@ from samdesk_contracts.trace import find_trace
 
 from samdesk_engine.mcp.describe import quoted
 from samdesk_engine.mcp.settings import ENV_READONLY, read_only
-from samdesk_engine.mcp.workspace import ToolError, Workspace
+from samdesk_engine.mcp.errors import ToolError
+from samdesk_engine.mcp.workspace import Workspace
 
 LOG_DEFAULT_LINES = 200
 LOG_MAX_LINES = 2000
@@ -60,7 +61,8 @@ class Tool:
     read_only: bool = True
     destructive: bool = False
     open_world: bool = False
-    # Changes the open graph: its file is backed up before the first such call.
+    # Changes a graph's design (the ``graph`` argument): its file is backed up
+    # before the first such call of an Engine session.
     changes_graph: bool = False
 
 
@@ -80,6 +82,11 @@ def _out(properties: Mapping[str, Any], required: tuple[str, ...] = ()) -> dict[
 _STR = {"type": "string"}
 _BOOL = {"type": "boolean"}
 _INT = {"type": "integer"}
+_GRAPH = {
+    "type": "string",
+    "description": "The graph to act on: its name, the file stem in the graphs home (see list_graphs). "
+    "It must have a running runner; the refusal lists the running graphs.",
+}
 _MEMBER_ID = {"type": "string", "description": "A member id from get_graph or add_node."}
 _POSITION = {
     "type": "array",
@@ -118,7 +125,7 @@ _MEMBER = _out(
         "status": _STR,
         "tone": _STR,
         "error": _STR,
-        "hosted": _BOOL,
+        "model": {"enum": ["ok", "no_model", "error", "pending"]},
         "backend": _BACKEND,
         "pins": {"type": "array", "items": _PIN},
         "summary": _STR,
@@ -127,40 +134,47 @@ _MEMBER = _out(
 )
 _GRAPH_OUT = _out(
     {
+        "graph": _STR,
         "path": _STR,
         "name": _STR,
-        "dirty": _BOOL,
-        "unsaved_changes": {"type": "array", "items": _STR},
+        "status": _STR,
+        "rev": _INT,
         "members": {"type": "array", "items": _MEMBER},
         "cables": {"type": "array", "items": _CABLE},
         "not_installed": {"type": "array", "items": _STR},
     },
-    ("path", "dirty", "members", "cables"),
+    ("graph", "path", "members", "cables"),
 )
 _NODE_OUT = _out(
     {
+        "graph": _STR,
         "member_id": _STR,
         "node": _STR,
         "nickname": _STR,
-        "title": _STR,
-        "caption": _STR,
+        "member_status": {"enum": ["ok", "no_model", "error", "pending"]},
         "status": _out({"text": _STR, "tone": _STR}, ("text", "tone")),
         "lamps": {"type": "array"},
         "lists": {"type": "array"},
-        "texts": {"type": "array"},
-        "buttons": {"type": "array"},
-        "inputs": {"type": "array"},
-        "combos": {"type": "array"},
+        "state": {"type": "object"},
+        "outputs": {"type": "object"},
         "parameters": {"type": "object"},
         "backend": _BACKEND,
         "last_error": _STR,
-        "hosted": _BOOL,
         "truncated": _BOOL,
     },
-    ("member_id", "node", "nickname", "status", "lamps", "lists", "parameters", "backend"),
+    ("graph", "member_id", "node", "nickname", "status", "lamps", "lists", "parameters", "backend"),
 )
 _SWITCH_OUT = _out(
-    {"path": _STR, "name": _STR, "members": _INT, "cables": _INT}, ("path", "name")
+    {
+        "graph": _STR,
+        "path": _STR,
+        "name": _STR,
+        "members": _INT,
+        "cables": _INT,
+        "started": _BOOL,
+        "runner_id": _STR,
+    },
+    ("graph", "path", "name"),
 )
 
 
@@ -175,35 +189,41 @@ def _list_catalog(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 
 def _get_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    graph = ws.graph()
+    graph = ws.graph(args["graph"])
     return ToolResult(
-        f"‘{graph['name']}’: {len(graph['members'])} nodes, {len(graph['cables'])} cables"
-        + (", unsaved changes" if graph["dirty"] else ""),
+        f"‘{graph['name']}’: {len(graph['members'])} nodes, {len(graph['cables'])} cables "
+        f"(runner {graph['status']}, design rev {graph['rev']})",
         graph,
     )
 
 
 def _describe_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    described = ws.describe()
+    described = ws.describe(args["graph"])
     return ToolResult(described["text"], described)
 
 
 def _add_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    added = ws.add_node(args["node"], args["nickname"], args.get("position"), args.get("parameters"))
-    text = f"added {added['node']} ‘{added['nickname']}’"
-    if not added["hosted"]:
-        text += " (its front-end failed to build; see get_logs canvas)"
+    added = ws.add_node(
+        args["graph"], args["node"], args["nickname"], args.get("position"), args.get("parameters")
+    )
+    text = f"added {added['node']} ‘{added['nickname']}’ to {added['graph']}"
+    if added["member_status"] == "no_model":
+        text += " (its node has no model yet, so it does not run in the runner)"
+    elif added["member_status"] == "error":
+        text += f" (its model failed to build: {added['error']})"
     return ToolResult(text, added)
 
 
 def _remove_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    removed = ws.remove_node(args["member_id"])
-    data = {k: removed[k] for k in ("member_id", "node", "nickname")}
-    return ToolResult(f"removed {removed['node']} ‘{removed['nickname']}’", data)
+    removed = ws.remove_node(args["graph"], args["member_id"])
+    data = {k: removed[k] for k in ("graph", "member_id", "node", "nickname", "rev")}
+    return ToolResult(f"removed {removed['node']} ‘{removed['nickname']}’ from {removed['graph']}", data)
 
 
 def _connect(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    cable = ws.connect(args["src_member_id"], args["src_pin"], args["dst_member_id"], args["dst_pin"])
+    cable = ws.connect(
+        args["graph"], args["src_member_id"], args["src_pin"], args["dst_member_id"], args["dst_pin"]
+    )
     labels = cable.pop("labels")
     return ToolResult(
         f"cabled {labels[0]}.{cable['src']['pin']} → {labels[1]}.{cable['dst']['pin']} ({cable['kind']})",
@@ -212,7 +232,9 @@ def _connect(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 
 def _disconnect(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    cable = ws.disconnect(args["src_member_id"], args["src_pin"], args["dst_member_id"], args["dst_pin"])
+    cable = ws.disconnect(
+        args["graph"], args["src_member_id"], args["src_pin"], args["dst_member_id"], args["dst_pin"]
+    )
     labels = cable.pop("labels")
     return ToolResult(
         f"cut {labels[0]}.{cable['src']['pin']} → {labels[1]}.{cable['dst']['pin']}", cable
@@ -220,29 +242,28 @@ def _disconnect(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 
 def _set_parameters(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    result = ws.set_parameters(args["member_id"], args["parameters"])
-    data = {k: result[k] for k in ("member_id", "node", "nickname", "parameters", "changed")}
-    return ToolResult(
-        f"set {', '.join(result['changed'])} on {result['node']} ‘{result['nickname']}’", data
-    )
+    result = ws.set_parameters(args["graph"], args["member_id"], args["parameters"])
+    data = {k: result[k] for k in ("graph", "member_id", "node", "nickname", "parameters", "changed", "rev")}
+    names = ", ".join(sorted(args["parameters"]))
+    return ToolResult(f"set {names} on {result['node']} ‘{result['nickname']}’", data)
 
 
 def _rename_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    result = ws.rename_node(args["member_id"], args["nickname"])
-    data = {k: result[k] for k in ("member_id", "node", "nickname", "previous")}
+    result = ws.rename_node(args["graph"], args["member_id"], args["nickname"])
+    data = {k: result[k] for k in ("graph", "member_id", "node", "nickname", "previous", "rev")}
     return ToolResult(
         f"renamed {result['node']} ‘{result['previous']}’ to ‘{result['nickname']}’", data
     )
 
 
 def _list_actions(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    listed = ws.actions(args["member_id"])
+    listed = ws.actions(args["graph"], args["member_id"])
     names = ", ".join(a["name"] for a in listed["actions"]) or "none"
     return ToolResult(f"{listed['node']} ‘{listed['nickname']}’ actions: {names}", listed)
 
 
 def _call_action(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    brief, action = ws.find_action(args["member_id"], args["action"])
+    brief, action = ws.find_action(args["graph"], args["member_id"], args["action"])
     if read_only() and not action.read_only:
         raise ToolError(
             f"This server is read-only ({ENV_READONLY}=1): {action.name} changes something and "
@@ -256,6 +277,7 @@ def _call_action(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     return ToolResult(
         f"{action.name} on {who} returned {shown}",
         {
+            "graph": brief["graph"],
             "member_id": brief["member_id"],
             "action": action.name,
             "read_only": action.read_only,
@@ -266,7 +288,7 @@ def _call_action(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 
 def _read_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    node = ws.read_node(args["member_id"])
+    node = ws.read_node(args["graph"], args["member_id"])
     lamps = ", ".join(f"{lamp['name']} {lamp['state']}" for lamp in node["lamps"][:6])
     text = f"{node['node']} ‘{node['nickname']}’: {node['status']['text'] or 'no status line'}"
     if lamps:
@@ -275,26 +297,38 @@ def _read_node(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 
 def _arrange(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    arranged = ws.arrange()
-    return ToolResult(f"arranged {len(arranged['positions'])} nodes left to right", arranged)
+    arranged = ws.arrange(args["graph"])
+    return ToolResult(
+        f"arranged {len(arranged['positions'])} nodes of {arranged['graph']} left to right", arranged
+    )
+
+
+def _lamps_of(node: dict[str, Any]) -> list[dict[str, Any]]:
+    lamps = list(node["lamps"])
+    for well in node["lists"]:
+        for row in well["rows"]:
+            lamps.extend(row.get("lamps") or [])
+    return lamps
 
 
 def _condition_met(ws: Workspace, args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     member_id = args.get("member_id")
     if not member_id:
-        raise ToolError("wait needs member_id plus one of status_contains, lamp_state, backend_running.")
-    node = ws.read_node(member_id)
+        raise ToolError(
+            "wait needs graph and member_id plus one of status_contains, text_contains, lamp_state, backend_running."
+        )
+    node = ws.read_node(args["graph"], member_id)
     checks = []
     if args.get("status_contains") is not None:
-        needle = str(args["status_contains"]).casefold()
-        haystack = " ".join([node["status"]["text"], *(t["text"] for t in node["texts"])]).casefold()
-        checks.append(needle in haystack)
+        # The member's published status line only, never the rest of its state.
+        checks.append(str(args["status_contains"]).casefold() in node["status"]["text"].casefold())
+    if args.get("text_contains") is not None:
+        shown = json.dumps(node["state"], ensure_ascii=False, default=str)
+        haystack = f"{node['status']['text']} {shown}".casefold()
+        checks.append(str(args["text_contains"]).casefold() in haystack)
     if args.get("lamp_state") is not None:
         wanted = str(args["lamp_state"])
-        lamps = list(node["lamps"])
-        for well in node["lists"]:
-            for row in well["rows"]:
-                lamps.extend(row.get("lamps") or [])
+        lamps = _lamps_of(node)
         name = args.get("lamp")
         if name:
             lamps = [lamp for lamp in lamps if lamp["name"] == name]
@@ -302,7 +336,7 @@ def _condition_met(ws: Workspace, args: dict[str, Any]) -> tuple[bool, dict[str,
     if args.get("backend_running") is not None:
         checks.append((node["backend"]["state"] == "running") == bool(args["backend_running"]))
     if not checks:
-        raise ToolError("wait needs one of status_contains, lamp_state, backend_running.")
+        raise ToolError("wait needs one of status_contains, text_contains, lamp_state, backend_running.")
     return all(checks), node
 
 
@@ -321,42 +355,53 @@ def _wait(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     text = (
         f"condition met after {waited}s" if met else f"timed out after {waited}s; condition not met"
     )
-    return ToolResult(text, {"met": met, "waited_seconds": waited, "node": node})
+    return ToolResult(text, {"graph": node["graph"], "met": met, "waited_seconds": waited, "node": node})
 
 
 def _screenshot(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     target = args.get("target") or ("member" if args.get("member_id") else "viewport")
-    png, info = ws.screenshot(target, args.get("member_id"))
+    png, info = ws.screenshot(args["graph"], target, args.get("member_id"))
     return ToolResult(
-        f"{info['width']}x{info['height']} PNG of the {target}", info, images=[png]
+        f"{info['width']}x{info['height']} PNG of the {target} of {info['graph']}", info, images=[png]
     )
 
 
 def _list_graphs(ws: Workspace, args: dict[str, Any]) -> ToolResult:
     listed = ws.list_graphs()
-    names = ", ".join(g["name"] + (" (open)" if g["open"] else "") for g in listed["graphs"])
+    names = ", ".join(g["name"] + (" (running)" if g["running"] else "") for g in listed["graphs"])
     return ToolResult(f"{len(listed['graphs'])} graphs: {names}", listed)
 
 
 def _open_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    opened = ws.open_graph(args["name"], bool(args.get("discard_changes", False)))
+    opened = ws.open_graph(args["graph"])
+    verb = "started" if opened["started"] else "was already running:"
     return ToolResult(
-        f"opened graph ‘{opened['name']}’ ({opened['members']} nodes, {opened['cables']} cables)",
+        f"graph ‘{opened['name']}’ {verb} {opened['members']} nodes, {opened['cables']} cables",
         opened,
     )
 
 
 def _new_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    created = ws.new_graph(args["name"], bool(args.get("discard_changes", False)))
-    return ToolResult(f"created empty graph ‘{created['name']}’", created)
+    created = ws.new_graph(args["graph"])
+    return ToolResult(f"created empty graph ‘{created['name']}’ and started its runner", created)
+
+
+def _close_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
+    closed = ws.close_graph(args["graph"])
+    return ToolResult(
+        f"stopped the runner of ‘{closed['graph']}’; its file is kept"
+        if closed["stopped"]
+        else f"‘{closed['graph']}’ had no runner to stop",
+        closed,
+    )
 
 
 def _save_graph(ws: Workspace, args: dict[str, Any]) -> ToolResult:
-    saved = ws.save_graph(args.get("name"), bool(args.get("overwrite", False)))
-    return ToolResult(
-        f"saved graph ‘{saved['name']}’ ({saved['members']} nodes, {saved['cables']} cables)",
-        saved,
-    )
+    saved = ws.save_graph(args["graph"], args.get("name"), bool(args.get("overwrite", False)))
+    text = f"saved graph ‘{saved['name']}’ ({saved['members']} nodes, {saved['cables']} cables)"
+    if "copy" in saved:
+        text += f"; copy written as ‘{saved['copy']['name']}’ (not started)"
+    return ToolResult(text, saved)
 
 
 def read_log(node: str, lines: int = LOG_DEFAULT_LINES, session: Optional[str] = None) -> dict[str, Any]:
@@ -492,13 +537,15 @@ def _supervisor_status(ws: Workspace, args: dict[str, Any]) -> ToolResult:
 
 _CABLE_ARGS = _obj(
     {
+        "graph": _GRAPH,
         "src_member_id": {**_MEMBER_ID, "description": "The member the cable leaves (its output pin)."},
         "src_pin": {**_STR, "description": "Name of the output pin, e.g. 'work_order'."},
         "dst_member_id": {**_MEMBER_ID, "description": "The member the cable enters (its input pin)."},
         "dst_pin": {**_STR, "description": "Input pin name on the destination."},
     },
-    ("src_member_id", "src_pin", "dst_member_id", "dst_pin"),
+    ("graph", "src_member_id", "src_pin", "dst_member_id", "dst_pin"),
 )
+_REV = {"rev": _INT, "graph": _STR}
 
 TOOLS: tuple[Tool, ...] = (
     Tool(
@@ -507,33 +554,36 @@ TOOLS: tuple[Tool, ...] = (
         "List every node that can be added to a SamDesk graph: its name, a one-sentence summary, "
         "kind (machine or cloud), pins (name, cable kind, role in/out, whether required), graph "
         "parameters, public actions with their argument schemas and safety hints, and whether it "
-        "runs a back-end process. Call this first, before building anything. Next: add_node.",
+        "runs a back-end process. Call this first, before building anything. Next: list_graphs, "
+        "then add_node.",
         _obj({}),
         _out({"nodes": {"type": "array", "items": {"type": "object"}}}, ("nodes",)),
         _list_catalog,
     ),
     Tool(
         "get_graph",
-        "Read the open graph",
-        "Read the graph that is open on the canvas: file path, whether it has unsaved changes, "
-        "every member (id, node, nickname, position, parameters, its one-line live status, "
-        "back-end state, pins) and every cable as {src:{member,pin}, dst:{member,pin}, kind}. "
-        "Use it to get member ids and pin names before connect, set_parameters, or call_action.",
-        _obj({}),
+        "Read a graph",
+        "Read one running graph as its runner publishes it: file path, runner status, design "
+        "revision, every member (id, node, nickname, position, parameters, its one-line status "
+        "from the node's published state, back-end state, pins) and every cable as "
+        "{src:{member,pin}, dst:{member,pin}, kind}. Use it to get member ids and pin names "
+        "before connect, set_parameters, or call_action.",
+        _obj({"graph": _GRAPH}, ("graph",)),
         _GRAPH_OUT,
         _get_graph,
     ),
     Tool(
         "describe_graph",
-        "Describe the graph in plain English",
-        "Explain the open graph in plain English, in data-flow order, using each node's "
+        "Describe a graph in plain English",
+        "Explain one running graph in plain English, in data-flow order, using each node's "
         "nickname. Deterministic: the same graph always reads the same. Ends with a 'Needs "
         "attention' list (unconnected required pins, nodes reporting an error, back-ends not "
         "running). Call it after building and always before running anything; show the text to "
         "the user. Fix what 'Needs attention' lists, then call it again.",
-        _obj({}),
+        _obj({"graph": _GRAPH}, ("graph",)),
         _out(
             {
+                "graph": _STR,
                 "text": _STR,
                 "needs_attention": {"type": "array", "items": _STR},
                 "order": {"type": "array", "items": _STR},
@@ -545,13 +595,14 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "add_node",
         "Add a node",
-        "Add one catalog node to the open graph and start its back-end if it has one, exactly "
-        "as dragging it from the catalog does. nickname is required: a short human label "
-        "('Bug intake') shown above the node, so the person watching can follow. Leave position "
-        "out to have it placed beside the node it connects to, without overlap. Returns "
-        "member_id. Next: connect its pins, then arrange.",
+        "Add one catalog node to a running graph and start its back-end if it has one. The "
+        "runner builds it and the reply says whether its model is running. nickname is required: "
+        "a short human label ('Bug intake') shown above the node, so the person watching can "
+        "follow. Leave position out to have it placed beside the node it connects to, without "
+        "overlap. Returns member_id. Next: connect its pins, then arrange.",
         _obj(
             {
+                "graph": _GRAPH,
                 "node": {**_STR, "description": "Catalog name from list_catalog, e.g. 'IssueSelector'."},
                 "nickname": {**_STR, "minLength": 1, "description": "Human label for this node."},
                 "position": _POSITION,
@@ -560,11 +611,20 @@ TOOLS: tuple[Tool, ...] = (
                     "description": "Graph parameters {NAME: value}; names come from list_catalog. Never a secret.",
                 },
             },
-            ("node", "nickname"),
+            ("graph", "node", "nickname"),
         ),
         _out(
-            {"member_id": _STR, "node": _STR, "nickname": _STR, "position": {"type": "array"}, "hosted": _BOOL},
-            ("member_id", "node", "nickname"),
+            {
+                "graph": _STR,
+                "member_id": _STR,
+                "node": _STR,
+                "nickname": _STR,
+                "position": {"type": "array"},
+                "member_status": {"enum": ["ok", "no_model", "error", "pending"]},
+                "error": _STR,
+                "rev": _INT,
+            },
+            ("graph", "member_id", "node", "nickname"),
         ),
         _add_node,
         read_only=False,
@@ -573,11 +633,11 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "remove_node",
         "Remove a node",
-        "Remove one member from the graph, with its cables, exactly as selecting it and pressing "
-        "Delete does: its back-end process is stopped. This cannot be undone (a backup of the "
-        "graph file from before your first change is kept).",
-        _obj({"member_id": _MEMBER_ID}, ("member_id",)),
-        _out({"member_id": _STR, "node": _STR, "nickname": _STR}, ("member_id",)),
+        "Remove one member from a running graph, with its cables: its model stops and its "
+        "back-end process is released. This cannot be undone (a backup of the graph file from "
+        "before your first change is kept).",
+        _obj({"graph": _GRAPH, "member_id": _MEMBER_ID}, ("graph", "member_id")),
+        _out({**_REV, "member_id": _STR, "node": _STR, "nickname": _STR}, ("graph", "member_id")),
         _remove_node,
         read_only=False,
         destructive=True,
@@ -586,14 +646,14 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "connect",
         "Cable two pins",
-        "Run a cable from an output pin to an input pin, exactly as dragging between them does. "
+        "Run a cable from an output pin to an input pin in a running graph. "
         "Pins connect only to the same cable kind (repo to repo, target to target, "
         "command to command, when to when, work_order to work_order, model to model, task to task, "
         "json to json, folder to folder). An input holds one "
         "cable, so a new one replaces it (work-order inputs keep every output). On an error the "
         "message lists the pins that would fit. Next: arrange, then describe_graph.",
         _CABLE_ARGS,
-        _out({"src": _END, "dst": _END, "kind": _STR, "note": _STR}, ("src", "dst", "kind")),
+        _out({**_REV, "src": _END, "dst": _END, "kind": _STR, "note": _STR}, ("graph", "src", "dst", "kind")),
         _connect,
         read_only=False,
         changes_graph=True,
@@ -603,7 +663,7 @@ TOOLS: tuple[Tool, ...] = (
         "Cut a cable",
         "Cut the cable between an output pin and an input pin. Use get_graph to see the cables.",
         _CABLE_ARGS,
-        _out({"src": _END, "dst": _END, "kind": _STR}, ("src", "dst")),
+        _out({**_REV, "src": _END, "dst": _END, "kind": _STR}, ("graph", "src", "dst")),
         _disconnect,
         read_only=False,
         destructive=True,
@@ -613,20 +673,21 @@ TOOLS: tuple[Tool, ...] = (
         "set_parameters",
         "Set a node's graph parameters",
         "Merge {NAME: value} into one member's graph parameters. Only names the node declares "
-        "(see list_catalog); an unknown name errors with the valid list. The node is rebuilt "
-        "around the new values, as on a graph load: its id, position, nickname, and cables "
-        "stay, but anything it was showing (a fetched list) starts over. Parameters are not "
+        "(see list_catalog); an unknown name errors with the valid list. The runner applies "
+        "them to the node's model live (a back-end parameter restarts the back-end); its id, "
+        "position, nickname, and cables stay. Parameters are not "
         "secrets and never hold a credential or a host path.",
         _obj(
             {
+                "graph": _GRAPH,
                 "member_id": _MEMBER_ID,
                 "parameters": {"type": "object", "description": "{NAME: value} to merge.", "minProperties": 1},
             },
-            ("member_id", "parameters"),
+            ("graph", "member_id", "parameters"),
         ),
         _out(
-            {"member_id": _STR, "node": _STR, "nickname": _STR, "parameters": {"type": "object"}, "changed": {"type": "array"}},
-            ("member_id", "parameters"),
+            {**_REV, "member_id": _STR, "node": _STR, "nickname": _STR, "parameters": {"type": "object"}, "changed": {"type": "array"}},
+            ("graph", "member_id", "parameters"),
         ),
         _set_parameters,
         read_only=False,
@@ -635,9 +696,13 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "rename_node",
         "Rename a node",
-        "Change a member's nickname, the human label shown above the node and used by describe_graph.",
-        _obj({"member_id": _MEMBER_ID, "nickname": {**_STR, "minLength": 1}}, ("member_id", "nickname")),
-        _out({"member_id": _STR, "node": _STR, "nickname": _STR, "previous": _STR}, ("member_id", "nickname")),
+        "Change a member's nickname, the human label shown above the node and used by "
+        "describe_graph. The runner keeps it in the graph file.",
+        _obj(
+            {"graph": _GRAPH, "member_id": _MEMBER_ID, "nickname": {**_STR, "minLength": 1}},
+            ("graph", "member_id", "nickname"),
+        ),
+        _out({**_REV, "member_id": _STR, "node": _STR, "nickname": _STR, "previous": _STR}, ("graph", "member_id", "nickname")),
         _rename_node,
         read_only=False,
         changes_graph=True,
@@ -649,10 +714,10 @@ TOOLS: tuple[Tool, ...] = (
         "returns, and three hints: read_only (changes nothing), destructive (removes or "
         "cancels something), external (reaches outside SamDesk: a GitHub write, a cloud-agent "
         "launch or abort, anything that costs money or opens a pull request). Next: call_action.",
-        _obj({"member_id": _MEMBER_ID}, ("member_id",)),
+        _obj({"graph": _GRAPH, "member_id": _MEMBER_ID}, ("graph", "member_id")),
         _out(
-            {"member_id": _STR, "node": _STR, "nickname": _STR, "actions": {"type": "array", "items": _ACTION}},
-            ("member_id", "actions"),
+            {"graph": _STR, "member_id": _STR, "node": _STR, "nickname": _STR, "actions": {"type": "array", "items": _ACTION}},
+            ("graph", "member_id", "actions"),
         ),
         _list_actions,
     ),
@@ -660,20 +725,25 @@ TOOLS: tuple[Tool, ...] = (
         "call_action",
         "Call a node action",
         "Call one public action of a member with args matching its schema from list_actions; the "
-        "result comes back under 'result'. Typical flow on a dispatcher: POLL_REMOTE, wait, "
-        "LIST_TICKETS, then the send action from list_actions with an id from that list "
-        "(SEND_TICKETS on Issue Selector, SEND_TICKET on the other gates). Before calling an action "
+        "method's real return value comes back under 'result'. Typical flow on a dispatcher: "
+        "POLL_REMOTE, wait, LIST_TICKETS, then the send action from list_actions with an id from "
+        "that list (SEND_TICKETS on Issue Selector, SEND_TICKET on the other gates). Before calling an action "
         "marked external or destructive, tell the user what it will do. An unknown action or a "
-        "bad argument errors with the valid ones.",
+        "bad argument errors with the valid ones. Never repeat a call after a timeout without "
+        "reading the node first: the call may have run.",
         _obj(
             {
+                "graph": _GRAPH,
                 "member_id": _MEMBER_ID,
                 "action": {**_STR, "description": "Action name from list_actions, e.g. 'LIST_TICKETS'."},
                 "args": {"type": "object", "description": "Arguments for the action; omit when it takes none."},
             },
-            ("member_id", "action"),
+            ("graph", "member_id", "action"),
         ),
-        _out({"member_id": _STR, "action": _STR, "read_only": _BOOL, "result": {}}, ("member_id", "action", "result")),
+        _out(
+            {"graph": _STR, "member_id": _STR, "action": _STR, "read_only": _BOOL, "result": {}},
+            ("graph", "member_id", "action", "result"),
+        ),
         _call_action,
         read_only=False,
         destructive=True,
@@ -681,23 +751,26 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         "read_node",
-        "Read a node's face",
-        "Read what one node is showing right now: title, status line (text and tone), each "
-        "status lamp as a word (success, failure, pending, warning, off), list rows as text, "
-        "buttons, inputs, current parameter values, back-end state, and the last error it "
-        "logged. Use it to check the effect of call_action, or to see why a node is stuck.",
-        _obj({"member_id": _MEMBER_ID}, ("member_id",)),
+        "Read a node's published state",
+        "Read what one node publishes right now: its status line (text and tone), lamps as a "
+        "word (success, failure, pending, warning, off) derived from that tone and its "
+        "connection phase, lists of records (rows as text), current parameter values, "
+        "back-end state, the last error, and the raw `state` object its model exposes (and "
+        "`outputs`, the latest value of each output pin). Use it to check the effect of "
+        "call_action, or to see why a node is stuck.",
+        _obj({"graph": _GRAPH, "member_id": _MEMBER_ID}, ("graph", "member_id")),
         _NODE_OUT,
         _read_node,
     ),
     Tool(
         "arrange",
         "Tidy the layout",
-        "Lay the graph out left to right by cable flow, snapped to the grid, with no overlap, "
-        "and bring the whole graph into view. Returns the new positions. Call it after adding "
-        "and connecting nodes, before screenshot.",
-        _obj({}),
-        _out({"positions": {"type": "array", "items": {"type": "object"}}}, ("positions",)),
+        "Lay a running graph out left to right by cable flow, snapped to the grid, with no "
+        "overlap: one `place` per node that moves. Returns the new positions. Call it after "
+        "adding and connecting nodes, before screenshot (which shows it only if the canvas is "
+        "viewing that graph).",
+        _obj({"graph": _GRAPH}, ("graph",)),
+        _out({"graph": _STR, "rev": _INT, "positions": {"type": "array", "items": {"type": "object"}}}, ("positions",)),
         _arrange,
         read_only=False,
         changes_graph=True,
@@ -706,40 +779,47 @@ TOOLS: tuple[Tool, ...] = (
         "wait",
         "Wait for a node",
         f"Wait up to `seconds` (at most {WAIT_MAX_SECONDS}) until a member reaches a state, then "
-        "return its read_node snapshot and whether the condition was met. Give member_id and at "
-        "least one of: status_contains (text anywhere on its face, case-insensitive), lamp_state "
-        "(any lamp, or the one named by `lamp`, is success / failure / pending / warning / off), "
-        "backend_running (true or false). Use it after POLL_REMOTE or add_node instead of "
-        "guessing a delay.",
+        "return its read_node snapshot and whether the condition was met. Give graph, member_id "
+        "and at least one of: status_contains (text in the member's published STATUS LINE only, "
+        "case-insensitive), text_contains (text anywhere in its published state, case-insensitive), "
+        "lamp_state (any lamp, or the one named by `lamp`, is success / failure / pending / "
+        "warning / off), backend_running (true or false). Use it after POLL_REMOTE or add_node "
+        "instead of guessing a delay.",
         _obj(
             {
+                "graph": _GRAPH,
                 "member_id": _MEMBER_ID,
                 "seconds": {"type": "number", "minimum": 0, "maximum": WAIT_MAX_SECONDS, "default": 10},
                 "status_contains": _STR,
+                "text_contains": _STR,
                 "lamp_state": {"enum": ["success", "failure", "pending", "warning", "off"]},
                 "lamp": {**_STR, "description": "Lamp name from read_node; any lamp when omitted."},
                 "backend_running": _BOOL,
             },
-            ("member_id",),
+            ("graph", "member_id"),
         ),
-        _out({"met": _BOOL, "waited_seconds": {"type": "number"}, "node": _NODE_OUT}, ("met", "node")),
+        _out({"graph": _STR, "met": _BOOL, "waited_seconds": {"type": "number"}, "node": _NODE_OUT}, ("met", "node")),
         _wait,
     ),
     Tool(
         "screenshot",
         "Screenshot the canvas",
-        "Return a PNG of the canvas as the operator sees it: target 'graph' (cropped around all "
-        "nodes; the default view is adjusted to fit them), 'member' (one node, give member_id), "
-        "or 'viewport' (the whole window). Call it after arrange to check the graph is tidy and "
-        "labelled, and to show the user the result.",
+        "Return a PNG of the canvas as the operator sees it. The one tool that needs the "
+        "canvas: it works only for the graph the canvas is viewing (any other graph is refused, "
+        "naming the one on screen; this server does not switch the view). target 'graph' "
+        "(cropped around all nodes; the view is adjusted to fit them), 'member' (one node, give "
+        "member_id), or 'viewport' (the whole window). Call it after arrange to check the graph "
+        "is tidy and labelled, and to show the user the result.",
         _obj(
             {
+                "graph": _GRAPH,
                 "target": {"enum": ["graph", "member", "viewport"]},
                 "member_id": _MEMBER_ID,
-            }
+            },
+            ("graph",),
         ),
         _out(
-            {"target": _STR, "width": _INT, "height": _INT, "viewport": {"type": "array"}, "bytes": _INT},
+            {"graph": _STR, "target": _STR, "width": _INT, "height": _INT, "viewport": {"type": "array"}, "bytes": _INT},
             ("width", "height"),
         ),
         _screenshot,
@@ -747,43 +827,70 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "list_graphs",
         "List saved graphs",
-        "List the graph files in the graphs home and which one is open. Next: open_graph or new_graph.",
+        "List the graph files in the graphs home and which have a running runner (the others "
+        "can be started with open_graph). Next: open_graph or new_graph.",
         _obj({}),
-        _out({"home": _STR, "open": _STR, "graphs": {"type": "array", "items": {"type": "object"}}}, ("graphs",)),
+        _out(
+            {
+                "home": _STR,
+                "graphs": {"type": "array", "items": {"type": "object"}},
+                "running": {"type": "array", "items": _STR},
+                "not_responding": {"type": "array", "items": _STR},
+            },
+            ("graphs",),
+        ),
         _list_graphs,
     ),
     Tool(
         "open_graph",
-        "Open a graph",
-        "Open a saved graph by name (from list_graphs). The board switches to it and the "
-        "back-ends it needs are started. Refused while the open graph has unsaved changes, "
-        "unless discard_changes is true; save_graph first to keep them.",
-        _obj({"name": {**_STR, "description": "Graph name, e.g. 'default'."}, "discard_changes": {**_BOOL, "default": False}}, ("name",)),
+        "Start a saved graph",
+        "Start the runner of a saved graph by name (from list_graphs) and wait until it runs; its "
+        "back-ends are started. Nothing is closed and the canvas view does not change. Starting "
+        "a graph that already runs changes nothing. Next: get_graph.",
+        _obj({"graph": {**_STR, "description": "Graph name, e.g. 'default'."}}, ("graph",)),
         _SWITCH_OUT,
         _open_graph,
         read_only=False,
-        changes_graph=True,
     ),
     Tool(
         "new_graph",
         "Create an empty graph",
-        "Create a new, empty graph file with this name and open it. Refused when a graph with "
-        "that name exists, or while the open graph has unsaved changes (unless discard_changes "
-        "is true). Start here when building a workflow from scratch. Next: add_node.",
-        _obj({"name": {**_STR, "description": "New graph name, e.g. 'bug-intake'."}, "discard_changes": {**_BOOL, "default": False}}, ("name",)),
+        "Create a new, empty graph file with this name and start its runner. Refused when a "
+        "graph file with that name exists. Start here when building a workflow from scratch. "
+        "Next: add_node.",
+        _obj({"graph": {**_STR, "description": "New graph name, e.g. 'bug-intake'."}}, ("graph",)),
         _SWITCH_OUT,
         _new_graph,
         read_only=False,
-        changes_graph=True,
+    ),
+    Tool(
+        "close_graph",
+        "Stop a graph's runner",
+        "Stop the runner of a graph and the back-ends of its nodes. The graph file is kept; "
+        "open_graph starts it again. Every edit is already in the file, so there is nothing to "
+        "save first except parameter values changed by actions (save_graph captures those).",
+        _obj({"graph": _GRAPH}, ("graph",)),
+        _out({"graph": _STR, "stopped": _BOOL}, ("graph", "stopped")),
+        _close_graph,
+        read_only=False,
+        destructive=True,
     ),
     Tool(
         "save_graph",
-        "Save the graph",
-        "Write the open graph to its file: members, nicknames, positions, live parameter "
-        "values, and cables. Give name to save a copy under a new name and continue on that "
-        "copy; an existing file is replaced only with overwrite=true. Call it when the graph "
-        "reads well in describe_graph.",
-        _obj({"name": {**_STR, "description": "Save as this name instead of the open file."}, "overwrite": {**_BOOL, "default": False}}),
+        "Save a graph",
+        "Ask the runner to write the graph to its file: members, nicknames, positions, live "
+        "parameter values, and cables. Every design edit is already written; this also captures "
+        "parameter values that actions changed. Give name to also write a copy under another "
+        "name in the graphs home (an existing file is replaced only with overwrite=true); the "
+        "copy is not started, and the runner keeps working on the original.",
+        _obj(
+            {
+                "graph": _GRAPH,
+                "name": {**_STR, "description": "Also write a copy under this name."},
+                "overwrite": {**_BOOL, "default": False},
+            },
+            ("graph",),
+        ),
         _SWITCH_OUT,
         _save_graph,
         read_only=False,
@@ -794,11 +901,12 @@ TOOLS: tuple[Tool, ...] = (
         "Read a session log",
         f"Tail a log of the current Engine session (default {LOG_DEFAULT_LINES} lines, at most "
         f"{LOG_MAX_LINES}): node is 'canvas' (front-ends and the board), 'supervisor' (back-end "
-        "launches and exits), 'mcp' (the audit log of these tool calls), or a back-end's name "
-        "such as 'CursorCloudFactory'. Says when older lines were left out.",
+        "launches and exits), 'mcp' (the audit log of these tool calls), 'runner-<graph>' (a "
+        "graph runner), or a back-end's name such as 'CursorCloudFactory'. Says when older "
+        "lines were left out.",
         _obj(
             {
-                "node": {**_STR, "description": "canvas, supervisor, mcp, or a back-end name."},
+                "node": {**_STR, "description": "canvas, supervisor, mcp, runner-<graph>, or a back-end name."},
                 "lines": {"type": "integer", "minimum": 1, "maximum": LOG_MAX_LINES, "default": LOG_DEFAULT_LINES},
                 "session": {**_STR, "description": "Session folder name; the current session when omitted."},
             },

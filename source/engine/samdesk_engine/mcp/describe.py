@@ -106,8 +106,8 @@ def needs_attention(graph: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     for member in members:
         who = quoted(member)
-        if not member.get("hosted", True):
-            lines.append(f"{who} is not on the board: its front-end failed to build.")
+        if member.get("model") == "no_model":
+            lines.append(f"{who} has no model in its graph runner yet, so it does not run there.")
             continue
         for pin in member.get("pins") or []:
             if not pin.get("required"):
@@ -157,7 +157,7 @@ def describe(graph: Mapping[str, Any]) -> dict[str, Any]:
         for c in cables
         if c["src"]["member"] in by_id and c["dst"]["member"] in by_id
     ]
-    name = PurePath(str(graph.get("path") or "graph")).stem
+    name = str(graph.get("graph") or "") or PurePath(str(graph.get("path") or "graph")).stem
     head = (
         f"Graph ‘{name}’: {len(members)} node{'' if len(members) == 1 else 's'}, "
         f"{len(cables)} cable{'' if len(cables) == 1 else 's'}."
