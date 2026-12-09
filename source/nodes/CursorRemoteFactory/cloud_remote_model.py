@@ -164,9 +164,6 @@ class CursorRemoteFactoryModel(FactoryModel):
     def list_running_cloud_agents(self) -> list[str]:  # type: ignore[override]
         return [row.order_id for row in self.live]
 
-    def list_completed_orders(self) -> list[str]:  # type: ignore[override]
-        return [row.order_id for row in self.completed]
-
     def get_completed_order_status(self, order_id: str) -> str:
         order_id = str(order_id or "").strip()
         row = next((item for item in self.completed if item.order_id == order_id), None)

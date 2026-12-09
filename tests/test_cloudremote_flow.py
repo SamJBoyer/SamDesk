@@ -813,10 +813,13 @@ def test_remote_api_lists_ids_and_acts_on_them(factory_host, redis_client, read_
     def settle(predicate, message: str) -> None:
         assert host.scheduler.run_until(predicate, timeout=10), message
 
+    def completed_ids() -> list[str]:
+        return [row["order_id"] for row in call("list_completed_orders")]
+
     settle(
         lambda: call("list_queued_orders") == [queued_id]
         and call("list_running_cloud_agents") == [running_id]
-        and call("list_completed_orders") == [done_id]
+        and completed_ids() == [done_id]
         and call("list_available_remote") == ["devbox", "laptop"],
         "the remote board to list order ids and remote ids",
     )
@@ -836,7 +839,7 @@ def test_remote_api_lists_ids_and_acts_on_them(factory_host, redis_client, read_
     settle(
         lambda: call("list_queued_orders") == []
         and call("list_running_cloud_agents") == []
-        and set(call("list_completed_orders")) == {queued_id, running_id, done_id},
+        and set(completed_ids()) == {queued_id, running_id, done_id},
         "the removed and aborted orders to land on complete",
     )
     assert call("get_completed_order_status", order_id=queued_id) == remote_wire.STATUS_CANCELLED
@@ -847,4 +850,4 @@ def test_remote_api_lists_ids_and_acts_on_them(factory_host, redis_client, read_
     host.scheduler.run_for(0.2)
     after = [fields for _id, fields in read_stream(remote_wire.CLOUDFINISHED_STREAM)]
     assert after == before
-    assert set(call("list_completed_orders")) == {queued_id, running_id}
+    assert set(completed_ids()) == {queued_id, running_id}
