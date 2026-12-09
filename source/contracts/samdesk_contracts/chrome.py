@@ -52,6 +52,11 @@ NODE_HOVER = (20, 22, 32, 255)
 # at a glance, without turning the body into a cable accent.
 NODE_SELECTED = (25, 54, 67, 255)
 
+# Sticky paper. The note face is this yellow; the ink is dark so type reads on it.
+STICKY = (253, 226, 124, 255)
+STICKY_EDGE = (212, 178, 58, 255)
+STICKY_INK = (46, 42, 30, 255)
+
 STATUS_SUCCESS = GREEN
 STATUS_FAILURE = CHERRY
 STATUS_PENDING = BLUE
@@ -158,6 +163,9 @@ _RED_HOVER = (208, 68, 80, 255)
 # Command sources. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
 _INDIGO_TITLE = (36, 48, 118, 255)
 _INDIGO_HOVER = (72, 92, 190, 255)
+# Notes. Dark gold, so the light title still reads, and the same pair as Vision Board.
+_NOTE_TITLE = (92, 68, 24, 255)
+_NOTE_HOVER = (214, 168, 64, 255)
 
 _COSTUMES: dict[str, NodeCostume] = {
     "IssueSelector": NodeCostume(
@@ -266,8 +274,14 @@ _COSTUMES: dict[str, NodeCostume] = {
     "VisionBoard": NodeCostume(
         "  VISIONBOARD",
         "07   board",
-        (92, 68, 24, 255),
-        (214, 168, 64, 255),
+        _NOTE_TITLE,
+        _NOTE_HOVER,
+    ),
+    "StickyNote": NodeCostume(
+        "  STICKY NOTE",
+        "19   note",
+        _NOTE_TITLE,
+        _NOTE_HOVER,
     ),
     # Harness demo for the cable multiplexer. Not a catalog node. Blue, with
     # the git and webhook headers — a switch, not a new accent.
