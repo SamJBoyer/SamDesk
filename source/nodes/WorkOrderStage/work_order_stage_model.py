@@ -1,23 +1,26 @@
 """Work Stage model: a repo, a target, and a command leave as one work order (no Dear PyGui).
 
-REPO, TARGET, and COMMAND arrive on value cables (``on_value``). When all
-three are non-empty, and that trio is not the one already published, the
-model posts one WORK hash on each cabled task stage (``emit_work``: a new
-order per input, ``wire.work.dispatch_to_inputs``). The same trio again
-publishes nothing. The hash is the contract Issue Selector publishes:
-``what`` and ``repo_url`` are the repo, a branch target is ``ref``, and the
-command is ``instructions``. An issue reference on TARGET (``#123`` or the
-issue URL) is the issue to act on, not the branch.
+REPO, TARGET, and COMMAND arrive on value cables (``on_value``). A WHEN
+arrival (``on_when``) is the only trigger: a value change and the logic tick
+never dispatch, they only refresh the face note (``ready``, ``unplugged:
+repo``, ``empty: target``). On WHEN, with all three non-empty, the model
+posts one WORK hash on each cabled task stage (``emit_work``: a new order per
+dispatch, ``wire.work.dispatch_to_inputs``). The hash is the contract Issue
+Selector publishes: ``what`` and ``repo_url`` are the repo, a branch target
+is ``ref``, and the command is ``instructions``. An issue reference on TARGET
+(``#123`` or the issue URL) is the issue to act on, not the branch.
 
-Combine and dedupe:
+Combine and dedupe, all at WHEN:
 
-- a trio that reached a listener is not posted again (``published``);
-- a trio posted while nothing listened is not posted again until an input
-  changes (``undelivered``);
-- a trio Redis refused is not retried until an input changes
-  (``redis_gave_up``);
-- with no task stage cabled the trio waits; the logic tick tries again, so
-  cabling WORK_ORDER later publishes it.
+- inputs equal to the order that reached a listener post nothing; the face
+  says ``already sent`` (``published``);
+- a trio posted while nothing listened (``undelivered``) and a trio Redis
+  refused (``redis_gave_up``) are tried again by the next WHEN;
+- with no task stage cabled the WHEN posts nothing and the face says
+  ``no input``.
+
+An unconnected required pin is ``unplugged``. A connected pin that carries an
+empty value is ``empty``. A seated cable is never ``missing``.
 
 A graph runner is the only host of this model; ``work_order_stage_app`` is its view on the
 canvas, which draws the published state.
@@ -38,9 +41,14 @@ from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
 from work_order_stage_actions import ACTIONS, PINS
 
 ROLES = ("repo", "target", "command")
+WHEN_PIN = "when"
 NOTE_NO_INPUT = "no input"
 NOTE_REDIS = "redis down"
 NOTE_UNDELIVERED = "not delivered"
+NOTE_READY = "ready"
+NOTE_ALREADY = "already sent"
+WORD_UNPLUGGED = "unplugged"
+WORD_EMPTY = "empty"
 
 _ISSUE_HASH = re.compile(r"^#(\d+)$")
 _ISSUE_URL = re.compile(
@@ -91,12 +99,12 @@ def missing_names(repo: str, target: str, command: str) -> tuple[str, ...]:
     return tuple(role for role in ROLES if not str(values[role] or "").strip())
 
 
-def needs_line(missing: tuple[str, ...] | list[str]) -> str:
-    """One gap names that input. Several say ``waiting``; each row names itself."""
-    names = tuple(missing)
+def gap_line(word: str, names: tuple[str, ...] | list[str]) -> str:
+    """One gap names that input (``unplugged: repo``). Several say the word alone; each row names itself."""
+    names = tuple(names)
     if len(names) == 1:
-        return f"needs {names[0]}"
-    return "waiting"
+        return f"{word}: {names[0]}"
+    return word
 
 
 def build_contract(repo: str, target: str, command: str) -> dict[str, Any]:
@@ -145,28 +153,33 @@ class WorkOrderStageModel(HostIo, NodeModel):
     pins = PINS
     parameter_names = load_parameter_names(__file__)
     actions = ACTIONS
-    # Retries a trio that waits for a WORK_ORDER cable.
+    # Keeps the face current as cables are seated and lifted. Never sends.
     tick_hz = 5.0
 
     def __init__(self, ctx: ModelContext) -> None:
         super().__init__(ctx)
         self.inputs: dict[str, str] = {role: "" for role in ROLES}
-        self.note = needs_line(ROLES)
+        self.plugged: dict[str, bool] = {role: False for role in ROLES}
+        self.when_plugged = False
+        self.note = gap_line(WORD_UNPLUGGED, ROLES)
         self.sent_line = ""
         self.fault = ""
         self.publishes = 0
-        # Last trio that reached a listener. The same trio publishes nothing.
+        # Last trio that reached a listener. A WHEN over the same trio posts nothing.
         self.published: Optional[Trio] = None
-        # Posted, but nothing was listening. Do not post that trio again.
+        # Posted, but nothing was listening. The next WHEN posts it again.
         self.undelivered: Optional[Trio] = None
-        # Redis refused this trio. Do not dial again until the inputs change.
+        # Redis refused this trio. The next WHEN dials again.
         self.redis_gave_up: Optional[Trio] = None
+        # A WHEN just found the inputs unchanged and already delivered.
+        self.already = False
 
     # --- state ------------------------------------------------------------
 
     def state(self) -> dict[str, Any]:
         return {
             **{role: self.inputs[role] for role in ROLES},
+            "plugged": {role: self.plugged[role] for role in ROLES},
             "note": self.note,
             "sent_line": self.sent_line,
             "fault": self.fault,
@@ -187,68 +200,105 @@ class WorkOrderStageModel(HostIo, NodeModel):
             self.published = tuple(str(part) for part in published)  # type: ignore[assignment]
 
     def start(self) -> None:
-        for role in ROLES:
-            self.inputs[role] = _cable(self.read(role))
-        self.consider()
+        self.refresh()
 
     # --- inputs -----------------------------------------------------------
 
     def on_value(self, pin: str, value: Any) -> None:
         if pin in self.inputs:
             self.inputs[pin] = _cable(value)
-            self.consider()
+            self.refresh(read=False)
+
+    def on_when(self, pin: str) -> None:
+        if pin == WHEN_PIN:
+            self.dispatch()
 
     def tick(self, dt: float) -> None:
+        """A cable seated or lifted changes the face. Nothing is sent."""
         _ = dt
-        self.consider()
+        self.refresh()
 
-    # --- combine and dedupe ------------------------------------------------
+    # --- the face -----------------------------------------------------------
 
     def trio(self) -> Trio:
         return (self.inputs["repo"], self.inputs["target"], self.inputs["command"])
 
-    def consider(self) -> None:
-        before = (self.note, self.fault)
-        self._consider()
-        if (self.note, self.fault) != before:
+    def refresh(self, *, read: bool = True) -> None:
+        """Re-read the cables and set the face note. Never sends."""
+        before = (self.note, self.fault, dict(self.plugged), dict(self.inputs))
+        self._read(read)
+        self._note()
+        if (self.note, self.fault, self.plugged, self.inputs) != before:
             self.changed()
 
-    def _consider(self) -> None:
-        repo, target, command = triple = self.trio()
-        missing = missing_names(repo, target, command)
-        if missing or not command_title(command):
-            self.note = needs_line(missing or ("command",))
-            return
-        if triple == self.published:
-            self.note = self.sent_line
+    def _read(self, read: bool) -> None:
+        for role in ROLES:
+            self.plugged[role] = bool(self.connected(role))
+            if read:
+                self.inputs[role] = _cable(self.read(role)) if self.plugged[role] else ""
+        self.when_plugged = bool(self.connected(WHEN_PIN))
+
+    def _gaps(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        unplugged = tuple(role for role in ROLES if not self.plugged[role])
+        empty = tuple(role for role in ROLES if self.plugged[role] and not self.inputs[role])
+        return unplugged, empty
+
+    def _note(self) -> None:
+        unplugged, empty = self._gaps()
+        trio = self.trio()
+        if trio != self.published:
+            self.already = False
+        if unplugged:
+            self.note = gap_line(WORD_UNPLUGGED, unplugged)
+        elif empty:
+            self.note = gap_line(WORD_EMPTY, empty)
+        elif not command_title(trio[2]):
+            self.note = gap_line(WORD_EMPTY, ("command",))
+        elif not self.when_plugged:
+            self.note = gap_line(WORD_UNPLUGGED, (WHEN_PIN,))
+        elif trio == self.published:
+            self.note = NOTE_ALREADY if self.already else self.sent_line
             self.fault = ""
-            return
-        if triple == self.undelivered:
+        elif trio == self.undelivered:
             self.note = NOTE_UNDELIVERED
-            return
-        if triple == self.redis_gave_up:
+        elif trio == self.redis_gave_up:
             self.note = NOTE_REDIS
-            return
-        self._publish(triple)
+        elif not self.connected("work_order"):
+            self.note = NOTE_NO_INPUT
+        else:
+            self.note = NOTE_READY
+
+    # --- dispatch: WHEN only ---------------------------------------------------
+
+    def dispatch(self) -> None:
+        """A WHEN arrived. Read the cables and send one order, or say why not."""
+        self.already = False
+        self._read(True)
+        trio = self.trio()
+        unplugged, empty = self._gaps()
+        if unplugged or empty or not command_title(trio[2]):
+            pass
+        elif trio == self.published:
+            self.already = True
+        else:
+            self._publish(trio)
+        self._note()
+        self.changed()
 
     def _publish(self, triple: Trio) -> None:
         if not self.connected("work_order"):
-            self.note = NOTE_NO_INPUT
             return
         contract = build_contract(*triple)
         try:
             self.emit_work("work_order", contract)
         except WorkUndelivered as exc:
             self.undelivered = triple
-            self.note = NOTE_UNDELIVERED
             self.fault = f"not delivered — {exc}"
             return
         except WorkUnrouted:
-            self.note = NOTE_NO_INPUT
             return
         except Exception as exc:  # noqa: BLE001 - Redis refused: the face says so
             self.redis_gave_up = triple
-            self.note = NOTE_REDIS
             self.fault = f"redis down — {exc}"
             return
         self.published = triple
@@ -256,6 +306,4 @@ class WorkOrderStageModel(HostIo, NodeModel):
         self.redis_gave_up = None
         self.publishes += 1
         self.sent_line = f"sent {publish_stamp()}"
-        self.note = self.sent_line
         self.fault = ""
-        self.changed()

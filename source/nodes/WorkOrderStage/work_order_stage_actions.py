@@ -9,9 +9,16 @@ from __future__ import annotations
 
 from samdesk_contracts.actions import NodeAction, PinSpec
 
-SUMMARY = "Joins a repo, a target, and a command into one work order when all three are present."
+SUMMARY = "Joins a repo, a target, and a command into one work order, sent when a WHEN arrives."
 
 PINS: tuple[PinSpec, ...] = (
+    PinSpec(
+        "when",
+        "when",
+        "in",
+        required=True,
+        description="A pulse sends the work order. Nothing else does: a changed input waits for it.",
+    ),
     PinSpec(
         "repo",
         "repo",
@@ -31,7 +38,7 @@ PINS: tuple[PinSpec, ...] = (
         "command",
         "in",
         required=True,
-        description="The prompt. Outputs commit this text; a keystroke does not publish.",
+        description="The prompt. Outputs commit this text; a keystroke does not send.",
     ),
     PinSpec(
         "work_order",
