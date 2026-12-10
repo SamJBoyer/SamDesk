@@ -1,6 +1,6 @@
 # Branch Selector
 
-A person picks a branch. The row broadcasts that name on TARGET, then fires WHEN once.
+A person picks a branch. A press on the row broadcasts that name on TARGET, then fires WHEN once. A right-click on the row only highlights it: the name goes on TARGET (and again at start, if a highlight is saved), and WHEN does not fire. A seated TARGET cable therefore always carries the highlighted branch, so a Work Stage downstream is never "missing" a target it is cabled to; it still dispatches only on a WHEN. The highlighted row is marked with a leading `>`.
 
 The repo URL comes from a REPO input. A WHEN input (`poll_remote`) fetches the remote when a WHEN cable fires. There is no timer. Changing the repo cable clears the board. A poll result is applied only for the URL it was fetched for.
 

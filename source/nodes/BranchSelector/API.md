@@ -19,9 +19,16 @@ open pull's number, or null. `mergeable` is true, false, or null while GitHub
 is still scoring. Empty when that tag is not hosted.
 
 SEND_TICKETS(tag_prefix, ticket_id) → bool
-Broadcast `ticket_id` on TARGET, then fire WHEN once. Same path as the row.
-`ticket_id` is an `id` from LIST_TICKETS. False when that branch is not on
-the board.
+Highlight `ticket_id`, broadcast it on TARGET, then fire WHEN once. Same path
+as the row press. `ticket_id` is an `id` from LIST_TICKETS. False when that
+branch is not on the board.
+
+HIGHLIGHT_TICKET(tag_prefix, ticket_id) → bool
+Highlight `ticket_id` and put it on TARGET. WHEN does not fire, so nothing is
+sent: a Work Stage downstream shows the branch as its TARGET and waits for a
+WHEN. The row's right-click is this call. The highlight survives a runner
+restart, and is put on TARGET again when the runner starts. False when that
+branch is not on the board.
 
 POLL_REMOTE(tag_prefix)
 Fetch branches and open pull requests once. Callers own the schedule. A WHEN

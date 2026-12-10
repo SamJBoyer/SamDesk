@@ -1,8 +1,10 @@
 """Work Stage: REPO + TARGET + COMMAND become one WORK_ORDER.
 
-A complete trio publishes one hash. A missing input publishes nothing and the
-face names it. The same trio again publishes nothing. A new TARGET publishes
-again. A TaskStage cabled downstream holds the order.
+A WHEN publishes one hash from a complete trio (#544); a value change alone
+never does. A gap publishes nothing and the face names it: a pin with no cable
+is ``unplugged``, a cabled pin with no value is ``empty``, never ``missing``.
+The same trio on a second WHEN publishes nothing. A TaskStage cabled
+downstream holds the order.
 
 The pure helpers are tested here without a canvas. The model (one order per
 new trio, no repost, an issue target, no cable) is headless in
@@ -26,7 +28,7 @@ from work_order_stage_app import (
     face_label,
     issue_number,
     missing_names,
-    needs_line,
+    gap_line,
 )
 
 REPO = "https://github.com/acme/widgets"
@@ -51,6 +53,7 @@ def test_the_node_is_front_end_only_with_no_public_call() -> None:
     assert spec.backends == ()
     assert spec.actions == ()
     assert [(pin.name, pin.kind, pin.role, pin.required) for pin in spec.pins] == [
+        ("when", "when", "in", True),
         ("repo", "repo", "in", True),
         ("target", "target", "in", True),
         ("command", "command", "in", True),
@@ -99,10 +102,21 @@ def test_a_missing_input_is_named_and_is_not_a_contract() -> None:
     assert missing_names("  ", "dev", "fix it") == ("repo",)
     assert missing_names(REPO, "", "") == ("target", "command")
     assert missing_names(REPO, "dev", "  \n") == ("command",)
-    assert needs_line(("command",)) == "needs command"
-    assert needs_line(("target", "command")) == "waiting"
-    assert needs_line(("repo", "target", "command")) == "waiting"
+    assert gap_line("unplugged", ("repo",)) == "unplugged: repo"
+    assert gap_line("empty", ("target",)) == "empty: target"
+    assert gap_line("unplugged", ("target", "command")) == "unplugged"
+    assert gap_line("empty", ("repo", "target", "command")) == "empty"
     assert command_title("  \n") == ""
+
+
+def test_a_row_says_unplugged_for_no_cable_and_empty_for_a_cable_with_nothing(monkeypatch) -> None:
+    monkeypatch.setattr("work_order_stage_app.layout.measure_label_width", lambda text: 7 * len(text))
+    assert face_label("repo", "", width=400, plugged=False) == "repo  unplugged"
+    assert face_label("repo", "", width=400, plugged=True) == "repo  empty"
+    assert face_label("command", "", width=1, plugged=False) == "unplugged"
+    for plugged in (True, False):
+        for role in ("repo", "target", "command"):
+            assert "missing" not in face_label(role, "", width=400, plugged=plugged)
 
 
 def _orders(workorders, input_id: str) -> list[dict]:
@@ -110,7 +124,7 @@ def _orders(workorders, input_id: str) -> list[dict]:
 
 
 @pytest.mark.canvas
-def test_the_face_names_what_is_missing_and_a_complete_trio_is_held(
+def test_the_face_names_each_gap_and_only_a_when_sends(
     fake_gh, harness, workorders
 ) -> None:
     fake_gh.branches = ["dev"]
@@ -121,10 +135,10 @@ def test_the_face_names_what_is_missing_and_a_complete_trio_is_held(
     wire_pins(harness, wo, "work_order", stage, "work_order")
     wait_listening(harness, stage)
 
-    harness.wait_until(lambda: wo.label("status") == "waiting", message="the face to say waiting")
-    assert wo.label("repo") == "repo  missing"
-    assert wo.label("target") == "target  missing"
-    assert wo.label("command") == "command  missing"
+    harness.wait_until(lambda: wo.label("status") == "unplugged", message="the face to say unplugged")
+    assert wo.label("repo") == "repo  unplugged"
+    assert wo.label("target") == "target  unplugged"
+    assert wo.label("command") == "command  unplugged"
     assert workorders() == []
     assert harness.live_model(stage).held is None
 
@@ -135,17 +149,25 @@ def test_the_face_names_what_is_missing_and_a_complete_trio_is_held(
     wire_pins(harness, git, "repo", wo, "repo")
     wire_pins(harness, git, "target", wo, "target")
     harness.settle()
-    harness.wait_until(lambda: wo.label("status") == "needs command", message="needs command")
-    assert "missing" in wo.label("command")
+    harness.wait_until(lambda: wo.label("status") == "unplugged: command", message="the command gap")
+    assert wo.label("command") == "command  unplugged"
     assert "acme/widgets" in wo.label("repo")
     assert "dev" in wo.label("target")
     assert workorders() == []
-    assert harness.live_model(stage).held is None
 
     command = harness.drop("FreehandCommand")
     assert harness.act(command, "INSERT_PROMPT", prompt=COMMAND) is True
     wire_pins(harness, command, "command", wo, "command")
     harness.settle()
+    go = harness.drop("Pulse")  # the stage's own pulse stays unfired: Task Stage holds the order
+    wire_pins(harness, go, "when", wo, "when")
+    harness.wait_until(lambda: wo.label("status") == "ready", message="the face to say ready")
+    # Every input is seated and filled, and nothing has been sent: a value is not a trigger.
+    harness.pump(5)
+    assert workorders() == []
+    assert harness.live_model(stage).held is None
+
+    harness.act(go, "PULSE")
     harness.wait_until(
         lambda: (harness.live_model(stage).held or {}).get("title") == "fix the lamp",
         message="the task stage to hold the order",

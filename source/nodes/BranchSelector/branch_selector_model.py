@@ -7,8 +7,10 @@ contract; ``samdesk_contracts.runner.board.BoardModel`` is the shared half.
 
 PR off lists every branch. PR on lists branches with an open pull. Green keeps
 the mergeable ones, Red the conflicting ones, and a pull GitHub has not scored
-shows only when neither of those is checked. A press writes the branch name on
-TARGET, then fires WHEN once. A poll reads branches and open pulls on a
+shows only when neither of those is checked. A row can be highlighted
+(``highlight_ticket``); the highlighted branch is on TARGET whenever the
+highlight changes, and at start if one is held, with no WHEN. A press
+highlights that row, writes its name on TARGET, then fires WHEN once. A poll reads branches and open pulls on a
 worker, each conditional on its ETag; a 304 or a rate limit keeps the list.
 """
 
@@ -194,6 +196,8 @@ class BranchSelectorModel(BoardModel):
         self._connected = False
         self._conn_phase = CONN_DOWN
         self._status = "Idle"
+        # The highlighted branch. It is the TARGET, with no WHEN.
+        self._highlight = ""
         self._sync_parameters()
 
     # --- state ------------------------------------------------------------------
@@ -207,6 +211,7 @@ class BranchSelectorModel(BoardModel):
                 "green": self._green,
                 "red": self._red,
                 "connected": self._connected,
+                "highlight": self._highlight,
                 "branches": list(self._branches),
                 "pulls": {name: [number, merge] for name, (number, merge) in self._pulls.items()},
                 "rows": [
@@ -215,10 +220,11 @@ class BranchSelectorModel(BoardModel):
                         "branch": row.branch,
                         "pr": row.pr,
                         "mergeable": row.mergeable,
-                        "label": row_face(row),
+                        "label": ("> " if row.branch == self._highlight else "") + row_face(row),
                         "tip": row_tip(row),
                         "lamp": lamp_tone(row),
                         "lamp_tip": lamp_tip(row),
+                        "highlighted": row.branch == self._highlight,
                     }
                     for row in self._visible()
                 ],
@@ -233,6 +239,7 @@ class BranchSelectorModel(BoardModel):
         pulls = state.get("pulls")
         if not repo or not isinstance(branches, list):
             return
+        self._highlight = str(state.get("highlight") or "").strip()
         self._current_repo_url = repo
         self._branches = [str(name) for name in branches if str(name).strip()]
         if isinstance(pulls, Mapping):
@@ -244,6 +251,11 @@ class BranchSelectorModel(BoardModel):
                         continue
                     merge = value[1] if value[1] is True or value[1] is False else None
                     self._pulls[str(name)] = (number, merge)
+
+    def start(self) -> None:
+        super().start()
+        if self._highlight and self._on_board(self._highlight):
+            self.emit_value("target", self._highlight)
 
     def _sync_parameters(self) -> None:
         self._parameters[PARAM_PR] = "1" if self._pr else "0"
@@ -317,11 +329,27 @@ class BranchSelectorModel(BoardModel):
     def send_tickets(self, ticket_id: object) -> bool:
         """SEND_TICKETS. Broadcast one branch on TARGET, then fire WHEN."""
         wanted = str(ticket_id or "").strip()
-        if not wanted or not any(row.branch == wanted for row in self._visible()):
+        if not wanted or not self._on_board(wanted):
             return False
+        self._highlight = wanted
         self.emit_value("target", wanted)
         self.emit_when("when")
+        self.changed()
         return True
+
+    def highlight_ticket(self, ticket_id: object) -> bool:
+        """HIGHLIGHT_TICKET. Put that branch on TARGET without firing WHEN."""
+        wanted = str(ticket_id or "").strip()
+        if not wanted or not self._on_board(wanted):
+            return False
+        if wanted != self._highlight:
+            self._highlight = wanted
+            self.changed()
+        self.emit_value("target", wanted)
+        return True
+
+    def _on_board(self, branch: str) -> bool:
+        return any(row.branch == branch for row in self._visible())
 
     # --- the board ------------------------------------------------------------------
 

@@ -388,62 +388,172 @@ def test_switch_never_forwards_back_to_itself(host: ModelHost, server: FakeServe
 # --- Work Stage -------------------------------------------------------------------
 
 
-def _work_graph(host: ModelHost):
+def _work_graph(host: ModelHost, *, when: bool = True):
     strings = host.add_member("src", "Strings", Strings).model
     work = host.add_member("work", "WorkOrderStage", WorkOrderStageModel).model
     stage = host.add_member("stage", "OrderSink", OrderSink).model
     for pin in ("repo", "target", "command"):
         host.connect(conn("src", pin, "work", pin, pin))
+    if when:
+        host.connect(conn("src", "when", "work", "when", "when"))
     host.connect(conn("work", "work_order", "stage", "work_order", "work_order"))
     host.start()
     _ready(host, "stage")
     return strings, work, stage
 
 
-def test_work_stage_publishes_one_order_per_new_trio(host: ModelHost) -> None:
-    strings, work, stage = _work_graph(host)
-    assert work.note == "waiting"
+def _fill(strings, command: str = "fix the lamp\nkeep the tests") -> None:
     strings.emit_value("repo", "git@github.com:acme/widgets.git")
     strings.emit_value("target", "dev")
-    assert work.note == "needs command"
-    strings.emit_value("command", "fix the lamp\nkeep the tests")
+    strings.emit_value("command", command)
+
+
+def test_work_stage_dispatches_only_on_when(host: ModelHost) -> None:
+    strings, work, stage = _work_graph(host)
+    assert work.note == "empty"  # every pin seated, no value yet
+    _fill(strings)
+    assert work.note == "ready"
+    host.scheduler.run_for(0.5)  # ticks too
+    assert stage.orders == [] and work.publishes == 0
+
+    strings.emit_value("command", "a different command")  # a value change is not a trigger
+    host.scheduler.run_for(0.3)
+    assert stage.orders == []
+
+    strings.emit_when("when")
     _wait(host, lambda: stage.orders)
     (got,) = stage.orders
     assert got["repo_url"] == got["what"] == REPO
-    assert got["ref"] == "dev" and got["title"] == "fix the lamp"
+    assert got["ref"] == "dev" and got["title"] == "a different command"
     assert got["graphtype"] == "OrderSink" and got["output_id"] == "work"
+    assert got["order_id"]
     assert work.note.startswith("sent ")
 
-    strings.emit_value("command", "fix the lamp\nkeep the tests")  # the same trio again
-    host.scheduler.run_for(0.5)  # ticks too
-    assert len(stage.orders) == 1
 
+def test_work_stage_does_not_send_the_same_inputs_twice(host: ModelHost) -> None:
+    strings, work, stage = _work_graph(host)
+    _fill(strings)
+    strings.emit_when("when")
+    _wait(host, lambda: stage.orders)
+    strings.emit_when("when")  # the same inputs, already delivered
+    host.scheduler.run_for(0.3)
+    assert len(stage.orders) == 1
+    assert work.note == "already sent"
+    strings.emit_value("command", "fix the lamp\nkeep the tests")  # the same value again
+    host.scheduler.run_for(0.3)
+    assert len(stage.orders) == 1 and work.note == "already sent"
+
+
+def test_work_stage_sends_a_new_order_after_an_input_changes(host: ModelHost) -> None:
+    strings, work, stage = _work_graph(host)
+    _fill(strings)
+    strings.emit_when("when")
+    _wait(host, lambda: stage.orders)
     strings.emit_value("target", "#41")
+    assert len(stage.orders) == 1  # the change alone sends nothing
+    assert work.note == "ready"
+    strings.emit_when("when")
     _wait(host, lambda: len(stage.orders) == 2)
     assert stage.orders[1]["issue"] == "41"
     assert stage.orders[1]["instructions"].startswith("Act on #41.")
+    assert stage.orders[1]["order_id"] != stage.orders[0]["order_id"]
 
 
-def test_work_stage_waits_for_a_cable_and_does_not_repost_an_undelivered_trio(
+def test_work_stage_retries_an_undelivered_order_on_when(
     host: ModelHost, server: FakeServer
 ) -> None:
     strings = host.add_member("src", "Strings", Strings).model
     work = host.add_member("work", "WorkOrderStage", WorkOrderStageModel).model
-    for pin in ("repo", "target", "command"):
+    for pin in ("repo", "target", "command", "when"):
         host.connect(conn("src", pin, "work", pin, pin))
     host.start()
-    strings.emit_value("repo", REPO)
-    strings.emit_value("target", "dev")
-    strings.emit_value("command", "fix it")
-    assert work.note == "no input"
-
-    host.add_member("sink", "OrderSink", OrderSink)  # cabled, never started
+    host.add_member("sink", "OrderSink", OrderSink)  # cabled, never started: no listener
     host.connect(conn("work", "work_order", "sink", "work_order", "work_order"))
-    _wait(host, lambda: work.note == "not delivered")  # the tick tried again
+    _fill(strings)
+    strings.emit_when("when")
+    assert work.note == "not delivered" and "not delivered" in work.fault
+    assert work.undelivered is not None
     posted = len(server.published)
+    host.scheduler.run_for(0.5)  # a tick does not try again
+    assert len(server.published) == posted
+
+    strings.emit_when("when")  # a WHEN does
+    assert len(server.published) > posted
+    assert work.note == "not delivered"
+
+
+def test_work_stage_retries_a_refused_order_on_when() -> None:
+    class Port:
+        def __init__(self) -> None:
+            self.refuse = True
+            self.sent: list[dict[str, Any]] = []
+
+        def connected(self, pin: str) -> bool:
+            return True
+
+        def read(self, pin: str) -> Any:
+            return {"repo": REPO, "target": "dev", "command": "fix it"}.get(pin)
+
+        def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
+            if self.refuse:
+                raise ConnectionError("down")
+            self.sent.append(dict(contract))
+            return ["o1"]
+
+        def changed(self) -> None:
+            pass
+
+    port = Port()
+    model = WorkOrderStageModel(ModelContext(graph="g", member_id="work", port=port))  # type: ignore[arg-type]
+    model.start()
+    assert model.note == "ready"
+    model.on_when("when")
+    assert model.note == "redis down" and "redis down" in model.fault and port.sent == []
+    model.tick(0.2)
+    assert port.sent == []  # a tick never dials
+    port.refuse = False
+    model.on_when("when")
+    assert len(port.sent) == 1 and model.note.startswith("sent ")
+    assert model.redis_gave_up is None
+
+
+def test_work_stage_face_says_unplugged_or_empty_never_missing(host: ModelHost) -> None:
+    strings = host.add_member("src", "Strings", Strings).model
+    work = host.add_member("work", "WorkOrderStage", WorkOrderStageModel).model
+    host.connect(conn("src", "repo", "work", "repo", "repo"))
+    host.start()
+    # TARGET and COMMAND have no cable: unplugged. REPO is seated with no value yet.
+    assert work.note == "unplugged"
+    assert work.state()["plugged"] == {"repo": True, "target": False, "command": False}
+    strings.emit_value("repo", REPO)
+    host.connect(conn("src", "target", "work", "target", "target"))
+    work.refresh()
+    assert work.note == "unplugged: command"
+    host.connect(conn("src", "command", "work", "command", "command"))
+    work.refresh()
+    assert work.note == "empty"  # seated, nothing on the cables yet
+    strings.emit_value("target", "dev")
+    assert work.note == "empty: command"
+    strings.emit_value("command", "fix it")
+    assert work.note == "unplugged: when"  # every input is there; nothing can send
+    host.connect(conn("src", "when", "work", "when", "when"))
+    work.refresh()
+    assert work.note == "no input"  # ready, but no task stage is cabled
+    assert "missing" not in work.note
+
+
+def test_work_stage_does_not_send_when_a_cable_is_seated(
+    host: ModelHost, server: FakeServer
+) -> None:
+    strings, work, _stage = _work_graph(host)
+    host.add_member("sink2", "OrderSink", OrderSink)
+    _fill(strings)
+    strings.emit_when("when")
+    _wait(host, lambda: work.published is not None)
+    count = len(server.published)
+    host.connect(conn("work", "work_order", "sink2", "work_order", "work_order"))
     host.scheduler.run_for(0.5)
-    assert len(server.published) == posted  # the same trio is not posted again
-    assert "not delivered" in work.fault
+    assert len(server.published) == count  # a new cable is not a trigger
 
 
 def test_work_stage_does_not_repost_after_a_restart() -> None:
@@ -465,6 +575,8 @@ def test_work_stage_does_not_repost_after_a_restart() -> None:
     model.restore({"published": [REPO, "dev", "fix it"], "sent_line": "sent 12:00"})
     model.start()
     assert model.note == "sent 12:00"
+    model.on_when("when")  # a WHEN over the same inputs after a restart sends nothing
+    assert model.note == "already sent"
 
 
 # --- connect, then act at once (#449 on the headless bus) -------------------------------
@@ -486,7 +598,7 @@ def test_connect_then_act_at_once_on_the_headless_bus(host: ModelHost, server: F
     assert factory.orders[0]["order_id"] == first and stage.fault == ""
 
     # The whole chain cabled and fed in one go.
-    for pin in ("repo", "target", "command"):
+    for pin in ("repo", "target", "command", "when"):
         host.connect(conn("src", pin, "work", pin, pin))
     host.connect(conn("work", "work_order", "stage", "work_order", "work_order"))
     host.connect(conn("src", "model", "stage", "model", "model"))
@@ -494,6 +606,7 @@ def test_connect_then_act_at_once_on_the_headless_bus(host: ModelHost, server: F
     strings.emit_value("repo", REPO)
     strings.emit_value("target", "dev")
     strings.emit_value("command", "second")
+    strings.emit_when("when")
     _wait(host, lambda: len(factory.orders) == 2)
     assert factory.orders[1]["title"] == "second" and factory.orders[1]["who"] == "grok-4.7"
     assert stage.fault == ""

@@ -3,7 +3,8 @@
 Logic lives in ``branch_selector_model``: the branches and open pulls, the
 filters, the status, and the press (TARGET, then WHEN). The view renders the
 model's state and forwards input: a box sends ``SET_PR_BOX`` /
-``SET_GREEN_BOX`` / ``SET_RED_BOX``, a row ``SEND_TICKETS``, the depth field
+``SET_GREEN_BOX`` / ``SET_RED_BOX``, a row press ``SEND_TICKETS``, a row
+right-click ``HIGHLIGHT_TICKET``, the depth field
 ``set_max_depth``. The pulsing of the lamp while a poll runs is view-only
 motion.
 """
@@ -250,6 +251,11 @@ class BranchSelector(PollBoard):
         self._before_press()
         return bool(self.request("SEND_TICKETS", ticket_id=str(ticket_id or "")))
 
+    def highlight_ticket(self, ticket_id: object) -> bool:
+        """HIGHLIGHT_TICKET on the hosted model: the row right-click."""
+        self._before_press()
+        return bool(self.request("HIGHLIGHT_TICKET", ticket_id=str(ticket_id or "")))
+
     def _on_pr(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data
         self.set_pr_box(not self._pr if not isinstance(app_data, bool) else app_data)
@@ -265,6 +271,10 @@ class BranchSelector(PollBoard):
     def _on_pressed(self, sender, app_data, user_data: str) -> None:
         _ = sender, app_data
         self.send_tickets(user_data)
+
+    def _on_right_click(self, sender, app_data, user_data: str) -> None:
+        _ = sender, app_data
+        self.highlight_ticket(user_data)
 
     # --- rendering ---------------------------------------------------------------
 
@@ -328,8 +338,24 @@ class BranchSelector(PollBoard):
         )
         btn = self._tag(f"branch_btn_{token}")
         dpg.bind_item_theme(btn, row_theme(self.NODE))
+        registry = f"{btn}::handlers"
+        if dpg.does_item_exist(registry):
+            dpg.delete_item(registry)
+        with dpg.item_handler_registry(tag=registry):
+            dpg.add_item_clicked_handler(
+                button=dpg.mvMouseButton_Right,
+                callback=self._on_right_click,
+                user_data=row["branch"],
+            )
+        dpg.bind_item_handler_registry(btn, registry)
         self._add_tip(btn, str(row.get("tip") or ""))
         self._row_layouts[token] = scope
+
+    def _drop_row(self, key: Any) -> None:
+        registry = f"{self._tag(f'branch_btn_{key}')}::handlers"
+        if dpg.does_item_exist(registry):
+            dpg.delete_item(registry)
+        super()._drop_row(key)
 
     def _update_row(self, row: dict[str, Any], previous: dict[str, Any]) -> None:
         _ = previous
@@ -386,6 +412,12 @@ def send_tickets(tag_prefix: str, ticket_id: object) -> bool:
     """SEND_TICKETS. Broadcast ``ticket_id``, then fire WHEN."""
     node = _hosted(tag_prefix)
     return False if node is None else node.send_tickets(ticket_id)
+
+
+def highlight_ticket(tag_prefix: str, ticket_id: object) -> bool:
+    """HIGHLIGHT_TICKET. Put ``ticket_id`` on TARGET without firing WHEN."""
+    node = _hosted(tag_prefix)
+    return False if node is None else node.highlight_ticket(ticket_id)
 
 
 def poll_remote(tag_prefix: str) -> None:
