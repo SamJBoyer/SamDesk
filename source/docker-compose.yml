@@ -63,6 +63,7 @@ services:
       LIBGL_ALWAYS_SOFTWARE: "1"
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
       SAMDESK_SECRETS_DIR: /run/secrets
+      SAMDESK_AGENT_CONTROL: /agent-control
       SAMDESK_WORKSPACE: /workspace
       SAMDESK_CANVAS_ROOT: /workspace/source/canvas
       SELKIES_PORT: "8080"
@@ -79,14 +80,14 @@ services:
       - CURSOR_API_KEY
       - GH_TOKEN
       - ANTHROPIC_API_KEY
-      - CLAUDE_CODE_OAUTH_TOKEN
     volumes:
       # The checkout: source/ is the code, graphs/ and output/ sit beside it.
       # Discovery reads the mount; a new node does not rebuild the image.
       - ..:/workspace
-      # Fresh clones for ClaudeCodeFactory, writable by the `agent` user. A
-      # named volume, not a Windows bind mount, which is slow for git.
-      - agent-work:/agent-work
+      # The job channel to agent-host (ClaudeCodeFactory): jobs, cancels, run
+      # records. Not the workspaces, which only agent-host mounts: the canvas
+      # never reads a file an agent can write.
+      - agent-control:/agent-control
     networks:
       - bus
     extra_hosts:
@@ -166,6 +167,48 @@ services:
       retries: 6
       start_period: 5s
 
+  # Claude Code for ClaudeCodeFactory, in a container of its own. An agent with
+  # a full shell must have no path to the canvas: it shares no network with
+  # `canvas` or `server` (its own network, internet only), and the runner
+  # installs an egress filter that also rejects every private range, because on
+  # Docker Desktop a container reaches the host's loopback-published ports
+  # (Redis 6379, MCP 8765) through host.docker.internal. It gets only its own two
+  # secrets, never ANTHROPIC_API_KEY or CURSOR_API_KEY. The canvas talks to it by
+  # files in `agent-control` (root-only here); see source/agent_host/README.md and
+  # source/contracts/agent-control.md. The runner is root and runs each order as
+  # one of the slot users agent1..agent4. No ports, no SamDesk code.
+  agent-host:
+    build:
+      context: ./agent_host
+    image: samdesk-agent-host:local
+    container_name: samdesk-agent-host
+    restart: on-failure
+    init: true
+    stop_grace_period: 20s
+    pids_limit: 4096
+    security_opt:
+      - no-new-privileges:true
+    # Root without the rest: chown the workspaces, become the slot users, kill
+    # their processes, read what they own, and edit the egress filter.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+      - NET_ADMIN
+    secrets:
+      - CLAUDE_CODE_OAUTH_TOKEN
+      - GH_TOKEN
+    volumes:
+      - agent-work:/agent-work
+      - agent-control:/agent-control
+    networks:
+      - agent-net
+
 secrets:
   CURSOR_API_KEY:
     environment: CURSOR_API_KEY
@@ -190,7 +233,12 @@ secrets:
 networks:
   bus: {}
   ingress: {}
+  # agent-host only: internet, and nothing that is SamDesk's.
+  agent-net: {}
 
 volumes:
   redis-insight:
+  # Workspaces and homes of the agent's runs. Mounted in agent-host only.
   agent-work:
+  # The job channel between canvas and agent-host. Root-only in both.
+  agent-control:

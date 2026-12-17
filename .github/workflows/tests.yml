@@ -47,6 +47,12 @@ jobs:
         run: pip install -r source/requirements.txt -r source/requirements-dev.txt
       - name: pytest (no display)
         run: pytest -m "not canvas"
+      # The agent-host runner needs root and real slot users, so the file above
+      # skipped itself. Run it under sudo with the same users the image has.
+      - name: agent-host runner (root, slot users)
+        run: |
+          for n in 1 2 3 4; do sudo useradd --no-create-home --uid "110${n}" "agent${n}"; done
+          sudo env "PATH=$PATH" REDIS_URL="$REDIS_URL" "$(which python)" -m pytest tests/test_agent_host.py -p no:cacheprovider -q
 
   canvas:
     runs-on: ubuntu-latest
