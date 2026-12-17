@@ -46,7 +46,7 @@ links store kind ``when``.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
+from typing import Any, Callable, Collection, Mapping, Optional, Protocol, runtime_checkable
 
 from samdesk_contracts.wire.work import (  # noqa: F401 - re-exported for callers
     WorkUndelivered,
@@ -654,6 +654,7 @@ def dispatch_to_connected_inputs(
     contract: Mapping[str, Any],
     *,
     pin: str = "work_order",
+    only: Optional[Collection[str]] = None,
 ) -> list[str]:
     """Post one WORK hash per cabled input and publish each Redis reference.
 
@@ -668,6 +669,7 @@ def dispatch_to_connected_inputs(
         output_id=member_id_from_node(output_node_tag),
         graph=current_graph_name(),
         pin=pin,
+        only=only,
     )
 
 

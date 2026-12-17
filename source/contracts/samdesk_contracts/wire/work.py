@@ -14,7 +14,7 @@ only a PUBLISH does.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Callable, Mapping, Optional, Sequence
+from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from samdesk_contracts.wire._fields import (
     bool_field,
@@ -69,7 +69,9 @@ class WorkUndelivered(WorkUnrouted):
     The ``WORK:<order_id>`` hash is left in place (it is the only record of
     what was lost, and a hash never starts work on its own). ``delivered``
     lists the orders of the same dispatch that did reach a listener, so a
-    caller can still claim those.
+    caller can still claim those. ``delivered_inputs`` and ``missed_inputs``
+    name the sink input ids that did and did not take their order, so a
+    caller can retry only the missed ones (``dispatch_to_inputs(only=...)``).
     """
 
     def __init__(
@@ -79,11 +81,15 @@ class WorkUndelivered(WorkUnrouted):
         order_id: str = "",
         input_id: str = "",
         delivered: Sequence[str] = (),
+        delivered_inputs: Sequence[str] = (),
+        missed_inputs: Sequence[str] = (),
     ) -> None:
         super().__init__(message)
         self.order_id = order_id
         self.input_id = input_id
         self.delivered = list(delivered)
+        self.delivered_inputs = list(delivered_inputs)
+        self.missed_inputs = list(missed_inputs)
 
 
 def new_order_id() -> str:
@@ -186,8 +192,12 @@ def dispatch_to_inputs(
     output_id: str,
     graph: str = "",
     pin: str = "work_order",
+    only: Optional[Collection[str]] = None,
 ) -> list[str]:
     """Post ``contract`` to every addressed input of one output, one order each.
+
+    ``only`` limits the post to those sink input ids (a retry of the inputs
+    that missed). ``None`` addresses every input.
 
     ``inputs`` are ``{"input_id", "graphtype"}`` maps in cable order (the
     sink member id and its node name). Each order gets ``graphtype`` and
@@ -200,9 +210,12 @@ def dispatch_to_inputs(
     the rest are still sent, then ``WorkUndelivered`` names the missed ones
     and lists the delivered order ids.
     """
+    if only is not None:
+        inputs = [target for target in inputs if target["input_id"] in only]
     if not inputs:
         raise WorkUnrouted(f"no {pin.upper()} input connected")
     order_ids: list[str] = []
+    taken: list[str] = []
     missed: list[WorkUndelivered] = []
     for target in inputs:
         payload = dict(contract)
@@ -212,6 +225,7 @@ def dispatch_to_inputs(
         payload["order_id"] = new_order_id()
         try:
             order_ids.append(dispatch_work(redis, target["input_id"], payload))
+            taken.append(target["input_id"])
         except WorkUndelivered as exc:
             # Keep going: one dead input must not strand the others.
             missed.append(exc)
@@ -223,6 +237,8 @@ def dispatch_to_inputs(
             order_id=first.order_id,
             input_id=first.input_id,
             delivered=order_ids,
+            delivered_inputs=taken,
+            missed_inputs=[m.input_id for m in missed],
         )
     return order_ids
 

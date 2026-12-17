@@ -192,9 +192,18 @@ def face_width() -> int:
     )
 
 
-def _dispatch(redis: Any, tag_prefix: str, contract: Mapping[str, Any], *, pin: str) -> list[str]:
+def _dispatch(
+    redis: Any,
+    tag_prefix: str,
+    contract: Mapping[str, Any],
+    *,
+    pin: str,
+    only: Any = None,
+) -> list[str]:
     # Looked up at call time, so a test that patches the name here sees it.
-    return dispatch_to_connected_inputs(redis, tag_prefix, contract, pin=pin)
+    if only is None:
+        return dispatch_to_connected_inputs(redis, tag_prefix, contract, pin=pin)
+    return dispatch_to_connected_inputs(redis, tag_prefix, contract, pin=pin, only=only)
 
 
 class WorkOrderStage(ModelView):

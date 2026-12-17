@@ -2,7 +2,7 @@
 
 A WORK_ORDER output. The catalog name is `WorkOrderStage`. The title is WORK STAGE.
 
-REPO, TARGET, and COMMAND arrive on cables. A WHEN input is the only trigger. A changed input, a typed command, and the logic tick never send anything; they only change the face. When WHEN fires and all three are non-empty, the node posts one WORK hash for each cabled task stage. If the three values equal the order already delivered, nothing new goes out and the face says `already sent`. A WHEN after an input changed sends one new order (a new `order_id`). A WHEN also retries an order that was not delivered (no task stage was listening) or that Redis refused. COMMAND outputs commit their text, so a keystroke does not reach this node.
+REPO, TARGET, and COMMAND arrive on cables. A WHEN input is the only trigger. A changed input, a typed command, and the logic tick never send anything; they only change the face. When WHEN fires and all three are non-empty, the node posts one WORK hash for each cabled task stage. If the three values equal the order already delivered, nothing new goes out and the face says `already sent`. A WHEN after an input changed sends one new order (a new `order_id`). A WHEN also retries an order that was not delivered (a task stage was not listening) or that Redis refused. When only some task stages missed the order, the retry posts to those alone; a stage that already took it is never sent it twice, and the order counts as sent once every cabled stage has it. COMMAND outputs commit their text, so a keystroke does not reach this node.
 
 Wire WHEN from the selector that supplies TARGET (Branch Selector or Issue Selector), so a press sends the order; or from a Pulse.
 

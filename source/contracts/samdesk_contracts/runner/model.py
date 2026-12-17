@@ -18,7 +18,7 @@ Pure: no Dear PyGui, no Redis client, no other samdesk package.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, ClassVar, Mapping, Optional, Protocol
+from typing import Any, Callable, ClassVar, Collection, Mapping, Optional, Protocol
 
 from samdesk_contracts.actions import ActionError, NodeAction, PinSpec, find_action
 from samdesk_contracts.runner.kinds import (
@@ -55,8 +55,14 @@ class ModelPort(Protocol):
     def deliver(self, pin: str, packet: Mapping[str, Any]) -> None:
         """JSON output: store the packet and call ``on_value`` on each sink with a copy."""
 
-    def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
+    def dispatch(
+        self, pin: str, contract: Mapping[str, Any], only: Optional[Collection[str]] = None
+    ) -> list[str]:
         """Addressing output: one ``WORK`` hash per cabled sink; returns the order ids.
+
+        ``only`` (sink member ids) limits the post to those sinks. A caller
+        passes it only to retry the sinks a ``WorkUndelivered`` named in
+        ``missed_inputs``; a port that lacks it is never called with it.
 
         Raises ``samdesk_contracts.wire.work.WorkUnrouted`` with no sink and
         ``WorkUndelivered`` when a sink has no listener, as the canvas does.
@@ -237,9 +243,13 @@ class NodeModel:
         self._pin(pin, "out", BUS_PACKET)
         self.ctx.port.deliver(pin, packet)
 
-    def emit_work(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
+    def emit_work(
+        self, pin: str, contract: Mapping[str, Any], only: Optional[Collection[str]] = None
+    ) -> list[str]:
         self._pin(pin, "out", BUS_ADDRESS)
-        return self.ctx.port.dispatch(pin, contract)
+        if only is None:
+            return self.ctx.port.dispatch(pin, contract)
+        return self.ctx.port.dispatch(pin, contract, only=only)
 
     def forward_work(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
         """Pass an order that arrived in :meth:`on_address` on, keeping its identity."""

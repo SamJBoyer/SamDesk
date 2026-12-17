@@ -12,7 +12,7 @@ import threading
 import time
 from unittest.mock import patch
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator, Mapping, Optional
+from typing import Any, Callable, Collection, Iterator, Mapping, Optional
 
 from samdesk_contracts import offload
 from samdesk_contracts.node_logging import clear_fe_error, log_fe_error
@@ -114,10 +114,15 @@ class CanvasPort:
         if callable(deliver) and isinstance(packet, Mapping):
             deliver(self._tag(pin, "out"), json_ready(dict(packet)))
 
-    def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
+    def dispatch(
+        self, pin: str, contract: Mapping[str, Any], only: Optional[Collection[str]] = None
+    ) -> list[str]:
         # Raises WorkUnrouted / WorkUndelivered exactly as the canvas always has.
         dispatch = self._hosted.dispatcher or dispatch_to_connected_inputs
-        return list(dispatch(self._hosted.redis(), self._hosted.tag_prefix, contract, pin=pin))
+        extra = {} if only is None else {"only": only}
+        return list(
+            dispatch(self._hosted.redis(), self._hosted.tag_prefix, contract, pin=pin, **extra)
+        )
 
     def forward(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
         forward = self._hosted.forwarder or forward_to_connected_inputs

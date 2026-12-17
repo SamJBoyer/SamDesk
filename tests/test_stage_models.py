@@ -482,6 +482,33 @@ def test_work_stage_retries_an_undelivered_order_on_when(
     assert work.note == "not delivered"
 
 
+def test_work_stage_retries_only_the_sinks_that_missed_the_order(host: ModelHost) -> None:
+    strings, work, good = _work_graph(host)
+    late = host.add_member("late", "OrderSink", OrderSink).model  # cabled, not listening yet
+    host.connect(conn("work", "work_order", "late", "work_order", "work_order"))
+    _fill(strings)
+    strings.emit_when("when")
+    _wait(host, lambda: len(good.orders) == 1)
+    assert work.note == "not delivered" and work.published is None
+    assert work.pending_inputs == {"late"}
+
+    strings.emit_when("when")  # still down: the healthy sink is not sent the order again
+    host.scheduler.run_for(0.3)
+    assert len(good.orders) == 1 and late.orders == []
+
+    host.start_member("late")
+    _ready(host, "late")
+    strings.emit_when("when")
+    _wait(host, lambda: len(late.orders) == 1)
+    assert len(good.orders) == 1  # exactly one WORK for the healthy sink, ever
+    assert late.orders[0]["title"] == good.orders[0]["title"]
+    assert work.published == work.trio() and work.pending_inputs == set()
+    assert work.note.startswith("sent ") and work.fault == ""
+    strings.emit_when("when")  # delivered everywhere: nothing more goes out
+    host.scheduler.run_for(0.3)
+    assert len(good.orders) == 1 and len(late.orders) == 1 and work.note == "already sent"
+
+
 def test_work_stage_retries_a_refused_order_on_when() -> None:
     class Port:
         def __init__(self) -> None:
