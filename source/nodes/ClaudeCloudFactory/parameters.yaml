@@ -1,0 +1,2 @@
+- BUDGET_USD # hard dollar cap per session (list price); empty means no cap
+- MAX_DEPTH # rows each well reserves; extra orders scroll
