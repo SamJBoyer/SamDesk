@@ -13,6 +13,7 @@ only a PUBLISH does.
 
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
@@ -42,7 +43,21 @@ WORK_CONTRACT_FIELDS = (
     "graphtype",
     "graph",
     "input_id",
+    "created",
 )
+
+# When the order was first posted: epoch seconds with milliseconds, stamped by
+# ``dispatch_work`` and kept when an order is forwarded. A hash written before
+# this field has none and reads as the oldest (``created_at`` returns 0.0).
+CREATED_FIELD = "created"
+
+# How long a settled order's WORK hash is kept (seconds). ``publish_finished``
+# sets it on the hash of an order that reached a terminal status. The hash is
+# the only record of which issue an order was for once the live run is gone
+# (``claims.issue_claims`` reads it), so the window is long: it bounds Redis
+# without freeing the ticket of a pull request that is still open. An
+# unsettled order never expires.
+SETTLED_WORK_TTL_SEC = 30 * 24 * 3600
 
 # Optional. The pull request number a fix order is for. MergeResolver sets it.
 # A factory that sees it treats the order as a fix on
@@ -193,6 +208,8 @@ def dispatch_work(
     order_id = fields.get("order_id") or new_order_id()
     fields["order_id"] = order_id
     fields["input_id"] = input
+    if not fields.get(CREATED_FIELD):
+        fields[CREATED_FIELD] = f"{time.time():.3f}"
     if "repo_url" not in fields and fields.get("repo"):
         fields["repo_url"] = fields["repo"]
     if "issue" not in fields and fields.get("ticket"):
@@ -377,6 +394,27 @@ def list_work(redis: Any, *, input_id: str = "") -> list[dict[str, str]]:
             continue
         out.append(fields)
     return out
+
+
+def created_at(fields: Mapping[str, Any]) -> float:
+    """When the order was posted (epoch seconds), ``0.0`` when unknown."""
+    try:
+        return float(stripped(fields.get(CREATED_FIELD)) or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def expire_settled_work(redis: Any, order_id: str) -> None:
+    """Start the keep-for window of a settled order's WORK hash. Best effort.
+
+    A no-op when the hash is already gone. Never raises: the outcome is written
+    first, and a missed expiry only leaves the hash until the next settlement
+    write for the order.
+    """
+    try:
+        redis.expire(work_key(order_id), SETTLED_WORK_TTL_SEC)
+    except Exception:  # noqa: BLE001 - housekeeping must not undo a settlement
+        pass
 
 
 def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:

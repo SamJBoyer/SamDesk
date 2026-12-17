@@ -8,6 +8,8 @@ and launch when that agent finishes, errors, or is aborted. Pointing the
 dropdown at a different idle machine launches the next order there. The
 line is copied to ``CLOUDQUEUE:<input_id>`` so a restart does not follow
 Redis SCAN order.
+The line survives a restart the same way for both factories
+(``CloudFactoryManager._persist_queue`` / ``_requeue_open_orders``).
 The selection lives on ``CLOUDTARGET:<input_id>`` so it can change without
 relaunching this process. The machine list is refreshed onto ``CLOUDMACHINES``
 for the front end.
@@ -21,7 +23,6 @@ from typing import Any, Callable, Optional
 from CloudFactoryManager.manager import CloudFactoryManager
 from samdesk_contracts import parameters_from_env
 from samdesk_contracts.wire import remote as remote_wire
-from samdesk_contracts.wire import work as work_wire
 
 from CloudRemoteManager.machines import list_personal_machines
 
@@ -145,83 +146,6 @@ class CloudRemoteManager(CloudFactoryManager):
             ref=str(order.get("ref") or ""),
             **self._ticket_wire(order),
         )
-
-    def _queue_ids(self) -> list[str]:
-        """Oldest-first order ids last written for this input."""
-        if not self.input_id:
-            return []
-        try:
-            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.input_id), 0, -1)
-        except Exception:  # noqa: BLE001
-            self.log.debug("Could not read the held queue", exc_info=True)
-            return []
-        return remote_wire.parse_queue_ids(raw)
-
-    def _persist_queue(self) -> None:
-        """Remember the in-memory line. SCAN order is not arrival order."""
-        if not self.input_id:
-            return
-        ids: list[str] = []
-        for _key, fields in self._pending:
-            order_id = str(fields.get("order_id") or "").strip()
-            if order_id and order_id not in ids:
-                ids.append(order_id)
-        key = remote_wire.cloudqueue_key(self.input_id)
-        try:
-            pipe = self.redis.pipeline()
-            pipe.delete(key)
-            if ids:
-                pipe.rpush(key, *ids)
-            pipe.execute()
-        except Exception:  # noqa: BLE001
-            self.log.debug("Could not remember the held queue", exc_info=True)
-
-    def _requeue_open_orders(self) -> None:
-        """Pick up the orders this input was holding when the process restarted.
-
-        A held order lives in memory until it launches. ``CLOUDQUEUE`` is the
-        copy that survives this process: the ids this manager last wrote, oldest
-        first. Only those ids come back. A ``WORK`` hash that is not on that
-        list never reached this manager's line (nothing published it here, or
-        it was dropped), and hashes have no expiry, so scanning for them would
-        launch a paid agent for an old forgotten order the moment a machine is
-        selected. Leftover hashes do not start work.
-        """
-        if not self.input_id:
-            return
-        pending: set[str] = set()
-        for _key, fields in self._pending:
-            pending.add(str(fields.get("order_id") or "").strip())
-        for order_id in self._queue_ids():
-            if not order_id or order_id in pending:
-                continue
-            try:
-                fields = work_wire.load_work(self.redis, work_wire.work_key(order_id))
-            except ValueError:
-                continue  # the hash is gone; nothing to launch
-            except Exception:  # noqa: BLE001
-                self.log.debug("Could not reread held WORK %s", order_id, exc_info=True)
-                continue
-            if str(fields.get("input_id") or "").strip() != self.input_id:
-                continue
-            try:
-                work_wire.cloud_order_from_work(fields)
-            except ValueError:
-                continue
-            if self.run_for_order(order_id) is not None:
-                continue
-            if self.settled_order(order_id) is not None:
-                continue
-            self._pending.append((work_wire.work_key(order_id), fields))
-            pending.add(order_id)
-
-    def poll_orders(self) -> int:
-        self._finished_cache = None
-        self._ingest()
-        self._requeue_open_orders()
-        launched = super().poll_orders()
-        self._persist_queue()
-        return launched
 
     def poll_once(self) -> int:
         self.refresh_machines()

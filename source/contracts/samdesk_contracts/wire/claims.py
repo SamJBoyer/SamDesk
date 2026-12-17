@@ -168,6 +168,16 @@ def issue_claims(
                 alive[holder] = True  # cannot tell: keep the order claimed
         return alive[holder]
 
+    # The settled row remembers its ticket (``publish_finished``), so a claim
+    # outlives the WORK hash, which expires once the order is settled.
+    settled_keys = list(client.scan_iter(match=f"{cloud_wire.CLOUDSETTLED_PREFIX}*", count=100))
+    for key in settled_keys:
+        fields = client.hgetall(key)
+        target = order_target(fields)
+        order_id = str(fields.get("order_id") or "").strip()
+        if target and target[0] == wanted and order_id:
+            targets.setdefault(order_id, target[1])
+
     runs: dict[str, dict[str, str]] = {}
     for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
         for key in client.scan_iter(match=f"{prefix}*", count=100):
