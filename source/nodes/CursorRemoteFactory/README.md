@@ -16,7 +16,7 @@ Choosing a different idle machine launches the next order there. The line
 is remembered across a backend restart: the backend recovers the orders in its
 `CLOUDQUEUE:<member id>` list, and only those. It does not scan `WORK:*`, so an
 old hash that never reached the queue cannot start a paid agent when a machine
-is picked later. An order sent while this node was not running is refused at its
+is picked later. (CursorCloudFactory recovers its held orders the same way; the code is shared in `CloudFactoryManager`.) An order sent while this node was not running is refused at its
 sender (`WorkUndelivered`) and is not recovered.
 
 ## Halves

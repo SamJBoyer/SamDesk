@@ -45,7 +45,7 @@ from samdesk_contracts.wire.factory import (
     is_terminal,
     normalize_status,
 )
-from samdesk_contracts.wire.work import new_order_id
+from samdesk_contracts.wire.work import expire_settled_work, new_order_id
 
 CLOUDFINISHED_STREAM = "CLOUDFINISHED"
 # Approximate cap. Settlement does not live on this stream: ``CLOUDSETTLED``
@@ -190,7 +190,8 @@ def publish_finished(
     Handoff stores ``finished`` plus the pull URL here and does not touch the
     stream. Failure and cancel do both. ``seq`` is only on the hash, so a
     reader can tell which of two outcomes for one ticket is newer after the
-    stream has been trimmed.
+    stream has been trimmed. The order's ``WORK`` hash gets a time to live
+    (``work.SETTLED_WORK_TTL_SEC``).
     """
     order_id = stripped(fields.get("order_id"))
     if not order_id:
@@ -200,6 +201,8 @@ def publish_finished(
     stored["order_id"] = order_id
     stored["seq"] = str(seq)
     redis.hset(cloudsettled_key(order_id), mapping=stored)
+    # The order is settled: its WORK hash no longer lives forever.
+    expire_settled_work(redis, order_id)
     if not stream:
         return
     redis.xadd(

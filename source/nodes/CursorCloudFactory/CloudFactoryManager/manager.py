@@ -54,6 +54,7 @@ from samdesk_contracts.human_gate import (
     resolve_github_token,
 )
 from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
@@ -180,6 +181,7 @@ class CloudFactoryManager:
         self._finished_cache = None
         self._bind_transcripts()
         self._ingest()
+        self._requeue_open_orders()
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
         for entry_id, fields in self._pending:
@@ -196,7 +198,87 @@ class CloudFactoryManager:
             if order_id in self._attempts and self._attempts[order_id] < MAX_LAUNCH_ATTEMPTS:
                 still.append((entry_id, fields))
         self._pending = still
+        self._persist_queue()
         return launched
+
+    # --- the held line (survives a restart) ---
+
+    def _queue_ids(self) -> list[str]:
+        """Oldest-first order ids last written for this input."""
+        if not self.input_id:
+            return []
+        try:
+            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.input_id), 0, -1)
+        except Exception:  # noqa: BLE001
+            self.log.debug("Could not read the held queue", exc_info=True)
+            return []
+        return remote_wire.parse_queue_ids(raw)
+
+    def _persist_queue(self) -> None:
+        """Remember the in-memory line in ``CLOUDQUEUE:<input_id>``.
+
+        ``_pending`` is memory: an order waiting out a retry, or held for a
+        remote machine, would otherwise sit queued forever after a restart.
+        SCAN order is not arrival order, so the line is written as a list.
+        """
+        if not self.input_id:
+            return
+        ids: list[str] = []
+        for _key, fields in self._pending:
+            order_id = str(fields.get("order_id") or "").strip()
+            if order_id and order_id not in ids:
+                ids.append(order_id)
+        key = remote_wire.cloudqueue_key(self.input_id)
+        try:
+            pipe = self.redis.pipeline()
+            pipe.delete(key)
+            if ids:
+                pipe.rpush(key, *ids)
+            pipe.execute()
+        except Exception:  # noqa: BLE001
+            self.log.debug("Could not remember the held queue", exc_info=True)
+
+    def _requeue_open_orders(self) -> None:
+        """Pick up the orders this input was holding when the process restarted.
+
+        A held order lives in memory until it launches. ``CLOUDQUEUE`` is the
+        copy that survives this process: the ids this manager last wrote, oldest
+        first. Only those ids come back, and only when the order has no run and
+        no settled outcome: an order that was launched, aborted, rejected or
+        finished is never launched again. A ``WORK`` hash that is not on that
+        list never reached this manager's line (nothing published it here, or
+        it was dropped), and hashes only expire once settled, so scanning for
+        them would launch a paid agent for an old forgotten order. Leftover
+        hashes do not start work.
+        """
+        if not self.input_id:
+            return
+        pending: set[str] = set()
+        for _key, fields in self._pending:
+            pending.add(str(fields.get("order_id") or "").strip())
+        for order_id in self._queue_ids():
+            if not order_id or order_id in pending:
+                continue
+            try:
+                fields = work_wire.load_work(self.redis, work_wire.work_key(order_id))
+            except ValueError:
+                continue  # the hash is gone; nothing to launch
+            except Exception:  # noqa: BLE001
+                self.log.debug("Could not reread held WORK %s", order_id, exc_info=True)
+                continue
+            if str(fields.get("input_id") or "").strip() != self.input_id:
+                continue
+            try:
+                work_wire.cloud_order_from_work(fields)
+            except ValueError:
+                continue
+            if self.run_for_order(order_id) is not None:
+                continue
+            if self.settled_order(order_id) is not None:
+                continue
+            self._pending.append((work_wire.work_key(order_id), fields))
+            pending.add(order_id)
+            self.log.info("Order %s recovered from the held queue", order_id)
 
     def _launch_ready(self, fields: dict[str, Any]) -> bool:
         """Whether this pass may start the order. CursorCloudFactory always may."""
