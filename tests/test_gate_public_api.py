@@ -1,7 +1,9 @@
 """Public API on the gate nodes matches API.md and the row buttons.
 
-These stay off the canvas. A hosted tag is a live instance registered the
-same way ``build_ui`` does; GitHub, Redis, and the editor CLIs are not called.
+The module functions and their re-exports are checked without a canvas. The
+list, send and relabel calls run on the models in a headless
+``ModelHost`` (the ``test_board_models`` fixtures: ``fake_redis``, no
+GitHub). One canvas test checks the label combo draws the runner's label.
 """
 
 from __future__ import annotations
@@ -10,24 +12,19 @@ import re
 from pathlib import Path
 
 import pytest
+from samdesk_contracts.wire.work import load_work
+from test_board_models import _issue_board, _merge_board, claims, conn, host, server  # noqa: F401
+
+from issue_selector_model import IssueTicket
+from merge_resolver_model import GateRow
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = {
-    "WorkDispatcher": "work_dispatcher_app",
-    "MergeManager": "merge_manager_app",
+    "IssueSelector": "issue_selector_app",
+    "MergeResolver": "merge_resolver_app",
+    "BranchSelector": "branch_selector_app",
 }
 REPO = "https://github.com/acme/widgets"
-
-
-@pytest.fixture
-def dpg_context():
-    import dearpygui.dearpygui as dpg
-
-    dpg.create_context()
-    try:
-        yield dpg
-    finally:
-        dpg.destroy_context()
 
 
 def test_api_md_names_are_module_functions() -> None:
@@ -44,162 +41,130 @@ def test_api_md_names_are_module_functions() -> None:
 
 
 def test_node_entry_reexports_the_api() -> None:
-    import merge_manager_app
-    import merge_manager_node
-    import work_dispatcher_app
-    import work_dispatcher_node
+    import merge_resolver_app
+    import merge_resolver_node
+    import branch_selector_app
+    import branch_selector_node
+    import issue_selector_app
+    import issue_selector_node
 
-    assert work_dispatcher_node.list_tickets is work_dispatcher_app.list_tickets
-    assert work_dispatcher_node.send_ticket is work_dispatcher_app.send_ticket
-    assert work_dispatcher_node.change_target_label is work_dispatcher_app.change_target_label
-    assert work_dispatcher_node.poll_remote is work_dispatcher_app.poll_remote
-    assert merge_manager_node.list_tickets is merge_manager_app.list_tickets
-    assert merge_manager_node.send_ticket is merge_manager_app.send_ticket
+    assert issue_selector_node.list_tickets is issue_selector_app.list_tickets
+    assert issue_selector_node.send_tickets is issue_selector_app.send_tickets
+    assert issue_selector_node.change_target_label is issue_selector_app.change_target_label
+    assert issue_selector_node.poll_remote is issue_selector_app.poll_remote
+    assert merge_resolver_node.list_tickets is merge_resolver_app.list_tickets
+    assert merge_resolver_node.send_ticket is merge_resolver_app.send_ticket
+    assert branch_selector_node.list_tickets is branch_selector_app.list_tickets
+    assert branch_selector_node.send_tickets is branch_selector_app.send_tickets
+    assert branch_selector_node.highlight_ticket is branch_selector_app.highlight_ticket
+    assert branch_selector_node.set_pr_box is branch_selector_app.set_pr_box
+    assert branch_selector_node.set_green_box is branch_selector_app.set_green_box
+    assert branch_selector_node.set_red_box is branch_selector_app.set_red_box
+    assert branch_selector_node.poll_remote is branch_selector_app.poll_remote
 
 
 def test_missing_host_does_not_call() -> None:
-    import merge_manager_app
-    import work_dispatcher_app
+    import merge_resolver_app
+    import branch_selector_app
+    import issue_selector_app
 
-    assert work_dispatcher_app.list_tickets("missing") == []
-    assert work_dispatcher_app.send_ticket("missing", 1) is False
-    assert work_dispatcher_app.change_target_label("missing", "docs") is False
-    work_dispatcher_app.poll_remote("missing")
+    assert issue_selector_app.list_tickets("missing") == []
+    assert issue_selector_app.send_tickets("missing", 1) is False
+    assert issue_selector_app.change_target_label("missing", "docs") is False
+    issue_selector_app.poll_remote("missing")
 
-    assert merge_manager_app.list_tickets("missing") == []
-    assert merge_manager_app.send_ticket("missing", 1) is False
-    merge_manager_app.poll_remote("missing")
+    assert merge_resolver_app.list_tickets("missing") == []
+    assert merge_resolver_app.send_ticket("missing", 1) is False
+    merge_resolver_app.poll_remote("missing")
 
-
-def _host(module, node, tag: str = "gate") -> str:
-    node._root_tag = tag
-    module._LIVE[tag] = node
-    return tag
-
-
-def test_work_dispatcher_lists_sends_and_relabels(dpg_context, monkeypatch) -> None:
-    import work_dispatcher_app as app
-    from samdesk_contracts.wire.work import WorkUnrouted
-    from work_dispatcher_app import IssueTicket, WorkDispatcher
-
-    monkeypatch.setattr(WorkDispatcher, "_connect_redis", lambda self: None)
-    node = WorkDispatcher()
-    node._redis = object()
-    _host(app, node)
-    try:
-        node._tickets[41] = IssueTicket(41, "queued-ticket", "Do the thing.", REPO)
-        listed = app.list_tickets("gate")
-        assert listed == [
-            {
-                "id": "41",
-                "title": "queued-ticket",
-                "url": REPO,
-                "failed": "",
-                "reason": "",
-            }
-        ]
-        assert app.send_ticket("gate", 99) is False
-
-        sent: dict[str, dict] = {}
-
-        def fake_dispatch(_client, _root, contract):
-            sent["contract"] = contract
-            return {"order-1"}
-
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
-        assert app.send_ticket("gate", "41") is True
-        assert sent["contract"]["issue"] == "41"
-        assert sent["contract"]["title"] == "queued-ticket"
-        assert app.list_tickets("gate") == []
-
-        node._tickets[9] = IssueTicket(9, "stuck", "body", REPO)
-
-        def unrouted(*_args, **_kwargs):
-            raise WorkUnrouted("no sink")
-
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", unrouted)
-        assert app.send_ticket("gate", 9) is False
-        assert 9 in node._tickets
-
-        assert app.change_target_label("gate", "docs") is True
-        assert node._label == "docs"
-        assert node._tickets == {}
-        assert app.change_target_label("gate", "  ") is True
-        assert node._label == "agent-ready"
-    finally:
-        app._LIVE.pop("gate", None)
+    assert branch_selector_app.list_tickets("missing") == []
+    assert branch_selector_app.send_tickets("missing", "main") is False
+    assert branch_selector_app.set_pr_box("missing", True) is False
+    assert branch_selector_app.set_green_box("missing", True) is False
+    assert branch_selector_app.set_red_box("missing", True) is False
+    branch_selector_app.poll_remote("missing")
 
 
-def test_work_dispatcher_label_updates_the_combo(dpg_context, monkeypatch) -> None:
-    import dearpygui.dearpygui as dpg
-    import work_dispatcher_app as app
-    from work_dispatcher_app import WorkDispatcher
+def test_issue_selector_lists_sends_and_relabels(host, server) -> None:
+    model, feed = _issue_board(host)
+    host.add_member("factory", "CursorCloudFactory", None)  # back-end-only: no model
+    server.client().pubsub().subscribe("WORK:factory")
+    feed.put("repo", REPO)
+    host.start()
+    model._sync_tickets([IssueTicket(41, "queued-ticket", "Do the thing.", REPO)])
+    assert host.call("gate", "LIST_TICKETS") == [
+        {
+            "id": "41",
+            "title": "queued-ticket",
+            "url": REPO,
+            "failed": "",
+            "reason": "",
+        }
+    ]
+    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "99"}) is False
+    # No WORK_ORDER cable: nothing is routed, and the ticket stays.
+    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is False
+    assert [row["id"] for row in host.call("gate", "LIST_TICKETS")] == ["41"]
 
-    monkeypatch.setattr(WorkDispatcher, "_connect_redis", lambda self: None)
-    node = WorkDispatcher()
-    _host(app, node)
-    try:
-        with dpg.window():
-            dpg.add_combo(
-                tag="gate::label_combo",
-                items=["agent-ready"],
-                default_value="agent-ready",
-            )
-        assert app.change_target_label("gate", "docs") is True
-        assert dpg.get_value("gate::label_combo") == "docs"
-        assert "docs" in dpg.get_item_configuration("gate::label_combo")["items"]
-    finally:
-        app._LIVE.pop("gate", None)
+    host.connect(conn("gate", "work_order", "factory", "work_order", "work_order"))
+    assert host.call("gate", "SEND_TICKETS", {"ticket_id": "41"}) is True
+    (order_key,) = [key for key in server.hashes if key.startswith("WORK:")]
+    contract = load_work(server.client(), order_key)
+    assert contract["issue"] == "41"
+    assert contract["title"] == "queued-ticket"
+    assert host.call("gate", "LIST_TICKETS") == []
+
+    assert host.call("gate", "CHANGE_TARGET_LABEL", {"label": "docs"}) is True
+    assert model._label == "docs"
+    assert host.call("gate", "LIST_TICKETS") == []
+    assert host.call("gate", "CHANGE_TARGET_LABEL", {"label": "  "}) is True
+    assert model._label == "agent-ready"
 
 
-def test_merge_manager_lists_and_sends(dpg_context, monkeypatch) -> None:
-    import merge_manager_app as app
-    from merge_manager_app import GateRow, MergeManager
+@pytest.mark.canvas
+def test_issue_selector_label_updates_the_combo(harness) -> None:
+    """The label combo draws the label the runner's model holds."""
+    gate = harness.drop("IssueSelector")
+    assert harness.act(gate, "CHANGE_TARGET_LABEL", label="docs") is True
+    harness.wait_until(lambda: gate.get("label_combo") == "docs", message="the combo to show docs")
+    assert "docs" in gate.items("label_combo")
 
-    monkeypatch.setattr(MergeManager, "_connect_redis", lambda self: None)
-    node = MergeManager()
-    node._redis = object()
-    node._current_repo_url = REPO
-    _host(app, node)
-    try:
-        row = GateRow(12, "Add widget tests", f"{REPO}/pull/12", "feature", "dev")
-        node._rows[12] = row
-        node._rows[3] = GateRow(3, "orphan", "", "", "dev")
-        assert app.list_tickets("gate") == [
-            {
-                "id": "12",
-                "title": "Add widget tests",
-                "url": f"{REPO}/pull/12",
-                "branch": "feature",
-                "base": "dev",
-                "fixing": "",
-            },
-            {
-                "id": "3",
-                "title": "orphan",
-                "url": "",
-                "branch": "",
-                "base": "dev",
-                "fixing": "",
-            },
-        ]
-        assert app.send_ticket("gate", 3) is False
 
-        node._stale.add(12)
-        assert app.send_ticket("gate", 12) is False
-        node._stale.discard(12)
+def test_merge_resolver_lists_and_sends(host, server, claims) -> None:
+    model, feed = _merge_board(host)
+    server.client().pubsub().subscribe("WORK:factory")
+    feed.put("repo", REPO)
+    host.start()
+    model._rows[12] = GateRow(12, "Add widget tests", f"{REPO}/pull/12", "feature", "dev")
+    model._rows[3] = GateRow(3, "orphan", "", "", "dev")
+    assert host.call("merge", "LIST_TICKETS") == [
+        {
+            "id": "12",
+            "title": "Add widget tests",
+            "url": f"{REPO}/pull/12",
+            "branch": "feature",
+            "base": "dev",
+            "fixing": "",
+        },
+        {
+            "id": "3",
+            "title": "orphan",
+            "url": "",
+            "branch": "",
+            "base": "dev",
+            "fixing": "",
+        },
+    ]
+    assert host.call("merge", "SEND_TICKET", {"ticket_id": "3"}) is False
 
-        sent: dict[str, dict] = {}
+    model._stale.add(12)
+    assert host.call("merge", "SEND_TICKET", {"ticket_id": "12"}) is False
+    model._stale.discard(12)
 
-        def fake_dispatch(_client, _root, contract):
-            sent["contract"] = contract
-            return {"order-1"}
-
-        monkeypatch.setattr(app, "dispatch_to_connected_sinks", fake_dispatch)
-        assert app.send_ticket("gate", 12) is True
-        assert sent["contract"]["ref"] == "feature"
-        assert sent["contract"]["issue"] == "12"
-        assert app.list_tickets("gate")[0]["fixing"] == "1"
-        assert app.send_ticket("gate", 12) is False
-    finally:
-        app._LIVE.pop("gate", None)
+    assert host.call("merge", "SEND_TICKET", {"ticket_id": "12"}) is True
+    (order_key,) = [key for key in server.hashes if key.startswith("WORK:")]
+    contract = load_work(server.client(), order_key)
+    assert contract["ref"] == "feature"
+    assert contract["issue"] == "12"
+    assert [row["id"] for row in host.call("merge", "LIST_TICKETS")] == ["3"]
+    assert host.call("merge", "SEND_TICKET", {"ticket_id": "12"}) is False

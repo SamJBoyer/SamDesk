@@ -16,7 +16,7 @@ Graphs/**
 !Graphs/
 !Graphs/default.json
 
-# Secrets never enter a build context (Docs/secrets.md).
+# Secrets never enter a build context (docs/robots/ROBOTS.md, Host secrets).
 .env
 .env.*
 !.env.example

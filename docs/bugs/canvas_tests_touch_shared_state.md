@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed for the described cases. `SAMDESK_GRAPHS_ROOT` is read by `graphs_dir()` (`source/canvas/engine/graph_model.py:45-58`) and set by the `harness` fixture (`tests/conftest.py:287`); harness shutdown uses `GraphModel.close_all` (`harness.py:331-344`); the autouse Redis fence is in `tests/conftest.py`. A fence widening is being made now; re-check after it lands.
+
 # Canvas tests no longer write shared Graphs/ or live Redis (fixed)
 
 Previously: harness shutdown emptied tracked graph files via `delete_node` →

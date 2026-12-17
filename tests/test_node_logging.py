@@ -19,13 +19,13 @@ _HTTP_LOGGERS = (
 def test_configure_node_logging_drops_http_client_info(tmp_path: Path, monkeypatch) -> None:
     """cursor-sdk's ListRuns poll must not land in the session file.
 
-    Session 2026-10-10T21-18-33Z: 622 of 763 lines in cloud_remote.md were
+    Session 2026-10-10T21-18-33Z: 622 of 763 lines in CursorRemoteFactory.md were
     ``httpx: HTTP Request: POST …``. The root logger is INFO, and these
     libraries log every request at INFO unless something raises them.
     """
     monkeypatch.delenv("LOG_LEVEL", raising=False)
     root = logging.getLogger()
-    path = tmp_path / "cloud_factory.md"
+    path = tmp_path / "CursorCloudFactory.md"
     handler = logging.FileHandler(path, encoding="utf-8")
     handler.setLevel(logging.INFO)
     handler.setFormatter(logging.Formatter("%(name)s: %(message)s"))
@@ -37,7 +37,7 @@ def test_configure_node_logging_drops_http_client_info(tmp_path: Path, monkeypat
     try:
         for name in _HTTP_LOGGERS:
             logging.getLogger(name).setLevel(logging.NOTSET)
-        configure_node_logging("cloud_factory")
+        configure_node_logging("CursorCloudFactory")
         logging.getLogger("httpx").info(
             "HTTP Request: POST https://api.cursor.com/aiserver.v1.AgentService/ListRuns"
         )
@@ -47,7 +47,7 @@ def test_configure_node_logging_drops_http_client_info(tmp_path: Path, monkeypat
         logging.getLogger("httpcore").info("connect_tcp.started")
         logging.getLogger("httpcore.http11").info("receive_response_headers.complete")
         logging.getLogger("httpcore.connection").info("close.started")
-        logging.getLogger("cloud_factory").info("run bc-1 status=running")
+        logging.getLogger("CursorCloudFactory").info("run bc-1 status=running")
         logging.getLogger("httpx").warning("HTTP connection dropped")
         handler.flush()
         assert logging.getLogger("httpx").level == logging.WARNING
@@ -68,5 +68,5 @@ def test_configure_node_logging_drops_http_client_info(tmp_path: Path, monkeypat
     assert "connect_tcp" not in text
     assert "receive_response_headers" not in text
     assert "close.started" not in text
-    assert "cloud_factory: run bc-1 status=running" in text
+    assert "CursorCloudFactory: run bc-1 status=running" in text
     assert "httpx: HTTP connection dropped" in text

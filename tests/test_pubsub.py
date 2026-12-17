@@ -6,7 +6,7 @@ import threading
 
 import pytest
 from samdesk_contracts import pubsub
-from samdesk_contracts.panel import CENTER, Panel
+from samdesk_ui.panel import CENTER, Panel
 from samdesk_contracts.pubsub import LocalPubSub
 
 

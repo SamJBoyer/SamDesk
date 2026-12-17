@@ -26,7 +26,7 @@ def _records(path: Path) -> list[dict]:
 def test_trace_path_is_filed_by_graph_then_issue(tmp_path: Path) -> None:
     path = trace_path(agent_id="bc-abc123", graph="mega_cloud.json", issue="#228")
     assert path == traces_root() / "mega_cloud" / "issue-228" / "bc-abc123.jsonl"
-    root = (tmp_path / "metrics").resolve()
+    root = (tmp_path / "output").resolve()
     assert path.is_relative_to(root)
     assert path.relative_to(root).parts[0] == "Traces"
     bare = trace_path(agent_id="bc-abc123")
@@ -34,7 +34,7 @@ def test_trace_path_is_filed_by_graph_then_issue(tmp_path: Path) -> None:
     assert bare.parent.name == "no-issue"
 
 
-def test_reopen_by_agent_id_appends_to_the_launch_file() -> None:
+def test_reopen_by_agent_id_appends_to_the_launch_file(redis_down) -> None:
     first = TraceFile.open("bc-reopen1", graph="default", issue="7")
     first.write("run", run_id="run-1")
     assert find_trace("bc-reopen1") == first.path
@@ -46,7 +46,7 @@ def test_reopen_by_agent_id_appends_to_the_launch_file() -> None:
     assert kinds == ["run", "reattach"]
 
 
-def test_trace_keeps_whole_blocks_and_tool_payloads() -> None:
+def test_trace_keeps_whole_blocks_and_tool_payloads(redis_down) -> None:
     """The shapes ``cursor_sdk`` 1.0.32 yields, split the way a stream splits them."""
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
@@ -112,7 +112,7 @@ def test_trace_keeps_whole_blocks_and_tool_payloads() -> None:
     assert all(r["agent_id"] == "bc-trace01" for r in records)
 
 
-def test_conversation_steps_are_traced_whole() -> None:
+def test_conversation_steps_are_traced_whole(redis_down) -> None:
     pytest.importorskip("cursor_sdk")
     from cursor_sdk.types import (
         AssistantConversationStep,
@@ -149,7 +149,7 @@ def test_conversation_steps_are_traced_whole() -> None:
     assert records[2]["text"] == "all done"
 
 
-def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch) -> None:
+def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch, redis_down) -> None:
     from CloudFactoryManager import runtime as runtime_module
     from CloudFactoryManager.runtime import CursorCloudFactory
 
@@ -209,12 +209,13 @@ def test_launch_writes_the_run_header_under_graph_and_issue(monkeypatch) -> None
 
 
 def test_work_dispatch_stamps_the_open_graph() -> None:
-    from samdesk_contracts import cables
+    from samdesk_ui import cables
     from samdesk_contracts.wire import work
+    from samdesk_ui import cables as ui_cables
 
     class _Bus:
-        def work_sinks(self, pin):
-            return [{"sink_id": "sink-1", "graphtype": "cloud_factory"}]
+        def work_inputs(self, pin):
+            return [{"input_id": "sink-1", "graphtype": "CursorCloudFactory"}]
 
         def graph_name(self):
             return "mega_cloud"
@@ -232,7 +233,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
     redis = _Redis()
     cables.bind_graph(_Bus())
     try:
-        (order_id,) = work.dispatch_to_connected_sinks(
+        (order_id,) = ui_cables.dispatch_to_connected_inputs(
             redis,
             "node-1",
             {"repo_url": "https://github.com/acme/widgets", "title": "t", "instructions": "i"},
@@ -245,7 +246,7 @@ def test_work_dispatch_stamps_the_open_graph() -> None:
 
 
 def test_canvas_bus_names_the_open_graph() -> None:
-    from engine.cables import CableGraph
+    from samdesk_canvas.board.cables import CableGraph
 
     assert CableGraph().graph_name() == ""
     bus = CableGraph(graph_path=lambda: Path("/x/Graphs/mega_cloud.json"))

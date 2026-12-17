@@ -1,29 +1,28 @@
-"""Launch the SamDesk canvas from the repo root.
+"""Launch the SamDesk canvas from a checkout without installing anything.
 
 Usage:
-  python run_canvas.py
+  python source/run_canvas.py
 """
 
 from __future__ import annotations
 
-import runpy
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent
-_CANVAS_DIR = _ROOT / "SamDesk-Canvas"
-# samdesk_engine is the package inside SamDesk-Engine/.
-_ENGINE_DIR = _ROOT / "SamDesk-Engine"
-_MAIN = _CANVAS_DIR / "main.py"
+_SOURCE = Path(__file__).resolve().parent
 
 
 def main() -> None:
-    if not _MAIN.is_file():
-        raise SystemExit(f"Canvas entry point not found: {_MAIN}")
-    # main.py imports `engine.*` / `panels.*` relative to SamDesk-Canvas/ and
-    # `samdesk_engine` from SamDesk-Engine/.
-    sys.path[:0] = [str(_CANVAS_DIR), str(_ENGINE_DIR)]
-    runpy.run_path(str(_MAIN), run_name="__main__")
+    # contracts/ first: apply_import_path() lives there and adds the rest
+    # (ui/, engine/, canvas/, every node) for this process and
+    # the children it spawns.
+    sys.path.insert(0, str(_SOURCE / "contracts"))
+    from samdesk_contracts.discovery import apply_import_path
+
+    apply_import_path()
+    from samdesk_canvas.main import main as canvas_main
+
+    canvas_main()
 
 
 if __name__ == "__main__":

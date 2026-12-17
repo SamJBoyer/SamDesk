@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts import frame_pump, pubsub
-from samdesk_contracts.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
-from samdesk_contracts.testing import invoke_callback
+from samdesk_contracts import pubsub
+from samdesk_ui import frame_pump
+from samdesk_ui.panel import BOTTOM, CENTER, LEFT, RIGHT, TOP, Panel
+from samdesk_canvas.testing import invoke_callback
 from samdesk_engine import VIEW_MENU, Engine
 from samdesk_engine.display import editor_host_height
 from samdesk_engine.dock import (
@@ -425,5 +426,69 @@ def test_the_top_panel_shows_fps_and_a_dropped_frame_alerts(monkeypatch, caplog)
         assert "alert: dropped 1 frame" in report
         assert "alert: dropped 1 frame" not in caplog.text
         assert dpg.get_item_configuration(FPS_TAG)["color"][0] > 0.9
+    finally:
+        engine.shutdown()
+
+
+class _FrameBomb(Probe):
+    """Raises from ``on_frame``: the first time, then the same type, then a new type."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.raises: list[Exception] = []
+
+    def on_frame(self, dt: float) -> None:
+        super().on_frame(dt)
+        if self.raises:
+            raise self.raises.pop(0)
+
+
+@pytest.mark.canvas
+def test_a_panel_whose_on_frame_raises_does_not_stop_the_frame_loop(caplog) -> None:
+    """One panel's exception is logged once per panel + type; every frame still runs."""
+    bomb = _FrameBomb("left", LEFT, size=180)
+    bomb.raises = [RuntimeError("a"), RuntimeError("b"), ValueError("c")]
+    center = Probe("center", CENTER)
+    engine = _engine([bomb, center])
+    engine.boot()
+    try:
+        with caplog.at_level("ERROR", logger="samdesk.engine"):
+            for _ in range(4):
+                assert engine.step() is True
+        assert len(center.frames) == 4
+        assert len(bomb.frames) == 4
+        failures = [
+            record
+            for record in caplog.records
+            if "on_frame failed" in record.getMessage()
+        ]
+        # RuntimeError twice (logged once), then ValueError.
+        assert [record.exc_info[0] for record in failures] == [RuntimeError, ValueError]
+        assert engine.frames == 4
+    finally:
+        engine.shutdown()
+
+
+@pytest.mark.canvas
+def test_dear_pygui_callbacks_run_inside_step_on_the_frame_thread() -> None:
+    """Manual callback management: nothing DPG queues runs on its own thread."""
+    import threading
+
+    center = Probe("center", CENTER)
+    engine = _engine([center])
+    engine.boot()
+    seen: list[tuple[int, int]] = []
+    try:
+        start = dpg.get_frame_count()
+        dpg.set_frame_callback(
+            start + 1, lambda *_: seen.append((threading.get_ident(), len(center.frames)))
+        )
+        for _ in range(4):
+            engine.step()
+        assert seen, "the frame callback never ran"
+        thread, frames_before = seen[0]
+        assert thread == threading.get_ident()
+        # It ran inside a step, before that step's on_frame.
+        assert frames_before < len(center.frames)
     finally:
         engine.shutdown()

@@ -2,6 +2,8 @@
 # samdesk-contracts dependency; git and a local Redis server must be on PATH.
 # Do not add pytest-xdist: one Dear PyGui context per process means the canvas
 # tests must run serially.
-pytest>=8.0
+# pytest 9.2.0 breaks pytest-forked 1.7.5: every forked (canvas) test exits
+# with status 3 on Linux. Lift the cap once pytest-forked supports it.
+pytest>=8.0,<9.2
 pytest-forked; sys_platform != "win32"
 pillow

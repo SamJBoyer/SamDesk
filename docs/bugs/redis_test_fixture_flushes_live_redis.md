@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed for the described cases. `tests/conftest.py` has the autouse `_fence_redis_url`, `redis_url_for_tests` refuses the compose bus (port 6379), and `redis_client` flushes only the test URL. A widening of the fence is being made now (`tests/conftest.py` has uncommitted edits); re-check this note after it lands.
+
 # Plain pytest flushed the live compose Redis (fixed)
 
 Found 2026-10-10 while preparing a test run with the operator stack up.

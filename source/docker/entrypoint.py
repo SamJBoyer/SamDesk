@@ -1,11 +1,13 @@
-"""Start a virtual X display, stream it with Selkies WebRTC, then SamDesk-Canvas."""
+"""Start a virtual X display, stream it with Selkies WebRTC, then canvas."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -16,14 +18,12 @@ def code_root(workspace: Path | None = None) -> Path:
     """``source/`` when the mount is the checkout; the mount itself otherwise."""
     root = workspace or WORKSPACE
     nested = root / "source"
-    if (nested / "SamDesk-Canvas" / "main.py").is_file():
+    if (nested / "canvas" / "samdesk_canvas").is_dir():
         return nested
     return root
 
 
-CANVAS = Path(
-    os.environ.get("SAMDESK_CANVAS_ROOT", str(code_root() / "SamDesk-Canvas"))
-)
+SOURCE = Path(os.environ.get("SAMDESK_SOURCE_ROOT", str(code_root())))
 PYTHON = os.environ.get("SAMDESK_PYTHON", "/opt/samdesk/bin/python")
 SELKIES_BIN = os.environ.get("SELKIES_BIN", "/opt/selkies-venv/bin/selkies")
 
@@ -236,7 +236,9 @@ def redis_server_command() -> list[str]:
 
     Bind every interface so the compose publish (``127.0.0.1:6379`` on the
     host) can reach it. Docker's proxy does not arrive on container loopback.
-    The host publish is what keeps Redis off other host interfaces.
+    The host publish is what keeps Redis off other host interfaces, and the
+    compose ``bus`` network (canvas and redis-insight only) keeps it away from
+    the internet-facing ``server`` container. There is no password.
     Persistence is off: the bus is recreated with the container.
     """
     return [
@@ -298,11 +300,10 @@ def start_selkies() -> subprocess.Popen:
 
 
 def canvas_pythonpath(workspace: Path | None = None) -> str:
-    """Import path for Contracts, Canvas, and every node manifest in the worktree."""
-    root = code_root(workspace)
-    canvas = Path(os.environ.get("SAMDESK_CANVAS_ROOT", str(root / "SamDesk-Canvas")))
-    os.environ["SAMDESK_CANVAS_ROOT"] = str(canvas)
-    contracts = root / "SamDesk-Contracts"
+    """Import path for the core packages and every node manifest in the worktree."""
+    root = Path(os.environ.get("SAMDESK_SOURCE_ROOT", str(code_root(workspace))))
+    os.environ["SAMDESK_SOURCE_ROOT"] = str(root)
+    contracts = root / "contracts"
     if str(contracts) not in sys.path:
         sys.path.insert(0, str(contracts))
     from samdesk_contracts.discovery import apply_import_path
@@ -328,16 +329,148 @@ def start_canvas() -> subprocess.Popen:
     except (IndexError, ValueError):
         pass
     python = env.get("SAMDESK_PYTHON", PYTHON)
-    canvas = Path(env.get("SAMDESK_CANVAS_ROOT", str(CANVAS)))
-    main = canvas / "main.py"
-    if not main.is_file():
-        raise RuntimeError(f"canvas main.py not found at {main}")
+    source = Path(env.get("SAMDESK_SOURCE_ROOT", str(SOURCE)))
+    package = source / "canvas" / "samdesk_canvas"
+    if not (package / "__main__.py").is_file():
+        raise RuntimeError(f"samdesk_canvas not found at {package}")
     if not Path(python).is_file():
         raise RuntimeError(f"SAMDESK python not found at {python}")
-    return subprocess.Popen([python, str(main)], env=env, cwd=str(canvas))
+    return subprocess.Popen([python, "-m", "samdesk_canvas"], env=env, cwd=str(source))
+
+
+# How long the canvas gets to shut down after SIGTERM before it is killed.
+# Below compose's ``stop_grace_period`` so this script, not Docker's SIGKILL,
+# decides; the Engine stops its panels, the Supervisor, and every back-end.
+CANVAS_STOP_TIMEOUT = float(os.environ.get("SAMDESK_CANVAS_STOP_TIMEOUT", "25"))
+STOP_SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP")
+
+
+class StopForwarder:
+    """Pass a container stop to the canvas, and only the canvas.
+
+    tini (PID 1) signals this script alone. Without a handler Python dies on
+    SIGTERM at once, tini exits, and the kernel kills the canvas before its
+    Engine logs ``Supervisor stopping`` or stops a back-end. Here the signal
+    becomes SIGTERM to the canvas; Redis, Xvfb, and Selkies keep running so
+    the Engine can still reach Redis while it shuts down.
+    """
+
+    def __init__(self) -> None:
+        self.child: subprocess.Popen | None = None
+        self.stopping = False
+        self.deadline = 0.0
+
+    def install(self) -> None:
+        import signal
+
+        for name in STOP_SIGNALS:
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                signal.signal(sig, self.handle)
+
+    def handle(self, signum, _frame=None) -> None:
+        if not self.stopping:
+            self.stopping = True
+            self.deadline = time.monotonic() + CANVAS_STOP_TIMEOUT
+        self.forward()
+
+    def forward(self) -> None:
+        import signal
+
+        child = self.child
+        if child is not None and child.poll() is None:
+            try:
+                child.send_signal(signal.SIGTERM)
+            except OSError:
+                pass
+
+    def wait(self, child: subprocess.Popen) -> int:
+        """Wait for the canvas. After a stop, kill it once the timeout passes."""
+        self.child = child
+        if self.stopping:
+            self.forward()
+        while True:
+            try:
+                return child.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            if self.stopping and time.monotonic() >= self.deadline:
+                print(
+                    f"samdesk canvas did not stop within {CANVAS_STOP_TIMEOUT:.0f}s; killing it",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                child.kill()
+                return child.wait()
+
+
+def _splash_path() -> Path | None:
+    """Bind-mounted splash first, then the copy baked in beside this script."""
+    candidates: list[Path] = []
+    source = os.environ.get("SAMDESK_SOURCE_ROOT", "").strip()
+    if source:
+        candidates.append(Path(source) / "docker" / "splash.py")
+    workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
+    candidates.append(code_root(workspace) / "docker" / "splash.py")
+    here = Path(__file__).resolve().parent
+    candidates.append(here / "splash.py")
+    candidates.append(here / "samdesk_splash.py")
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _load_splash():
+    path = _splash_path()
+    if path is None:
+        return None
+    spec = importlib.util.spec_from_file_location("samdesk_boot_splash", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def show_boot_splash() -> threading.Thread | None:
+    """Paint the boot plate before the canvas imports. Never fatal.
+
+    A browser that connects while the canvas is still starting reads this
+    framebuffer. The root is true black until the plate is painted, and
+    Selkies hides its status line once the peer is up, so that black frame
+    looks like a dropped stream.
+    """
+    try:
+        module = _load_splash()
+    except Exception as exc:
+        print(f"boot splash skipped: {exc}", file=sys.stderr)
+        return None
+    if module is None:
+        print("boot splash skipped: splash.py not found", file=sys.stderr)
+        return None
+    display = current_display()
+    try:
+        shown = module.paint_splash(display)
+    except Exception as exc:
+        print(f"boot splash skipped: {exc}", file=sys.stderr)
+        shown = None
+    watch = getattr(module, "watch_splash", None)
+    if watch is None:
+        return None
+    thread = threading.Thread(
+        target=watch,
+        args=(display, shown),
+        name="samdesk-splash",
+        daemon=True,
+    )
+    thread.start()
+    return thread
 
 
 def main() -> int:
+    stopper = StopForwarder()
+    stopper.install()
     os.environ["DISPLAY"] = current_display()
     os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     os.environ.setdefault("GLFW_PLATFORM", "X11")
@@ -345,21 +478,26 @@ def main() -> int:
     os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "3.3")
     workspace = Path(os.environ.get("SAMDESK_WORKSPACE", str(WORKSPACE)))
     (workspace / "graphs").mkdir(parents=True, exist_ok=True)
-    (workspace / "metrics").mkdir(parents=True, exist_ok=True)
+    (workspace / "output" / "logs").mkdir(parents=True, exist_ok=True)
     os.chdir(workspace)
 
     start_xvfb()
+    show_boot_splash()
     start_pulseaudio()
     os.environ["REDIS_URL"] = LOCAL_REDIS_URL
     start_redis()
+    if stopper.stopping:
+        return 0
     canvas = start_canvas()
+    stopper.child = canvas
     deadline = time.time() + 5
-    while time.time() < deadline:
+    while time.time() < deadline and not stopper.stopping:
         if canvas.poll() is not None:
             raise RuntimeError(f"SamDesk exited before Selkies started (code {canvas.returncode})")
         time.sleep(0.05)
-    start_selkies()
-    return canvas.wait()
+    if not stopper.stopping:
+        start_selkies()
+    return stopper.wait(canvas)
 
 
 if __name__ == "__main__":

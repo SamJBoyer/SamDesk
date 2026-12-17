@@ -54,14 +54,22 @@ ehthumbs.db
 *.tmp
 *.bak
 
-# Runtime metrics: session logs, traces, perf (keep the README so the folder is findable)
+# Runtime output: session logs, traces, perf (keep the README so the folder is findable)
+output/*
+!output/README.md
+!output/.gitkeep
+# Retired metrics/ tree. New runtime files go to output/.
 metrics/*
-!metrics/README.md
 # Leftover Logs/ from before the metrics root
 Logs/*
 
 # Last-open graph pointer (local preference; graphs/*.json stay tracked)
 graphs/CURRENT
+# Running set: graphs the Supervisor starts at Engine boot (local runtime state)
+graphs/RUNNING
+graphs/RUNNING.tmp
+# Copies the MCP server takes before an agent's first change to a graph
+graphs/.mcp-backup/
 
 # Local clone of the public smoke-test repo (not part of SamDesk)
 SMOKETESTREPO/

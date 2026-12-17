@@ -1,6 +1,6 @@
 """Font-bind policy used when zooming hosted nodes."""
 
-from engine.fonts import skips_font_bind
+from samdesk_canvas.board.fonts import skips_font_bind
 
 
 def test_draw_and_plot_items_are_skipped() -> None:

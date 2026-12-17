@@ -88,8 +88,8 @@ def test_control_streams_are_capped() -> None:
 
     client = SupervisorClient.__new__(SupervisorClient)
     client.redis = _Bus()
-    client.launch_node("pulse")
-    client.kill_node("pulse", "uid")
+    client.launch_node("Pulse")
+    client.kill_node("Pulse", "uid")
     assert client.redis.calls == [
         {"maxlen": CONTROL_STREAM_MAXLEN, "approximate": True},
         {"maxlen": CONTROL_STREAM_MAXLEN, "approximate": True},

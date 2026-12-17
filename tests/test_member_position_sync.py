@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from engine.display_engine import DisplayEngine
+from samdesk_canvas.board.display_engine import DisplayEngine
 
 
 def _member(position=(0.0, 0.0), tag="samdesk::m-1"):
@@ -17,7 +17,7 @@ def _member(position=(0.0, 0.0), tag="samdesk::m-1"):
 
 
 def _engine(monkeypatch, *, display, active=False, mouse_down=False):
-    import engine.display_engine as de
+    import samdesk_canvas.board.display_engine as de
 
     monkeypatch.setattr(de.dpg, "does_item_exist", lambda tag: True)
     monkeypatch.setattr(de.dpg, "get_item_pos", lambda tag: list(display))

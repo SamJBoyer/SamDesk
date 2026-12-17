@@ -19,11 +19,12 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
+import time
 from typing import Iterator
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts import frame_pump
+from samdesk_ui import frame_pump
 
 FRAMES = 30
 
@@ -53,6 +54,22 @@ def render(frames: int = FRAMES) -> None:
         dpg.render_dearpygui_frame()
 
 
+def render_until(done, *, timeout: float = 2.0, max_frames: int = 400) -> None:
+    """Render frames until `done()` holds, bounded by `timeout` and `max_frames`.
+
+    Xvfb has no vsync, so `render_dearpygui_frame` can return before DPG has
+    run the frame callbacks; a fixed frame count then under-counts ticks.
+    """
+    deadline = time.monotonic() + timeout
+    for _ in range(max_frames):
+        dpg.render_dearpygui_frame()
+        if done():
+            return
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.005)
+
+
 class Counter:
     def __init__(self) -> None:
         self.ticks = 0
@@ -73,9 +90,9 @@ def test_registration_before_the_first_frame_ticks_every_frame() -> None:
     counter = Counter()
     with dpg_session():
         frame_pump.register(counter)
-        render()
+        render_until(lambda: counter.ticks >= FRAMES - 2)
     assert counter.ticks >= FRAMES - 2, (
-        f"expected about {FRAMES} ticks over {FRAMES} frames, got {counter.ticks}"
+        f"expected about {FRAMES} ticks, got {counter.ticks}"
     )
 
 
@@ -89,10 +106,10 @@ def test_registration_after_the_first_frame_still_ticks() -> None:
     """
     counter = Counter()
     with dpg_session():
-        render()
+        render_until(lambda: dpg.get_frame_count() >= FRAMES)
         assert dpg.get_frame_count() >= FRAMES
         frame_pump.register(counter)
-        render()
+        render_until(lambda: counter.ticks >= FRAMES - 2)
     assert counter.ticks >= FRAMES - 2, (
         f"pump registered at frame {FRAMES} produced {counter.ticks} ticks; "
         "the pump must arm relative to the current frame, not at frame 1"
@@ -106,9 +123,10 @@ def test_late_registration_reaches_callbacks_registered_earlier() -> None:
     second = Counter()
     with dpg_session():
         frame_pump.register(first)
-        render(10)
+        render_until(lambda: first.ticks >= 10)
         frame_pump.register(second)
-        render(10)
+        # The first callback must keep draining after the later registration.
+        render_until(lambda: first.ticks >= 18 and second.ticks >= 8)
     assert first.ticks >= 18
     assert second.ticks >= 8
 
@@ -120,10 +138,10 @@ def test_unregister_stops_only_that_callback() -> None:
     with dpg_session():
         frame_pump.register(staying)
         frame_pump.register(leaving)
-        render(10)
+        render_until(lambda: staying.ticks >= 8 and leaving.ticks >= 8)
         at_removal = leaving.ticks
         frame_pump.unregister(leaving)
-        render(10)
+        render_until(lambda: staying.ticks >= at_removal + 10)
     assert leaving.ticks == at_removal
     assert staying.ticks >= 18
 
@@ -180,7 +198,7 @@ def test_a_failing_callback_is_logged_and_the_pump_keeps_ticking(caplog) -> None
         frame_pump.register(boom)
         frame_pump.register(counter)
         with caplog.at_level(logging.ERROR, logger="samdesk.canvas"):
-            render(8)
+            render_until(lambda: counter.ticks >= 4 and boom.ticks >= 4)
     assert counter.ticks >= 4
     assert boom.ticks >= 4
     matches = [record for record in caplog.records if "lamp broke" in record.getMessage()]
@@ -193,13 +211,13 @@ def test_reset_clears_callbacks_and_rearms() -> None:
     dropped = Counter()
     with dpg_session():
         frame_pump.register(dropped)
-        render(5)
+        render_until(lambda: dropped.ticks >= 4)
         before = dropped.ticks
         frame_pump.reset()
 
         fresh = Counter()
         frame_pump.register(fresh)
-        render(10)
+        render_until(lambda: fresh.ticks >= 8)
 
     assert dropped.ticks == before, "reset must drop previously registered callbacks"
     assert fresh.ticks >= 8, "reset must leave the pump able to arm again"
@@ -215,7 +233,7 @@ def test_claim_stops_the_self_armed_chain() -> None:
     counter = Counter()
     with dpg_session():
         frame_pump.register(counter)
-        render(5)
+        render_until(lambda: counter.ticks >= 3)
         assert counter.ticks >= 3
         frame_pump.claim()
         render(2)

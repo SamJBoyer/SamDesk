@@ -1,0 +1,276 @@
+{
+  "members": {
+    "671df6ca-d46e-43b8-91a4-855e8a125aad": {
+      "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        456.0,
+        -308.65879312879747
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 780.0,
+        "height": 160.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "5762be21-2a99-4402-b43d-fdb0956b7a69": {
+      "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+      "type": "samdesk",
+      "nickname": "GhAccessNode",
+      "node_name": "GhAccessNode",
+      "position": [
+        96.62302205463168,
+        -316.0
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/SMOKETESTREPO.git"
+      },
+      "data": {
+        "width": 280.0,
+        "height": 120.0,
+        "node_name": "GhAccessNode"
+      }
+    },
+    "9e0b6bdc-457e-4932-9143-815b09d75108": {
+      "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        56.0,
+        -196.0
+      ],
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 268.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
+    },
+    "6bbacecc-b83d-4e58-9b3b-ede39ec8022e": {
+      "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
+      "type": "samdesk",
+      "nickname": "Switch",
+      "node_name": "Switch",
+      "position": [
+        956.0,
+        -308.65879312879747
+      ],
+      "parameters": {
+        "ROUTE": "upper"
+      },
+      "data": {
+        "width": 180.0,
+        "height": 120.0,
+        "node_name": "Switch"
+      }
+    },
+    "cd547e55-cf22-4e87-baf4-bbf459a255c8": {
+      "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        814.0,
+        -308.65879312879747
+      ],
+      "parameters": {},
+      "data": {
+        "width": 190.0,
+        "height": 120.0,
+        "node_name": "TaskStage"
+      }
+    },
+    "a9e83585-5e37-470d-b4b6-2ba83e3a7629": {
+      "member_id": "a9e83585-5e37-470d-b4b6-2ba83e3a7629",
+      "type": "samdesk",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
+      "position": [
+        1104.0,
+        -212.0
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "CursorCloudFactory"
+      }
+    },
+    "68465d8e-c7bd-4b90-bdf2-e5bb16994139": {
+      "member_id": "68465d8e-c7bd-4b90-bdf2-e5bb16994139",
+      "type": "samdesk",
+      "nickname": "Pulse",
+      "node_name": "Pulse",
+      "position": [
+        56.0,
+        -62.0
+      ],
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
+    },
+    "200fad2a-1530-41ec-a214-0eb9b751f294": {
+      "member_id": "200fad2a-1530-41ec-a214-0eb9b751f294",
+      "type": "samdesk",
+      "nickname": "Model",
+      "node_name": "Model",
+      "position": [
+        96.71254999999958,
+        -489.77755471019503
+      ],
+      "parameters": {
+        "MAX_DEPTH": "2",
+        "SHORT_LIST": "composer-2.5 fast=true",
+        "CHOSEN": "composer-2.5 fast=true"
+      },
+      "data": {
+        "width": 668.0,
+        "height": 120.0,
+        "node_name": "Model"
+      }
+    },
+    "bb91fd65-8b45-4647-953c-ff1402059884": {
+      "member_id": "bb91fd65-8b45-4647-953c-ff1402059884",
+      "type": "samdesk",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
+      "position": [
+        1104.0,
+        -460.65879312879747
+      ],
+      "parameters": {
+        "MACHINE": "",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 684.0,
+        "height": 152.0,
+        "node_name": "CursorRemoteFactory"
+      }
+    }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "200fad2a-1530-41ec-a214-0eb9b751f294",
+        "name": "model",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
+        "name": "model",
+        "role": "in"
+      },
+      "kind": "model"
+    },
+    {
+      "src": {
+        "member_id": "5762be21-2a99-4402-b43d-fdb0956b7a69",
+        "name": "gh",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "gh",
+        "role": "in"
+      },
+      "kind": "gh"
+    },
+    {
+      "src": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "whatwhy",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
+        "name": "whatwhy",
+        "role": "in"
+      },
+      "kind": "whatwhy"
+    },
+    {
+      "src": {
+        "member_id": "68465d8e-c7bd-4b90-bdf2-e5bb16994139",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
+        "name": "lower",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "a9e83585-5e37-470d-b4b6-2ba83e3a7629",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
+        "name": "upper",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "bb91fd65-8b45-4647-953c-ff1402059884",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "9e0b6bdc-457e-4932-9143-815b09d75108",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "cd547e55-cf22-4e87-baf4-bbf459a255c8",
+        "name": "where",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "6bbacecc-b83d-4e58-9b3b-ede39ec8022e",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    }
+  ]
+}

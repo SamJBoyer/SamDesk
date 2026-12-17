@@ -1,7 +1,7 @@
-"""CloudFactory end to end, without spending money or opening a real PR.
+"""CursorCloudFactory end to end, without spending money or opening a real PR.
 
 ``FakeCloudFactory`` stands in for Cursor's VM; everything either side of it is
-real — the WORK hash + sink PUBLISH, the run registry, failure CLOUDFINISHED
+real — the WORK hash + input PUBLISH, the run registry, failure CLOUDFINISHED
 payloads, and the canvas widgets that list queued orders and live agents.
 
 The assertions cluster around one risk. Every other failure here is cosmetic, but
@@ -17,11 +17,12 @@ import pytest
 from conftest import (
     CLOUDFINISHED_CANONICAL_FIELDS,
     CLOUDRUN_CANONICAL_FIELDS,
-    TEST_SINK_ID,
+    TEST_INPUT_ID,
     WORK_CONTRACT_FIELDS,
     attach_factory,
     attach_git,
     signal_poll,
+    wait_delivered,
 )
 from samdesk_contracts import AgentRunError, AgentStartupError, RunHandle, RunStatus
 from samdesk_contracts.wire import cloud as wire
@@ -69,7 +70,7 @@ def place_order(
     title: str = TITLE,
     instructions: str = INSTRUCTIONS,
     auto_pr: bool = True,
-    sink_id: str = TEST_SINK_ID,
+    input_id: str = TEST_INPUT_ID,
     ref: str = "",
     issue: str = "",
 ) -> str:
@@ -85,7 +86,7 @@ def place_order(
         contract["ref"] = ref
     if issue:
         contract["issue"] = issue
-    work_wire.dispatch_work(redis_client, sink_id, contract)
+    work_wire.dispatch_work(redis_client, input_id, contract)
     return order_id
 
 
@@ -156,19 +157,19 @@ def _rgb(fill) -> tuple[int, int, int]:
     return tuple(int(round(channel * scale)) for channel in values[:3])
 
 
-def pending_orders(cloud_factory) -> int:
-    return cloud_factory.pending_count
+def pending_orders(CursorCloudFactory) -> int:
+    return CursorCloudFactory.pending_count
 
 
 # --- launching -------------------------------------------------------------
 
 
 def test_an_order_launches_one_agent_and_registers_it(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
 
     assert len(fake_cloud_factory.launches) == 1
     launch = fake_cloud_factory.launches[0]
@@ -184,54 +185,54 @@ def test_an_order_launches_one_agent_and_registers_it(
     assert fields["status"] == wire.STATUS_RUNNING
     assert fields["pr_url"] == ""
     assert finished(read_stream) == [], "a launched run has not finished"
-    assert pending_orders(cloud_factory) == 0, "a handled order must not stay pending"
+    assert pending_orders(CursorCloudFactory) == 0, "a handled order must not stay pending"
 
 
 def test_the_same_order_twice_still_launches_once(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     """Two launches for one order means two pull requests for one request."""
     order_id = place_order(redis_client)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
     place_order(redis_client, order_id=order_id)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
 
     assert len(fake_cloud_factory.launches) == 1
     assert len(runs_on(redis_client)) == 1
 
 
 def test_an_unusable_order_is_stored_rather_than_retried_forever(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     publish_fields(
-        redis_client, work_wire.work_channel(TEST_SINK_ID), {"key": "WORK:missing"}
+        redis_client, work_wire.work_channel(TEST_INPUT_ID), {"key": "WORK:missing"}
     )
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
 
 def test_a_resubscribe_still_receives_new_orders(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
-    cloud_factory.ensure_listen()
-    assert cloud_factory._inbox is not None
-    cloud_factory._inbox.close()
-    cloud_factory._inbox = None
-    cloud_factory.ensure_listen()
+    CursorCloudFactory.ensure_listen()
+    assert CursorCloudFactory._inbox is not None
+    CursorCloudFactory._inbox.close()
+    CursorCloudFactory._inbox = None
+    CursorCloudFactory.ensure_listen()
     place_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
     assert len(fake_cloud_factory.launches) == 1
 
 
 def test_a_stale_stream_entry_does_not_launch_an_agent(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     store_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
 
 
@@ -239,13 +240,13 @@ def test_a_stale_stream_entry_does_not_launch_an_agent(
 
 
 def test_a_launch_that_never_started_is_reported_with_no_agent(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """No agent id exists, so the report cannot carry one — and must not invent one."""
     fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
     order_id = place_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
 
     reports = finished(read_stream)
     assert len(reports) == 1
@@ -254,54 +255,54 @@ def test_a_launch_that_never_started_is_reported_with_no_agent(
     assert reports[0]["order_id"] == order_id
     assert reports[0]["agent_id"] == ""
     assert runs_on(redis_client) == {}
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
 
 def test_a_retryable_failure_is_retried_and_still_launches_only_once(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """Cursor's own advice decides this; a blind retry could double-launch."""
     fake_cloud_factory.startup_error = "rate limited"
     fake_cloud_factory.retryable = True
     place_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert finished(read_stream) == [], "a retryable failure is not an outcome yet"
-    assert pending_orders(cloud_factory) == 1, "the order must stay claimed to be retried"
+    assert pending_orders(CursorCloudFactory) == 1, "the order must stay claimed to be retried"
 
     fake_cloud_factory.startup_error = ""
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
 
     assert len(fake_cloud_factory.launches) == 1
     assert len(runs_on(redis_client)) == 1
 
 
 def test_a_retryable_failure_gives_up_and_reports(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     fake_cloud_factory.startup_error = "rate limited"
     fake_cloud_factory.retryable = True
     place_order(redis_client)
 
     for _attempt in range(4):
-        cloud_factory.poll_orders()
+        CursorCloudFactory.poll_orders()
 
     reports = finished(read_stream)
     assert len(reports) == 1, "one order produces one outcome, however many attempts"
     assert reports[0]["status"] == wire.STATUS_STARTUP_ERROR
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
 
 def test_a_cancel_during_retry_backoff_drops_the_order(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """The queue button only writes CLOUDFINISHED. The retry must let go."""
     fake_cloud_factory.startup_error = "rate limited"
     fake_cloud_factory.retryable = True
     order_id = place_order(redis_client)
 
-    assert cloud_factory.poll_orders() == 0
-    assert pending_orders(cloud_factory) == 1
+    assert CursorCloudFactory.poll_orders() == 0
+    assert pending_orders(CursorCloudFactory) == 1
     assert finished(read_stream) == []
 
     redis_client.xadd(
@@ -311,26 +312,26 @@ def test_a_cancel_during_retry_backoff_drops_the_order(
         ),
     )
     fake_cloud_factory.startup_error = ""
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert fake_cloud_factory.launches == []
     assert runs_on(redis_client) == {}
     assert [item["status"] for item in finished(read_stream)] == [wire.STATUS_CANCELLED]
 
 
 def test_a_cancel_while_the_id_is_minted_drops_the_agent_and_the_retry(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     """Refuse during Cursor's mint: cancel that agent, do not register or retry it."""
     fake_cloud_factory.startup_error = "rate limited"
     fake_cloud_factory.retryable = True
     order_id = place_order(redis_client)
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
 
-    cloud_factory._blocked_until[order_id] = 0.0
+    CursorCloudFactory._blocked_until[order_id] = 0.0
     real_launch = fake_cloud_factory.launch
 
     def launch(order):
@@ -344,27 +345,27 @@ def test_a_cancel_while_the_id_is_minted_drops_the_agent_and_the_retry(
         return real_launch(order)
 
     fake_cloud_factory.launch = launch
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert len(fake_cloud_factory.launches) == 1
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
     assert fake_cloud_factory.cancelled == [agent_id]
     assert runs_on(redis_client) == {}
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert len(fake_cloud_factory.launches) == 1
 
 
 def test_a_run_that_ran_and_failed_is_not_a_startup_error(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """Different fix, different retry advice: the transcript is what to look at."""
     fake_cloud_factory.run_error = "the agent could not find the file"
     fake_cloud_factory.polls_before_finish = 0
     place_order(redis_client)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
 
-    assert cloud_factory.poll_runs() == 1
+    assert CursorCloudFactory.poll_runs() == 1
 
     reports = finished(read_stream)
     assert len(reports) == 1
@@ -383,19 +384,19 @@ def test_a_run_that_ran_and_failed_is_not_a_startup_error(
 
 
 def test_a_finished_run_is_reported_once_with_its_pr_link(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     """A PR URL hands the run to GitHub: cancel the VM, do not declare finished."""
     order_id = place_order(redis_client)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
     # Still working: the registry updates, but nothing is announced.
-    assert cloud_factory.poll_runs() == 0
+    assert CursorCloudFactory.poll_runs() == 0
     assert runs_on(redis_client)[agent_id]["status"] == wire.STATUS_RUNNING
     assert finished(read_stream) == []
 
-    cloud_factory.poll_runs()
+    CursorCloudFactory.poll_runs()
 
     assert fake_cloud_factory.cancelled == [agent_id]
     assert agent_id not in runs_on(redis_client)
@@ -405,7 +406,7 @@ def test_a_finished_run_is_reported_once_with_its_pr_link(
     assert finished(read_stream) == [], "handoff must not publish success CLOUDFINISHED"
 
     # Handed off: the live hash is gone, so it is not polled again.
-    assert cloud_factory.poll_runs() == 0
+    assert CursorCloudFactory.poll_runs() == 0
     assert len(finished(read_stream)) == 0
     assert fake_cloud_factory.cancelled == [agent_id]
 
@@ -437,7 +438,7 @@ def _manager_for(redis_client, runtime: _ScriptedRuntime):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )
@@ -450,7 +451,7 @@ def test_a_fix_on_an_existing_pr_ignores_that_url_until_the_agent_finishes(
 ) -> None:
     """The branch already has a pull request. Its URL is not a handoff.
 
-    MergeManager sets ``ref`` to the PR head. Cursor reports that URL as
+    Merge Resolver sets ``ref`` to the PR head. Cursor reports that URL as
     soon as the run exists, which used to cancel the fixer before it pushed.
     """
     branch = "cursor/weaponworkshop-formation-flight-ed2e"
@@ -622,7 +623,7 @@ def test_a_finished_fix_with_no_pull_number_is_not_an_error(
 
 
 def test_only_unfinished_runs_are_polled(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     """A handed-off or failed run asked about again is a rate limit spent on old news."""
     seed_run(redis_client, agent_id="bc-done01", status=wire.STATUS_ERROR)
@@ -633,35 +634,63 @@ def test_only_unfinished_runs_are_polled(
     )
     live = seed_run(redis_client, agent_id="bc-live01")
 
-    assert [agent_id for agent_id, _run in cloud_factory.live_runs()] == [live]
+    assert [agent_id for agent_id, _run in CursorCloudFactory.live_runs()] == [live]
 
 
 def test_cancelling_a_run_stops_it_and_says_so(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
+    """Aborting a run stops the VM and files the order as failed."""
     order_id = place_order(redis_client)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
-    assert cloud_factory.cancel(agent_id) is True
+    assert CursorCloudFactory.cancel(agent_id) is True
 
     assert fake_cloud_factory.cancelled == [agent_id]
     assert agent_id not in runs_on(redis_client)
     assert (
         redis_client.hget(wire.cloudsettled_key(order_id), "status")
-        == wire.STATUS_CANCELLED
+        == wire.STATUS_ERROR
     )
-    assert finished(read_stream)[-1]["status"] == wire.STATUS_CANCELLED
-    assert cloud_factory.poll_runs() == 0, "a cancelled run is already accounted for"
+    assert finished(read_stream)[-1]["status"] == wire.STATUS_ERROR
+    assert CursorCloudFactory.poll_runs() == 0, "an aborted run is already accounted for"
+
+
+def test_an_abort_recorded_on_the_board_stops_the_vm(
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
+) -> None:
+    """The board writes error and leaves the hash. The VM still has to stop."""
+    order_id = place_order(redis_client)
+    CursorCloudFactory.poll_orders()
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=order_id,
+            status=wire.STATUS_ERROR,
+            agent_id=agent_id,
+        ),
+    )
+
+    assert CursorCloudFactory.poll_runs(force=True) == 1
+
+    assert fake_cloud_factory.cancelled == [agent_id]
+    assert agent_id not in runs_on(redis_client)
+    assert (
+        redis_client.hget(wire.cloudsettled_key(order_id), "status")
+        == wire.STATUS_ERROR
+    )
+    assert [item["status"] for item in finished(read_stream)] == [wire.STATUS_ERROR]
 
 
 def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
 
-    assert cloud_factory.reject(order_id) is True
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.reject(order_id) is True
+    assert CursorCloudFactory.poll_orders() == 0
 
     assert fake_cloud_factory.launches == []
     assert runs_on(redis_client) == {}
@@ -670,17 +699,17 @@ def test_rejecting_an_unlaunched_order_cancels_it_without_starting_an_agent(
     assert reports[0]["status"] == wire.STATUS_CANCELLED
     assert reports[0]["order_id"] == order_id
     assert reports[0]["agent_id"] == ""
-    assert pending_orders(cloud_factory) == 0
+    assert pending_orders(CursorCloudFactory) == 0
 
 
 def test_rejecting_a_live_run_cancels_the_agent(
-    cloud_factory, fake_cloud_factory, redis_client, read_stream
+    CursorCloudFactory, fake_cloud_factory, redis_client, read_stream
 ) -> None:
     order_id = place_order(redis_client)
-    cloud_factory.poll_orders()
+    CursorCloudFactory.poll_orders()
     agent_id = fake_cloud_factory.launches[0]["agent_id"]
 
-    assert cloud_factory.reject(order_id) is True
+    assert CursorCloudFactory.reject(order_id) is True
     assert fake_cloud_factory.cancelled == [agent_id]
     assert agent_id not in runs_on(redis_client)
     assert (
@@ -772,7 +801,7 @@ def test_the_smoke_repo_is_identified_by_name_not_owner_slash_name(
 ) -> None:
     """Cursor prints nameWithOwner; SamDesk's name is the last path segment."""
     from CloudFactoryManager.runtime import canonical_github_repo, cloud_launch_options
-    from work_dispatcher_app import normalize_repo_url, parse_github_repo
+    from issue_selector_app import normalize_repo_url, parse_github_repo
 
     git_url = "https://github.com/SamJBoyer/SMOKETESTREPO.git"
     owner, repo = parse_github_repo(git_url)
@@ -944,18 +973,20 @@ def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
     closed: list[object] = []
     cancelled: list[tuple[str, str | None]] = []
     listed: list[tuple[str, str | None]] = []
+    statuses = {"run-old": "running", "run-new": "running"}
 
     class _Client:
         async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
             listed.append((agent_id, runtime))
             assert api_key == "key"
             return [
-                SimpleNamespace(id="run-old", created_at="01", status="running"),
-                SimpleNamespace(id="run-new", created_at="02", status="running"),
+                SimpleNamespace(id="run-old", created_at="01", status=statuses["run-old"]),
+                SimpleNamespace(id="run-new", created_at="02", status=statuses["run-new"]),
             ]
 
         async def cancel_run(self, run_id, *, agent_id=None):
             cancelled.append((run_id, agent_id))
+            statuses[run_id] = "cancelled"
 
         def _unregister_custom_tools(self, agent_id):
             closed.append(("unregister", agent_id))
@@ -983,14 +1014,19 @@ def test_cancel_stops_the_cloud_run_and_does_not_close_the_agent(
     monkeypatch.setattr(runtime, "_ensure_client", fake_client)
     monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
 
-    with caplog.at_level(logging.INFO, logger="cloud_factory.runtime"):
-        runtime.cancel("bc-03fd7060")
+    with caplog.at_level(logging.INFO, logger="CursorCloudFactory.runtime"):
+        stopped = runtime.cancel("bc-03fd7060")
 
-    assert cancelled == [("run-new", "bc-03fd7060")]
-    assert listed == [("bc-03fd7060", "cloud")]
+    # Every live run is cancelled, not only the newest, and the runs are listed
+    # again to confirm none is left.
+    assert cancelled == [("run-old", "bc-03fd7060"), ("run-new", "bc-03fd7060")]
+    assert stopped == ["run-old", "run-new"]
+    assert listed == [("bc-03fd7060", "cloud")] * 2
     assert closed == [], "close() must not stand in for stopping the run"
     assert "via cancel_run()" in caplog.text
     assert "via close()" not in caplog.text
+    assert "runs at stop: run-old=running, run-new=running" in caplog.text
+    assert "runs at verify 1: run-old=cancelled, run-new=cancelled" in caplog.text
 
 
 def test_cancel_uses_run_cancel_when_the_client_cannot(
@@ -1004,12 +1040,14 @@ def test_cancel_uses_run_cancel_when_the_client_cannot(
     class _Run:
         id = "run-9"
         created_at = "02"
+        status = "running"
 
         def __init__(self) -> None:
             self.cancelled = False
 
         async def cancel(self) -> None:
             self.cancelled = True
+            self.status = "cancelled"
 
     run = _Run()
 
@@ -1075,6 +1113,104 @@ def test_cancel_with_no_run_does_not_pretend_close_stopped_it(
     with pytest.raises(AgentRunError, match="cannot be cancelled"):
         runtime.cancel("bc-norun")
     assert agent.closed is False
+
+
+def _cancel_client(monkeypatch, *, status: str, cancel_error: BaseException | None = None):
+    """A cloud client whose newest run has ``status``. ``cancel_run`` is counted."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from CloudFactoryManager.runtime import CursorCloudFactory
+
+    cancelled: list[tuple[str, str | None]] = []
+    state = {"status": status}
+
+    class _Client:
+        async def list_runs(self, agent_id, *, runtime=None, api_key=None, **_kwargs):
+            _ = agent_id, runtime, api_key
+            return [
+                SimpleNamespace(
+                    id="run-done",
+                    created_at="01",
+                    status=state["status"],
+                    git=SimpleNamespace(branches=()),
+                )
+            ]
+
+        async def cancel_run(self, run_id, *, agent_id=None):
+            cancelled.append((run_id, agent_id))
+            if cancel_error is not None:
+                if "run_not_cancellable" in str(cancel_error):
+                    state["status"] = "finished"  # it ended before the cancel arrived
+                raise cancel_error
+            state["status"] = "cancelled"
+
+    runtime = CursorCloudFactory(api_key="key")
+    runtime.cancel_verify_sec = 0.0
+
+    async def fake_client():
+        return _Client()
+
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    monkeypatch.setattr(runtime, "_run", lambda coro: asyncio.run(coro))
+    return runtime, cancelled
+
+
+@pytest.mark.parametrize("status", ["finished", "error", "cancelled", "expired"])
+def test_cancel_of_a_terminal_run_does_not_call_cancel_run(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """Cursor rejects CancelRun once the run is terminal. That stop is done."""
+    runtime, cancelled = _cancel_client(monkeypatch, status=status)
+    runtime.cancel("bc-done")
+    assert cancelled == []
+
+
+def test_cancel_treats_run_not_cancellable_as_already_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run can finish between the status read and CancelRun."""
+    runtime, cancelled = _cancel_client(
+        monkeypatch,
+        status="running",
+        cancel_error=RuntimeError(
+            "invalid_argument: [run_not_cancellable] Run is already finished"
+        ),
+    )
+    runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
+
+
+def test_cancel_raises_while_a_run_still_shows_live_after_the_cancel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stop is accepted but the run never shows as over: not stopped."""
+    runtime, cancelled = _cancel_client(monkeypatch, status="running")
+
+    async def accepted_but_ignored(run_id, *, agent_id=None):
+        cancelled.append((run_id, agent_id))
+
+    async def fake_client():
+        client = await real_client()
+        client.cancel_run = accepted_but_ignored
+        return client
+
+    real_client = runtime._ensure_client
+    monkeypatch.setattr(runtime, "_ensure_client", fake_client)
+    with pytest.raises(AgentRunError, match="still has live run.*run-done"):
+        runtime.cancel("bc-done")
+    assert len(cancelled) == 3, "one cancel per check, then it gives up"
+
+
+def test_cancel_of_a_live_run_still_raises_when_the_stop_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, cancelled = _cancel_client(
+        monkeypatch, status="running", cancel_error=RuntimeError("unavailable")
+    )
+    with pytest.raises(AgentRunError, match="cannot be cancelled"):
+        runtime.cancel("bc-done")
+    assert cancelled == [("run-done", "bc-done")]
 
 
 def test_a_send_failure_cancels_the_run_instead_of_closing_the_agent(
@@ -1577,32 +1713,37 @@ def shows_ticket(fe, column: str, title: str) -> bool:
 
 
 @pytest.mark.canvas
-def test_work_dispatcher_publishes_a_work_hash(
-    harness, redis_client, fake_gh, workorders, cloud_factory, fake_cloud_factory
+def test_issue_selector_publishes_a_work_hash(
+    harness, redis_client, fake_gh, workorders, CursorCloudFactory, fake_cloud_factory
 ) -> None:
     fake_gh.add_issue(41, TITLE, INSTRUCTIONS)
-    dispatcher = harness.drop("work_dispatcher")
-    factory = attach_factory(harness, dispatcher, manager=cloud_factory)
+    dispatcher = harness.drop("IssueSelector")
+    factory = attach_factory(harness, dispatcher, manager=CursorCloudFactory)
     attach_git(harness, dispatcher, REPO_URL)
-    signal_poll(dispatcher)
+    # The cable is a design command and the poll an action: let the repo reach
+    # the runner's Issue Selector before asking it to poll.
+    harness.settle()
+    harness.wait_until(
+        lambda: bool(harness.live_model(dispatcher)._current_repo_url),
+        message="the repo to reach the Issue Selector",
+    )
+    signal_poll(dispatcher, harness)
     harness.wait_for_widget(dispatcher, "ticket_btn_41")
     dispatcher.click("ticket_btn_41")
 
-    orders = workorders()
-    assert len(orders) == 1
-    _order_id, order = orders[0]
+    _order_id, order = wait_delivered(harness, workorders, factory)
     assert WORK_CONTRACT_FIELDS <= set(order)
     assert order["repo_url"] == REPO_URL
     assert order["instructions"] == INSTRUCTIONS
     assert order["title"] == TITLE
     assert order["auto_pr"] == "true"
-    assert order["sink_id"] == factory.member_id
-    assert order["graphtype"] == "cloud_factory"
+    assert order["input_id"] == factory.member_id
+    assert order["graphtype"] == "CursorCloudFactory"
 
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
     harness.wait_until(
         lambda: shows_ticket(factory, "live", TITLE),
-        message="the launched order to reach the CloudFactory running column",
+        message="the launched order to reach the CursorCloudFactory running column",
     )
 
 
@@ -1612,7 +1753,7 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
 ) -> None:
     order_id = store_order(redis_client)
     agent_id = seed_run(redis_client)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", TITLE),
@@ -1627,10 +1768,12 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
         assert agent_id not in label
     assert fe.exists("queue_list")
     assert fe.exists("live_list")
+    assert fe.exists("complete_list")
+    assert fe.exists("dismiss_btn")
     assert not fe.exists("error_lamp")
     assert fe.exists("reject_btn")
     assert fe.exists("abort_btn")
-    assert fe.exists("work.in")
+    assert fe.exists("task.in")
     assert not fe.exists("draft_list")
     assert not fe.exists("docker_list")
     assert not fe.exists("send_btn")
@@ -1645,12 +1788,12 @@ def test_processed_orders_and_live_agents_share_the_factory_layout(
 
 
 @pytest.mark.canvas
-def test_a_run_leaves_the_board_after_handoff(
+def test_a_run_moves_to_complete_after_handoff(
     harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
     agent_id = seed_run(redis_client, order_id=order_id)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "live", TITLE),
@@ -1665,8 +1808,8 @@ def test_a_run_leaves_the_board_after_handoff(
     )
 
     harness.wait_until(
-        lambda: ticket_labels(fe, "live") == [],
-        message="the live list to clear after handoff",
+        lambda: ticket_labels(fe, "live") == [] and shows_ticket(fe, "complete", TITLE),
+        message="the handed-off run to leave running and show as complete",
     )
     assert not shows_ticket(fe, "queue", TITLE)
 
@@ -1684,44 +1827,47 @@ def test_each_queued_order_has_its_own_status_lamp(harness, redis_client) -> Non
             order_id=dead_id, status=wire.STATUS_STARTUP_ERROR
         ),
     )
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", "waiting ticket")
-        and shows_ticket(fe, "queue", "dead ticket"),
-        message="both queued orders to appear",
+        and shows_ticket(fe, "complete", "dead ticket")
+        and not shows_ticket(fe, "queue", "dead ticket"),
+        message="the waiting order to stay queued and the failed order to sit in complete",
     )
     harness.wait_until(
         lambda: fe.user_data(f"queue_lamp_{waiting_id}") == "starting"
-        and fe.user_data(f"queue_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
-        message="each queued order to carry its own lamp state",
+        and fe.user_data(f"complete_lamp_{dead_id}") == wire.STATUS_STARTUP_ERROR,
+        message="each order to carry its own lamp state",
     )
     assert fe.user_data(f"queue_lamp_{waiting_id}") != fe.user_data(
-        f"queue_lamp_{dead_id}"
+        f"complete_lamp_{dead_id}"
     )
 
     waiting_fill = _rgb(
         dpg.get_item_configuration(fe.tag(f"queue_lamp_{waiting_id}")).get("fill")
     )
     dead_fill = _rgb(
-        dpg.get_item_configuration(fe.tag(f"queue_lamp_{dead_id}")).get("fill")
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{dead_id}")).get("fill")
     )
     assert dead_fill == STATUS_FAIL[:3]
     assert waiting_fill != dead_fill
     heading = _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color"))
     assert heading == MUTED[:3]
 
-    queue = fe.tag("queue_list")
-    for order_id in (waiting_id, dead_id):
-        lamp = fe.require(f"queue_lamp_{order_id}")
-        parent = dpg.get_item_parent(lamp)
+    def _inside(lamp_suffix: str, well_suffix: str) -> None:
+        well = fe.tag(well_suffix)
+        parent = dpg.get_item_parent(fe.require(lamp_suffix))
         seen = set()
         while parent and parent not in seen:
-            if parent == queue:
-                break
+            if parent == well:
+                return
             seen.add(parent)
             parent = dpg.get_item_parent(parent)
-        assert parent == queue
+        assert parent == well
+
+    _inside(f"queue_lamp_{waiting_id}", "queue_list")
+    _inside(f"complete_lamp_{dead_id}", "complete_list")
     harness.screenshot("queue-status-lamps")
 
 
@@ -1730,7 +1876,7 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     harness, redis_client
 ) -> None:
     order_id = store_order(redis_client)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", TITLE),
@@ -1744,45 +1890,68 @@ def test_a_queued_order_blinks_the_lamp_while_no_agent_exists(
     assert ticket_labels(fe, "live") == []
 
 
-@pytest.mark.canvas
-def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client) -> None:
-    """The side lamp is gone, so a dead link has to show on the column labels."""
+def _heading_rgb(fe, suffix: str) -> tuple[int, int, int]:
     import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import _LIVE
-    from samdesk_contracts.chrome import MUTED, STATUS_FAIL
 
-    fe = harness.drop("cloud_factory")
-    board = _LIVE[fe.tag_prefix]
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    return _rgb(dpg.get_item_configuration(fe.tag(suffix)).get("color"))
+
+
+def _shows_offline(fe) -> bool:
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import STATUS_FAIL
+
+    return (
+        all(_heading_rgb(fe, f"{c}_heading") == STATUS_FAIL[:3] for c in ("queue", "live", "complete"))
+        and dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
+        and dpg.get_value(fe.tag("live_list_tip")) == "offline"
+        and dpg.get_value(fe.tag("complete_list_tip")) == "offline"
+    )
+
+
+@pytest.mark.canvas
+def test_a_lost_redis_link_marks_the_column_labels(harness, redis_client, read_stream) -> None:
+    """The side lamp is gone, so a dead link has to show on the column labels.
+
+    The runner's model loses its Redis (its URL points nowhere); the view
+    shows that from the published state.
+    """
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import MUTED
+
+    fe = harness.drop("CursorCloudFactory")
+    model = harness.live_model(fe)
+    harness.wait_until(lambda: model.polls >= 1, message="the first board poll")
+    harness.settle()
+    assert _heading_rgb(fe, "queue_heading") == MUTED[:3]
     assert dpg.get_value(fe.tag("queue_list_tip")) == "queued"
 
-    url = board.redis_url
-    board.redis_url = "redis://127.0.0.1:1/0"
-    board._redis = None
-    board._poll(force=True)
-
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
-    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
-    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    url = model.redis_url
+    model.redis_url = "redis://127.0.0.1:1/0"
+    model._redis = None
+    harness.wait_until(lambda: _shows_offline(fe), message="the columns to read offline")
     assert not fe.exists("error_lamp")
 
-    board.redis_url = url
-    board._redis = None
-    board._poll(force=True)
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == MUTED[:3]
+    model.redis_url = url
+    model._redis = None
+    harness.wait_until(
+        lambda: _heading_rgb(fe, "queue_heading") == MUTED[:3],
+        message="the columns to recover once redis returns",
+    )
     assert dpg.get_value(fe.tag("live_heading_tip")) == "running"
+    assert dpg.get_value(fe.tag("complete_heading_tip")) == "complete"
 
     order_id = store_order(redis_client)
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear after redis returns",
     )
-    board.redis_url = "redis://127.0.0.1:1/0"
-    board._redis = None
-    assert board.remove_queued_order(order_id) is False
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert shows_ticket(fe, "queue", TITLE)
+    model.redis_url = "redis://127.0.0.1:1/0"
+    model._redis = None
+    assert harness.act(fe, "REMOVE_QUEUED_ORDER", order_id=order_id) is False
+    harness.wait_until(lambda: _shows_offline(fe), message="the refused remove to read offline")
+    # Refused, not half done: the order is still there and nothing was recorded.
+    assert redis_client.exists(work_wire.work_key(order_id))
+    assert finished(read_stream) == []
 
 
 @pytest.mark.canvas
@@ -1790,9 +1959,6 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
     harness, redis_client
 ) -> None:
     """Ping can succeed while a later read drops. That must not look like an empty board."""
-    import dearpygui.dearpygui as dpg
-    from cloud_factory_frontend.app import _LIVE
-    from samdesk_contracts.chrome import STATUS_FAIL
     from redis.exceptions import RedisError
 
     class _ReadDrops:
@@ -1804,21 +1970,23 @@ def test_a_failed_redis_read_marks_the_link_and_keeps_the_row(
             raise RedisError("lost")
 
     order_id = store_order(redis_client)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", TITLE),
         message="the queued order to appear before the read fails",
     )
-    board = _LIVE[fe.tag_prefix]
-    board._redis = _ReadDrops()
-    board._poll(force=True)
+    # Every client the runner's model holds or makes from now on drops its reads.
+    model = harness.live_model(fe)
+    model._connect = lambda url: _ReadDrops()
+    model._redis = _ReadDrops()
 
-    assert _rgb(dpg.get_item_configuration(fe.tag("queue_heading")).get("color")) == STATUS_FAIL[:3]
-    assert _rgb(dpg.get_item_configuration(fe.tag("live_heading")).get("color")) == STATUS_FAIL[:3]
-    assert dpg.get_value(fe.tag("queue_heading_tip")) == "offline"
-    assert dpg.get_value(fe.tag("live_list_tip")) == "offline"
+    # The runner's model polls on its own timer (1.5 s), on a worker; allow a loaded host.
+    harness.wait_until(
+        lambda: _shows_offline(fe), timeout=30.0, message="the failed read to read offline"
+    )
     assert shows_ticket(fe, "queue", TITLE)
-    assert order_id in {row["order_id"] for row in board.list_queued_orders()}
+    rows = harness.act(fe, "LIST_QUEUED_ORDERS")
+    assert order_id in {row["order_id"] for row in rows}
 
 
 @pytest.mark.canvas
@@ -1826,7 +1994,7 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     harness, redis_client, read_stream
 ) -> None:
     order_id = store_order(redis_client)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "queue", TITLE),
@@ -1835,27 +2003,37 @@ def test_reject_refuses_a_queued_order_before_it_launches(
     fe.click(f"queue_title_{order_id}")
     fe.click("reject_btn")
 
+    # The reject is an action request: the lamp appears once the runner answers.
     harness.wait_until(
-        lambda: fe.user_data(f"queue_lamp_{order_id}") == wire.STATUS_CANCELLED,
-        message="the rejected order to show cancelled",
+        lambda: fe.exists(f"complete_lamp_{order_id}")
+        and fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_CANCELLED,
+        message="the rejected order to show cancelled in complete",
     )
+    assert not shows_ticket(fe, "queue", TITLE)
+    assert shows_ticket(fe, "complete", TITLE)
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
     assert reports[-1]["status"] == wire.STATUS_CANCELLED
     assert reports[-1]["agent_id"] == ""
 
 
 @pytest.mark.canvas
-def test_abort_cancels_a_running_agent(
+def test_abort_files_a_running_agent_as_failed(
     harness, redis_client, read_stream
 ) -> None:
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import STATUS_OK
+
     order_id = store_order(redis_client)
     agent_id = seed_run(redis_client, order_id=order_id)
-    fe = harness.drop("cloud_factory")
+    fe = harness.drop("CursorCloudFactory")
 
     harness.wait_until(
         lambda: shows_ticket(fe, "live", TITLE),
         message="the live agent to appear",
     )
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"live_lamp_{agent_id}")).get("fill")
+    ) == STATUS_OK[:3]
     fe.click(f"live_title_{agent_id}")
     fe.click("abort_btn")
 
@@ -1863,48 +2041,94 @@ def test_abort_cancels_a_running_agent(
         lambda: ticket_labels(fe, "live") == [],
         message="the aborted agent to leave the running column",
     )
+    assert shows_ticket(fe, "complete", TITLE)
+    assert fe.user_data(f"complete_lamp_{order_id}") == wire.STATUS_ERROR
+    lamp_tip = fe.tag(f"complete_lamp_dl_{order_id}") + "::hover::tip"
+    tip_lines = dpg.get_item_children(lamp_tip, 1) or []
+    assert tip_lines and dpg.get_value(tip_lines[0]) == "failed"
+    assert any(
+        row["order_id"] == order_id and row["status"] == wire.STATUS_ERROR
+        for row in harness.act(fe, "LIST_COMPLETED_ORDERS")
+    )
     reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
-    assert reports[-1]["status"] == wire.STATUS_CANCELLED
+    assert reports[-1]["status"] == wire.STATUS_ERROR
     assert reports[-1]["agent_id"] == agent_id
 
 
 @pytest.mark.canvas
-def test_public_api_lists_and_removes_by_id(harness, redis_client, read_stream) -> None:
-    from cloud_factory_frontend.app import (
-        abort_cloud_agent,
-        list_queued_orders,
-        list_running_cloud_agents,
-        remove_queued_order,
-    )
+def test_dismiss_removes_a_completed_order_from_the_column(
+    harness, redis_client, read_stream
+) -> None:
+    """Dismiss drops the selected ticket. It does not write CLOUDFINISHED."""
+    import dearpygui.dearpygui as dpg
+    from samdesk_contracts.chrome import STATUS_FAIL, STATUS_OK
 
-    queued_id = store_order(redis_client, title="queued-ticket")
-    live_id = seed_run(redis_client, title="running-ticket")
-    fe = harness.drop("cloud_factory")
-
-    harness.wait_until(
-        lambda: any(row["order_id"] == queued_id for row in list_queued_orders(fe.tag_prefix)),
-        message="LIST_QUEUED_ORDERS to include the seeded order",
-    )
-    harness.wait_until(
-        lambda: any(
-            row["agent_id"] == live_id for row in list_running_cloud_agents(fe.tag_prefix)
+    finished_id = store_order(redis_client, title="shipped ticket")
+    failed_id = store_order(redis_client, title="failed ticket")
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=finished_id,
+            status=wire.STATUS_FINISHED,
+            agent_id="bc-done01",
+            pr_url="https://github.com/acme/widgets/pull/3",
         ),
-        message="LIST_RUNNING_CLOUD_AGENTS to include the seeded agent",
+        stream=False,
     )
+    wire.publish_finished(
+        redis_client,
+        wire.cloudfinished_fields(
+            order_id=failed_id,
+            status=wire.STATUS_ERROR,
+            agent_id="bc-fail01",
+        ),
+    )
+    fe = harness.drop("CursorCloudFactory")
 
-    assert remove_queued_order(fe.tag_prefix, queued_id) is True
-    assert abort_cloud_agent(fe.tag_prefix, live_id) is True
-    reports = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
-    assert any(
-        item["order_id"] == queued_id
-        and item["status"] == wire.STATUS_CANCELLED
-        and item["agent_id"] == ""
-        for item in reports
+    harness.wait_until(
+        lambda: shows_ticket(fe, "complete", "shipped ticket")
+        and shows_ticket(fe, "complete", "failed ticket"),
+        message="finished and failed orders to appear in complete",
     )
-    assert any(
-        item["agent_id"] == live_id and item["status"] == wire.STATUS_CANCELLED
-        for item in reports
+    assert not shows_ticket(fe, "queue", "shipped ticket")
+    assert not shows_ticket(fe, "queue", "failed ticket")
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{finished_id}")).get("fill")
+    ) == STATUS_OK[:3]
+    assert _rgb(
+        dpg.get_item_configuration(fe.tag(f"complete_lamp_{failed_id}")).get("fill")
+    ) == STATUS_FAIL[:3]
+
+    before = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    fe.click(f"complete_title_{finished_id}")
+    fe.click("dismiss_btn")
+    harness.wait_until(
+        lambda: not shows_ticket(fe, "complete", "shipped ticket"),
+        message="dismiss to remove the selected completed order",
     )
+    assert shows_ticket(fe, "complete", "failed ticket")
+    completed = harness.act(fe, "LIST_COMPLETED_ORDERS")
+    assert all(row["order_id"] != finished_id for row in completed)
+
+    assert harness.act(fe, "DISMISS_COMPLETED_ORDER", order_id=failed_id) is True
+    assert harness.act(fe, "DISMISS_COMPLETED_ORDER", order_id=failed_id) is False
+    harness.wait_until(
+        lambda: ticket_labels(fe, "complete") == [],
+        message="the failed order to leave complete",
+    )
+    after = [fields for _id, fields in read_stream(wire.CLOUDFINISHED_STREAM)]
+    assert after == before
+    assert redis_client.hget(wire.cloudsettled_key(finished_id), "status") == wire.STATUS_FINISHED
+    assert redis_client.hget(wire.cloudsettled_key(failed_id), "status") == wire.STATUS_ERROR
+
+    # A later poll of the runner's model does not bring them back.
+    model = harness.live_model(fe)
+    polls = model.polls
+    harness.wait_until(lambda: model.polls > polls + 1, message="two more board polls")
+    harness.settle()
+    assert ticket_labels(fe, "complete") == []
+    assert not shows_ticket(fe, "queue", "shipped ticket")
+    assert not shows_ticket(fe, "queue", "failed ticket")
 
 
 # --- live transcript -------------------------------------------------------
@@ -1941,7 +2165,7 @@ class _LogLines:
         import logging
 
         self.lines: list[str] = []
-        self._logger = logging.getLogger("cloud_factory.runtime")
+        self._logger = logging.getLogger("CursorCloudFactory.runtime")
         self._level = self._logger.level
         self._logger.setLevel(logging.INFO)
         self._handler = logging.Handler()
@@ -2239,7 +2463,7 @@ def _manager_for(redis_client, runtime):
     manager = CloudFactoryManager(
         redis=redis_client,
         runtime=runtime,
-        sink_id=TEST_SINK_ID,
+        input_id=TEST_INPUT_ID,
         run_poll_interval=0.0,
         retry_delay=0.0,
     )

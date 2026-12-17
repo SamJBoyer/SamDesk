@@ -1,5 +1,8 @@
-# SamDesk operator stack: Canvas desktop via Selkies.
+# SamDesk operator stack: Canvas desktop via Selkies, plus the public entrance.
 # Redis is redis-server inside the canvas container (docker/entrypoint.py).
+# Redis Insight browses that server at http://127.0.0.1:5540.
+# server receives GitHub webhooks and runs ngrok. It is a compose service of
+# its own, so nothing but Docker runs on the host.
 #
 #   python tools/scripts/up.py
 #   http://127.0.0.1:8082
@@ -9,7 +12,7 @@
 # folder mounts. Plain `docker compose up` is not supported: it would read
 # these names from your shell or .env instead, which SamDesk does not allow.
 #
-# See docs/humans/container.md and docs/humans/secrets.md.
+# See docs/robots/ROBOTS.md (Containers, Host secrets).
 
 name: samdesk
 
@@ -21,6 +24,11 @@ services:
     image: samdesk-canvas:local
     container_name: samdesk-canvas
     restart: on-failure
+    # `down` sends SIGTERM; docker/entrypoint.py passes it to the canvas, whose
+    # Engine stops its panels, the Supervisor, and every back-end (logged in
+    # supervisor.md). The entrypoint kills the canvas after 25 s
+    # (SAMDESK_CANVAS_STOP_TIMEOUT); Docker's SIGKILL comes after this.
+    stop_grace_period: 30s
     shm_size: 1gb
     ports:
       - "127.0.0.1:8082:8080"
@@ -32,8 +40,19 @@ services:
       # it, so the container stayed Created and never started.
       - "127.0.0.1:15900:15900/udp"
       - "127.0.0.1:15900:15900/tcp"
+      # The Engine's MCP server (samdesk_engine.mcp): an agent on this
+      # computer connects to http://127.0.0.1:8765/mcp. Loopback only, like
+      # Selkies and Redis; there is no remote access.
+      - "127.0.0.1:8765:8765"
     environment:
       REDIS_URL: redis://127.0.0.1:6379/0
+      # Listen on every container interface so the loopback publish above can
+      # reach it. The server still answers only requests addressed to
+      # 127.0.0.1 / localhost (Host and Origin are checked).
+      SAMDESK_MCP_BIND: "0.0.0.0"
+      SAMDESK_MCP_PORT: "8765"
+      SAMDESK_MCP: ${SAMDESK_MCP:-1}
+      SAMDESK_MCP_READONLY: ${SAMDESK_MCP_READONLY:-0}
       DISPLAY: ":99"
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1920}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-1080}
@@ -45,7 +64,7 @@ services:
       DEV_FLUSH_MODE: ${DEV_FLUSH_MODE:-0}
       SAMDESK_SECRETS_DIR: /run/secrets
       SAMDESK_WORKSPACE: /workspace
-      SAMDESK_CANVAS_ROOT: /workspace/source/SamDesk-Canvas
+      SAMDESK_CANVAS_ROOT: /workspace/source/canvas
       SELKIES_PORT: "8080"
       SELKIES_MODE: "webrtc"
       SELKIES_ENABLE_DUAL_MODE: "true"
@@ -60,12 +79,11 @@ services:
       - CURSOR_API_KEY
       - GH_TOKEN
     volumes:
-      # The checkout: source/ is the code, graphs/ and metrics/ sit beside it.
+      # The checkout: source/ is the code, graphs/ and output/ sit beside it.
       # Discovery reads the mount; a new node does not rebuild the image.
       - ..:/workspace
-      # Hide the checkout's .env. When the host has none, Docker leaves an
-      # empty one behind as the mount point.
-      - ./docker/env.masked:/workspace/.env:ro
+    networks:
+      - bus
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stdin_open: true
@@ -74,15 +92,95 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -sf -o /dev/null http://127.0.0.1:8080/ && pgrep -f 'main.py' >/dev/null",
+          "curl -sf -o /dev/null http://127.0.0.1:8080/ && pgrep -f 'samdesk_canvas' >/dev/null",
         ]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 60s
 
+  # Browser for the Redis server inside canvas. DB 0 is the bus; DB 1 is
+  # traces. The browser can switch the logical database index.
+  redis-insight:
+    image: redis/redisinsight:3.8.0
+    container_name: samdesk-redis-insight
+    restart: on-failure
+    ports:
+      - "127.0.0.1:5540:5540"
+    environment:
+      RI_REDIS_HOST: canvas
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: samdesk
+    depends_on:
+      - canvas
+    networks:
+      - bus
+    volumes:
+      - redis-insight:/data
+
+  # The public entrance: one process that receives GitHub webhooks and runs
+  # ngrok. It is neither the canvas nor the supervisor, and it shares nothing
+  # with them but the output folder. No ports are published; ngrok reaches the
+  # receiver on this container's loopback. The webhook secret and the ngrok
+  # authtoken arrive as files here and nowhere else. server.py is bind-mounted;
+  # the image holds only Python and the ngrok agent. With no authtoken the
+  # receiver still runs and the rest of the stack carries on.
+  # Own network (`ingress`): see the networks note at the bottom.
+  server:
+    build:
+      context: ./server
+    image: samdesk-server:local
+    container_name: samdesk-server
+    restart: on-failure
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SERVER_DATA_DIR: /data
+      SAMDESK_SECRETS_DIR: /run/secrets
+      NGROK_DOMAIN: ${NGROK_DOMAIN:-}
+    secrets:
+      - GITHUB_WEBHOOK_SECRET
+      - NGROK_AUTHTOKEN
+    networks:
+      - ingress
+    volumes:
+      - ./server/server.py:/app/server.py:ro
+      # Signed pull_request packets land here for the Webhook node.
+      - ../output/ingress:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
 secrets:
   CURSOR_API_KEY:
     environment: CURSOR_API_KEY
   GH_TOKEN:
     environment: GH_TOKEN
+  GITHUB_WEBHOOK_SECRET:
+    environment: GITHUB_WEBHOOK_SECRET
+  NGROK_AUTHTOKEN:
+    environment: NGROK_AUTHTOKEN
+
+# Two networks, so the internet-facing server cannot reach the Redis bus. Redis
+# in canvas listens on every container interface with no password
+# (docker/entrypoint.py); whoever can
+# connect to canvas:6379 can XADD SUPERVISOR:LAUNCHREQUEST. Only canvas and
+# redis-insight share `bus`. The server needs outbound internet for ngrok and
+# its bind-mounted output/ingress folder, nothing else, so it sits alone on
+# `ingress`.
+networks:
+  bus: {}
+  ingress: {}
+
+volumes:
+  redis-insight:

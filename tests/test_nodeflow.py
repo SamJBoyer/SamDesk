@@ -1,147 +1,82 @@
-"""The node-to-node workflow: WorkDispatcher → CloudFactory.
-
-Each test crosses a seam that unit tests on either side cannot reach — a Redis
-stream, a GitHub issue list, or a GUI callback. The chain is cut at the Cursor
-VM: CloudFactory tests live in ``test_cloudfactory_flow.py``. Here the GUI, the
-stream contracts, and ``FakeGh`` stay real.
-
-Scenario numbers match the table in `Docs/integration_testing.md`.
-"""
-
+"""Issue dispatch through real runner models and the test Redis."""
 from __future__ import annotations
 
 import pytest
-from conftest import WORK_CONTRACT_FIELDS, attach_factory, attach_git, signal_poll
-
-pytestmark = [pytest.mark.canvas, pytest.mark.redis]
+from conftest import WORK_CONTRACT_FIELDS
+from samdesk_contracts.wire.work import cloud_order_from_work
 
 REPO_URL = "https://github.com/acme/widgets"
 
 
-def connect_dispatcher(harness, url: str = REPO_URL, *, factory=False):
-    """Drop WorkDispatcher and cable a Git node at a repo, as an operator would."""
-    dispatcher = harness.drop("work_dispatcher")
-    attach_git(harness, dispatcher, url)
-    if factory:
-        attach_factory(harness, dispatcher)
-    signal_poll(dispatcher)
-    return dispatcher
+def seat(graph, *, route=True, model=""):
+    graph.add("git", "GhAccessNode", GIT_URL=REPO_URL)
+    graph.add("gate", "IssueSelector")
+    graph.wire("git", "repo", "gate")
+    if route:
+        graph.add("stage", "TaskStage")
+        graph.add("factory", "CursorCloudFactory")
+        graph.wire("gate", "work_order", "stage")
+        graph.wire("stage", "task", "factory")
+        if model:
+            graph.add("model", "Model", SHORT_LIST=model, CHOSEN=model)
+            graph.wire("model", "model", "stage")
+    graph.start()
+    graph.call("gate", "POLL_REMOTE")
 
 
-def dispatch(
-    harness,
-    dispatcher,
-    issue_id: int,
-    *,
-    model: str | None = None,
-) -> None:
-    """Wait for the issue row to appear, optionally pick a model, then press it."""
-    harness.wait_for_widget(dispatcher, f"ticket_btn_{issue_id}")
-    if model is not None:
-        dispatcher.select(f"ticket_model_{issue_id}", model)
-    dispatcher.click(f"ticket_btn_{issue_id}")
+def dispatch(graph, number):
+    graph.wait(lambda: str(number) in {row["id"] for row in graph.call("gate", "LIST_TICKETS")})
+    return graph.call("gate", "SEND_TICKETS", ticket_id=str(number))
 
 
-def test_t1_dispatch_writes_the_work_contract(
-    fake_gh, harness, workorders
-) -> None:
-    """Catches a dispatch that never reached a WORK hash."""
-    fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
-
-    dispatcher = connect_dispatcher(harness, factory=True)
-    dispatch(harness, dispatcher, 41)
-
-    entries = workorders()
-    assert len(entries) == 1, f"expected one WORK hash, got {entries}"
-    _order_id, fields = entries[0]
-
-    assert WORK_CONTRACT_FIELDS <= set(fields), (
-        "WORK hash must carry the contract names; "
-        f"got {sorted(fields)}"
-    )
-    assert fields["repo_url"] == REPO_URL
-    assert fields["auto_pr"] == "true"
+@pytest.mark.parametrize("model", ["grok-4.7", "claude-opus-5-5 effort=xhigh"])
+def test_dispatch_writes_the_work_contract(fake_gh, node_graph, workorders, CursorCloudFactory, model):
+    body = "Cover the widget module with tests."
+    fake_gh.add_issue(41, "add-widget-tests", body)
+    CursorCloudFactory.set_input_id("factory")
+    CursorCloudFactory.ensure_listen()
+    seat(node_graph, model=model)
+    assert dispatch(node_graph, 41)
+    node_graph.wait(lambda: any(fields.get("when") == "now" for _, fields in workorders()))
+    (_, fields), = workorders()
+    assert WORK_CONTRACT_FIELDS <= fields.keys()
+    assert fields["repo_url"] == fields["what"] == REPO_URL
     assert fields["title"] == "add-widget-tests"
-    assert fields["instructions"] == "Cover the widget module with tests."
-    assert fields["model"] == "grok-4.7"
-    assert fields["issue"] == "41"
-    # Nothing is written to the issue. The WORK hash is the claim.
-    issued = next(item for item in fake_gh.issues if item.number == 41)
-    assert issued.labels == ("agent-ready",)
-    assert all(method == "GET" for method, _path, _query, _body in fake_gh.calls)
+    assert fields["instructions"] == fields["why"] == body
+    assert fields["who"] == fields["model"] == model
+    assert fields["where"] == "CursorCloudFactory"
+    assert fields["issue"] == "41" and fields["auto_pr"] == "true"
+    assert fake_gh.issues[0].labels == ("agent-ready",)
+    assert all(call[0] == "GET" for call in fake_gh.calls)
 
 
-def test_t1d_issue_pictures_travel_on_the_work_hash(
-    fake_gh, harness, workorders
-) -> None:
-    from samdesk_contracts.wire.work import cloud_order_from_work
-
-    shot = "https://github.com/user-attachments/assets/demo-shot"
-    fake_gh.add_issue(
-        41,
-        "match-the-mock",
-        f"Build this. ![mock]({shot})",
-    )
-
-    dispatcher = connect_dispatcher(harness, factory=True)
-    dispatch(harness, dispatcher, 41)
-
-    entries = workorders()
-    assert len(entries) == 1
-    parsed = cloud_order_from_work(entries[0][1])
-    assert parsed["pictures"] == [shot]
+@pytest.mark.parametrize("body", ["", "Build this. ![mock](https://github.com/user-attachments/assets/demo-shot)"])
+def test_ticket_prompt_and_attachments(fake_gh, node_graph, workorders, CursorCloudFactory, body):
+    fake_gh.add_issue(7, "ticket", body)
+    CursorCloudFactory.set_input_id("factory")
+    CursorCloudFactory.ensure_listen()
+    seat(node_graph)
+    assert dispatch(node_graph, 7)
+    (_, fields), = workorders()
+    assert fields["instructions"] == (body or "ticket")
+    if body:
+        assert cloud_order_from_work(fields)["pictures"] == ["https://github.com/user-attachments/assets/demo-shot"]
 
 
-def test_t1b_issue_without_a_body_falls_back_to_its_title(
-    fake_gh, harness, workorders
-) -> None:
-    fake_gh.add_issue(7, "bodyless-ticket", "")
-
-    dispatcher = connect_dispatcher(harness, factory=True)
-    dispatch(harness, dispatcher, 7)
-
-    _order_id, fields = workorders()[0]
-    assert fields["instructions"] == "bodyless-ticket"
-
-
-def test_t2_per_row_model_combo_reaches_the_payload(
-    fake_gh, harness, workorders
-) -> None:
-    """Catches per-row widget → payload wiring."""
-    fake_gh.add_issue(42, "pick-a-model", "Use the fast model.")
-
-    dispatcher = connect_dispatcher(harness, factory=True)
-    dispatch(harness, dispatcher, 42, model="high")
-
-    _order_id, fields = workorders()[0]
-    assert fields["model"] == "claude-opus-5-5"
-    assert fields["issue"] == "42"
-
-
-def test_t1u_no_work_sink_does_not_dispatch(fake_gh, harness, workorders) -> None:
-    fake_gh.add_issue(41, "add-widget-tests", "Cover the widget module with tests.")
-
-    dispatcher = connect_dispatcher(harness)
-    dispatch(harness, dispatcher, 41)
-
+def test_no_work_input_does_not_dispatch(fake_gh, node_graph, workorders):
+    fake_gh.add_issue(41, "ticket")
+    seat(node_graph, route=False)
+    assert not dispatch(node_graph, 41)
     assert workorders() == []
-    assert dispatcher.exists("ticket_btn_41")
-    harness.wait_until(
-        lambda: "no WORK sink" in dispatcher.get("status_text"),
-        message="an unrouted dispatch to say so",
-    )
+    assert "no WORK_ORDER input" in node_graph.state("gate")["status"]
+    assert len(node_graph.call("gate", "LIST_TICKETS")) == 1
 
 
-def test_t2b_github_failure_surfaces_in_the_status_widget(fake_gh, harness) -> None:
+def test_github_failure_reaches_the_status(fake_gh, node_graph):
     fake_gh.repo_error = "could not resolve to a Repository"
-
-    dispatcher = connect_dispatcher(harness)
-
-    harness.wait_until(
-        lambda: fake_gh.repo_error in dispatcher.get("status_text"),
-        message="the GitHub error to reach the status widget",
-    )
-    assert not dispatcher.exists("ticket_btn_1")
+    seat(node_graph, route=False)
+    node_graph.wait(lambda: fake_gh.repo_error in node_graph.state("gate")["status"])
+    assert node_graph.call("gate", "LIST_TICKETS") == []
 
 
 def test_t7c_merge_closes_exactly_one_issue(fake_gh) -> None:

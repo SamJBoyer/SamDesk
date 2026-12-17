@@ -1,4 +1,5 @@
-from samdesk_contracts.cables import (
+import pytest
+from samdesk_ui.cables import (
     kinds_compatible,
     member_id_from_node,
     member_id_from_pin,
@@ -35,20 +36,41 @@ def test_pin_tags_are_stable_under_the_hosted_node() -> None:
     assert pin_tag("samdesk::abc", "signal", "out") == "samdesk::abc::signal.out"
 
 
-def test_work_pins_only_patch_work() -> None:
-    src = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
-    dst = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+def test_work_order_pins_only_patch_work_order() -> None:
+    src = pin_meta(node="IssueSelector", name="work_order", role="out", kind="work_order")
+    dst = pin_meta(node="TaskStage", name="work_order", role="in", kind="work_order")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
+    task = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
+    why = pin_meta(node="TaskStage", name="why", role="in", kind="why")
+    repo = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, signal) is False
+    assert kinds_compatible(src, task) is False
+    assert kinds_compatible(src, why) is False
+    assert kinds_compatible(src, repo) is False
 
 
-def test_git_pins_only_patch_git() -> None:
-    src = pin_meta(node="git", name="git", role="out", kind="git")
-    dst = pin_meta(node="work_dispatcher", name="git", role="in", kind="git")
-    work = pin_meta(node="cloud_factory", name="work", role="in", kind="work")
+def test_model_pins_only_patch_model() -> None:
+    src = pin_meta(node="Model", name="model", role="out", kind="model")
+    dst = pin_meta(node="TaskStage", name="model", role="in", kind="model")
+    git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
+    assert kinds_compatible(src, dst) is True
+    assert kinds_compatible(src, git) is False
+
+
+def test_gh_is_retired_and_repo_pins_only_patch_repo() -> None:
+    from samdesk_ui.cables import PIN_KINDS
+
+    src = pin_meta(node="GhAccessNode", name="repo", role="out", kind="repo")
+    dst = pin_meta(node="IssueSelector", name="repo", role="in", kind="repo")
+    work = pin_meta(node="CursorCloudFactory", name="task", role="in", kind="task")
+    retired = pin_meta(node="GhAccessNode", name="gh", role="out", kind="gh")
+    assert "repo" in PIN_KINDS
+    assert "gh" not in PIN_KINDS
+    assert "git" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
     assert kinds_compatible(src, work) is False
+    assert kinds_compatible(retired, dst) is False
 
 
 def test_member_id_parses_from_hosted_tags() -> None:
@@ -63,39 +85,152 @@ def test_split_pin_tag_reads_member_name_and_role() -> None:
     assert split_pin_tag("signal.out") is None
 
 
-def test_poll_sink_accepts_poll_and_wildcard() -> None:
-    src = pin_meta(node="pulse", name="poll", role="out", kind="poll")
-    dst = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
-    git = pin_meta(node="git", name="git", role="out", kind="git")
-    work = pin_meta(node="work_dispatcher", name="work", role="out", kind="work")
-    wildcard = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
-    assert kinds_compatible(src, dst) is True
-    assert kinds_compatible(git, dst) is False
-    assert kinds_compatible(work, dst) is False
-    assert kinds_compatible(wildcard, dst) is True
-    assert kinds_compatible(dst, wildcard) is False
+def test_when_pins_only_patch_when() -> None:
+    from samdesk_ui.cables import PIN_KINDS
 
-
-def test_wildcard_pins_only_patch_wildcard() -> None:
-    src = pin_meta(node="pulse", name="wildcard", role="out", kind="wildcard")
-    dst = pin_meta(node="pulse", name="wildcard", role="in", kind="wildcard")
-    git = pin_meta(node="git", name="git", role="in", kind="git")
+    src = pin_meta(node="Pulse", name="when", role="out", kind="when")
+    dst = pin_meta(node="IssueSelector", name="when", role="in", kind="when")
+    stage = pin_meta(node="TaskStage", name="when", role="in", kind="when")
+    git = pin_meta(node="GhAccessNode", name="repo", role="in", kind="repo")
     signal = pin_meta(node="oscillator", name="signal", role="in", kind="signal")
-    poll = pin_meta(node="work_dispatcher", name="poll", role="in", kind="poll")
+    work = pin_meta(node="IssueSelector", name="work_order", role="out", kind="work_order")
+    wildcard = pin_meta(node="Pulse", name="wildcard", role="out", kind="wildcard")
+    poll = pin_meta(node="IssueSelector", name="poll", role="in", kind="poll")
+    assert "when" in PIN_KINDS
+    assert "wildcard" not in PIN_KINDS
+    assert "poll" not in PIN_KINDS
     assert kinds_compatible(src, dst) is True
-    assert kinds_compatible(src, poll) is True
+    assert kinds_compatible(src, stage) is True
     assert kinds_compatible(src, git) is False
     assert kinds_compatible(src, signal) is False
+    assert kinds_compatible(src, work) is False
+    assert kinds_compatible(wildcard, dst) is False
+    assert kinds_compatible(src, poll) is False
+    assert kinds_compatible(poll, dst) is False
 
 
 def test_work_labels_are_purple_and_git_stays_cyan() -> None:
-    from samdesk_contracts.chrome import SIGNAL, WORK
-    from samdesk_contracts.cables import pin_label_color
+    from samdesk_contracts.chrome import COLOR, COMMAND, GATE, REPO, SIGNAL, TARGET, WORK
+    from samdesk_ui.cables import pin_label_color
 
     assert WORK == (176, 96, 255, 255)
     assert pin_label_color("work") == WORK
-    assert pin_label_color("git") == SIGNAL
+    assert pin_label_color("why") == WORK
+    assert pin_label_color("work_order") == WORK
+    assert pin_label_color("task") == WORK
+    assert pin_label_color("model") == COLOR
+    assert pin_label_color("repo") == REPO
+    assert pin_label_color("target") == TARGET
+    assert pin_label_color("command") == COMMAND
+    assert len({REPO, TARGET, COMMAND, SIGNAL, COLOR, GATE, WORK}) == 7
+    assert pin_label_color("json") == COLOR
     assert pin_label_color("signal") == SIGNAL
-    assert pin_label_color("wildcard") == pin_label_color("poll")
+    assert pin_label_color("when") == GATE
     assert WORK != SIGNAL
 
+
+def test_repo_target_and_command_connect_only_to_themselves() -> None:
+    from samdesk_ui.cables import PIN_KINDS
+
+    kinds = ("repo", "target", "command", "work_order", "task")
+    for kind in kinds:
+        assert kind in PIN_KINDS
+    for kind in kinds:
+        own = pin_meta(node="n", name=kind, role="out", kind=kind)
+        for other in PIN_KINDS:
+            other_pin = pin_meta(node="m", name=other, role="in", kind=other)
+            assert kinds_compatible(own, other_pin) is (other == kind)
+
+
+def test_string_cables_broadcast_the_latest_value_and_read_none_when_open() -> None:
+    from samdesk_ui import cables
+    from samdesk_ui.cables import (
+        broadcast_command,
+        broadcast_repo,
+        broadcast_target,
+        connected_command,
+        connected_repo,
+        connected_target,
+        pin_tag,
+    )
+
+    class _Bus:
+        zoom = 1.0
+
+        def __init__(self) -> None:
+            self.values: dict[str, object] = {}
+            self.links: dict[str, str] = {}
+
+        def write(self, pin: str, value: object) -> None:
+            self.values[pin] = value
+
+        def read(self, dst: str, default: object) -> object:
+            src = self.links.get(dst)
+            if src is None:
+                return default
+            return self.values.get(src, default)
+
+        def connected(self, dst: str) -> bool:
+            return dst in self.links
+
+    bus = _Bus()
+    cables.bind_graph(bus)
+    try:
+        assert connected_repo("input") is None
+        assert connected_target("input") is None
+        assert connected_command("input") is None
+        broadcast_repo("output", " https://github.com/acme/widgets ")
+        broadcast_target("output", " #12 ")
+        broadcast_command("output", " fix the gate ")
+        assert bus.values[pin_tag("output", "repo", "out")] == " https://github.com/acme/widgets "
+        bus.links[pin_tag("input", "repo", "in")] = pin_tag("output", "repo", "out")
+        bus.links[pin_tag("input", "target", "in")] = pin_tag("output", "target", "out")
+        bus.links[pin_tag("input", "command", "in")] = pin_tag("output", "command", "out")
+        assert connected_repo("input") == "https://github.com/acme/widgets"
+        assert connected_target("input") == "#12"
+        assert connected_command("input") == "fix the gate"
+    finally:
+        cables.bind_graph(None)
+
+
+
+@pytest.mark.canvas
+def test_an_addressing_cable_reaches_the_runner_once_answered(harness) -> None:
+    """A TASK cable drawn on the canvas addresses the sink in the runner, and a cut stops it.
+
+    TaskStage dispatches from the graph runner, which reads its addressing
+    cables from the runner's bus. Once the ``connect`` (or ``disconnect``)
+    design command is answered, that bus already holds the change, so an
+    order that arrives next is not dropped (``no TASK input``).
+    """
+    from conftest import wire_pins
+
+    stage = harness.drop("TaskStage")
+    factory = harness.drop("CursorCloudFactory")
+    wire_pins(harness, stage, "task", factory, "task")
+    harness.settle()
+    bus = harness.runner.host.bus
+    assert bus.addressed_inputs(stage.member_id, "task") == [
+        {"input_id": factory.member_id, "graphtype": "CursorCloudFactory"}
+    ]
+
+    item = next(iter(harness.board.cables.links))
+    harness.board.on_delink(None, item)
+    harness.settle()
+    assert harness.board.cables.links == {}
+    assert bus.addressed_inputs(stage.member_id, "task") == []
+
+
+def test_forgetting_a_node_drops_its_json_and_pulse_handlers_too() -> None:
+    from samdesk_canvas.board.cables import CableGraph
+
+    graph = CableGraph()
+    graph.pulse_handlers.update({"samdesk::gone::when.in": print, "samdesk::stay::when.in": print})
+    graph.json_handlers.update({"samdesk::gone::json.in": print, "samdesk::stay::json.in": print})
+    graph.values.update({"samdesk::gone::json.out": {"delivery": "1"}, "samdesk::stay::x.out": 1})
+
+    graph.forget_node("samdesk::gone")
+
+    assert list(graph.pulse_handlers) == ["samdesk::stay::when.in"]
+    assert list(graph.json_handlers) == ["samdesk::stay::json.in"]
+    assert list(graph.values) == ["samdesk::stay::x.out"]

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.cables import pin_tag
-from samdesk_contracts.hit_test import item_state, screen_rect
+from samdesk_ui.cables import pin_tag
+from samdesk_ui.hit_test import item_state, screen_rect
 
 pytestmark = pytest.mark.canvas
 
@@ -33,26 +33,26 @@ def _link_ends(editor: str) -> set[str]:
 
 
 def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
-    from engine.display_engine import NODE_EDITOR
+    from samdesk_canvas.board.display_engine import NODE_EDITOR
 
-    git = harness.drop("git", position=(40, 40))
-    near = harness.drop("work_dispatcher", position=(460, 40))
-    far = harness.drop("merge_manager", position=(40, 920))
+    git = harness.drop("GhAccessNode", position=(40, 40))
+    near = harness.drop("IssueSelector", position=(460, 40))
+    far = harness.drop("MergeResolver", position=(40, 920))
     harness.board.on_link(
         NODE_EDITOR,
         (
-            pin_tag(git.tag_prefix, "git", "out"),
-            pin_tag(near.tag_prefix, "git", "in"),
+            pin_tag(git.tag_prefix, "repo", "out"),
+            pin_tag(near.tag_prefix, "repo", "in"),
         ),
     )
     harness.board.on_link(
         NODE_EDITOR,
         (
-            pin_tag(git.tag_prefix, "git", "out"),
-            pin_tag(far.tag_prefix, "git", "in"),
+            pin_tag(git.tag_prefix, "repo", "out"),
+            pin_tag(far.tag_prefix, "repo", "in"),
         ),
     )
-    harness.pump(2)
+    harness.settle()  # cables are design commands
 
     git_rect = screen_rect(item_state(git.tag_prefix))
     near_rect = screen_rect(item_state(near.tag_prefix))
@@ -71,14 +71,14 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
     assert far.tag_prefix not in selected
 
     ends = _link_ends(NODE_EDITOR)
-    assert pin_tag(near.tag_prefix, "git", "in") in ends
-    assert pin_tag(far.tag_prefix, "git", "in") in ends
+    assert pin_tag(near.tag_prefix, "repo", "in") in ends
+    assert pin_tag(far.tag_prefix, "repo", "in") in ends
     assert not dpg.does_item_exist(f"{git.tag_prefix}::close")
 
     harness.screenshot("selection")
 
     harness.board.on_key_press(None, dpg.mvKey_Delete)
-    harness.pump(2)
+    harness.settle()  # the delete is a design command
     assert git.member_id not in harness.model.members
     assert near.member_id not in harness.model.members
     assert far.member_id in harness.model.members
@@ -86,7 +86,7 @@ def test_drag_box_selects_covered_nodes_and_their_cables(harness) -> None:
 
 
 def test_backspace_deletes_a_selected_node_but_not_while_typing(harness, monkeypatch) -> None:
-    git = harness.drop("git", position=(40, 40))
+    git = harness.drop("GhAccessNode", position=(40, 40))
     field = dpg.get_alias_id(git.tag("git_url"))
     harness.board.select_member(git.member_id)
     harness.pump(1)

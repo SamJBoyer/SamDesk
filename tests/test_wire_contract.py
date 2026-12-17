@@ -1,10 +1,13 @@
-"""WORK hash + sink PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
+"""WORK hash + input PUBLISH, plus CLOUDFINISHED / CLOUDRUN, without a GUI.
 
-Gates write a WORK hash and publish the Redis key on the sink's channel.
-CloudFactory's run registry stays in ``wire.cloud``.
+Gates write a WORK hash and publish the Redis key on the input's channel.
+CursorCloudFactory's run registry stays in ``wire.cloud``.
 """
 
 from __future__ import annotations
+
+import base64
+import sys
 
 import pytest
 from conftest import (
@@ -23,7 +26,7 @@ WORK_SAMPLE = {
     "model": "grok-4.6",
     "auto_pr": True,
     "issue": "41",
-    "graphtype": "cloud_factory",
+    "graphtype": "CursorCloudFactory",
 }
 
 
@@ -110,11 +113,14 @@ def test_remoterun_adds_the_machine_and_keeps_cloudfinished() -> None:
 
 
 def test_every_writer_shares_one_definition() -> None:
-    import merge_manager_app
-    import work_dispatcher_app
+    import issue_selector_app
+    import merge_resolver_app
+    from samdesk_ui import cables as ui_cables
 
-    assert work_dispatcher_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
-    assert merge_manager_app.dispatch_to_connected_sinks is work.dispatch_to_connected_sinks
+    # Every gate that publishes WORK. Modules come from the node folders that
+    # conftest puts on sys.path. Branch Selector broadcasts TARGET; it does not.
+    for gate in (issue_selector_app, merge_resolver_app):
+        assert gate.dispatch_to_connected_inputs is ui_cables.dispatch_to_connected_inputs, gate.__name__
 
 
 def test_work_reference_round_trips_through_json() -> None:
@@ -135,7 +141,7 @@ def test_cloud_order_from_work_accepts_repo_alias() -> None:
     assert parsed["model"] == "grok-4.6"
     assert parsed["pictures"] == []
     assert parsed["ref"] == ""
-    assert parsed["graphtype"] == "cloud_factory"
+    assert parsed["graphtype"] == "CursorCloudFactory"
 
 
 def test_prompt_payload_stays_a_string_without_pictures() -> None:
@@ -148,20 +154,43 @@ def test_prompt_payload_inlines_picture_bytes() -> None:
     from samdesk_contracts.factory import prompt_payload
     from samdesk_contracts.human_gate import IssuePicture
 
+    from cursor_sdk import SDKImage, UserMessage
+
+    png = b"\x89PNG\r\n\x1a\n"
+    payload = prompt_payload("look", [IssuePicture(data=png, mime_type="image/png")])
+    # With cursor_sdk installed (it is a node dependency) the payload is a
+    # UserMessage whose image carries the bytes inline, base64-encoded.
+    assert isinstance(payload, UserMessage)
+    assert payload.text == "look"
+    assert len(payload.images) == 1
+    image = payload.images[0]
+    assert isinstance(image, SDKImage)
+    assert image.url is None
+    assert image.mime_type == "image/png"
+    assert image.data == base64.b64encode(png).decode("ascii")
+
+
+def test_prompt_payload_falls_back_to_a_dict_without_cursor_sdk(monkeypatch) -> None:
+    from samdesk_contracts.factory import prompt_payload
+    from samdesk_contracts.human_gate import IssuePicture
+
+    # ``None`` in sys.modules makes ``from cursor_sdk import ...`` raise ImportError.
+    monkeypatch.setitem(sys.modules, "cursor_sdk", None)
+    png = b"\x89PNG\r\n\x1a\n"
     payload = prompt_payload(
         "look",
-        [IssuePicture(data=b"\x89PNG\r\n\x1a\n", mime_type="image/png")],
+        [
+            IssuePicture(data=png, mime_type="image/png"),
+            "https://example.com/mock.png",
+        ],
     )
-    if isinstance(payload, dict):
-        image = payload["images"][0]
-        assert "url" not in image
-        assert image["mime_type"] == "image/png"
-        assert image["data"]
-    else:
-        image = payload.images[0]
-        assert not getattr(image, "url", None)
-        assert getattr(image, "mime_type", "") == "image/png"
-        assert getattr(image, "data", "")
+    assert payload == {
+        "text": "look",
+        "images": [
+            {"data": base64.b64encode(png).decode("ascii"), "mime_type": "image/png"},
+            {"url": "https://example.com/mock.png"},
+        ],
+    }
 
 
 def test_pictures_round_trip_on_a_work_hash() -> None:

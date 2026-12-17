@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "runner-test-worker"
+version = "0.0.0"
+description = "Graph-runner test fixture: a back-end-only node"
+requires-python = ">=3.10"
+dependencies = ["samdesk-contracts", "redis"]
+
+[project.entry-points."SamDesk.nodes"]
+RunnerTestWorker = "runner_test_worker_node"
+
+[tool.setuptools]
+py-modules = ["runner_test_worker_node", "runner_test_worker_model", "runner_test_worker_backend"]

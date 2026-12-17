@@ -112,7 +112,7 @@ def test_list_running_includes_heartbeat_without_runningnodes(redis_client) -> N
         mapping={
             "pid": "12345",
             "status": "running",
-            "node": "cloud_factory",
+            "node": "CursorCloudFactory",
             "unique_id": uid,
             "ts": "2020-01-01T00:00:00+00:00",
         },
@@ -122,7 +122,7 @@ def test_list_running_includes_heartbeat_without_runningnodes(redis_client) -> N
         running = SupervisorClient().list_running()
         match = [e for e in running if e.get("unique_id") == uid]
         assert match
-        assert match[0].get("node_endpoint") == "cloud_factory"
+        assert match[0].get("node_endpoint") == "CursorCloudFactory"
         assert match[0].get("node_pid") == "12345"
     finally:
         redis_client.delete(heartbeat_key(uid))

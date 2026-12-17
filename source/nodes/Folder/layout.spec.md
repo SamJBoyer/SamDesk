@@ -1,6 +1,6 @@
 # Folder layout spec
 
-Draft for review. Tokens from `samdesk_contracts.layout`. One body row plus
+Draft for review. Tokens from `samdesk_ui.layout`. One body row plus
 the FOLDER pin row, the same frame as Git so the two sit together.
 
 | Element | Tag | Width | Height |

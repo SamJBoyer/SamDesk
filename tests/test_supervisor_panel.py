@@ -7,7 +7,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 import pytest
 from samdesk_contracts.log_session import begin_log_session, session_log_path
-from samdesk_contracts.testing import CanvasHarness, invoke_callback
+from samdesk_canvas.testing import CanvasHarness, invoke_callback
 
 pytestmark = pytest.mark.canvas
 
@@ -23,21 +23,11 @@ SELECT_FRAMES = 3
 
 
 @pytest.fixture
-def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None):
-    from samdesk_contracts import frame_pump
+def panel_harness(tmp_path: Path, artifacts_dir: Path, fast_polling: None, monkeypatch):
+    from conftest import inprocess_canvas
 
-    frame_pump.reset()
-    canvas = CanvasHarness(
-        graph_path=tmp_path / "graph.json",
-        artifacts_dir=artifacts_dir,
-        supervisor_panel=True,
-    )
-    canvas.boot()
-    try:
+    with inprocess_canvas(tmp_path, artifacts_dir, monkeypatch, supervisor_panel=True) as canvas:
         yield canvas
-    finally:
-        canvas.shutdown()
-        frame_pump.reset()
 
 
 def _alias(item) -> str:
@@ -61,10 +51,10 @@ def _label(tag: str) -> str:
 
 
 def test_supervisor_is_docked_in_the_canvas_row(panel_harness) -> None:
-    from engine.display_engine import EDITOR_HOST_TAG
+    from samdesk_canvas.board.display_engine import EDITOR_HOST_TAG
     from samdesk_engine.dock import ENGINE_ROW, ENGINE_WINDOW
-    from panels.catalog import CATALOG_TAG
-    from supervisor.panel import SUPERVISOR_PANEL_TAG
+    from samdesk_canvas.panels.catalog import CATALOG_TAG
+    from samdesk_canvas.panels.supervisor import SUPERVISOR_PANEL_TAG
 
     assert panel_harness.engine.slot("right").panel_id == "supervisor"
     assert dpg.does_item_exist(SUPERVISOR_PANEL_TAG)
@@ -95,14 +85,14 @@ def test_supervisor_has_nodes_and_logs_tabs(panel_harness) -> None:
 
 def test_catalog_and_supervisor_collapse(panel_harness) -> None:
     from samdesk_engine.dock import COLLAPSED_PANEL_WIDTH
-    from panels.catalog import (
+    from samdesk_canvas.panels.catalog import (
         CATALOG_BODY_TAG,
         CATALOG_TAG as SIDEBAR_TAG,
         CATALOG_TITLE as CATALOG_TOGGLE_LABEL,
         CATALOG_TOGGLE_TAG,
         CATALOG_WIDTH,
     )
-    from supervisor.panel import (
+    from samdesk_canvas.panels.supervisor import (
         SUPERVISOR_BODY_TAG,
         SUPERVISOR_PANEL_TAG,
         SUPERVISOR_TITLE as SUPERVISOR_TOGGLE_LABEL,
@@ -152,11 +142,11 @@ def test_catalog_and_supervisor_collapse(panel_harness) -> None:
 def test_selecting_a_canvas_node_shows_its_log(panel_harness, monkeypatch) -> None:
     begin_log_session()
     marker = "canvas-click-log-marker"
-    session_log_path("work_dispatcher").write_text(
+    session_log_path("IssueSelector").write_text(
         f"{marker}\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     hosted = f"samdesk::{driver.member_id}"
     # Dear PyGui reports the numeric item id, not the samdesk:: alias.
     node_id = dpg.get_alias_id(hosted)
@@ -173,20 +163,20 @@ def test_canvas_log_survives_running_list_default(panel_harness, monkeypatch) ->
 
     That default must not replace the log for the node selected on the board.
     """
-    import supervisor.panel as panel_mod
-    from supervisor.panel import live_panel
+    import samdesk_canvas.panels.supervisor as panel_mod
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "dispatcher-not-factory"
-    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
-    factory_log = session_log_path("cloud_factory")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
+    factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(factory_log),
@@ -220,18 +210,18 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
     A canvas node's log can be open while that row is highlighted. Stop must
     not kill it.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    session_log_path("work_dispatcher").write_text("dispatcher-log\n", encoding="utf-8")
-    factory_log = session_log_path("cloud_factory")
+    session_log_path("IssueSelector").write_text("dispatcher-log\n", encoding="utf-8")
+    factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(factory_log),
@@ -263,17 +253,17 @@ def test_stop_ignores_running_list_default(panel_harness, monkeypatch) -> None:
 
 
 def test_clicked_running_row_is_the_stop_target(panel_harness, monkeypatch) -> None:
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    factory_log = session_log_path("cloud_factory")
+    factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
 
-    panel_harness.drop("work_dispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(factory_log),
@@ -295,7 +285,7 @@ def test_clicked_running_row_is_the_stop_target(panel_harness, monkeypatch) -> N
     )
     panel._on_stop()
 
-    assert killed == [("cloud_factory", "u1")]
+    assert killed == [("CursorCloudFactory", "u1")]
     assert "factory-log" in str(dpg.get_value(PROCESS_LOG) or "")
     assert _alias(dpg.get_value(TABS)) == TAB_LOGS
 
@@ -307,25 +297,25 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
     highlighted, so Stop has to keep that click. Once the process is gone,
     the list's default highlight is still not a target.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    factory_log = session_log_path("cloud_factory")
+    factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text("factory-log\n", encoding="utf-8")
-    dispatcher_log = session_log_path("work_dispatcher")
+    dispatcher_log = session_log_path("IssueSelector")
     dispatcher_log.write_text("dispatcher-log\n", encoding="utf-8")
 
-    panel_harness.drop("work_dispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     factory = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(factory_log),
     }
     dispatcher = {
-        "node_endpoint": "work_dispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u2",
         "PID": "4",
         "log_path": str(dispatcher_log),
@@ -351,7 +341,7 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
 
     panel._on_stop()
     panel._on_stop()
-    assert killed == [("work_dispatcher", "u2"), ("work_dispatcher", "u2")]
+    assert killed == [("IssueSelector", "u2"), ("IssueSelector", "u2")]
 
     listed.remove(dispatcher)
     panel._poll_status(force=True)
@@ -365,20 +355,20 @@ def test_second_stop_keeps_the_clicked_row(panel_harness, monkeypatch) -> None:
 
 def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch) -> None:
     """A selected board node keeps its session log after its process is reaped."""
-    import supervisor.panel as panel_mod
-    from supervisor.panel import live_panel
+    import samdesk_canvas.panels.supervisor as panel_mod
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "dispatcher-after-exit"
-    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
-    stale = session_log_path("cloud_factory")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
+    stale = session_log_path("CursorCloudFactory")
     stale.write_text("stale-running-file\n", encoding="utf-8")
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "work_dispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(stale),
@@ -399,7 +389,11 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
     assert "stale-running-file" in str(dpg.get_value(PROCESS_LOG) or "")
 
     monkeypatch.setattr(panel.client, "list_running", lambda: [])
-    panel_harness.pump(1)
+    # The timed poll reads Redis on a worker; its result lands a frame or two later.
+    panel_harness.wait_until(
+        lambda: marker in str(dpg.get_value(PROCESS_LOG) or ""),
+        message="session log never replaced the exited process's log",
+    )
 
     text = str(dpg.get_value(PROCESS_LOG) or "")
     assert marker in text
@@ -408,18 +402,18 @@ def test_canvas_log_stays_when_running_process_exits(panel_harness, monkeypatch)
 
 
 def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "session-not-missing-path"
-    session_log_path("work_dispatcher").write_text(f"{marker}\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(f"{marker}\n", encoding="utf-8")
 
-    panel_harness.drop("work_dispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
-    missing = session_log_path("work_dispatcher").parent / "not-created.md"
+    missing = session_log_path("IssueSelector").parent / "not-created.md"
     running = {
-        "node_endpoint": "work_dispatcher",
+        "node_endpoint": "IssueSelector",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(missing),
@@ -436,18 +430,18 @@ def test_missing_running_log_file_uses_session_log(panel_harness) -> None:
 
 def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
     """A missing RUNNINGNODES file must not fall back to printing any path."""
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
-    panel_harness.drop("work_dispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
-    missing = session_log_path("cloud_factory").parent / "not-created.md"
-    session = session_log_path("cloud_factory")
+    missing = session_log_path("CursorCloudFactory").parent / "not-created.md"
+    session = session_log_path("CursorCloudFactory")
     assert not missing.exists()
     assert not session.exists()
     running = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(missing),
@@ -465,18 +459,18 @@ def test_missing_session_log_does_not_print_a_path(panel_harness) -> None:
 
 def test_log_text_that_looks_like_a_read_error_stays(panel_harness) -> None:
     """A real log that starts like ``_tail_file``'s error is still the log."""
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     marker = "(log file missing: keep this line)"
-    factory_log = session_log_path("cloud_factory")
+    factory_log = session_log_path("CursorCloudFactory")
     factory_log.write_text(f"{marker}\n", encoding="utf-8")
 
-    panel_harness.drop("work_dispatcher")
+    panel_harness.drop("IssueSelector")
     panel = live_panel()
     assert panel is not None
     running = {
-        "node_endpoint": "cloud_factory",
+        "node_endpoint": "CursorCloudFactory",
         "unique_id": "u1",
         "PID": "9",
         "log_path": str(factory_log),
@@ -497,18 +491,18 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
     begin_log_session()
     error = "boom: disk quota exceeded while writing the artifact"
     stack = (
-        'Traceback (most recent call last): File "/tmp/cloud_factory/runtime.py", '
+        'Traceback (most recent call last): File "/tmp/CursorCloudFactory/runtime.py", '
         "line 40, in run"
     )
     line = (
-        "2026-09-27 20:42:45,943 [INFO] cloud_factory: "
+        "2026-09-27 20:42:45,943 [INFO] CursorCloudFactory: "
         + error
         + " | "
         + stack
     )
-    session_log_path("work_dispatcher").write_text(line + "\n", encoding="utf-8")
+    session_log_path("IssueSelector").write_text(line + "\n", encoding="utf-8")
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
@@ -517,7 +511,7 @@ def test_logs_tab_wraps_the_full_message(panel_harness, monkeypatch) -> None:
     shown = str(dpg.get_value(PROCESS_LOG) or "")
     assert error in shown
     assert stack in shown
-    assert "cloud_factory" in shown
+    assert "CursorCloudFactory" in shown
     kind = str(dpg.get_item_type(PROCESS_LOG))
     assert "Text" in kind
     assert "Input" not in kind
@@ -540,20 +534,20 @@ def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
     The child must sit on the newest error. A later poll that does not change
     the file must not jump the scroll back to the top.
     """
-    from supervisor.panel import live_panel
+    from samdesk_canvas.panels.supervisor import live_panel
 
     begin_log_session()
     newest = "newest-error-must-stay-in-view"
     lines = [
-        f"2026-09-27 20:42:{i:02d},000 [INFO] cloud_factory: filler line {i}"
+        f"2026-09-27 20:42:{i:02d},000 [INFO] CursorCloudFactory: filler line {i}"
         for i in range(80)
     ]
-    lines.append(f"2026-09-27 20:43:00,000 [ERROR] cloud_factory: {newest}")
-    session_log_path("work_dispatcher").write_text(
+    lines.append(f"2026-09-27 20:43:00,000 [ERROR] CursorCloudFactory: {newest}")
+    session_log_path("IssueSelector").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     node_id = dpg.get_alias_id(f"samdesk::{driver.member_id}")
     assert isinstance(node_id, int)
     monkeypatch.setattr(dpg, "get_selected_nodes", lambda *_a, **_k: [node_id])
@@ -576,11 +570,11 @@ def test_logs_tab_sticks_to_the_newest_line(panel_harness, monkeypatch) -> None:
 def test_notify_member_clicked_uses_the_same_log_path(panel_harness) -> None:
     begin_log_session()
     marker = "notify-click-log-marker"
-    session_log_path("work_dispatcher").write_text(
+    session_log_path("IssueSelector").write_text(
         f"{marker}\n", encoding="utf-8"
     )
 
-    driver = panel_harness.drop("work_dispatcher")
+    driver = panel_harness.drop("IssueSelector")
     panel_harness.board.notify_member_clicked(driver.member_id)
     # Published now, so one frame fewer than a node_editor selection.
     panel_harness.pump(SELECT_FRAMES - 1)

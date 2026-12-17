@@ -1,4 +1,4 @@
-"""The secrets policy (docs/humans/secrets.md), checked against the tree.
+"""The secrets policy (docs/robots/ROBOTS.md, Host secrets), checked against the tree.
 
 Front-ends share the canvas process, so nothing at runtime stops one from
 reading a credential it never declared. These tests are that stop.
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "source"
 NODES = SOURCE / "nodes"
 GRAPHS = ROOT / "graphs"
-HUMAN_GATE = SOURCE / "SamDesk-Contracts" / "samdesk_contracts" / "human_gate.py"
+HUMAN_GATE = SOURCE / "contracts" / "samdesk_contracts" / "human_gate.py"
 _SKIP_DIRS = {"__pycache__", "Scope", "Floor", "notes", ".venv", "venv", "build", "dist"}
 
 _TOKEN = re.compile(
@@ -160,14 +160,16 @@ def test_no_graph_parameter_is_a_secret() -> None:
 
 
 def test_tracked_graphs_hold_no_credentials_or_host_paths() -> None:
-    graphs = sorted(GRAPHS.glob("*.json"))
+    # Recursive: saved modules (graphs/modules/*.json) are tracked graphs too.
+    graphs = sorted(GRAPHS.rglob("*.json"))
     assert graphs
     for path in graphs:
+        label = path.relative_to(GRAPHS).as_posix()
         text = path.read_text(encoding="utf-8")
-        assert not _TOKEN.search(text), f"{path.name} contains a credential"
+        assert not _TOKEN.search(text), f"{label} contains a credential"
         members = json.loads(text).get("members") or {}
         for member in members.values():
             for key, value in (member.get("parameters") or {}).items():
                 assert not _HOST_PATH.match(str(value)), (
-                    f"{path.name}: {key} holds a host path; name a folder grant instead"
+                    f"{label}: {key} holds a host path; name a folder grant instead"
                 )

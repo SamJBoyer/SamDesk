@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "runner-test-no-model"
+version = "0.0.0"
+description = "Graph-runner test fixture: a node with no model yet"
+requires-python = ">=3.10"
+dependencies = ["samdesk-contracts"]
+
+[project.entry-points."SamDesk.nodes"]
+RunnerTestNoModel = "runner_test_no_model_node"
+
+[tool.setuptools]
+py-modules = ["runner_test_no_model_node"]

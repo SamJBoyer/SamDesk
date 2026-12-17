@@ -6,7 +6,11 @@
 Does not rebuild the image (that is ``scripts/up.py``). Starts Docker Desktop
 on Windows when the engine is down. Opens http://127.0.0.1:8082 when the
 canvas port is reachable. A stack that is already up keeps the secrets and
-folder mounts it started with; ``up.py`` recreates it with new ones.
+folder mounts it started with; ``up.py`` recreates it with new ones. The
+``server`` service (webhook receiver and ngrok) starts with the rest, or alone
+beside a canvas that is already running, and the last lines name the public
+address. A canvas container that is running but never answers on Selkies' port
+is restarted (``compose restart canvas``); ``up -d`` would not touch it.
 """
 
 from __future__ import annotations
@@ -20,6 +24,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+from ingress_status import report as report_ingress
+from ingress_status import reset as reset_ingress
 from stack_env import COMPOSE_FILE, SOURCE_ROOT, compose_env, compose_files
 
 CANVAS_HOST = "127.0.0.1"
@@ -192,9 +198,20 @@ def _compose(args: list[str], env: dict[str, str]) -> int:
     return result.returncode
 
 
+def _start_entrance() -> bool:
+    """Start only ``server``; the running canvas is left as it is."""
+    env, notes = compose_env()
+    for line in notes:
+        print(line)
+    reset_ingress()
+    return _compose(["up", "-d", "server"], env) == 0
+
+
 def _ensure_stack() -> bool:
     if _container_running(CANVAS_CONTAINER) and _port_open():
         print(f"Canvas already running at {CANVAS_URL}")
+        if not _start_entrance():
+            print("could not start the server; the canvas is unaffected")
         return True
 
     if not COMPOSE_FILE.is_file():
@@ -204,13 +221,33 @@ def _ensure_stack() -> bool:
     if _container_running(CANVAS_CONTAINER):
         print("Canvas container is up; waiting for Selkies...")
         if _wait_for_canvas():
+            if not _start_entrance():
+                print("could not start the server; the canvas is unaffected")
             return True
-        print("Port never opened; restarting the stack...")
+        # `compose up -d` would do nothing here: the container is running and
+        # its config is unchanged. Restart the canvas itself.
+        print("Port never opened; restarting the canvas container...")
+        env, notes = compose_env()
+        for line in notes:
+            print(line)
+        if _compose(["restart", "canvas"], env) == 0:
+            if _wait_for_canvas():
+                print(f"Canvas ready at {CANVAS_URL}")
+                if not _start_entrance():
+                    print("could not start the server; the canvas is unaffected")
+                return True
+            print(
+                f"canvas restarted but {CANVAS_URL} never became reachable.",
+                file=sys.stderr,
+            )
+            return False
+        print("compose restart failed; trying a full start...")
 
     print("Starting SamDesk containers...")
     env, notes = compose_env()
     for line in notes:
         print(line)
+    reset_ingress()
     if _compose(["up", "-d"], env) != 0:
         print("compose up failed; trying a rebuild...")
         if _compose(["up", "--build", "-d"], env) != 0:
@@ -234,6 +271,8 @@ def main() -> int:
         return 1
     print(f"Opening {CANVAS_URL}")
     webbrowser.open(CANVAS_URL, new=2)
+    for line in report_ingress():
+        print(line)
     return 0
 
 

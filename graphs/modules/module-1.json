@@ -1,0 +1,149 @@
+{
+  "name": "module-1",
+  "members": {
+    "867861a6-98e8-402c-9896-070316baa0c4": {
+      "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
+      "type": "samdesk",
+      "nickname": "pulse",
+      "node_name": "Pulse",
+      "position": [
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "TIMER_SEC": "1.0",
+        "TIMER_ON": "0"
+      },
+      "data": {
+        "width": 240.0,
+        "height": 120.0,
+        "node_name": "Pulse"
+      }
+    },
+    "b5ee8b48-da76-47ce-bd93-a56f5a5d124b": {
+      "member_id": "b5ee8b48-da76-47ce-bd93-a56f5a5d124b",
+      "type": "samdesk",
+      "nickname": "CursorRemoteFactory",
+      "node_name": "CursorRemoteFactory",
+      "position": [
+        1050.1589999999999,
+        167.70599999999996
+      ],
+      "parameters": {
+        "MACHINE": "GPU-Dev#C:\\Users\\ReMOTE2\\Desktop\\Spear"
+      },
+      "data": {
+        "width": 460.0,
+        "height": 152.0,
+        "node_name": "CursorRemoteFactory"
+      }
+    },
+    "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f": {
+      "member_id": "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f",
+      "type": "samdesk",
+      "nickname": "git",
+      "node_name": "GhAccessNode",
+      "position": [
+        39.99103336371846,
+        133.71789026190075
+      ],
+      "parameters": {
+        "GIT_URL": "https://github.com/SamJBoyer/Spear.git"
+      },
+      "data": {
+        "width": 280.0,
+        "height": 120.0,
+        "node_name": "GhAccessNode"
+      }
+    },
+    "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d": {
+      "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        537.6930535537186,
+        151.93231570247934
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 340.0,
+        "height": 141.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "2acfdc02-0df1-4def-a20a-fe1ce985669c": {
+      "member_id": "2acfdc02-0df1-4def-a20a-fe1ce985669c",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        793.9260267768593,
+        159.81915785123965
+      ],
+      "parameters": {},
+      "data": {
+        "width": 190.0,
+        "height": 140.0,
+        "node_name": "TaskStage"
+      }
+    }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "2acfdc02-0df1-4def-a20a-fe1ce985669c",
+        "name": "where",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "b5ee8b48-da76-47ce-bd93-a56f5a5d124b",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
+        "name": "whatwhy",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "2acfdc02-0df1-4def-a20a-fe1ce985669c",
+        "name": "whatwhy",
+        "role": "in"
+      },
+      "kind": "whatwhy"
+    },
+    {
+      "src": {
+        "member_id": "867861a6-98e8-402c-9896-070316baa0c4",
+        "name": "when",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
+        "name": "when",
+        "role": "in"
+      },
+      "kind": "when"
+    },
+    {
+      "src": {
+        "member_id": "fa9c397d-ca95-4a75-af6f-d5e6bac8c54f",
+        "name": "gh",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "7c0a3a31-9dcc-4ad3-b3d0-a5a2dfbe924d",
+        "name": "gh",
+        "role": "in"
+      },
+      "kind": "gh"
+    }
+  ]
+}

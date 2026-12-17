@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gh-access-node"
+version = "0.1.0"
+description = "SamDesk GH Access Node: a repo URL and the selected branch"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+GhAccessNode = "gh_access_node"
+
+[tool.setuptools]
+py-modules = ["gh_access_app", "gh_access_node", "gh_access_actions", "gh_access_model"]

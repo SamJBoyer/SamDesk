@@ -1,36 +1,10 @@
-﻿# DOCSTRUCT
+﻿# Root strategy
 
-This project follows DOCSTRUCT, a convention shared by agents and human operators so they can communicate clearly.
+Follow `docs/policies/root-strategy.md`.
 
-## `docs/robots/ROBOTS.md`
+# DOCSTRUCT
 
-`ROBOTS.md` is a curated list of the functions, objects, and notes in this repo. Agents read it to understand the codebase.
-
-It is not maintained for clarity. It is too verbose for human operators, and they do not need to read it. Keep it as an agent reference, and do not simplify it for a human reader.
-
-Never merge board items into `ROBOTS.md` unless you are specifically asked. Board messages are merged into `ROBOTS.md` automatically.
-
-## `docs/robots/board/`
-
-When you finish a task, write a Markdown file in `docs/robots/board/`. Explain the issue you worked on, the change you made, and anything else a future agent needs to know.
-
-## `docs/humans/HUMANS.md`
-
-`HUMANS.md` is a curated subset of `ROBOTS.md`. It contains the tasks, functions, and other notes a human operator needs in order to understand the repo quickly.
-
-Never modify `HUMANS.md`. This document is for humans only.
-
-## `docs/humans/ABSTRACTIONS.md`
-
-`ABSTRACTIONS.md` is the most important documentation file. It describes the abstractions implemented in this repo.
-
-Keep those abstractions well documented, accurate, and easy to understand. They keep the user oriented in the repo while changes happen quickly.
-
-## `docs/ontology/`
-
-`docs/ontology/` contains an RDF file in OWL. It states the ontology the user wants agents to use.
-
-Never edit the ontology. Treat it as the source of truth. A term the user writes as `UPPERCASE_LOWERCASE` is a defined term in that ontology.
+Follow `docs/policies/docstruct.md`.
 
 ## Existing notes
 
@@ -46,26 +20,49 @@ browser using selkies.
 
 Obey the doc's rules: 
 
-Docs/ROBOTS.md is how to call current functionality. Read it. Do not edit it unless the issue you are working says to synthesize named board cards into it.
-When you add a function or revise one, add a new card under `Docs/board/` using `Docs/board/README.md`. Do not edit an existing card.
+`docs/robots/ROBOTS.md` is the agent-curated list of notes for this repo to reference at your discretion. Never edit it unless specifically asked. Special agents consolidate board notes into `ROBOTS.md`.
+When you finish a task, write a new card under `docs/robots/board/`. Do not edit an existing card.
 A bug note or checklist that says "update `ROBOTS.md`" means "write a board card" unless that issue is a synthesis issue.
-Docs/HUMANS.md is a human-oriented explaination. Read-only for agents. 
-Docs/Bugs place bugs you notice here. 
+Every file in `docs/humans/` is human-curated. Read those files. Do not modify them beyond spelling and grammar.
+Place bugs you notice in `docs/bugs/`.
 
-AGENTS.md you're not allowed to edit this. 
-README.md contains information from both ROBOTS and HUMANS. Don't edit this. 
-TESTING.md contains policy on testing read this document before testing. 
+Do not edit `AGENTS.md` unless a human asks.
+Root `README.md` is human-facing. Do not edit it.
+Before testing, read the test harness notes in `docs/robots/ROBOTS.md`.
+
+When implementing or modifying a node, read `docs/policies/node-style.md` before editing.
 
 Overview of code implementation: 
-- SamDesk-Canvas: SamDesk-Canvas is the folder that contains the code for running the canvas that integrates the Nodes. 
-- Nodes/: contains each node and its implementation. Read each node's README.md before editing. Some nodes are both Front-end and back-end. Always make sure you are placing the content in the appropriate place. Nodes may be grouped in a subfolder when they are variants of one idea — `Nodes/Demo/` is one package (`aether-demo`) with three catalog entries (pulse, chroma, stage) — but productivity nodes stay separate packages with their own entry points (`Nodes/CloudFactory`, `Nodes/CloudRemote`, `Nodes/WorkDispatcher`, `Nodes/AutoIntegrate`). Read `Nodes/CloudFactory/README.md` and `Nodes/CloudRemote/README.md` before touching the factory.
-- SamDesk-Contracts: contains shared contracts between modules to ensure standardization. If a contract is modified or added make sure it is reflected in SamDesk-Contracts
-- tests: contains unit tests for all implementations 
-- scripts: helper scripts 
+- canvas: `source/canvas/` runs the canvas that integrates the nodes.
+- Nodes: `source/Nodes/` contains each node and its implementation. Read each node's README.md before editing, and follow `docs/policies/node-style.md`. Some nodes are both front-end and back-end. Place front-end and back-end code in the right modules for that package. Productivity nodes stay separate packages with their own entry points. Read `source/Nodes/CursorCloudFactory/README.md` and `source/Nodes/CursorRemoteFactory/README.md` before touching the factory.
+- contracts: `source/contracts/` contains shared contracts between modules. If a contract is modified or added, reflect it in contracts.
+- tests: `tests/` contains the tests.
+- scripts: `tools/scripts/` contains helper scripts.
+- Developer intent: `docs/design.md`
+- feature list: `docs/features.md`
+
 </files>
+
+<orchestrators>
+
+An orchestrating agent drives SamDesk from outside it, usually over the MCP server at `http://127.0.0.1:8765/mcp`, to dispatch work to coding agents. SamDesk exists to keep that orchestration in a toolset the human understands, and to leave every step recorded on GitHub. The manual is the `samdesk-operator` skill (`.cursor/skills/samdesk-operator/SKILL.md`). Read it before orchestrating.
+
+Allowed:
+- SamDesk's MCP tools: build and edit graphs, poll and dispatch tickets, watch factories, and read nodes, logs and traces.
+- `gh` for GitHub chores: read anything; create, edit, label and close issues; manage projects; review and merge PRs; check CI.
+- Operate the stack: `tools/scripts/up.py`, `down.py` and `launch.py`; restart the SamDesk containers; read container logs; read Redis to check what was dispatched.
+
+Rules:
+- Every fix and every spec correction goes through a ticket dispatched with SamDesk, including small fixes found while reviewing a PR. Do not commit code directly while orchestrating. The ticket is the record of the discovery.
+- Self-heal: when SamDesk itself gets in the way, follow the `samdesk-self-heal` skill. Verify, file a `samdesk-heal` issue, and keep going with a workaround. You may open a self-heal PR into `dev`, from a separate worktree. A human merges it; never merge your own self-heal PR.
+- Before an action that costs money or writes outside SamDesk (launching or aborting cloud agents, merging), know why you are doing it and say so.
+- Graphs with dispatchers get a Pulse on their WHEN inputs, so the graph shows how tickets arrive.
+- Do not bring in other orchestration tools or services. If the job needs a tool that is not listed here, stop and tell the human. It may become a SamDesk feature once the human understands it.
+
+</orchestrators>
 
 <logging>
 
-**metrics/** is the worktree-root folder for session transcripts, traces, and performance reports. Read `metrics/CURRENT` (JSON pointer) then that timestamp folder. One `{node}.md` per node per Supervisor generation. Canvas open does not rotate or move these files — see `Docs/node_protocol.md` (Logging standard). FPS reports are `metrics/perf/fps.log`, not lines in the session log. 
+Session transcripts live under `output/logs/`. Read `output/logs/CURRENT` (JSON pointer), then that timestamp folder. One `{node}.md` per node per Supervisor generation. Opening the canvas does not rotate or move these files. See `docs/robots/ROBOTS.md` and `output/README.md`. FPS reports are `output/perf/fps.log`, not lines in the session log.
 
 </logging>

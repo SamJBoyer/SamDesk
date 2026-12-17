@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "runner-test-counter"
+version = "0.0.0"
+description = "Graph-runner test fixture: a counter model"
+requires-python = ">=3.10"
+dependencies = ["samdesk-contracts"]
+
+[project.entry-points."SamDesk.nodes"]
+RunnerTestCounter = "runner_test_counter_node"
+
+[tool.setuptools]
+py-modules = ["runner_test_counter_node", "runner_test_counter_model"]

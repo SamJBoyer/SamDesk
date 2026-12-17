@@ -1,4 +1,4 @@
-"""The FOLDER cable carries a grant name; each sink resolves it where it runs."""
+"""The FOLDER cable carries a grant name; each input resolves it where it runs."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import Any
 import dearpygui.dearpygui as dpg
 import pytest
 
-from samdesk_contracts import cables
-from samdesk_contracts.cables import PIN_KINDS, connected_folder, kinds_compatible, pin_tag
+from samdesk_ui import cables
+from samdesk_ui.cables import PIN_KINDS, connected_folder, kinds_compatible, pin_tag
 from samdesk_contracts.chrome import SIGNAL
 from samdesk_contracts.folders import ENV_FOLDERS, FolderNotGranted
 
@@ -58,38 +58,40 @@ def test_folder_cables_join_only_folder_pins() -> None:
     assert "folder" in PIN_KINDS
     folder = {"kind": "folder"}
     assert kinds_compatible(folder, folder)
-    assert not kinds_compatible(folder, {"kind": "git"})
-    assert not kinds_compatible({"kind": "wildcard"}, folder)
+    assert not kinds_compatible(folder, {"kind": "gh"})
+    assert not kinds_compatible({"kind": "when"}, folder)
     assert cables.pin_label_color("folder") == SIGNAL
 
 
 def test_the_canvas_paints_every_cable_kind() -> None:
-    from engine.cables import _KIND_COLOR
+    from samdesk_canvas.board.cables import _KIND_COLOR
 
     assert set(PIN_KINDS) <= set(_KIND_COLOR)
 
 
-def test_an_unconnected_or_empty_sink_has_no_folder(bus, granted) -> None:
-    assert connected_folder("sink") is None
-    bus.links[pin_tag("sink", "folder", "in")] = "  "
-    assert connected_folder("sink") is None
+def test_an_unconnected_or_empty_input_has_no_folder(bus, granted) -> None:
+    assert connected_folder("input") is None
+    bus.links[pin_tag("input", "folder", "in")] = "  "
+    assert connected_folder("input") is None
 
 
-def test_a_sink_resolves_the_name_on_this_computer(bus, granted) -> None:
-    bus.links[pin_tag("sink", "folder", "in")] = "notes"
-    grant = connected_folder("sink")
+def test_an_input_resolves_the_name_on_this_computer(bus, granted) -> None:
+    bus.links[pin_tag("input", "folder", "in")] = "notes"
+    grant = connected_folder("input")
     assert grant is not None
     assert (grant.name, grant.path, grant.writable) == ("notes", granted.resolve(), True)
 
 
 def test_a_name_this_computer_lacks_is_refused_by_name(bus, granted) -> None:
-    bus.links[pin_tag("sink", "folder", "in")] = "research"
+    bus.links[pin_tag("input", "folder", "in")] = "research"
     with pytest.raises(FolderNotGranted) as caught:
-        connected_folder("sink")
+        connected_folder("input")
     assert caught.value.name == "research"
 
 
-def test_folder_node_broadcasts_the_picked_grant(bus, granted) -> None:
+@pytest.mark.canvas
+def test_folder_node_broadcasts_the_picked_grant(bus, granted, offline_preview) -> None:
+    """The bare view on the preview binding (a local model): combo, lamp, pin."""
     from folder_app import (
         COLOR_DIM,
         COLOR_MISSING,

@@ -7,11 +7,11 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 import pytest
-from samdesk_contracts.cables import pin_tag
-from samdesk_contracts.hit_test import item_state, screen_rect
-from samdesk_contracts.testing import invoke_callback
+from samdesk_ui.cables import pin_tag
+from samdesk_ui.hit_test import item_state, screen_rect
+from samdesk_canvas.testing import invoke_callback
 
-from engine.modules import (
+from samdesk_canvas.board.modules import (
     available_modules,
     module_key,
     next_module_name,
@@ -26,14 +26,14 @@ GIT_URL = "https://github.com/acme/widgets"
 def test_module_files_round_trip(tmp_path: Path) -> None:
     assert next_module_name(tmp_path) == "module-1"
     document = {
-        "members": {"m1": {"type": "samdesk", "node_name": "git", "position": [0, 0]}},
+        "members": {"m1": {"type": "samdesk", "node_name": "GhAccessNode", "position": [0, 0]}},
         "connections": [],
     }
     path = save_module("module-1", document, tmp_path)
     assert available_modules(tmp_path) == [path]
     assert next_module_name(tmp_path) == "module-2"
     assert json.loads(path.read_text(encoding="utf-8"))["name"] == "module-1"
-    assert read_module(path).members["m1"]["node_name"] == "git"
+    assert read_module(path).members["m1"]["node_name"] == "GhAccessNode"
 
 
 def test_save_module_leaves_the_previous_file_when_the_write_fails(
@@ -75,22 +75,23 @@ def _text_values(tag) -> list[str]:
 
 @pytest.mark.canvas
 def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
-    from engine.display_engine import NODE_EDITOR
-    from panels.catalog import CATALOG_BODY_TAG, CATALOG_MAKE_MODULE_TAG, CATALOG_MODULES_TAG
+    from samdesk_canvas.board.display_engine import NODE_EDITOR
+    from samdesk_canvas.panels.catalog import CATALOG_BODY_TAG, CATALOG_MAKE_MODULE_TAG, CATALOG_MODULES_TAG
 
     texts = _text_values(CATALOG_BODY_TAG)
     assert texts.index("nodes") < texts.index("modules")
     assert not dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
-    git = harness.drop("git", position=(40, 40))
-    sink = harness.drop("work_dispatcher", position=(460, 40))
-    git.set("git_url", GIT_URL)
+    git = harness.drop("GhAccessNode", position=(40, 40))
+    input = harness.drop("IssueSelector", position=(460, 40))
+    # Typing is the action request that sets the URL on the runner's model.
+    git.type_into("git_url", GIT_URL)
     harness.board.on_link(
         NODE_EDITOR,
-        (pin_tag(git.tag_prefix, "git", "out"), pin_tag(sink.tag_prefix, "git", "in")),
+        (pin_tag(git.tag_prefix, "repo", "out"), pin_tag(input.tag_prefix, "repo", "in")),
     )
-    harness.pump(2)
-    rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, sink)]
+    harness.settle()
+    rects = [screen_rect(item_state(d.tag_prefix)) for d in (git, input)]
     harness.board.select_in_rect(
         (min(r[0] for r in rects) - 12, min(r[1] for r in rects) - 12),
         (max(r[2] for r in rects) + 12, max(r[3] for r in rects) + 12),
@@ -104,18 +105,23 @@ def test_make_module_saves_selection_and_drop_recreates_it(harness) -> None:
 
     [path] = available_modules()
     document = read_module(path)
-    assert {r["node_name"] for r in document.members.values()} == {"git", "work_dispatcher"}
-    saved_git = next(r for r in document.members.values() if r["node_name"] == "git")
+    assert {r["node_name"] for r in document.members.values()} == {"GhAccessNode", "IssueSelector"}
+    saved_git = next(r for r in document.members.values() if r["node_name"] == "GhAccessNode")
     assert saved_git["parameters"]["GIT_URL"] == GIT_URL
     assert len(document.connections) == 1
     assert dpg.get_item_children(CATALOG_MODULES_TAG, slot=1)
 
     before = set(harness.model.members)
+    # A module drop is ``add_member`` and ``connect``; the board follows the design event.
     harness.board.on_graph_drop(NODE_EDITOR, module_key(path), None)
-    harness.pump(3)
+    harness.wait_until(
+        lambda: len(set(harness.model.members) - before) == 2 and len(harness.board.cables.links) == 2,
+        message="the module's nodes and cable to arrive",
+    )
+    harness.settle()
     added = [harness.model.members[mid] for mid in set(harness.model.members) - before]
-    assert sorted(m.name for m in added) == ["git", "work_dispatcher"]
-    new_git = next(m for m in added if m.name == "git")
+    assert sorted(m.name for m in added) == ["GhAccessNode", "IssueSelector"]
+    new_git = next(m for m in added if m.name == "GhAccessNode")
     assert new_git.parameters["GIT_URL"] == GIT_URL
     added_ids = {m.member_id for m in added}
     assert all(m.is_hosted() for m in added)

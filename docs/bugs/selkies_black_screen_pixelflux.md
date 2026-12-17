@@ -1,3 +1,5 @@
+Status (2026-11-13): fixed in tree. Verified by reading `source/docker/Dockerfile`: Selkies is pinned by `SELKIES_REF` (line 24), the `fb6c91f` pixelflux wheel is installed with a build-time assert for `SOFTWARE_ENCODERS` and `StripeFrame.capture_ns` (lines 155-168), and the compat module and `.pth` are copied into the venv (185-186). `tests/test_selkies_pixelflux_compat.py` covers the alias. Not verified by rebuilding the image or opening a stream.
+
 # Selkies stream stays black: pixelflux missing SOFTWARE_ENCODERS
 
 Found 2026-09-17. Canvas process and Xvfb were healthy; the browser at

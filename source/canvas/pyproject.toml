@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samdesk-canvas"
+version = "0.1.0"
+description = "SamDesk endless Dear PyGui canvas host"
+readme = "readme.md"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=2.0",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+    "samdesk-engine",
+]
+
+[project.scripts]
+samdesk-canvas = "samdesk_canvas.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["samdesk_canvas*"]

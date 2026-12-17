@@ -1,4 +1,4 @@
-"""CloudFactory presents the AgentFactory verbs and shared status words.
+"""CursorCloudFactory presents the AgentFactory verbs and shared status words.
 
 No GUI, no Redis, no API key: ``pytest tests/test_factory_protocol.py``.
 """
@@ -8,7 +8,7 @@ from __future__ import annotations
 import inspect
 
 from samdesk_contracts import AgentFactory, RunHandle, RunStatus
-from samdesk_contracts.testing import FakeCloudFactory
+from samdesk_canvas.testing import FakeCloudFactory
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import factory as factory_wire
 

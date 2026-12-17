@@ -32,7 +32,7 @@ def test_flush_refuses_the_trace_db() -> None:
         flush_live_redis(f"redis://127.0.0.1:6390/{TRACE_DB}")
 
 
-def test_redis_down_falls_back_to_the_file() -> None:
+def test_redis_down_falls_back_to_the_file(redis_down) -> None:
     trace = TraceFile.open("bc-down1", graph="g", issue="1")
     trace.write("run", run_id="run-1")
     trace.log("assistant hello")

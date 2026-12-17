@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "issue-builder"
+version = "0.1.0"
+description = "SamDesk chat that defines a request and files a GitHub issue"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "samdesk-contracts",
+    "samdesk-ui",
+    "cursor-sdk>=0.1.0",
+]
+
+[project.entry-points."SamDesk.nodes"]
+IssueBuilder = "issue_builder_node"
+
+[tool.setuptools]
+py-modules = ["issue_builder_app", "issue_builder_node", "issue_builder_actions", "issue_builder_model"]

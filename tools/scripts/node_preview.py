@@ -2,19 +2,20 @@
 
 Run inside the container (Xvfb):
 
-    docker compose exec canvas python scripts/node_preview.py git
-    docker compose exec canvas python scripts/node_preview.py work_dispatcher --state many --zoom 1 2
+    docker compose exec canvas python scripts/node_preview.py GhAccessNode
+    docker compose exec canvas python scripts/node_preview.py IssueSelector --state many --zoom 1 2
 
 On a host with a display (or ``xvfb-run -a``):
 
-    python scripts/node_preview.py git --state empty one long --zoom 1.0 2.0
+    python scripts/node_preview.py GhAccessNode --state empty one long --zoom 1.0 2.0
 
 In the container the preview window opens on the operator display (``:99``) for
 about a second, so it shows briefly on the Selkies stream.
 
 Writes ``preview/nodes/<name>_<state>_<zoom>.png``. States default to every
 fixture the node offers (see ``preview_fixtures`` in ``tests/node_harness.py``);
-nodes without fixtures render only ``empty``.
+nodes without fixtures render only ``empty``. ``CableMux`` is a harness
+fixture (not a catalog node) that hosts one cable multiplexer.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ DEFAULT_OUT = TOOLS / "preview" / "nodes"
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("name", help="catalog name, e.g. git or work_dispatcher")
+    parser.add_argument("name", help="catalog name, e.g. GhAccessNode or IssueSelector")
     parser.add_argument(
         "--state",
         nargs="+",

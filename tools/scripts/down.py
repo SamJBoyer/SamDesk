@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Stop the operator stack (Canvas + Redis + Selkies).
+"""Stop the operator stack (canvas, Selkies, server).
 
     python scripts/down.py
 
-Does not kill host PIDs. Redis volume data is kept.
+``server`` is one compose service. It runs the webhook receiver and spawns
+ngrok. One ``compose down`` stops that service with the rest of the stack.
+Nothing it started runs on the host.
 """
 
 from __future__ import annotations

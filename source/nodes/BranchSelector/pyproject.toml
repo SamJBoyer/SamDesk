@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "branch-selector"
+version = "0.1.0"
+description = "SamDesk board: pick a branch and broadcast it on TARGET"
+requires-python = ">=3.10"
+dependencies = [
+    "dearpygui>=1.11.1",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.entry-points."SamDesk.nodes"]
+BranchSelector = "branch_selector_node"
+
+[tool.setuptools]
+py-modules = ["branch_selector_app", "branch_selector_node", "branch_selector_actions", "branch_selector_model"]

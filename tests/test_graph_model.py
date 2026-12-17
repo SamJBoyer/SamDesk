@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from engine.graph_model import (
+from samdesk_canvas.board.graph_model import (
     GraphError,
     GraphModel,
     boot_graph_path,
@@ -55,7 +55,7 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
                 "members": {
                     "m1": {
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "IssueSelector",
                         "position": [1, 2],
                         "parameters": {"GIT_URL": "https://github.com/acme/widgets"},
                     }
@@ -65,14 +65,14 @@ def test_read_graph_document_accepts_parameters(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     records = read_graph_document(path)
-    assert records.members["m1"]["node_name"] == "work_dispatcher"
+    assert records.members["m1"]["node_name"] == "IssueSelector"
     assert records.members["m1"]["parameters"]["GIT_URL"] == "https://github.com/acme/widgets"
     assert records.members["m1"]["member_id"] == "m1"
     assert records.connections == []
 
 
 def test_remember_last_graph_round_trips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     monkeypatch.setattr(gm, "GRAPHS_DIR", tmp_path)
     monkeypatch.setattr(gm, "DEFAULT_GRAPH_PATH", tmp_path / "default.json")
@@ -88,7 +88,7 @@ def test_graph_choice_label_follows_the_fenced_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Combo labels use the graphs home, not the ``GRAPHS_DIR`` constant."""
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     home = tmp_path / "fence"
     home.mkdir()
@@ -109,7 +109,7 @@ def test_samdesk_graphs_root_overrides_module_constant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``SAMDESK_GRAPHS_ROOT`` wins at call time over the ``GRAPHS_DIR`` constant."""
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     isolated = tmp_path / "isolated"
     isolated.mkdir()
@@ -129,7 +129,7 @@ def test_samdesk_graphs_root_overrides_module_constant(
 def test_boot_graph_path_falls_back_when_pointer_is_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     default = tmp_path / "default.json"
     monkeypatch.setattr(gm, "GRAPHS_DIR", tmp_path)
@@ -144,7 +144,7 @@ def test_boot_graph_path_falls_back_when_pointer_is_stale(
 def test_boot_graph_path_ignores_a_non_graph_pointer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.graph_model as gm
+    import samdesk_canvas.board.graph_model as gm
 
     default = tmp_path / "default.json"
     junk = tmp_path / "package.json"
@@ -164,11 +164,11 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
                 "members": {
                     "git-1": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                     },
                     "td-1": {
                         "type": "samdesk",
-                        "node_name": "work_dispatcher",
+                        "node_name": "IssueSelector",
                     },
                 },
                 "connections": [
@@ -195,7 +195,45 @@ def test_read_graph_document_accepts_connections(tmp_path: Path) -> None:
         {
             "src": {"member_id": "git-1", "name": "git", "role": "out"},
             "dst": {"member_id": "td-1", "name": "git", "role": "in"},
-            "kind": "git",
+            "kind": "repo",
+        }
+    ]
+
+
+def test_read_graph_document_reads_a_clock_cable_as_when(tmp_path: Path) -> None:
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "pulse-1": {"type": "samdesk", "node_name": "Pulse"},
+                    "board-1": {"type": "samdesk", "node_name": "IssueSelector"},
+                },
+                "connections": [
+                    {
+                        "src": {
+                            "member_id": "pulse-1",
+                            "name": "wildcard",
+                            "role": "out",
+                        },
+                        "dst": {
+                            "member_id": "board-1",
+                            "name": "poll",
+                            "role": "in",
+                        },
+                        "kind": "wildcard",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    document = read_graph_document(path)
+    assert document.connections == [
+        {
+            "src": {"member_id": "pulse-1", "name": "wildcard", "role": "out"},
+            "dst": {"member_id": "board-1", "name": "poll", "role": "in"},
+            "kind": "when",
         }
     ]
 
@@ -206,7 +244,7 @@ def test_read_graph_document_rejects_a_bad_connection(tmp_path: Path) -> None:
         json.dumps(
             {
                 "members": {
-                    "m1": {"type": "samdesk", "node_name": "git"},
+                    "m1": {"type": "samdesk", "node_name": "GhAccessNode"},
                 },
                 "connections": [{"src": "git-1", "dst": "td-1", "kind": "git"}],
             }
@@ -249,7 +287,7 @@ def test_save_leaves_the_previous_graph_when_the_write_fails(
     path.write_text(original, encoding="utf-8")
     model = GraphModel(path)
     model.members["m"] = _StubMember(  # type: ignore[assignment]
-        {"member_id": "m", "type": "samdesk", "node_name": "git"}
+        {"member_id": "m", "type": "samdesk", "node_name": "GhAccessNode"}
     )
     real_write = Path.write_text
 
@@ -272,19 +310,19 @@ def test_save_replaces_the_graph_and_removes_the_temp_file(tmp_path: Path) -> No
     path.write_text('{"members": {"old": true}}', encoding="utf-8")
     model = GraphModel(path)
     model.members["m"] = _StubMember(  # type: ignore[assignment]
-        {"member_id": "m", "type": "samdesk", "node_name": "git"}
+        {"member_id": "m", "type": "samdesk", "node_name": "GhAccessNode"}
     )
     model.save()
 
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["members"]["m"]["node_name"] == "git"
+    assert saved["members"]["m"]["node_name"] == "GhAccessNode"
     assert saved["connections"] == []
     assert not (tmp_path / "board.json.tmp").exists()
 
 
 def _git_spec() -> FeSpec:
     return FeSpec(
-        name="git",
+        name="GhAccessNode",
         description="",
         icon=None,
         default_width=160,
@@ -293,24 +331,38 @@ def _git_spec() -> FeSpec:
     )
 
 
-def test_load_drops_cables_to_a_member_that_was_skipped(
+def test_load_keeps_a_member_it_cannot_host_and_its_cables_in_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    import engine.graph_model as gm
+    """An uninstalled node is not hosted, but opening and saving must not delete it."""
+    import samdesk_canvas.board.graph_model as gm
 
     def only_git(name: str, parameters=None):
-        return _git_spec() if name == "git" else None
+        return _git_spec() if name == "GhAccessNode" else None
 
     monkeypatch.setattr(gm, "get_fe_spec", only_git)
-    kept = {
+    seated = {
         "src": {"member_id": "keep", "name": "git", "role": "out"},
         "dst": {"member_id": "also", "name": "git", "role": "in"},
         "kind": "git",
     }
-    dropped = {
+    touches_gone = {
         "src": {"member_id": "keep", "name": "git", "role": "out"},
         "dst": {"member_id": "gone", "name": "git", "role": "in"},
         "kind": "git",
+    }
+    dangling = {
+        "src": {"member_id": "keep", "name": "git", "role": "out"},
+        "dst": {"member_id": "nobody", "name": "git", "role": "in"},
+        "kind": "git",
+    }
+    gone_record = {
+        "type": "samdesk",
+        "node_name": "missing",
+        "member_id": "gone",
+        "position": [20, 0],
+        "parameters": {"X": "1"},
+        "data": {"width": 300, "height": 200, "node_name": "missing", "extra": [1]},
     }
     path = tmp_path / "board.json"
     path.write_text(
@@ -319,24 +371,19 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
                 "members": {
                     "keep": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                         "member_id": "keep",
                         "position": [0, 0],
                     },
+                    "gone": gone_record,
                     "also": {
                         "type": "samdesk",
-                        "node_name": "git",
+                        "node_name": "GhAccessNode",
                         "member_id": "also",
                         "position": [10, 0],
                     },
-                    "gone": {
-                        "type": "samdesk",
-                        "node_name": "missing",
-                        "member_id": "gone",
-                        "position": [20, 0],
-                    },
                 },
-                "connections": [kept, dropped],
+                "connections": [seated, touches_gone, dangling],
             }
         ),
         encoding="utf-8",
@@ -345,14 +392,55 @@ def test_load_drops_cables_to_a_member_that_was_skipped(
     with caplog.at_level("WARNING"):
         model.load()
 
+    # Not hosted, and the board's cables are only the seated ones.
     assert set(model.members) == {"keep", "also"}
-    assert model.connections == [kept]
+    loaded = dict(seated)
+    loaded["kind"] = "repo"
+    assert model.connections == [loaded]
     assert "not installed" in caplog.text
-    assert "dropped 1 cable" in caplog.text
-    # Opening the graph does not rewrite it. The next save is what forgets the cable.
-    assert "gone" in path.read_text(encoding="utf-8")
+    assert "dropped 1 cable" in caplog.text  # only the one with no member at all
 
     model.save()
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert set(saved["members"]) == {"keep", "also"}
-    assert saved["connections"] == [kept]
+    assert list(saved["members"]) == ["keep", "gone", "also"]
+    assert saved["members"]["gone"] == gone_record
+    gone_cable = dict(touches_gone)
+    gone_cable["kind"] = "repo"
+    assert saved["connections"] == [loaded, gone_cable]
+
+
+def test_deleting_a_member_drops_the_kept_cables_that_touch_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import samdesk_canvas.board.graph_model as gm
+
+    monkeypatch.setattr(
+        gm, "get_fe_spec", lambda name, parameters=None: _git_spec() if name == "GhAccessNode" else None
+    )
+    path = tmp_path / "board.json"
+    path.write_text(
+        json.dumps(
+            {
+                "members": {
+                    "keep": {"type": "samdesk", "node_name": "GhAccessNode"},
+                    "gone": {"type": "samdesk", "node_name": "missing"},
+                },
+                "connections": [
+                    {
+                        "src": {"member_id": "keep", "name": "gh", "role": "out"},
+                        "dst": {"member_id": "gone", "name": "gh", "role": "in"},
+                        "kind": "gh",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gm.SamDeskMember, "destroy_node", lambda self: None)
+    model = GraphModel(path)
+    model.load()
+    model.delete_node("keep")
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert list(saved["members"]) == ["gone"]
+    assert saved["connections"] == []

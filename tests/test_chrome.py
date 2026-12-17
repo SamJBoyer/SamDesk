@@ -3,6 +3,7 @@
 from samdesk_contracts.chrome import (
     BLUE,
     CHERRY,
+    CONNECTION_LAMP_TIP,
     COLOR,
     GATE,
     GREEN,
@@ -27,44 +28,67 @@ from samdesk_contracts.chrome import (
 
 
 def test_known_nodes_have_caps_titles_and_captions() -> None:
-    pulse = costume_for("work_dispatcher")
+    pulse = costume_for("IssueSelector")
     assert pulse.title.startswith("  ")
-    assert pulse.title.strip() == "WORKDISPATCHER"
+    assert pulse.title.strip() == "ISSUE SELECTOR"
     assert "gate" in pulse.caption
-    factory = costume_for("cloud_factory")
-    assert "FACTORY" in factory.title
-    merge = costume_for("merge_manager")
-    assert merge.title.strip() == "MERGEMANAGER"
+    factory = costume_for("CursorCloudFactory")
+    assert factory.title.strip() == "CURSOR CLOUD FACTORY"
+    remote = costume_for("CursorRemoteFactory")
+    assert remote.title.strip() == "CURSOR REMOTE FACTORY"
+    merge = costume_for("MergeResolver")
+    assert merge.title.strip() == "MERGE RESOLVER"
     assert "merge" in merge.caption
-    git = costume_for("git")
-    assert git.title.strip() == "GIT"
+    git = costume_for("GhAccessNode")
+    assert git.title.strip() == "GH ACCESS NODE"
     assert "remote" in git.caption
-    pulse = costume_for("pulse")
+    pulse = costume_for("Pulse")
     assert pulse.title.strip() == "PULSE"
     assert "timer" in pulse.caption
+    test = costume_for("BranchSelector")
+    assert test.title.strip() == "BRANCH SELECTOR"
+    assert "branch" in test.caption
+    assert costume_for("TestDispatcher").title.strip() == "BRANCH SELECTOR"
 
 
 def test_node_classes_share_one_hue() -> None:
     """Cloud is purple, dispatch and merge are orange, git is blue, pulse is red."""
     pairs = (
-        ("cloud_factory", "cloud_remote"),
-        ("work_dispatcher", "merge_manager"),
-        ("git", "git_issue_builder"),
+        ("CursorCloudFactory", "CursorRemoteFactory"),
+        ("IssueSelector", "MergeResolver"),
+        ("IssueSelector", "BranchSelector"),
+        ("GhAccessNode", "IssueBuilder"),
     )
     for left_name, right_name in pairs:
         left, right = costume_for(left_name), costume_for(right_name)
         assert left.title_color == right.title_color
         assert left.hover_color == right.hover_color
-    cloud = costume_for("cloud_factory").hover_color
-    gate = costume_for("work_dispatcher").hover_color
-    git = costume_for("git").hover_color
-    pulse = costume_for("pulse").hover_color
+    cloud = costume_for("CursorCloudFactory").hover_color
+    gate = costume_for("IssueSelector").hover_color
+    git = costume_for("GhAccessNode").hover_color
+    pulse = costume_for("Pulse").hover_color
     assert cloud[2] > cloud[0] > cloud[1]
     assert gate[0] > gate[1] > gate[2]
     assert git[2] > git[0] and git[2] > git[1]
     assert pulse[0] > pulse[1] and pulse[0] > pulse[2]
-    assert costume_for("pulse").title_color != costume_for("work_dispatcher").title_color
-    assert costume_for("folder").hover_color != git
+    assert costume_for("Pulse").title_color != costume_for("IssueSelector").title_color
+    assert costume_for("Folder").hover_color != git
+
+
+def test_connecting_lamp_pulses_blue() -> None:
+    """A remote that is still opening is blue, never grey or orange."""
+    from samdesk_contracts.chrome import connecting_lamp
+
+    assert CONNECTION_LAMP_TIP == "green: connected · blue: connecting · red: error"
+    assert "git sink" not in CONNECTION_LAMP_TIP
+    seen = set()
+    for step in range(12):
+        color = connecting_lamp(step * 0.1)
+        assert color[2] > color[0] and color[2] > color[1]
+        assert color[3] == 255
+        assert color[2] >= int(BLUE[2] * 0.35)
+        seen.add(color)
+    assert len(seen) > 1
 
 
 def test_unknown_node_still_gets_a_costume() -> None:
@@ -77,7 +101,7 @@ def test_unknown_node_still_gets_a_costume() -> None:
 def test_selected_node_reads_lighter_than_the_idle_body() -> None:
     assert NODE_SELECTED[1] >= NODE_BG[1] + 24
     assert NODE_SELECTED[2] >= NODE_BG[2] + 24
-    hover = costume_for("git").hover_color
+    hover = costume_for("GhAccessNode").hover_color
     lit = selected_title_color(hover)
     assert lit[0] > hover[0] and lit[1] > hover[1] and lit[2] > hover[2]
 

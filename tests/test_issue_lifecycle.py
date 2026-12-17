@@ -2,19 +2,20 @@
 
 ``FakeGh`` stands in for GitHub and ``FakeCloudFactory`` for the VM. Two things
 are pinned here: the factory never writes a label or a comment on an issue,
-and WorkDispatcher's view of which tickets are taken follows from the
+and Issue Selector's view of which tickets are taken follows from the
 registry the factory keeps (``WORK``, ``CLOUDRUN``, ``CLOUDFINISHED``).
 """
 
 from __future__ import annotations
 
 import pytest
-from conftest import TEST_SINK_ID
-from samdesk_contracts.testing import FakeGh
+from conftest import TEST_INPUT_ID
+from samdesk_canvas.testing import FakeGh
 from samdesk_contracts.wire import cloud as wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
-from work_dispatcher_app import CLAIMED, FAILED, _issue_claims
+from samdesk_contracts.wire.claims import CLAIMED, FAILED, issue_claims
+from test_board_models import _merge_board, host, server  # noqa: F401 - fixtures
 
 pytestmark = pytest.mark.redis
 
@@ -25,23 +26,28 @@ TITLE = "Document the reset"
 
 def place_order(redis_client, *, issue: str, order_id: str = "", repo_url: str = REPO_URL) -> str:
     order_id = order_id or wire.new_order_id()
-    work_wire.dispatch_work(
-        redis_client,
-        TEST_SINK_ID,
-        {
-            "order_id": order_id,
-            "repo_url": repo_url,
-            "title": TITLE,
-            "instructions": INSTRUCTIONS,
-            "auto_pr": True,
-            "issue": issue,
-        },
-    )
+    try:
+        work_wire.dispatch_work(
+            redis_client,
+            TEST_INPUT_ID,
+            {
+                "order_id": order_id,
+                "repo_url": repo_url,
+                "title": TITLE,
+                "instructions": INSTRUCTIONS,
+                "auto_pr": True,
+                "issue": issue,
+            },
+        )
+    except getattr(work_wire, "WorkUndelivered", ()):
+        # No factory is subscribed in these tests. dispatch_work reports that,
+        # and leaves the WORK hash these tests read in place.
+        pass
     return order_id
 
 
 def claims(redis_client, *, sent: set[str] | None = None, repo: str = "widgets"):
-    return _issue_claims(redis_client, "acme", repo, sent or set())
+    return issue_claims(redis_client, "acme", repo, sent or set())
 
 
 def issue_writes(gh: FakeGh) -> list[tuple[str, str]]:
@@ -64,48 +70,48 @@ def finish(redis_client, order_id: str, status: str) -> None:
 
 
 def test_a_startup_failure_writes_nothing_to_the_issue(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
     place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
 
     assert issue_writes(gh) == []
     assert gh.issues[0].labels == ("agent-ready",)
 
 
 def test_a_run_error_writes_nothing_to_the_issue(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     fake_cloud_factory.run_error = "the agent could not find the file"
     fake_cloud_factory.polls_before_finish = 0
     place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 1
-    assert cloud_factory.poll_runs(force=True) == 1
+    assert CursorCloudFactory.poll_orders() == 1
+    assert CursorCloudFactory.poll_runs(force=True) == 1
 
     assert issue_writes(gh) == []
 
 
 def test_a_pull_request_is_linked_to_its_issue_and_nothing_else_is_written(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
     gh.add_pull_request(1, body="Shipped the reset.")
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 1
-    assert cloud_factory.poll_runs(force=True) == 0
-    assert cloud_factory.poll_runs(force=True) == 1
+    assert CursorCloudFactory.poll_orders() == 1
+    assert CursorCloudFactory.poll_runs(force=True) == 0
+    assert CursorCloudFactory.poll_runs(force=True) == 1
 
     assert gh.pull_requests[0].body.count("Closes #41") == 1
     assert "Shipped the reset." in gh.pull_requests[0].body
@@ -115,53 +121,53 @@ def test_a_pull_request_is_linked_to_its_issue_and_nothing_else_is_written(
 
 
 def test_a_reject_writes_nothing_to_the_issue(
-    cloud_factory, redis_client
+    CursorCloudFactory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     order_id = place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 1
-    assert cloud_factory.reject(order_id) is True
+    assert CursorCloudFactory.poll_orders() == 1
+    assert CursorCloudFactory.reject(order_id) is True
 
     assert issue_writes(gh) == []
 
 
 def test_a_pull_request_number_is_not_linked(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
-    """MergeManager stores a pull number in the same field as a ticket."""
+    """Merge Resolver stores a pull number in the same field as a ticket."""
     gh = FakeGh()
     gh.add_pull_request(12, title="stuck")
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     place_order(redis_client, issue="12")
 
-    assert cloud_factory.poll_orders() == 1
-    assert cloud_factory.poll_runs(force=True) == 0
-    assert cloud_factory.poll_runs(force=True) == 1
+    assert CursorCloudFactory.poll_orders() == 1
+    assert CursorCloudFactory.poll_runs(force=True) == 0
+    assert CursorCloudFactory.poll_runs(force=True) == 1
 
     assert gh.pull_requests[0].body == ""
     assert issue_writes(gh) == []
 
 
 def test_a_ticket_with_no_token_is_a_warning_not_a_silent_skip(
-    cloud_factory, fake_cloud_factory, redis_client, monkeypatch, caplog
+    CursorCloudFactory, fake_cloud_factory, redis_client, monkeypatch, caplog
 ) -> None:
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    cloud_factory.github = None
+    CursorCloudFactory.github = None
     place_order(redis_client, issue="41")
 
-    with caplog.at_level("WARNING", logger="cloud_factory.manager"):
-        assert cloud_factory.poll_orders() == 1
-        assert cloud_factory.poll_runs(force=True) == 0
-        assert cloud_factory.poll_runs(force=True) == 1
+    with caplog.at_level("WARNING", logger="CursorCloudFactory.manager"):
+        assert CursorCloudFactory.poll_orders() == 1
+        assert CursorCloudFactory.poll_runs(force=True) == 0
+        assert CursorCloudFactory.poll_runs(force=True) == 1
 
     assert any("#41 not linked" in record.getMessage() for record in caplog.records)
 
 
-# --- what WorkDispatcher reads back ------------------------------------------
+# --- what Issue Selector reads back ------------------------------------------
 
 
 def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
@@ -174,71 +180,84 @@ def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
 
 
 def test_a_running_run_and_a_handed_off_pull_request_both_hold_the_ticket(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     gh = FakeGh()
     gh.add_issue(41, TITLE, INSTRUCTIONS)
     gh.add_pull_request(1)
-    cloud_factory.github = gh
+    CursorCloudFactory.github = gh
     place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
     assert claims(redis_client) == {41: (CLAIMED, "")}
 
-    assert cloud_factory.poll_runs(force=True) == 0
-    assert cloud_factory.poll_runs(force=True) == 1
+    assert CursorCloudFactory.poll_runs(force=True) == 0
+    assert CursorCloudFactory.poll_runs(force=True) == 1
     assert claims(redis_client) == {41: (CLAIMED, "")}
 
 
 def test_a_startup_failure_and_a_run_error_come_back_marked_failed(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
     place_order(redis_client, issue="41")
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert claims(redis_client) == {41: (FAILED, "could not start")}
 
     fake_cloud_factory.startup_error = ""
     fake_cloud_factory.run_error = "the agent could not find the file"
     fake_cloud_factory.polls_before_finish = 0
     place_order(redis_client, issue="42")
-    assert cloud_factory.poll_orders() == 1
-    assert cloud_factory.poll_runs(force=True) == 1
+    assert CursorCloudFactory.poll_orders() == 1
+    assert CursorCloudFactory.poll_runs(force=True) == 1
     assert claims(redis_client)[42] == (FAILED, "run failed")
 
 
 def test_a_rejected_order_returns_to_the_board_unmarked(
-    cloud_factory, redis_client
+    CursorCloudFactory, redis_client
 ) -> None:
     order_id = place_order(redis_client, issue="41")
-    assert cloud_factory.poll_orders() == 1
+    assert CursorCloudFactory.poll_orders() == 1
     assert claims(redis_client) == {41: (CLAIMED, "")}
 
-    assert cloud_factory.reject(order_id) is True
+    assert CursorCloudFactory.reject(order_id) is True
 
     assert claims(redis_client) == {}
 
 
+def test_an_aborted_run_stays_marked_failed(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """Abort files the ticket as failed. A reject clears it instead."""
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 1
+    agent_id = fake_cloud_factory.launches[0]["agent_id"]
+
+    assert CursorCloudFactory.cancel(agent_id) is True
+
+    assert claims(redis_client) == {41: (FAILED, "run failed")}
+
+
 def test_a_cancel_during_retry_offers_the_ticket_again(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     """Backoff is still a claim. Cancel is not a failure and not a claim."""
     fake_cloud_factory.startup_error = "rate limited"
     fake_cloud_factory.retryable = True
     order_id = place_order(redis_client, issue="41")
 
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
     assert claims(redis_client, sent={order_id}) == {41: (CLAIMED, "")}
 
     finish(redis_client, order_id, wire.STATUS_CANCELLED)
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
 
     assert claims(redis_client, sent={order_id}) == {}
-    assert cloud_factory.pending_count == 0
+    assert CursorCloudFactory.pending_count == 0
 
 
 def test_a_cancel_while_minting_offers_the_ticket_again(
-    cloud_factory, fake_cloud_factory, redis_client
+    CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:
     order_id = place_order(redis_client, issue="41")
     real_launch = fake_cloud_factory.launch
@@ -248,11 +267,11 @@ def test_a_cancel_while_minting_offers_the_ticket_again(
         return real_launch(order)
 
     fake_cloud_factory.launch = launch
-    assert cloud_factory.poll_orders() == 0
+    assert CursorCloudFactory.poll_orders() == 0
 
     assert fake_cloud_factory.cancelled
     assert claims(redis_client, sent={order_id}) == {}
-    assert cloud_factory.pending_count == 0
+    assert CursorCloudFactory.pending_count == 0
 
 
 def test_the_newest_outcome_decides_between_a_failure_and_a_cancel(
@@ -305,3 +324,84 @@ def test_another_repos_orders_are_ignored(redis_client) -> None:
 
     assert claims(redis_client, sent={"anything"}) == {}
     assert claims(redis_client, repo="other", sent=set()) == {}
+
+
+# --- MergeResolver: "fixing" follows the registry ---------------------------
+
+
+def test_a_handed_off_fix_frees_the_pull_when_handoff_does_not_hold(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """MergeResolver passes handoff_holds=False: a finished fix is done."""
+    gh = FakeGh()
+    gh.add_issue(41, TITLE, INSTRUCTIONS)
+    gh.add_pull_request(1)
+    CursorCloudFactory.github = gh
+    place_order(redis_client, issue="41")
+
+    assert CursorCloudFactory.poll_orders() == 1
+    running = issue_claims(redis_client, "acme", "widgets", set(), handoff_holds=False)
+    assert running == {41: (CLAIMED, "")}
+
+    assert CursorCloudFactory.poll_runs(force=True) == 0
+    assert CursorCloudFactory.poll_runs(force=True) == 1
+    assert issue_claims(redis_client, "acme", "widgets", set(), handoff_holds=False) == {}
+    # IssueSelector's default still holds the ticket after handoff.
+    assert claims(redis_client) == {41: (CLAIMED, "")}
+
+
+@pytest.mark.usefixtures("offline_preview")
+def test_a_restarted_merge_resolver_still_sees_the_running_fix(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    """A fresh instance (canvas restart) reads the live run, not an empty set."""
+    import merge_resolver_app
+
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 1
+
+    node = merge_resolver_app.MergeResolver()
+    try:
+        assert node._read_claims("acme", "widgets") == {41: (CLAIMED, "")}
+    finally:
+        node.shutdown()
+
+
+@pytest.mark.usefixtures("offline_preview")
+def test_a_failed_fix_comes_back_to_merge_resolver_as_failed(
+    CursorCloudFactory, fake_cloud_factory, redis_client
+) -> None:
+    import merge_resolver_app
+
+    fake_cloud_factory.startup_error = "no CURSOR_API_KEY in the environment"
+    place_order(redis_client, issue="41")
+    assert CursorCloudFactory.poll_orders() == 0
+
+    node = merge_resolver_app.MergeResolver()
+    try:
+        assert node._read_claims("acme", "widgets") == {41: (FAILED, "could not start")}
+    finally:
+        node.shutdown()
+
+
+def test_merge_resolver_rebuilds_fixing_from_claims_and_keeps_newer_presses(host) -> None:
+    """The model's ``_sync_rows``: Redis claims are the record, newer presses survive."""
+    import time
+
+    from merge_resolver_model import GateRow
+
+    node, _feed = _merge_board(host)
+    rows = [GateRow(n, f"pr {n}", "", f"b{n}", "dev") for n in (1, 2, 3)]
+    before = time.monotonic()
+    node._stale = {1, 2, 3}  # memory from before a restart or a stale poll
+    node._pressed = {3: time.monotonic()}  # pressed after this poll started
+    claims = {1: (CLAIMED, ""), 2: (FAILED, "run failed")}
+
+    node._sync_rows(rows, [], claims, before)
+
+    assert node._stale == {1, 3}  # 2 failed: armed again; 3: just pressed
+    assert node._failed == {2: "run failed"}
+
+    # Redis unreadable (claims None): the board keeps its own marks.
+    node._sync_rows(rows, [], None, time.monotonic())
+    assert node._stale == {1, 3}

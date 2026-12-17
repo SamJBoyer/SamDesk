@@ -1,0 +1,83 @@
+{
+  "members": {
+    "671df6ca-d46e-43b8-91a4-855e8a125aad": {
+      "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+      "type": "samdesk",
+      "nickname": "IssueSelector",
+      "node_name": "IssueSelector",
+      "position": [
+        540.0,
+        -204.0
+      ],
+      "parameters": {
+        "ISSUE_LABEL": "agent-ready",
+        "MAX_DEPTH": "2"
+      },
+      "data": {
+        "width": 780.0,
+        "height": 160.0,
+        "node_name": "IssueSelector"
+      }
+    },
+    "3a5d2ed4-e0d8-47df-9767-102bceece5a5": {
+      "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+      "type": "samdesk",
+      "nickname": "CursorCloudFactory",
+      "node_name": "CursorCloudFactory",
+      "position": [
+        1455.0,
+        -115.0
+      ],
+      "parameters": {},
+      "data": {
+        "width": 420.0,
+        "height": 160.0,
+        "node_name": "CursorCloudFactory"
+      }
+    },
+    "913f0bd4-a074-402e-8772-d2d4025f70f7": {
+      "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
+      "type": "samdesk",
+      "nickname": "TaskStage",
+      "node_name": "TaskStage",
+      "position": [
+        997.5,
+        -159.5
+      ],
+      "parameters": {},
+      "data": {
+        "width": 190.0,
+        "height": 140.0,
+        "node_name": "TaskStage"
+      }
+    }
+  },
+  "connections": [
+    {
+      "src": {
+        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
+        "name": "where",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "3a5d2ed4-e0d8-47df-9767-102bceece5a5",
+        "name": "where",
+        "role": "in"
+      },
+      "kind": "where"
+    },
+    {
+      "src": {
+        "member_id": "671df6ca-d46e-43b8-91a4-855e8a125aad",
+        "name": "whatwhy",
+        "role": "out"
+      },
+      "dst": {
+        "member_id": "913f0bd4-a074-402e-8772-d2d4025f70f7",
+        "name": "whatwhy",
+        "role": "in"
+      },
+      "kind": "whatwhy"
+    }
+  ]
+}

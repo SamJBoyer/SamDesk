@@ -1,4 +1,4 @@
-# SamDesk operator desktop: Canvas + Supervisor on Xvfb, published with Selkies.
+# SamDesk operator desktop: the canvas (its Engine runs the Supervisor) on Xvfb, published with Selkies.
 #
 # The image holds the shared runtime (Python 3.13 venv). Contracts, Canvas, and
 # Nodes come from the compose bind-mount of the worktree — discovery reads
@@ -176,15 +176,22 @@ RUN --mount=type=cache,id=samdesk-pip,target=/root/.cache/pip \
 
 ENV PATH="/opt/samdesk/bin:${PATH}" \
     SAMDESK_WORKSPACE=/workspace \
-    SAMDESK_CANVAS_ROOT=/workspace/source/SamDesk-Canvas \
+    SAMDESK_SOURCE_ROOT=/workspace/source \
     SAMDESK_PYTHON=/opt/samdesk/bin/python
 
 WORKDIR /workspace
 
 COPY docker/entrypoint.py /usr/local/bin/samdesk-entrypoint.py
+COPY docker/splash.py /usr/local/bin/samdesk_splash.py
 COPY docker/selkies_pixelflux_compat.py /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.py
 COPY docker/selkies_pixelflux_compat.pth /opt/selkies-venv/lib/python3.12/site-packages/selkies_pixelflux_compat.pth
 
-EXPOSE 8080 15900
+# Selkies titles the tab "Selkies" and ships no favicon. Stamp samdesk and
+# the desktop mark onto the served page after the web root exists.
+COPY docker/brand_tab.py docker/samdesk.ico /tmp/samdesk-tab/
+RUN python3 /tmp/samdesk-tab/brand_tab.py /opt/selkies_web \
+    && rm -rf /tmp/samdesk-tab
+
+EXPOSE 8080 15900 8765
 
 ENTRYPOINT ["tini", "--", "/opt/samdesk/bin/python", "/usr/local/bin/samdesk-entrypoint.py"]

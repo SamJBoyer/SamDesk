@@ -5,15 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pulse-node"
 version = "0.1.0"
-description = "SamDesk Pulse: timer and tap that fire WILDCARD"
+description = "SamDesk Pulse: timer and tap that fire WHEN"
 requires-python = ">=3.10"
 dependencies = [
     "dearpygui>=1.11.1",
     "samdesk-contracts",
+    "samdesk-ui",
 ]
 
 [project.entry-points."SamDesk.nodes"]
-pulse = "pulse_node"
+Pulse = "pulse_node"
 
 [tool.setuptools]
-py-modules = ["pulse_app", "pulse_node"]
+py-modules = ["pulse_app", "pulse_node", "pulse_actions", "pulse_model"]

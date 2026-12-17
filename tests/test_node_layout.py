@@ -4,7 +4,7 @@ For each node, each fixture state it offers, at zoom 1.0 and 2.0: no clipped
 text, no overflow past the node padding, no large empty regions, token widths
 on interactive items, proportional zoom, and a tooltip on every interactive
 item. ``KNOWN_FAILING`` holds any node that still misses that bar; the
-golden node (``git``) must never be listed.
+golden node (``GhAccessNode``) must never be listed.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 import node_harness as nh
-from samdesk_contracts import layout
+from samdesk_ui import layout
 
 pytestmark = pytest.mark.canvas
 
@@ -69,7 +69,7 @@ class Frame:
 
 
 def _cases() -> list:
-    from engine.samdesk_registry import all_fe_specs, discover_samdesk_frontends
+    from samdesk_canvas.board.samdesk_registry import all_fe_specs, discover_samdesk_frontends
 
     discover_samdesk_frontends()
     params = []
@@ -77,7 +77,7 @@ def _cases() -> list:
         marks = []
         reason = KNOWN_FAILING.get(spec.name)
         if reason:
-            marks.append(pytest.mark.xfail(reason=reason, strict=False))
+            marks.append(pytest.mark.xfail(reason=reason, strict=True))
         for state in nh.available_states(spec.name):
             params.append(pytest.param(spec.name, state, marks=marks, id=f"{spec.name}-{state}"))
     return params
@@ -132,7 +132,7 @@ def _clip_rect(item: int) -> nh.Rect | None:
 
 def _measure(stage: nh.NodeStage, zoom: float) -> Frame:
     import dearpygui.dearpygui as dpg
-    from engine.fonts import node_font_tag
+    from samdesk_canvas.board.fonts import node_font_tag
 
     stage.set_zoom(zoom)
     node = stage.node_rect()
@@ -257,6 +257,8 @@ def _widths(frame: Frame) -> list[str]:
         well = it.kind == "mvAppItemType::mvChildWindow" and _is_well(it.id)
         if not (sized or well) or layout.is_flex(it.tag):
             continue
+        if layout.is_label_width(it.tag):
+            continue
         if int(round(it.rect.w)) not in layout.ALLOWED_WIDTHS:
             out.append(f"{_short(it.tag)} is {it.rect.w:.0f}px wide, not a width token")
     return out
@@ -294,14 +296,14 @@ def _tooltips(frame: Frame) -> list[str]:
 
 
 def test_golden_node_is_never_xfailed() -> None:
-    assert "git" not in KNOWN_FAILING
+    assert "GhAccessNode" not in KNOWN_FAILING
 
 
 def test_merge_list_fits_at_wheel_zoom(stage: nh.NodeStage) -> None:
     """Wheel zoom is 1.1^n. Scaling the well as one blob clips the last row."""
     import dearpygui.dearpygui as dpg
 
-    stage.host("merge_manager", "many")
+    stage.host("MergeResolver", "many")
     scroll = f"{stage.member.hosted_tag()}::issue_scroll"
     for zoom in (1.21, 0.909, 1.9487):
         stage.set_zoom(zoom)

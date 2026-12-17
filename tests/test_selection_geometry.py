@@ -1,6 +1,6 @@
 """Box-selection geometry. No viewport — the overlap rule is pure."""
 
-from engine.node_select import (
+from samdesk_ui.node_select import (
     content_rect_to_border,
     nodes_in_box,
     normalize_box,

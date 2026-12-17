@@ -1,3 +1,5 @@
+Status (2026-11-13): resolved. Verified by reading: `Transcript._log_message` sends assistant and thinking text only to the trace (`_trace_fragment`, `source/nodes/CursorCloudFactory/CloudFactoryManager/transcript.py:575-598`); `_emit` is used for status and usage lines. The Remote loggers are now named `CursorRemoteFactory.runtime` / `.manager` (the `cloud_remote.*` names below are from before the rename). Tests: `tests/test_cloud_session_loggers.py`, `test_installed_sdk_messages_keep_dialogue_out_of_the_session_log`.
+
 # Cloud agent session lines are one streamed token each
 
 Resolved: agent dialogue (assistant text and tool calls) no longer goes to the

@@ -4,7 +4,7 @@ Shared by ``scripts/node_preview.py`` (PNG per state and zoom) and
 ``tests/test_node_layout.py`` (layout assertions). The node goes through
 ``SamDeskMember.open_on_graph`` — the same ``FeSpec.build`` path, parent, and
 content tags as the live canvas — inside a node editor themed by
-``engine.theme``. Zoom follows ``DisplayEngine.zoom_by``: theme metrics, node
+``samdesk_canvas.board.theme``. Zoom follows ``DisplayEngine.zoom_by``: theme metrics, node
 font, member content size, then each node's registered zoom hooks.
 
 Fixture states come from an optional ``preview_fixtures(state) -> dict | None``
@@ -29,18 +29,30 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "source"
 
 NODE_SOURCE_DIRS = (
-    "SamDesk-Contracts",
-    "SamDesk-Canvas",
-    "SamDesk-Engine",
-    "nodes/WorkDispatcher",
-    "nodes/MergeManager",
-    "nodes/CloudFactory",
-    "nodes/CloudRemote",
+    "contracts",
+    "runtime",
+    "ui",
+    "engine",
+    "canvas",
+    "nodes/IssueSelector",
+    "nodes/MergeResolver",
+    "nodes/BranchSelector",
+    "nodes/CursorCloudFactory",
+    "nodes/CursorRemoteFactory",
+    "nodes/CursorSkill",
     "nodes/Pulse",
-    "nodes/Git",
-    "nodes/GitIssueBuilder",
+    "nodes/VisionBoard",
+    "nodes/GhAccessNode",
+    "nodes/FreehandCommand",
+    "nodes/IssueBuilder",
+    "nodes/Model",
+    "nodes/TaskStage",
+    "nodes/WorkOrderStage",
+    "nodes/Switch",
+    "nodes/StickyNote",
+    "nodes/Webhook",
 )
-sys.path.insert(0, str(SOURCE / "SamDesk-Engine"))
+sys.path.insert(0, str(SOURCE / "engine"))
 for _part in reversed(NODE_SOURCE_DIRS):
     _path = str(SOURCE / _part)
     if _path not in sys.path:
@@ -108,7 +120,7 @@ def fixture_source(spec: Any) -> Optional[Callable[[str], Optional[dict]]]:
 
 def available_states(name: str) -> list[str]:
     """States a node can render. ``empty`` always; the rest need fixtures."""
-    from engine.samdesk_registry import get_fe_spec
+    from samdesk_canvas.board.samdesk_registry import get_fe_spec
 
     spec = get_fe_spec(name)
     fixtures = fixture_source(spec) if spec is not None else None
@@ -163,14 +175,17 @@ class NodeStage:
 
     def boot(self) -> "NodeStage":
         os.environ["REDIS_URL"] = UNREACHABLE_REDIS
-        from engine import theme
-        from engine.cables import CableGraph
-        from engine.samdesk_member import NODE_EDITOR
-        from engine.samdesk_registry import discover_samdesk_frontends
-        from samdesk_contracts import frame_pump
-        from samdesk_contracts.cables import bind_graph
+        from samdesk_canvas.board import theme
+        from samdesk_canvas.board.cables import CableGraph
+        from samdesk_canvas.board.samdesk_member import NODE_EDITOR
+        from samdesk_canvas.board.samdesk_registry import discover_samdesk_frontends
+        from samdesk_ui import frame_pump
+        from samdesk_ui.cables import bind_graph
 
         discover_samdesk_frontends()
+        from samdesk_canvas.testing.mux_demo import install
+
+        install()
         self._patched = _stub_network()
         frame_pump.reset()
         dpg.create_context()
@@ -195,9 +210,9 @@ class NodeStage:
     def shutdown(self) -> None:
         if not self._booted:
             return
-        from engine.theme import reset_node_themes
-        from samdesk_contracts import frame_pump
-        from samdesk_contracts.cables import bind_graph
+        from samdesk_canvas.board.theme import reset_node_themes
+        from samdesk_ui import frame_pump
+        from samdesk_ui.cables import bind_graph
 
         self.remove()
         frame_pump.reset()
@@ -228,8 +243,8 @@ class NodeStage:
 
     def host(self, name: str, state: str = "empty") -> Any:
         """Drop ``name`` in ``state`` at zoom 1. Replaces any hosted node."""
-        from engine.samdesk_member import SamDeskMember
-        from engine.samdesk_registry import get_fe_spec
+        from samdesk_canvas.board.samdesk_member import SamDeskMember
+        from samdesk_canvas.board.samdesk_registry import get_fe_spec
 
         self.remove()
         spec = get_fe_spec(name)
@@ -247,7 +262,10 @@ class NodeStage:
         if parameters:
             spec = get_fe_spec(name, parameters) or spec
         self.member = SamDeskMember(spec, position=NODE_POS, parameters=parameters)
-        self.member.open_on_graph()
+        from preview_binding import bind_preview_models
+
+        with bind_preview_models():
+            self.member.open_on_graph()
         self.zoom = 1.0
         self.set_zoom(1.0)
         self.pump(WARMUP_FRAMES)
@@ -268,9 +286,9 @@ class NodeStage:
 
     def set_zoom(self, zoom: float) -> None:
         """Apply ``zoom`` the way ``DisplayEngine.zoom_by`` does, node origin fixed."""
-        from engine.fonts import bind_font_tree, node_font_tag
-        from engine.theme import apply_theme_zoom
-        from samdesk_contracts.zoom import scaled_span
+        from samdesk_canvas.board.fonts import bind_font_tree, node_font_tag
+        from samdesk_canvas.board.theme import apply_theme_zoom
+        from samdesk_ui.zoom import scaled_span
 
         self.zoom = float(zoom)
         self.bus.zoom = self.zoom
@@ -296,8 +314,8 @@ class NodeStage:
 
     def node_rect(self) -> Optional[Rect]:
         """The node's drawn rect. DPG reports ``rect_min`` inside the node padding."""
-        from samdesk_contracts.layout import NODE_PADDING
-        from samdesk_contracts.zoom import snap_style
+        from samdesk_ui.layout import NODE_PADDING
+        from samdesk_ui.zoom import snap_style
 
         rect = item_rect(self.member.hosted_tag())
         if rect is None:
@@ -312,7 +330,7 @@ class NodeStage:
         return content if dpg.does_item_exist(content) else self.member.hosted_tag()
 
     def canvas_chrome(self) -> set[int]:
-        """Item ids the canvas owns inside the node (the caption row)."""
+        """Item ids the canvas owns inside the node. Empty once the caption row is gone."""
         caption = f"{self.member.hosted_tag()}::caption"
         if not dpg.does_item_exist(caption):
             return set()
@@ -342,47 +360,34 @@ class NodeStage:
     def screenshot(self, path: Path, *, margin: int = 12, crop: bool = True) -> Path:
         """Write the frame buffer, cropped to the node's rect (plus pins), to ``path``.
 
-        Encodes with ``scripts/preview.encode_png`` so the container needs no Pillow.
+        Capture and PNG encoding are ``samdesk_ui.capture`` (no Pillow), the
+        same code the MCP ``screenshot`` tool uses.
         """
-        if str(ROOT / "tools" / "scripts") not in sys.path:
-            sys.path.insert(0, str(ROOT / "tools" / "scripts"))
-        from preview import encode_png
+        from samdesk_ui import capture
 
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.pump(2)
         rect = self.node_rect() if crop else None
         grabbed: dict[str, Any] = {}
-        dpg.output_frame_buffer(callback=lambda _s, data: grabbed.setdefault("buf", data))
+        capture.request_frame(lambda frame: grabbed.setdefault("frame", frame))
         for _ in range(10):
             self.pump(1)
-            if "buf" in grabbed:
+            if "frame" in grabbed:
                 break
-        buf = grabbed.get("buf")
-        if buf is None:
+        frame = grabbed.get("frame")
+        if frame is None:
             raise RuntimeError("frame buffer never arrived; is the viewport shown?")
-        width, height = int(buf.get_width()), int(buf.get_height())
-        x0, y0, x1, y1 = 0, 0, width, height
+        box = None
         margin = int(round(margin * self.zoom))
         if rect is not None:
-            x0 = max(0, int(rect.x) - margin)
-            y0 = max(0, int(rect.y) - margin)
-            x1 = min(width, int(rect.right) + margin)
-            y1 = min(height, int(rect.bottom) + margin)
-        pixels = memoryview(buf)
-        rgb = bytearray()
-        for y in range(y0, y1):
-            start = (y * width + x0) * 4
-            row = pixels[start : start + (x1 - x0) * 4]
-            for i in range(0, len(row), 4):
-                rgb += bytes(
-                    (
-                        int(row[i] * 255 + 0.5),
-                        int(row[i + 1] * 255 + 0.5),
-                        int(row[i + 2] * 255 + 0.5),
-                    )
-                )
-        path.write_bytes(encode_png(x1 - x0, y1 - y0, bytes(rgb)))
+            box = (
+                int(rect.x) - margin,
+                int(rect.y) - margin,
+                int(rect.right) + margin,
+                int(rect.bottom) + margin,
+            )
+        path.write_bytes(frame.png(box))
         return path
 
 

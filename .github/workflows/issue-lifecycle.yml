@@ -26,6 +26,16 @@ jobs:
           ref: ${{ github.event.pull_request.base.ref }}
           persist-credentials: false
 
+      # samdesk_contracts/__init__ imports supervisor_client, which imports
+      # redis. The script needs it installed, not just importable by luck.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check "redis>=5.0.0"
+
       - name: Apply issue lifecycle
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,4 +43,4 @@ jobs:
           PR_MERGED: ${{ github.event.pull_request.merged }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: python3 tools/scripts/issue_lifecycle.py
+        run: python tools/scripts/issue_lifecycle.py

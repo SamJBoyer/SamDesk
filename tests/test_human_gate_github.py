@@ -9,15 +9,18 @@ from io import BytesIO
 
 from samdesk_contracts.human_gate import (
     GITHUB_API_URL,
+    GitHubResult,
     MERGE_CHECK_FAILURE,
     MERGE_CHECK_SUCCESS,
     check_repo,
     github_request,
+    list_branches,
     list_labeled_issues,
     list_merge_prs,
+    list_open_prs,
     list_repo_labels,
 )
-from samdesk_contracts.testing import FakeGh
+from samdesk_canvas.testing import FakeGh
 
 
 class _HttpResponse:
@@ -339,6 +342,31 @@ def test_check_repo_and_labels_are_rest_gets() -> None:
     assert gh.label_lists == 1
 
 
+def test_list_branches_reads_names_and_honors_a_304() -> None:
+    gh = FakeGh()
+    gh.branches = ["dev", "main"]
+    ok, names, err = list_branches("acme", "widgets", api=gh)
+    assert (ok, names, err) == (True, ["dev", "main"], "")
+    assert gh.branch_lists == 1
+
+    def api(method, path, *, query=None, body=None, if_none_match=""):
+        _ = method, query, body
+        assert path == "/repos/acme/widgets/branches"
+        if if_none_match:
+            return GitHubResult((True, None, ""), not_modified=True, etag=if_none_match)
+        return GitHubResult((True, [{"name": "main"}], ""), etag='W/"b"')
+
+    ok, names, err = list_branches("acme", "widgets", api=api)
+    assert (ok, names, err) == (True, ["main"], "")
+    ok, names, err = list_branches("acme", "widgets", api=api, if_none_match='W/"b"')
+    assert ok and names is None and err == ""
+
+    wide = FakeGh()
+    wide.branches = [f"b{n}" for n in range(101)]
+    ok, names, err = list_branches("acme", "widgets", api=wide, limit=100)
+    assert not ok and names is None and "exceeded" in err
+
+
 def test_list_merge_prs_reads_github_mergeable() -> None:
     gh = FakeGh()
     gh.add_merge_success(12, "clean", "https://github.com/acme/widgets/pull/12", branch="ok")
@@ -362,6 +390,152 @@ def test_list_merge_prs_reads_github_mergeable() -> None:
         method == "GET" and path.endswith("/check-runs")
         for method, path, _query, _body in gh.calls
     )
+
+
+def _pull_list_queries(gh: FakeGh) -> list[dict]:
+    return [
+        query
+        for method, path, query, _body in gh.calls
+        if method == "GET" and path.endswith("/pulls")
+    ]
+
+
+def test_merge_resolver_ignores_an_issue_target() -> None:
+    """``#N`` and an issue URL are not a base. A branch name is."""
+    from merge_resolver_app import _branch_base
+
+    url = "https://github.com/acme/widgets/issues/15"
+    assert _branch_base(None) == ("", "")
+    assert _branch_base("  ") == ("", "")
+    assert _branch_base("main") == ("main", "")
+    assert _branch_base("feature/issues/41") == ("feature/issues/41", "")
+    assert _branch_base("#15") == ("", "#15 is an issue, not a branch")
+    assert _branch_base(url) == ("", f"{url} is an issue, not a branch")
+
+
+def test_list_merge_prs_defaults_to_dev_and_none_lists_every_base() -> None:
+    """Omitting ``base`` still filters to ``dev``. ``None`` does not filter."""
+    gh = FakeGh()
+    gh.add_merge_fail(15, "ark", base="main", branch="fix-ark")
+    gh.add_merge_fail(16, "desk", base="dev", branch="fix-desk")
+
+    ok, failed, err = list_merge_prs("acme", "widgets", MERGE_CHECK_FAILURE, api=gh)
+    assert ok and not err
+    assert [pr.number for pr in failed] == [16]
+    assert _pull_list_queries(gh)[-1]["base"] == "dev"
+
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, base="main"
+    )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [15]
+    assert _pull_list_queries(gh)[-1]["base"] == "main"
+
+    ok, failed, err = list_merge_prs(
+        "acme", "widgets", MERGE_CHECK_FAILURE, api=gh, base=None
+    )
+    assert ok and not err
+    assert [pr.number for pr in failed] == [15, 16]
+    assert "base" not in _pull_list_queries(gh)[-1]
+
+
+def test_list_open_prs_keeps_every_open_pull() -> None:
+    """Open pulls stay on the board whether or not GitHub has scored them."""
+
+    def api(method, path, *, query=None, body=None):
+        _ = method, body
+        assert path == "/repos/acme/widgets/pulls"
+        assert (query or {}).get("state") == "open"
+        assert "base" not in (query or {})
+        return (
+            True,
+            [
+                {
+                    "number": 12,
+                    "title": "clean",
+                    "html_url": "https://github.com/acme/widgets/pull/12",
+                    "head": {"ref": "feature"},
+                    "base": {"ref": "dev"},
+                    "mergeable": True,
+                },
+                {
+                    "number": 13,
+                    "title": "stuck",
+                    "html_url": "https://github.com/acme/widgets/pull/13",
+                    "head": {"ref": "nope"},
+                    "base": {"ref": "main"},
+                    "mergeable": False,
+                },
+                {
+                    "number": 14,
+                    "title": "",
+                    "head": {"ref": "wip"},
+                    "base": {"ref": "dev"},
+                    "mergeable": None,
+                },
+            ],
+            "",
+        )
+
+    ok, prs, err = list_open_prs("acme", "widgets", api=api)
+    assert ok and not err
+    assert [(pr.number, pr.title, pr.branch, pr.base) for pr in prs] == [
+        (12, "clean", "feature", "dev"),
+        (13, "stuck", "nope", "main"),
+        (14, "PR #14", "wip", "dev"),
+    ]
+    assert prs[2].url == "https://github.com/acme/widgets/pull/14"
+    assert [pr.mergeable for pr in prs] == [True, False, None]
+
+
+def test_list_open_prs_resolves_mergeable_and_honors_a_304() -> None:
+    """Scoring reads each pull. A 304 keeps the caller's list and does not score."""
+    gh = FakeGh()
+    gh.add_pull_request(1, head="green-b", mergeable=True)
+    gh.add_pull_request(2, head="red-b", mergeable=False)
+    gh.add_pull_request(3, head="pending-b", mergeable=None)
+    ok, prs, err = list_open_prs("acme", "widgets", api=gh, resolve_mergeable=True)
+    assert ok and not err
+    assert [(pr.branch, pr.mergeable) for pr in prs] == [
+        ("green-b", True),
+        ("red-b", False),
+        ("pending-b", None),
+    ]
+    assert any(path.endswith("/pulls/1") for _method, path, _query, _body in gh.calls)
+
+    def api(method, path, *, query=None, body=None, if_none_match=""):
+        _ = method, query, body
+        if path.endswith("/pulls"):
+            if if_none_match:
+                return GitHubResult((True, None, ""), not_modified=True, etag=if_none_match)
+            return GitHubResult(
+                (
+                    True,
+                    [
+                        {
+                            "number": 9,
+                            "title": "scored",
+                            "head": {"ref": "topic"},
+                            "base": {"ref": "dev"},
+                        }
+                    ],
+                    "",
+                ),
+                etag='W/"p"',
+            )
+        return GitHubResult((True, {"number": 9, "mergeable": True}, ""))
+
+    ok, scored, err = list_open_prs(
+        "acme", "widgets", api=api, resolve_mergeable=True
+    )
+    assert ok and not err
+    assert scored is not None and [(pr.branch, pr.mergeable) for pr in scored] == [
+        ("topic", True)
+    ]
+    ok, fresh, err = list_open_prs(
+        "acme", "widgets", api=api, if_none_match='W/"p"', resolve_mergeable=True
+    )
+    assert ok and fresh is None and not err
 
 
 def test_list_merge_prs_uses_native_mergeable_on_each_pull() -> None:
@@ -664,3 +838,155 @@ def test_issue_lifecycle_workflow_checks_out_the_base_only() -> None:
     assert "github.event.pull_request.head" not in text
     assert "github.event.pull_request.base.ref" in text
     assert "persist-credentials: false" in text
+
+
+def test_issue_lifecycle_workflow_installs_what_the_script_imports() -> None:
+    """samdesk_contracts/__init__ imports redis, so the runner must install it.
+
+    Importing worked on a bare runner only because source/contracts/redis/ (a
+    docs folder) shadows the real package as a namespace package.
+    """
+    import re
+    from pathlib import Path
+
+    text = Path(".github/workflows/issue-lifecycle.yml").read_text()
+    setup = text.index("actions/setup-python@")
+    install = re.search(r"pip install[^\n]*redis", text)
+    script = text.index("tools/scripts/issue_lifecycle.py")
+    assert install is not None
+    assert text.index("python-version", setup) < install.start() < script
+    assert '"3.13"' in text[setup:install.start()]
+    assert text.index("actions/checkout@") < setup
+    assert "python3 tools" not in text  # the setup-python interpreter is `python`
+
+
+def test_requirements_the_workflow_installs_cover_the_contract_package_imports() -> None:
+    """Every third-party import of the package __init__ chain is installable by pip install redis."""
+    import ast
+    import sys
+    from pathlib import Path
+
+    root = Path("source/contracts/samdesk_contracts")
+    stdlib = set(sys.stdlib_module_names)
+    third_party: set[str] = set()
+    # Only what `import samdesk_contracts.human_gate` loads at import time.
+    for name in ("__init__", "supervisor_client", "human_gate", "secrets"):
+        tree = ast.parse((root / f"{name}.py").read_text(encoding="utf-8"))
+        for node in tree.body:
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module.split(".")[0]]
+            third_party |= {n for n in names if n not in stdlib and n != "samdesk_contracts"}
+    assert third_party <= {"redis"}, third_party
+
+
+def test_a_connection_that_dies_mid_read_is_a_failed_result_not_an_exception(monkeypatch) -> None:
+    import http.client
+
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    class Broken:
+        def __init__(self, exc: BaseException) -> None:
+            self._exc = exc
+
+        def read(self) -> bytes:
+            raise self._exc
+
+        def __enter__(self) -> "Broken":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    failures = [
+        ConnectionResetError("connection reset by peer"),
+        http.client.IncompleteRead(b"abc", 10),
+        http.client.RemoteDisconnected("closed"),
+        ConnectionAbortedError("aborted"),
+    ]
+    for failure in failures:
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, _f=failure, **k: Broken(_f))
+        result = github_request("GET", "/repos/acme/widgets")
+        ok, payload, err = result
+        assert (ok, payload) == (False, None)
+        assert err.startswith("GitHub request failed:")
+        assert not result.not_modified and not result.rate_limited
+
+
+def test_a_body_that_is_not_utf8_is_a_failed_result(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda *a, **k: _HttpResponse(b"\xff\xfe not utf-8")
+    )
+    ok, payload, err = github_request("GET", "/repos/acme/widgets")
+    assert (ok, payload) == (False, None)
+    assert err.startswith("Invalid GitHub response:")
+
+
+def test_a_malformed_url_is_a_failed_result(monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "s3cret")
+
+    def refuse(*args, **kwargs):
+        raise ValueError("unknown url type: 'repos/acme'")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    ok, payload, err = github_request("GET", "/repos/acme/widgets")
+    assert (ok, payload) == (False, None)
+    assert "unknown url type" in err
+
+
+def _list_api(total: int):
+    """A GitHub list endpoint with ``total`` rows, ``per_page``-aware."""
+    calls: list[tuple[int, int]] = []
+
+    def api(method, path, *, query=None, body=None):
+        per_page = int(query["per_page"])
+        page = int(query["page"])
+        calls.append((page, per_page))
+        start = (page - 1) * per_page
+        rows = [{"n": i} for i in range(start, min(start + per_page, total))]
+        return True, rows, ""
+
+    return api, calls
+
+
+def test_get_pages_agrees_with_its_docstring_for_a_limit_that_is_not_a_page_multiple() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    # limit 150 with 100-row pages: at most 150 rows is ok and complete,
+    # more than 150 is an error, whichever page the surplus lands on.
+    for total in (0, 1, 99, 100, 149, 150):
+        api, _ = _list_api(total)
+        ok, rows, err = _get_pages(api, "/x", {}, 150)
+        assert ok, (total, err)
+        assert len(rows) == total
+    for total in (151, 160, 199, 200, 250):
+        api, _ = _list_api(total)
+        ok, rows, err = _get_pages(api, "/x", {}, 150)
+        assert (ok, rows) == (False, []), total
+        assert "exceeded 150" in err
+
+
+def test_get_pages_with_a_page_sized_limit_still_probes_for_more() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    for total, expected_ok in ((100, True), (101, False)):
+        api, calls = _list_api(total)
+        ok, rows, _ = _get_pages(api, "/x", {}, 100)
+        assert ok is expected_ok
+        assert calls[-1][0] == 2  # the second page was asked for
+        if ok:
+            assert len(rows) == 100
+
+
+def test_get_pages_small_limit_uses_a_small_page() -> None:
+    from samdesk_contracts.human_gate import _get_pages
+
+    api, calls = _list_api(5)
+    assert _get_pages(api, "/x", {}, 3)[0] is False
+    api, calls = _list_api(3)
+    ok, rows, _ = _get_pages(api, "/x", {}, 3)
+    assert ok and len(rows) == 3
+    assert _get_pages(api, "/x", {}, 0) == (True, [], "")

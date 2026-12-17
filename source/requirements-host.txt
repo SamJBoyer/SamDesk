@@ -2,5 +2,5 @@
 # set-token` keeps the 1Password service account token in the OS keychain with
 # this, and that token is the only way a secret reaches SamDesk. The 1Password
 # CLI (`op`) is installed separately. The canvas image installs neither, so the
-# container cannot reach 1Password. See docs/humans/secrets.md.
+# container cannot reach 1Password. See docs/robots/ROBOTS.md (Host secrets).
 keyring>=25
