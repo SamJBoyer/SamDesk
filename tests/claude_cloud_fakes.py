@@ -261,6 +261,10 @@ class _Sessions(_Namespace):
         self._call("sessions.list", **kwargs)
         items = list(self.owner.sessions.values())
         items.reverse()
+        if self.owner.list_hides > 0:
+            # A session the server has accepted but does not list yet.
+            self.owner.list_hides -= 1
+            return []
         return items
 
 
@@ -287,6 +291,7 @@ class FakeManagedAgents:
         self.options: list[dict[str, Any]] = []
         self.interrupt_works = True
         self.create_creates_before_failing = False
+        self.list_hides = 0
         self._event_seq = 0
         self._lock = threading.Lock()
         self.beta = ns(
@@ -344,6 +349,9 @@ class FakeGitHub:
         self.pulls: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self.error = ""
+        self.default_branch = "main"
+        # ``branch -> sha``; a test moves a branch by assigning a new sha.
+        self.shas: dict[str, str] = {}
 
     def add_pull(self, owner: str, repo: str, branch: str, number: int, *, state: str = "open") -> str:
         url = f"https://github.com/{owner}/{repo}/pull/{number}"
@@ -363,6 +371,11 @@ class FakeGitHub:
         if self.error:
             return (False, None, self.error)
         parts = path.strip("/").split("/")
+        if method == "GET" and len(parts) == 3 and parts[0] == "repos":
+            return (True, {"default_branch": self.default_branch}, "")
+        if method == "GET" and len(parts) >= 5 and parts[0] == "repos" and parts[3] == "branches":
+            branch = "/".join(parts[4:])
+            return (True, {"commit": {"sha": self.shas.get(branch, "sha0")}}, "")
         if method == "GET" and len(parts) >= 4 and parts[0] == "repos" and parts[3] == "pulls":
             repo = f"{parts[1]}/{parts[2]}"
             mine = [p for p in self.pulls if p["repo"] == repo]
@@ -372,5 +385,14 @@ class FakeGitHub:
                         return (True, pull, "")
                 return (False, None, "HTTP 404: Not Found")
             head = str((query or {}).get("head") or "")
-            return (True, [p for p in mine if not head or p["head"]["label"] == head], "")
+            state = str((query or {}).get("state") or "all")
+            return (
+                True,
+                [
+                    p
+                    for p in mine
+                    if (not head or p["head"]["label"] == head) and state in ("all", p["state"])
+                ],
+                "",
+            )
         return (False, None, f"not faked: {method} {path}")

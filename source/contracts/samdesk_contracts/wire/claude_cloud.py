@@ -19,7 +19,10 @@ and ``cancel`` accept.
     exists (a session has no separate run id), so the loop follows it.
 
 (HASH) CLAUDECLOUD:CONFIG
-  - agent_id, agent_version, environment_id, vault_id, model, updated_at
+  - agent_id, agent_version, environment_id, vault_id, model, token_hash, updated_at
+    ``token_hash`` is the SHA-256 of the GH_TOKEN the vault credential was last
+    written with (never the token). A launch whose current GH_TOKEN hashes
+    differently refreshes the vault credential first.
     Written by ``python -m ClaudeCloudManager setup``, read by every launch.
     Setup never creates a second agent or environment while ``agent_id`` /
     ``environment_id`` are here (it reads them, retrieves, and updates in place).
@@ -44,6 +47,7 @@ without the order in hand.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from typing import Any, Mapping
 
@@ -90,6 +94,7 @@ CONFIG_FIELDS = (
     "environment_id",
     "vault_id",
     "model",
+    "token_hash",
     "updated_at",
 )
 
@@ -133,6 +138,7 @@ __all__ = [
     "parse_cloudrun",
     "publish_finished",
     "session_id_from_key",
+    "token_digest",
 ]
 
 
@@ -181,6 +187,11 @@ def parse_claudecloudrun(fields: Mapping[str, Any]) -> dict[str, str]:
     return _parse_cloud_run(fields)
 
 
+def token_digest(token: str) -> str:
+    """SHA-256 hex of a token, to tell a rotated token from the stored one."""
+    return hashlib.sha256(str(token or "").strip().encode("utf-8")).hexdigest()
+
+
 def claudecloud_config_fields(
     *,
     agent_id: str,
@@ -188,6 +199,7 @@ def claudecloud_config_fields(
     environment_id: str,
     vault_id: str = "",
     model: str = "",
+    token_hash: str = "",
     updated_at: float | None = None,
 ) -> dict[str, str]:
     """The ``CLAUDECLOUD:CONFIG`` hash ``setup`` writes."""
@@ -197,6 +209,7 @@ def claudecloud_config_fields(
         "environment_id": stripped(environment_id),
         "vault_id": stripped(vault_id),
         "model": stripped(model),
+        "token_hash": stripped(token_hash),
         "updated_at": f"{(time.time() if updated_at is None else updated_at):.0f}",
     }
     for name in ("agent_id", "agent_version", "environment_id"):

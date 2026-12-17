@@ -32,7 +32,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, MutableMapping, Optional
 
 from samdesk_contracts import (
     AgentError,
@@ -65,14 +65,17 @@ log = logging.getLogger("ClaudeCloudFactory.runtime")
 # Heads the factories clone from. A ref outside this list is a fix on a branch
 # that already has a pull request (the same rule ``CloudFactoryManager`` uses).
 BASE_BRANCH_CANDIDATES = ("dev", "agents", "master", "main")
-# One API call that is not a stream may take this long.
-CALL_TIMEOUT_SEC = 60.0
+# Every ordinary call (poll, list, send) is bounded: one retry, this long each.
+# These run on the manager loop, so a slow call must not stall every run.
+CALL_TIMEOUT_SEC = 20.0
+# ``sessions.create`` starts the work and cannot be repeated, so it gets longer
+# to answer rather than a retry.
+CREATE_TIMEOUT_SEC = 180.0
 # ``cancel`` confirms the interrupt landed: this many looks, this far apart.
-CANCEL_VERIFY_CHECKS = 5
+CANCEL_VERIFY_CHECKS = 3
 CANCEL_VERIFY_SEC = 1.0
 # How far back a lookup for an unconfirmed create goes.
 LOOKUP_WINDOW_SEC = 300
-MOUNT_ROOT = "/workspace"
 # What a model with no setting of its own is run as.
 DEFAULT_MODEL = DEFAULT_ANTHROPIC_MODEL
 # ``cloud_order_from_work`` fills an order that named no model with Cursor's ``auto``.
@@ -88,14 +91,6 @@ class LaunchOutcomeUnknown(RuntimeError):
     as "outcome not known" and keeps its launch mark, which is what stops the
     order from being launched (and a pull request opened) a second time.
     """
-
-
-def is_fix_order(order: Mapping[str, Any]) -> bool:
-    """A fix pushes to a branch that already has a pull request; it opens none."""
-    if str(order.get(work_wire.FIXES_PR_FIELD) or "").strip().lstrip("#"):
-        return True
-    ref = str(order.get("ref") or "").strip()
-    return bool(ref) and ref not in BASE_BRANCH_CANDIDATES
 
 
 def branch_for(order: Mapping[str, Any]) -> str:
@@ -217,6 +212,8 @@ class ClaudeCloudFactory:
         on_account_error: Optional[Callable[[str, str], None]] = None,
         sleep: Callable[[float], None] = time.sleep,
         follow_traces: bool = True,
+        cursor_store: Optional[tuple[Callable[[str], str], Callable[[str, str], None]]] = None,
+        on_token_synced: Optional[Callable[[str], None]] = None,
     ) -> None:
         self.log = logging.getLogger(self.log_name)
         self._client = client
@@ -232,6 +229,8 @@ class ClaudeCloudFactory:
         self._on_account_error = on_account_error
         self._sleep = sleep
         self.follow_traces = follow_traces
+        self._cursor_store = cursor_store
+        self._on_token_synced = on_token_synced
         self._on_agent: Optional[Callable[[str, str], None]] = None
         self._run_open: Optional[Callable[[str], bool]] = None
         self._followers: dict[str, SessionFollower] = {}
@@ -250,14 +249,18 @@ class ClaudeCloudFactory:
                 raise AgentStartupError("ANTHROPIC_API_KEY is not set")
             import anthropic
 
-            self._client = anthropic.Anthropic(api_key=key, timeout=CALL_TIMEOUT_SEC)
+            self._client = anthropic.Anthropic(
+                api_key=key, timeout=CALL_TIMEOUT_SEC, max_retries=1
+            )
         return self._client
 
     def _no_retry(self) -> Any:
         """The client for a call that must not be repeated by the SDK."""
         client = self.client()
         with_options = getattr(client, "with_options", None)
-        return with_options(max_retries=0) if callable(with_options) else client
+        if callable(with_options):
+            return with_options(max_retries=0, timeout=CREATE_TIMEOUT_SEC)
+        return client
 
     # --- hooks the manager binds ---
 
@@ -295,7 +298,12 @@ class ClaudeCloudFactory:
             model = model_for_provider(chosen, "anthropic") if chosen else ""
         except ModelProviderError as exc:
             raise AgentStartupError(str(exc)) from exc
-        model = model or split_provider(self.model)[1]
+        # The order's MODEL, else the model `setup --model` stored, else the default.
+        model = (
+            model
+            or split_provider(config.get("model") or "")[1]
+            or split_provider(self.model)[1]
+        )
 
         token = str(self._github_token() or "").strip()
         if not token:
@@ -309,11 +317,28 @@ class ClaudeCloudFactory:
         owner, repo = parsed
         url = f"https://github.com/{owner}/{repo}"
 
-        fixing = is_fix_order(order)
+        config = self._sync_github_credential(config, token)
+        # A fix is an order that names its pull, or whose ref has an open pull.
+        # Any other ref is only a base: the agent branches from it and opens a
+        # pull request into it, never pushing to it.
         pr_number = str(order.get(work_wire.FIXES_PR_FIELD) or "").strip().lstrip("#")
         ref = str(order.get("ref") or "").strip()
-        if fixing and not ref:
-            ref = self._pull_head(owner, repo, pr_number)
+        if not pr_number and ref:
+            pr_number = self._open_pull_for(owner, repo, ref)
+        fixing = bool(pr_number)
+        base_sha = ""
+        if fixing:
+            if not ref:
+                ref = self._pull_head(owner, repo, pr_number)
+            if ref == self._default_branch(owner, repo):
+                raise AgentStartupError(
+                    f"pull #{pr_number} has the default branch {ref!r} as its head; "
+                    "the factory does not push to it"
+                )
+            base_sha = self._branch_sha(owner, repo, ref)
+            if isinstance(order, MutableMapping):
+                # The loop stores this on the run, so every later pass treats it as a fix.
+                order[work_wire.FIXES_PR_FIELD] = pr_number
         base = ref if fixing else self._base_branch(url, ref)
         branch = ref if fixing else branch_for(order)
         budget = budget_param(order.get("budget_usd") or self.budget_usd)
@@ -347,6 +372,7 @@ class ClaudeCloudFactory:
             "repo": f"{owner}/{repo}",
             "kind": "fix" if fixing else "order",
             "fixes_pr": pr_number,
+            "base_sha": base_sha,
         }
         metadata = {key: value[:500] for key, value in metadata.items() if value}
         kwargs: dict[str, Any] = {
@@ -440,6 +466,67 @@ class ClaudeCloudFactory:
             )
         return ref
 
+    def _sync_github_credential(self, config: Mapping[str, str], token: str) -> Mapping[str, str]:
+        """Make the vault's GitHub credential the current ``GH_TOKEN`` before a session uses it.
+
+        Setup writes the credential once; the clone token is read fresh at every
+        launch. After a rotation the session would push (the clone token works)
+        and then fail to open its pull request (the vault token is stale). The
+        stored hash of the token tells the two apart without keeping the token.
+        """
+        vault_id = str(config.get("vault_id") or "")
+        digest = wire.token_digest(token)
+        if not vault_id or config.get("token_hash") == digest:
+            return config
+        from ClaudeCloudManager.setup import sync_credential
+
+        try:
+            sync_credential(self.client(), vault_id, token)
+        except Exception as exc:  # noqa: BLE001
+            raise AgentStartupError(
+                f"GH_TOKEN changed and the GitHub credential in vault {vault_id} could not "
+                f"be refreshed: {self._describe(exc, token)}"
+            ) from exc
+        self.log.info("GH_TOKEN changed: refreshed the GitHub credential in vault %s", vault_id)
+        sink = self._on_token_synced
+        if sink is not None:
+            sink(digest)
+        return {**config, "token_hash": digest}
+
+    def _github_json(self, what: str, path: str, **query: Any) -> Any:
+        ok, payload, err = self.github("GET", path, query=query or None)
+        if not ok:
+            raise AgentStartupError(
+                f"could not {what}: {err or 'bad reply'}", retryable=True
+            )
+        return payload
+
+    def _open_pull_for(self, owner: str, repo: str, ref: str) -> str:
+        """Number of an open pull request whose head is ``ref``, or ``""``."""
+        payload = self._github_json(
+            f"check {owner}/{repo} branch {ref} for an open pull request",
+            f"/repos/{owner}/{repo}/pulls",
+            head=f"{owner}:{ref}",
+            state="open",
+            per_page=5,
+        )
+        for item in payload if isinstance(payload, list) else ():
+            if isinstance(item, dict) and item.get("number"):
+                return str(item["number"])
+        return ""
+
+    def _default_branch(self, owner: str, repo: str) -> str:
+        payload = self._github_json(
+            f"read the default branch of {owner}/{repo}", f"/repos/{owner}/{repo}"
+        )
+        return str((payload or {}).get("default_branch") or "") if isinstance(payload, dict) else ""
+
+    def _branch_sha(self, owner: str, repo: str, branch: str) -> str:
+        """Head commit of ``branch``, or ``""`` when GitHub will not say."""
+        ok, payload, _err = self.github("GET", f"/repos/{owner}/{repo}/branches/{branch}")
+        commit = (payload or {}).get("commit") if ok and isinstance(payload, dict) else None
+        return str((commit or {}).get("sha") or "") if isinstance(commit, dict) else ""
+
     # --- create failures ---
 
     def _after_create_failure(
@@ -493,6 +580,15 @@ class ClaudeCloudFactory:
             f"sessions.create failed ({message}) and no session for order "
             f"{order.get('order_id')} could be found; not launching again"
         ) from exc
+
+    def find_session(self, order: Mapping[str, Any], *, since: float) -> Optional[Any]:
+        """The session an earlier launch of this order created, or None.
+
+        Used by the manager on later passes while a ``CLOUDLAUNCHING`` mark has no
+        run. Raises ``LaunchOutcomeUnknown`` when Anthropic cannot be asked.
+        """
+        config = wire.parse_claudecloud_config(self._config())
+        return self._find_session(order, config, since)
 
     def _find_session(
         self, order: Mapping[str, Any], config: Mapping[str, str], started: float
@@ -562,7 +658,8 @@ class ClaudeCloudFactory:
 
         stop, event = self._latest_idle(run_key)
         if stop is None:
-            # Idle with no idle event yet: the event is still on its way.
+            # Idle but no idle event is listed (yet): not done. The next poll asks again;
+            # the order stays on the board as running until an event shows why it stopped.
             return RunStatus(wire.STATUS_RUNNING)
         if stop == "end_turn":
             return self._finished_turn(meta)
@@ -630,25 +727,39 @@ class ClaudeCloudFactory:
                 wire.STATUS_ERROR, detail="session has no branch or repo metadata to find its pull request"
             )
         owner, name = repo.split("/", 1)
-        if fixing and pr_number.isdigit():
-            url = f"https://github.com/{owner}/{name}/pull/{pr_number}"
-        else:
-            url = self._find_pull(owner, name, branch)
-        if url:
-            return RunStatus(
-                wire.STATUS_RUNNING, result=url, detail="end_turn", provider_finished=True
-            )
+        pulls = self._pulls(owner, name, branch)
         if fixing:
+            # A fix must have pushed something, and must not have opened a pull.
+            before = str(meta.get("base_sha") or "")
+            if before and self._branch_sha(owner, name, branch) == before:
+                return RunStatus(
+                    wire.STATUS_ERROR,
+                    detail=f"fix finished (end_turn) but nothing was pushed to {branch}",
+                )
+            others = [p for p in pulls if str(p.get("number")) != pr_number]
+            if others:
+                return RunStatus(
+                    wire.STATUS_ERROR,
+                    detail=f"fix opened another pull request (#{others[0].get('number')}) on {branch}",
+                )
+            url = f"https://github.com/{owner}/{name}/pull/{pr_number}" if pr_number.isdigit() else ""
             return RunStatus(
-                wire.STATUS_RUNNING, detail="fix pushed", provider_finished=True
+                wire.STATUS_RUNNING, result=url, detail="fix pushed", provider_finished=True
+            )
+        if pulls:
+            return RunStatus(
+                wire.STATUS_RUNNING,
+                result=str(pulls[0]["html_url"]),
+                detail="end_turn",
+                provider_finished=True,
             )
         return RunStatus(
             wire.STATUS_ERROR,
             detail=f"agent finished (end_turn) but no pull request exists on branch {branch}",
         )
 
-    def _find_pull(self, owner: str, repo: str, branch: str) -> str:
-        """Pull request URL with ``branch`` as its head, preferring an open one."""
+    def _pulls(self, owner: str, repo: str, branch: str) -> list[dict[str, Any]]:
+        """Pull requests with ``branch`` as their head, open ones first."""
         ok, payload, err = self.github(
             "GET",
             f"/repos/{owner}/{repo}/pulls",
@@ -659,7 +770,7 @@ class ClaudeCloudFactory:
             raise AgentRunError(f"could not look up pull requests on {owner}/{repo}: {err or 'bad reply'}")
         pulls = [item for item in payload if isinstance(item, dict) and item.get("html_url")]
         pulls.sort(key=lambda item: item.get("state") != "open")
-        return str(pulls[0]["html_url"]) if pulls else ""
+        return pulls
 
     # --- cancelling ---
 
@@ -729,9 +840,23 @@ class ClaudeCloudFactory:
                 run_open=self.transcript_open,
                 linger_sec=self.linger_sec,
                 retry_sec=self.stream_retry_sec,
+                cursor=self._cursor_of(session_id),
+                on_cursor=(
+                    (lambda event_id, sid=session_id: self._cursor_store[1](sid, event_id))
+                    if self._cursor_store
+                    else None
+                ),
             )
             self._followers[session_id] = follower
         follower.start()
+
+    def _cursor_of(self, session_id: str) -> str:
+        if not self._cursor_store:
+            return ""
+        try:
+            return str(self._cursor_store[0](session_id) or "")
+        except Exception:  # noqa: BLE001
+            return ""
 
     def follow(self, session_id: str, run_id: str = "") -> None:
         """Reattach the trace of a session that outlived this process."""

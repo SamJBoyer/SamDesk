@@ -168,6 +168,13 @@ def ensure_vault(client: Any, stored_id: str, github_token: str) -> str:
         )
         log.info("Created vault %s", _get(found, "id"))
     vault_id = str(_get(found, "id"))
+    sync_credential(client, vault_id, github_token)
+    return vault_id
+
+
+def sync_credential(client: Any, vault_id: str, github_token: str) -> None:
+    """Write ``github_token`` as the vault's GitHub MCP credential (create or update)."""
+    vaults = client.beta.vaults
     existing = None
     for item in vaults.credentials.list(vault_id, limit=100):
         if _get(item, "archived_at"):
@@ -194,7 +201,6 @@ def ensure_vault(client: Any, stored_id: str, github_token: str) -> str:
             auth={"type": "static_bearer", "token": github_token},
         )
         log.info("Refreshed the GitHub MCP credential in vault %s", vault_id)
-    return vault_id
 
 
 def run_setup(
@@ -228,6 +234,7 @@ def run_setup(
         environment_id=str(_get(env, "id")),
         vault_id=vault_id,
         model=model,
+        token_hash=wire.token_digest(token),
         updated_at=(now or time.time)(),
     )
     redis.hset(wire.CLAUDECLOUD_CONFIG_KEY, mapping=fields)
@@ -264,6 +271,14 @@ def run_doctor(client: Any, redis: Any, *, api_key: str, github_token: str) -> t
     lines.append(
         "ok    GH_TOKEN is set" if github_token else "FAIL  GH_TOKEN is not set"
     )
+    saved = _stored(redis)
+    if github_token and saved["token_hash"] and saved["token_hash"] != wire.token_digest(github_token):
+        lines.append(
+            "warn  GH_TOKEN differs from the one the vault credential was written with; "
+            "the next launch refreshes it (or run setup)"
+        )
+    elif github_token and not saved["token_hash"] and saved["vault_id"]:
+        lines.append("warn  no token hash stored; the next launch refreshes the vault credential")
     if not github_token:
         ok = False
     stored = _stored(redis)

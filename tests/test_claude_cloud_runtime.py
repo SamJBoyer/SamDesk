@@ -30,6 +30,7 @@ CONFIG = {
     "environment_id": "env_001",
     "vault_id": "vlt_001",
     "model": "claude-sonnet-5-5",
+    "token_hash": wire.token_digest("ghp_" + "a" * 36),
     "updated_at": "1",
 }
 ORDER = {
@@ -73,6 +74,7 @@ class Rig:
         self.traces: dict[str, FakeTrace] = {}
         self.account_errors: list[tuple[str, str]] = []
         self.hooked: list[tuple[str, str]] = []
+        self.synced: list[str] = []
         self.config = dict(CONFIG)
         self.runtime = ClaudeCloudFactory(
             client=self.client,
@@ -86,6 +88,7 @@ class Rig:
             on_account_error=lambda kind, msg: self.account_errors.append((kind, msg)),
             sleep=lambda _s: None,
             follow_traces=follow,
+            on_token_synced=self.synced.append,
         )
         self.runtime.bind_on_agent(lambda sid, rid="": self.hooked.append((sid, rid)))
         self.runtime.linger_sec = 0.2
@@ -151,7 +154,7 @@ def test_launch_creates_one_pinned_session_with_the_order_as_its_first_event(rig
     assert f"git push -u origin {BRANCH}" in text
     assert "create_pull_request" in text and "`Closes #42`" in text
     # The SDK must not repeat a create it could not confirm.
-    assert rig.client.options == [{"max_retries": 0}]
+    assert rig.client.options == [{"max_retries": 0, "timeout": 180.0}]
 
 
 def test_the_run_key_is_announced_the_moment_the_session_exists(rig: Rig) -> None:
@@ -307,10 +310,10 @@ def test_a_closed_pull_request_still_counts_and_an_open_one_wins(rig: Rig) -> No
 def test_a_finished_fix_reports_the_existing_pull() -> None:
     rig = Rig()
     rig.launch(ref="samdesk/issue-7-aaaa1111", fixes_pr="9", issue="9")
+    rig.github.shas["samdesk/issue-7-aaaa1111"] = "sha1"  # the agent pushed
     rig.client.go_idle("sesn_001", "end_turn")
     state = rig.runtime.poll("sesn_001")
     assert state.result == "https://github.com/acme/widgets/pull/9" and state.provider_finished
-    assert rig.github.calls == [], "a fix names its pull; no lookup needed"
 
 
 def test_budget_reached_is_an_error_and_sends_nothing(rig: Rig) -> None:
@@ -600,3 +603,137 @@ def test_follow_reattaches_a_session_that_outlived_the_process() -> None:
     assert trace.kinds()[0] == "reattach"
     assert len([s for s in rig.client.streams["sesn_001"] if not s.closed]) == 1
     reborn.close()
+
+
+# --- review fixes (#567) ---------------------------------------------------------
+
+
+def test_a_fix_that_pushed_nothing_is_an_error_and_a_second_pull_is_reported() -> None:
+    rig = Rig()
+    rig.launch(ref="fix/x", fixes_pr="9")
+    assert rig.session.metadata["base_sha"] == "sha0"
+    rig.client.go_idle("sesn_001", "end_turn")
+    state = rig.runtime.poll("sesn_001")
+    assert state.status == "error" and "nothing was pushed" in state.detail
+
+    rig.github.shas["fix/x"] = "sha1"
+    rig.github.add_pull("acme", "widgets", "fix/x", 9)
+    rig.github.add_pull("acme", "widgets", "fix/x", 10)
+    state = rig.runtime.poll("sesn_001")
+    assert state.status == "error" and "#10" in state.detail
+
+
+def test_a_new_order_with_a_trunk_ref_branches_from_it_and_opens_a_pull_into_it() -> None:
+    rig = Rig()
+    order = dict(ORDER, ref="develop")
+    rig.runtime.launch(order)
+    kw = rig.session.create_kwargs
+    assert rig.session.metadata["kind"] == "order" and rig.session.metadata["branch"] == BRANCH
+    assert kw["resources"][0]["checkout"] == {"type": "branch", "name": "develop"}
+    text = kw["initial_events"][0]["content"][0]["text"]
+    assert f"Create the branch `{BRANCH}` from `develop`" in text
+    assert "into `develop`" in text and "git push origin develop" not in text
+    assert "fixes_pr" not in order
+
+
+def test_a_ref_with_an_open_pull_is_a_fix_and_the_order_carries_the_pull_number() -> None:
+    rig = Rig()
+    rig.github.add_pull("acme", "widgets", "feature/x", 9)
+    order = dict(ORDER, ref="feature/x")
+    rig.runtime.launch(order)
+    assert rig.session.metadata["kind"] == "fix" and rig.session.metadata["fixes_pr"] == "9"
+    assert order["fixes_pr"] == "9", "the loop stores this on the run"
+
+
+def test_a_fix_is_refused_when_its_branch_is_the_default_branch() -> None:
+    rig = Rig()
+    rig.github.add_pull("acme", "widgets", "main", 3)
+    with pytest.raises(AgentStartupError, match="default branch"):
+        rig.launch(ref="main")
+    assert rig.client.count("sessions.create") == 0
+
+
+def test_a_github_failure_while_classifying_the_order_is_a_retryable_startup_error() -> None:
+    rig = Rig()
+    rig.github.error = "HTTP 502"
+    with pytest.raises(AgentStartupError) as caught:
+        rig.launch(ref="develop")
+    assert caught.value.retryable and rig.client.count("sessions.create") == 0
+
+
+def test_the_model_is_the_orders_then_the_stored_setup_model_then_the_default() -> None:
+    rig = Rig()
+    rig.config["model"] = "claude-opus-5-5"
+    rig.launch(who="", model="")
+    assert rig.session.create_kwargs["agent"]["model"] == "claude-opus-5-5"
+    other = Rig()
+    other.config["model"] = "claude-opus-5-5"
+    other.launch(who="anthropic:claude-haiku-5-5")
+    assert other.session.create_kwargs["agent"]["model"] == "claude-haiku-5-5"
+    bare = Rig()
+    bare.config["model"] = ""
+    bare.launch(who="auto", model="auto")
+    assert bare.session.create_kwargs["agent"]["model"] == "claude-sonnet-5-5"
+
+
+def _vault_with_credential(rig: Rig) -> None:
+    rig.client.beta.vaults.credentials.create(
+        "vlt_001",
+        auth={"type": "static_bearer", "mcp_server_url": "https://api.githubcopilot.com/mcp/", "token": "old"},
+    )
+
+
+def test_a_rotated_token_refreshes_the_vault_credential_before_the_session_starts() -> None:
+    rig = Rig()
+    _vault_with_credential(rig)
+    rig.config["token_hash"] = wire.token_digest("ghp_" + "z" * 36)  # stored for a previous token
+
+    rig.launch()
+
+    names = rig.client.names()
+    assert names.index("vaults.credentials.update") < names.index("sessions.create")
+    assert rig.client.credentials["vlt_001"][0].token == TOKEN
+    assert rig.synced == [wire.token_digest(TOKEN)]
+    # Same token again: nothing to refresh.
+    rig.config["token_hash"] = rig.synced[0]
+    rig.launch(order_id="b" * 32)
+    assert rig.client.count("vaults.credentials.update") == 1
+
+
+def test_a_failed_credential_refresh_stops_the_launch_before_any_session() -> None:
+    rig = Rig()
+    _vault_with_credential(rig)
+    rig.config["token_hash"] = ""
+    rig.client.failures["vaults.credentials.update"] = api_error(500, f"boom {TOKEN}")
+    with pytest.raises(AgentStartupError, match="could not") as caught:
+        rig.launch()
+    assert TOKEN not in str(caught.value)
+    assert rig.client.count("sessions.create") == 0 and rig.synced == []
+
+
+def test_calls_are_bounded_so_a_slow_one_cannot_stall_the_loop() -> None:
+    from ClaudeCloudManager.runtime import CALL_TIMEOUT_SEC, CREATE_TIMEOUT_SEC, ClaudeCloudFactory
+
+    runtime = ClaudeCloudFactory(api_key="sk-ant-x")
+    client = runtime.client()
+    assert client.max_retries == 1 and CALL_TIMEOUT_SEC <= 20 and CREATE_TIMEOUT_SEC > CALL_TIMEOUT_SEC
+    assert getattr(client.timeout, "read", client.timeout) == CALL_TIMEOUT_SEC
+
+
+def test_the_follower_resumes_after_its_saved_cursor_and_saves_its_progress() -> None:
+    rig = Rig(follow=False)
+    rig.launch()
+    sid = "sesn_001"
+    first = rig.client.emit(sid, "agent.message", content=[ns(type="text", text="old")])
+    rig.client.emit(sid, "agent.message", content=[ns(type="text", text="new")])
+    saved: dict[str, str] = {sid: first.id}
+    rig.runtime._cursor_store = (lambda s: saved.get(s, ""), lambda s, e: saved.__setitem__(s, e))
+    rig.runtime.follow_traces = True
+    rig.runtime.linger_sec = 30
+    rig.runtime.stream_retry_sec = 0.05
+    rig.runtime.follow(sid)
+    trace = rig.traces[sid]
+    _wait(lambda: any(k == "assistant" for k in trace.kinds()))
+    assert [f["text"] for k, f in trace.records if k == "assistant"] == ["new"]
+    assert saved[sid] == rig.session.events[-1].id
+    rig.runtime.close()

@@ -51,10 +51,10 @@ order, and stores the ids in the Redis hash `CLAUDECLOUD:CONFIG`
    override it per session), a coding-agent system prompt, toolset
    `agent_toolset_20260401` with permission `always_allow` and `web_fetch` /
    `web_search` off, the `github` MCP server, and an `mcp_toolset` that is an
-   **allowlist**: `create_pull_request`, `list_pull_requests`,
-   `get_pull_request`, `update_pull_request`, each `always_allow` (an
-   `mcp_toolset` defaults to `always_ask`, which would park a session on
-   `requires_action`). The agent cannot merge or delete anything.
+   **allowlist** of two tools, `create_pull_request` and `list_pull_requests`,
+   each `always_allow` (an `mcp_toolset` defaults to `always_ask`, which would
+   park a session on `requires_action`). The agent cannot merge, edit, close or
+   delete anything.
 
 Setup is idempotent: ids come from `CLAUDECLOUD:CONFIG`, then from a lookup by
 name (a wiped Redis does not create a second agent), and only then from a
@@ -63,6 +63,15 @@ change that changes nothing keeps the version; a 409 is retried once). **Nothing
 here archives or deletes** an agent, environment, vault or session: those are
 irreversible and a human's call. An archived agent or environment is reported,
 not replaced.
+
+**Token rotation.** The vault credential is written at setup, but the clone token
+is read fresh at every launch. `CLAUDECLOUD:CONFIG` therefore keeps `token_hash`
+(SHA-256 of the token the credential was last written with; never the token). A
+launch whose current `GH_TOKEN` hashes differently updates the vault credential
+first (and stores the new hash); if that update fails the order is a startup
+error and no session starts. Otherwise a session would push with the new token,
+fail to open its pull request with the stale one, and leave an orphan branch.
+`doctor` warns when `GH_TOKEN` differs from the stored hash.
 
 `GH_TOKEN` needs to push and open pull requests (Contents and Pull requests:
 read and write). It serves three purposes with one value: the `github_repository`
@@ -78,11 +87,12 @@ version, and the last account-level fault a launch saw
 `client.beta.sessions.create(...)` with `max_retries=0` (the SDK must not repeat
 a create), and:
 
-- `agent`: `{"type": "agent_with_overrides", "id", "version": <stored>, "model": <MODEL cable>}`.
-  The agent is pinned to the stored version. The model is the MODEL cable
-  value (`anthropic:<id>`, the Model node's Anthropic provider); a bare Cursor
-  id is refused with a non-retryable startup error, a blank (or the `auto` an
-  order without a model carries) runs the default.
+- `agent`: `{"type": "agent_with_overrides", "id", "version": <stored>, "model": <model>}`.
+  The agent is pinned to the stored version. The model is the order's MODEL
+  cable value (`anthropic:<id>`, the Model node's Anthropic provider), else the
+  model `setup --model` stored in `CLAUDECLOUD:CONFIG`, else `claude-sonnet-5-5`.
+  A bare Cursor id is refused with a non-retryable startup error; a blank (or the
+  `auto` an order without a model carries) means "no preference".
 - `environment_id` and `vault_ids` from the stored config.
 - `resources`: one `github_repository` with the order's repo URL,
   `authorization_token` = `GH_TOKEN` (the git proxy injects it; it is never in
@@ -103,13 +113,28 @@ a create), and:
 Branch: `samdesk/issue-<n>-<first 8 of the order id>` (`samdesk/order-...` with no
 ticket). A **new order** creates that branch, pushes it, and opens exactly one
 pull request into the base with `create_pull_request`, its description holding
-`Closes #<n>`. A **fix** (`fixes_pr` set, or a `ref` that is not a base branch)
-checks out the existing branch, pushes to it only, and opens nothing.
+`Closes #<n>`. Any `ref` on a new order is only its **base** (`develop` gets a
+branch and a pull request into it; nothing is ever pushed to a trunk). A **fix**
+is an order that names its pull (`fixes_pr`) or whose `ref` has an **open pull
+request** (checked through GitHub REST; the runtime then sets `fixes_pr` on the
+order so the loop treats it as a fix). It checks out the existing branch, pushes
+to it only, and opens nothing. A fix whose branch is the repository's default
+branch is refused. The branch head is recorded at launch (`base_sha` in the
+session metadata): a fix that ends with the head unchanged is an `error`
+("nothing was pushed"), and one that opened another pull request is an `error`
+naming it.
 
 The session id is announced to the loop (`on_agent`) the moment `create`
 returns, which writes `CLAUDECLOUDRUN:<session_id>`. Before `create` the loop
-sets `CLOUDLAUNCHING:<order_id>`; a crash between the two leaves the mark and
-the order is filed as failed (`launch-unknown`) and **never launched again**.
+sets `CLOUDLAUNCHING:<order_id>`. A mark with no run (a create that timed out
+but was accepted, or a crash between `create` and the run hash) is never
+answered with a second create. `ClaudeCloudManager` looks the session up by the
+`order_id` in its metadata every 15 s for `LAUNCH_RECOVERY_SEC` (10 minutes,
+Anthropic may list a session late), keeping the order on the persistent line
+(so a restart does the same). A session found is adopted and followed like any
+other; only after the window is the order filed `error` / `launch-unknown`.
+`sessions.create` gets a 180 s timeout and no SDK retry; every other call is
+bounded to 20 s and one retry, so a slow call cannot stall the manager loop.
 
 ## Following, finishing, cancelling
 
@@ -145,7 +170,9 @@ Following for the operator's trace is separate from deciding the outcome
 history, handle history then stream, dedupe by event id, reconnect on a drop. A
 follower ends when its run is no longer open, when it has been quiet for 60 s
 after an idle or terminated event, or on `close()`. A follower that dies costs
-a gap in the trace, never an order.
+a gap in the trace, never an order. The id of the last event written is kept on
+the run hash (`trace_cursor`), so a restart or a re-follow resumes after it
+instead of writing the whole history again.
 
 ## Errors
 
@@ -161,9 +188,10 @@ a gap in the trace, never an order.
 - **Unconfirmed create** (timeout, connection error, 5xx): the session may exist
   and may open a PR. Never repeated. The runtime looks the session up by the
   `order_id` it put in the metadata (`sessions.list(agent_id=...,
-  created_at_gte=...)`) and adopts it; if none exists, or the lookup itself
-  fails, it raises `LaunchOutcomeUnknown` (deliberately not an `AgentError`) so
-  the loop keeps `CLOUDLAUNCHING` and files the order as failed.
+  created_at_gte=...)`) and adopts it; if none is listed yet, or the lookup
+  itself fails, it raises `LaunchOutcomeUnknown` (deliberately not an
+  `AgentError`) so the loop keeps `CLOUDLAUNCHING`, and the manager repeats the
+  lookup on later passes (see Launch) before it files the order as failed.
 - **Run error**: anything after the session exists. `error`, never retried.
 
 ## Traces
@@ -278,8 +306,7 @@ No API call could be made while building this, so these are read from the docs
 or are my reading of them, not observed:
 
 - The GitHub MCP tool names in the allowlist (`create_pull_request`,
-  `list_pull_requests`, `get_pull_request`, `update_pull_request`). Only
-  `create_pull_request` is named in the docs. Edit `GITHUB_MCP_TOOLS` in
+  `list_pull_requests`). Only `create_pull_request` is named in the docs. Edit `GITHUB_MCP_TOOLS` in
   `config.py` and re-run setup if the server names differ.
 - That `https://api.githubcopilot.com/mcp/` accepts a personal access token as a
   `static_bearer` credential (the docs show an OAuth credential for it).
@@ -299,6 +326,8 @@ or are my reading of them, not observed:
 fix, budget, `requires_action`, cancel, reattach, startup vs run errors, trace
 mapping, reconnect), `tests/test_claude_cloud_setup.py` (setup idempotence,
 in-place update, adoption by name, policy, doctor) and
+`tests/test_claude_cloud_fake_fidelity.py` (every call the back-end makes is
+checked against the real SDK method signatures), and
 `tests/test_claude_cloud_flow.py` (the real loop over the fake: registry,
 settlement, nothing sent after settle, restart, persistent queue, no blind
 relaunch). The fakes are `tests/claude_cloud_fakes.py` (a Managed Agents client

@@ -257,3 +257,26 @@ def test_doctor_warns_when_the_agent_moved_past_the_pinned_version() -> None:
     client.agents["agent_001"].version = 5
     ok, lines = doctor(client, redis)
     assert any(line.startswith("warn") and "version 5" in line for line in lines)
+
+
+def test_setup_stores_a_hash_of_the_token_never_the_token() -> None:
+    client, redis = FakeManagedAgents(), DictRedis()
+    fields = setup(client, redis)
+    assert fields["token_hash"] == wire.token_digest(TOKEN)
+    assert TOKEN not in repr(redis.hashes)
+
+
+def test_doctor_reports_a_rotated_token() -> None:
+    client, redis = FakeManagedAgents(), DictRedis()
+    setup(client, redis)
+    ok, lines = doctor(client, redis, github_token="ghp_" + "q" * 36)
+    assert any(line.startswith("warn") and "GH_TOKEN differs" in line for line in lines)
+    ok, lines = doctor(client, redis)
+    assert not any("differs" in line for line in lines)
+
+
+def test_the_stored_model_is_what_setup_was_given() -> None:
+    client, redis = FakeManagedAgents(), DictRedis()
+    fields = setup(client, redis, model="claude-opus-5-5")
+    assert fields["model"] == "claude-opus-5-5"
+    assert redis.hashes[wire.CLAUDECLOUD_CONFIG_KEY]["model"] == "claude-opus-5-5"

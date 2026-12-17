@@ -22,13 +22,11 @@ MANAGED_BY = "samdesk"
 
 GITHUB_MCP_NAME = "github"
 GITHUB_MCP_URL = "https://api.githubcopilot.com/mcp/"
-# The agent may open and read pull requests. It may not merge, delete or
-# change anything else on GitHub: the toolset is an allowlist.
+# The agent may open a pull request and look for existing ones. It may not
+# merge, edit, close or delete anything on GitHub: the toolset is an allowlist.
 GITHUB_MCP_TOOLS = (
     "create_pull_request",
     "list_pull_requests",
-    "get_pull_request",
-    "update_pull_request",
 )
 
 # Under ``limited`` networking: the host that serves the repository, plus the

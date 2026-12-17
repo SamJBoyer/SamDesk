@@ -106,6 +106,8 @@ class SessionFollower:
         linger_sec: float = 60.0,
         retry_sec: float = 3.0,
         stream_timeout: float = 900.0,
+        cursor: str = "",
+        on_cursor: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._client = client
         self.session_id = session_id
@@ -117,6 +119,10 @@ class SessionFollower:
         self.retry_sec = float(retry_sec)
         self.stream_timeout = float(stream_timeout)
         self.seen: set[str] = set()
+        # Id of the last event written to the trace, kept by the caller so a
+        # restart resumes after it instead of writing the whole history again.
+        self.cursor = str(cursor or "")
+        self._on_cursor = on_cursor
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._stream: Any = None
@@ -186,7 +192,13 @@ class SessionFollower:
                 history = client.beta.sessions.events.list(
                     self.session_id, order="asc", limit=1000
                 )
-                for event in history:
+                events = list(history)
+                ids = [str(attr(e, "id") or "") for e in events]
+                if self.cursor and self.cursor in ids:
+                    cut = ids.index(self.cursor) + 1
+                    self.seen.update(i for i in ids[:cut] if i)
+                    events = events[cut:]
+                for event in events:
                     if self._stop.is_set():
                         return
                     self.handle(event)
@@ -231,6 +243,16 @@ class SessionFollower:
                 return
             self.seen.add(event_id)
         kind = str(attr(event, "type") or "")
+        self._handle(kind, event, event_id)
+        if event_id:
+            self.cursor = event_id
+            if self._on_cursor is not None:
+                try:
+                    self._on_cursor(event_id)
+                except Exception:  # noqa: BLE001 - the cursor is an optimisation
+                    pass
+
+    def _handle(self, kind: str, event: Any, event_id: str) -> None:
         if kind == "agent.message":
             self._trace("assistant", text=text_of(attr(event, "content")), event_id=event_id)
         elif kind == "agent.thinking":

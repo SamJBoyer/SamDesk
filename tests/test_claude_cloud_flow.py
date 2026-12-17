@@ -61,6 +61,7 @@ class Stack:
         runtime._github_token = lambda: TOKEN
         runtime._sleep = lambda _s: None
         runtime.follow_traces = False
+        manager.launch_recovery_check_sec = 0.0
         manager.ensure_listen()
         return manager
 
@@ -177,13 +178,14 @@ def test_a_fix_order_pushes_to_its_branch_and_keeps_its_existing_pull(stack: Sta
     assert session.create_kwargs["resources"][0]["checkout"]["name"] == "samdesk/issue-7-aaaa1111"
     assert "create_pull_request" not in session.create_kwargs["initial_events"][0]["content"][0]["text"]
 
+    stack.github.shas["samdesk/issue-7-aaaa1111"] = "sha1"  # the agent pushed
     stack.client.go_idle("sesn_001", "end_turn")
     assert stack.manager.poll_runs(force=True) == 1
 
     run = stack.redis.hgetall("CLAUDECLOUDRUN:sesn_001")
     assert run["pr_url"] == f"{REPO_URL}/pull/9", "the fix is on the pull it was ordered against"
     assert stack.settled(order_id) == {}, "a fix leaves the order with its pull; no new outcome"
-    assert stack.github.calls == [], "no pull request is searched for or created"
+    assert run["fixes_pr"] == "9"
     assert stack.sends() == 0
 
 
@@ -372,9 +374,12 @@ def test_a_create_that_may_have_started_is_never_launched_again(stack: Stack) ->
 
     with pytest.raises(LaunchOutcomeUnknown):
         stack.manager.poll_orders()
-    # The mark outlives the failed pass; the next pass files it as failed.
+    # The mark outlives the failed pass. The order waits (and looks again) for the
+    # recovery window; only after it is the order filed as failed.
     assert stack.redis.exists(cloud_wire.cloudlaunching_key(order_id))
     stack.manager.poll_orders()
+    assert stack.settled(order_id) == {} and stack.manager.pending_count == 1
+    stack.manager.launch_recovery_sec = 0.0
     stack.manager.poll_orders()
     reborn = stack.new_manager()
     reborn.poll_orders()
@@ -413,3 +418,97 @@ def test_a_claude_session_holds_its_ticket_for_the_dispatchers(stack: Stack) -> 
     held = claims.issue_claims(stack.redis, "acme", "widgets", set())
 
     assert held[42][0] == claims.CLAIMED
+
+
+# --- review fixes (#567): a launch whose outcome is in doubt ------------------------
+
+
+def test_a_session_that_only_shows_up_later_is_adopted_on_a_later_pass(stack: Stack) -> None:
+    from ClaudeCloudManager.runtime import LaunchOutcomeUnknown
+
+    order_id = stack.order()
+    stack.client.create_creates_before_failing = True  # accepted, then the call times out
+    stack.client.list_hides = 2  # and the server does not list it yet
+
+    with pytest.raises(LaunchOutcomeUnknown):
+        stack.manager.poll_orders()
+    assert stack.manager.poll_orders() == 0  # still hidden: the order waits
+    assert stack.settled(order_id) == {} and stack.manager.pending_count == 1
+
+    stack.manager.poll_orders()  # visible now: adopted
+    assert stack.manager.run_for_order(order_id) == "sesn_001"
+    assert not stack.redis.exists(cloud_wire.cloudlaunching_key(order_id))
+    assert stack.client.count("sessions.create") == 1 and len(stack.client.sessions) == 1
+    assert stack.manager.pending_count == 0
+
+    # And it is followed like any other session.
+    url = stack.github.add_pull("acme", "widgets", branch_of(stack), 5)
+    stack.client.go_idle("sesn_001", "end_turn")
+    assert stack.manager.poll_runs(force=True) == 1
+    assert stack.settled(order_id)["pr_url"] == url
+
+
+def test_a_crash_between_create_and_the_run_hash_is_recovered_by_lookup(stack: Stack) -> None:
+    order_id = stack.order(issue="42")
+    original = stack.manager._store_run
+    calls = {"n": 0}
+
+    def crash_once(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("process died")
+        return original(*args, **kwargs)
+
+    stack.manager._store_run = crash_once
+    with pytest.raises(RuntimeError):
+        stack.manager.poll_orders()
+    assert stack.client.count("sessions.create") == 1
+    assert not list(stack.redis.scan_iter(match="CLAUDECLOUDRUN:*")), "the crash left no run hash"
+
+    reborn = stack.new_manager()  # a restart recovers the order from the persistent line
+    reborn.poll_orders()
+
+    assert reborn.run_for_order(order_id) == "sesn_001"
+    run = stack.redis.hgetall("CLAUDECLOUDRUN:sesn_001")
+    assert run["issue"] == "42" and run["status"] == "running"
+    assert stack.client.count("sessions.create") == 1 and stack.settled(order_id) == {}
+
+
+def test_an_order_whose_session_never_turns_up_is_filed_failed_after_the_window(stack: Stack) -> None:
+    order_id = stack.order()
+    stack.client.failures["sessions.create"] = timeout_error()
+    stack.client.list_hides = 10_000
+    from ClaudeCloudManager.runtime import LaunchOutcomeUnknown
+
+    with pytest.raises(LaunchOutcomeUnknown):
+        stack.manager.poll_orders()
+    for _ in range(3):
+        stack.manager.poll_orders()
+    assert stack.settled(order_id) == {}
+    stack.manager.launch_recovery_sec = 0.0
+    stack.manager.poll_orders()
+    assert stack.settled(order_id)["agent_id"] == "launch-unknown"
+    assert stack.client.count("sessions.create") == 1
+
+
+def test_a_token_rotation_updates_the_vault_before_the_next_session(stack: Stack) -> None:
+    stack.client.beta.vaults.credentials.create(
+        "vlt_001",
+        auth={"type": "static_bearer", "mcp_server_url": "https://api.githubcopilot.com/mcp/", "token": "old"},
+    )
+    stack.order()
+    stack.manager.poll_orders()
+    assert stack.client.credentials["vlt_001"][0].token == TOKEN
+    assert stack.redis.hget(wire.CLAUDECLOUD_CONFIG_KEY, "token_hash") == wire.token_digest(TOKEN)
+    stack.order()
+    stack.manager.poll_orders()
+    assert stack.client.count("vaults.credentials.update") == 1
+
+
+def test_a_ref_alone_is_a_base_not_a_fix_for_the_loop(stack: Stack) -> None:
+    order_id = stack.order(ref="develop", issue="42")
+    stack.manager.poll_orders()
+    url = stack.github.add_pull("acme", "widgets", branch_of(stack), 5)
+    stack.client.go_idle("sesn_001", "end_turn")
+    assert stack.manager.poll_runs(force=True) == 1
+    assert stack.settled(order_id)["status"] == "finished" and stack.settled(order_id)["pr_url"] == url
