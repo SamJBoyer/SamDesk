@@ -815,7 +815,7 @@ class BoardViewer:
                 self.view(nxt.stem, nxt)
             self.note(f"deleted {graph}", pubsub.TONE_OK)
 
-        return self._lifecycle(rp.lifecycle_stop(graph, sender="canvas"), f"stop {graph}", stopped)
+        return self._lifecycle(rp.lifecycle_stop(graph, forget=True, sender="canvas"), f"stop {graph}", stopped)
 
     # --- the banner --------------------------------------------------------------------
 

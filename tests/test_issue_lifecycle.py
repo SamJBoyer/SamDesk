@@ -179,6 +179,28 @@ def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
     assert claims(redis_client, sent={order_id}) == {7: (CLAIMED, "")}
 
 
+def test_an_order_a_stage_holds_keeps_its_claim_past_the_session_window(
+    redis_client, monkeypatch
+) -> None:
+    from samdesk_contracts.wire import claims as claims_module
+
+    clock = [1000.0]
+    monkeypatch.setattr(claims_module.time, "monotonic", lambda: clock[0])
+    sent = claims_module.SessionOrders()
+    held_id = place_order(redis_client, issue="7")
+    lost_id = place_order(redis_client, issue="8")
+    sent.remember([held_id, lost_id])
+    redis_client.hset(work_wire.work_key(held_id), work_wire.HELD_BY_FIELD, "stage-1")
+
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, ""), 8: (CLAIMED, "")}
+    clock[0] += claims_module.SESSION_CLAIM_TTL_SEC + 1
+    # Past the window the order nobody holds is free again; the held one is not.
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, "")}
+    # The stage sent or replaced it: the mark is gone and so is the claim.
+    redis_client.hdel(work_wire.work_key(held_id), work_wire.HELD_BY_FIELD)
+    assert claims(redis_client, sent=sent.live()) == {}
+
+
 def test_a_running_run_and_a_handed_off_pull_request_both_hold_the_ticket(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:

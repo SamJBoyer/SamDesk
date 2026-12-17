@@ -403,6 +403,8 @@ class TaskStage(ModelView):
             detail = held_detail(held)
             if waiting:
                 detail = f"{detail} · {WAITING_TIP}"
+            if note.startswith("replaced held order"):
+                detail = f"{detail} · {note}"
         else:
             self._set_label("order", ORDER_WORD)
             detail = ORDER_TIP

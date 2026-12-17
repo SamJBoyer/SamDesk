@@ -64,6 +64,7 @@ All in the bus database (db 0, `REDIS_URL`).
 | `RUNNER:HB:<graph>` | hash (TTL 15 s) | runner | Supervisor, panel, viewers |
 | `RUNNER:STATE:<graph>` | hash | runner | viewers |
 | `RUNNER:MEMBER:<graph>:<member_id>` | hash | runner | viewers, the runner after a restart |
+| `RUNNER:KEPT:<graph>:<member_id>` | hash (TTL 30 days) | runner, at a clean `stop` | the next runner of that graph, once |
 | `RUNNER:EVENTS:<graph>` | stream | runner | viewers (plain `XREAD`, no group) |
 
 Request streams are trimmed with `XADD MAXLEN ~ 1000` (`STREAM_MAXLEN`), the events stream with `MAXLEN ~ 10000` (`EVENTS_MAXLEN`).
@@ -170,8 +171,28 @@ Written only by the Supervisor; read only by that graph's runner.
 
 | Op | Runner does | Reply `result` |
 |----|-------------|----------------|
-| `stop` | Status `stopping`; calls `stop()` on every model; deletes `RUNNER:STATE:<graph>`, every `RUNNER:MEMBER:<graph>:*`, and `RUNNER:HB:<graph>`; replies; exits 0. It does not release back-ends: the Supervisor stops them. | `{}` |
+| `stop` | Status `stopping`; writes a `RUNNER:KEPT` snapshot of every working member that has state (see "State across a stop"); calls `stop()` on every model; deletes `RUNNER:STATE:<graph>`, every `RUNNER:MEMBER:<graph>:*`, and `RUNNER:HB:<graph>`; replies; exits 0. It does not release back-ends: the Supervisor stops them. | `{}` |
 | `reload` | Status `reloading`; for each member `state()`, `stop()`, re-import the node's model module, build the new model, `restore(state)`, `start()`; reseat cables; status `running`. Back-ends are kept and re-`ensure`d (idempotent); the reply waits for those `ensure` replies, at most 7 s. A member whose model fails to build becomes `status=error`; the rest run. | `{"members": n, "errors": n}` |
+
+### State across a stop (#551)
+
+Model state survives a clean stop, so a close/open or a stop/start of a graph keeps a held Task Stage order, Work Stage's `published`, a factory's `dismissed`, and the session claims of Issue Selector and Merge Resolver. A crash already did (the member hashes). The two copies:
+
+| Key | Written | Read | Deleted |
+|-----|---------|------|---------|
+| `RUNNER:MEMBER:<graph>:<id>` | with every change | by the next runner after a **crash** | by a clean stop, by `remove_member`, by the Supervisor's backstop and start-up cleanup |
+| `RUNNER:KEPT:<graph>:<id>` | once, by `_control_stop`, from `state()` before `stop()`; TTL `KEPT_TTL_SEC` (30 days) | by the next runner at load, **once**: the key is deleted as it is read | by `remove_member`; by lifecycle `stop` with `forget=true` (the canvas's Delete Graph); by the TTL |
+
+Rules, so restored state never lands on the wrong member:
+- Keys are by graph name and member id. A member's `node_name` must match (`canonical_node_name`) or its state is dropped, so changing a member's node type, or reusing a deleted id for another node, starts fresh.
+- **Member deleted**: `remove_member` deletes both keys. A key whose member is not in the file at load is read and dropped.
+- **Graph deleted**: the canvas sends lifecycle `stop` with `forget=true` (optional bool, only the Supervisor reads it), which deletes the graph's `RUNNER:KEPT` keys after the runner stopped. A file deleted any other way leaves them for the TTL.
+- **Graph renamed or saved as another name**: nothing moves. A copy shares the original's member ids but not its graph name, so it starts fresh and cannot take the original's held order (two graphs must not both send it).
+- **Single use**: reading a kept key deletes it. The live copy is then the member hash, so a later runner that is killed (not stopped cleanly) cannot bring back state older than the last write.
+- A member in `error` or with no model, or with an empty `state()`, keeps nothing.
+- `reload` is unchanged (`state()` / `restore()` in memory).
+
+A stage that holds an order for a WHEN also sets `held_by` (the member id) on its `WORK:<order_id>` hash (`wire.work.HELD_BY_FIELD`) and clears it when it sends or replaces the order. `issue_claims` counts a WORK hash with `held_by` as claimed with no time limit; the 15 minute `SESSION_CLAIM_TTL_SEC` still bounds an order that no stage holds and no factory knows. A newer order replacing a held one clears the old order's mark (it is free again) and the Task Stage note reads `replaced held order <id>`.
 
 ## Back-end requests: `RUNNER:BACKEND`
 
@@ -228,7 +249,7 @@ The restart policy for a crashed runner (wave 2, `runners.RestartPolicy`): the `
 | `backends` | JSON object: endpoint → `unique_id` |
 | `error` | Last error text, `""` when none |
 
-The runner writes a member hash when the model calls `changed()`, when an output value changes, and when status or error changes, coalesced to at most one write per member per 100 ms (`MEMBER_PUBLISH_MIN_SEC`); the latest wins. After a runner crash the next runner reads a member hash whose `node_name` matches and passes its `state` to `restore`, so a crash loses at most the last 100 ms. A clean stop deletes them; the Supervisor's start-up cleanup deletes whatever a dead Engine left.
+The runner writes a member hash when the model calls `changed()`, when an output value changes, and when status or error changes, coalesced to at most one write per member per 100 ms (`MEMBER_PUBLISH_MIN_SEC`); the latest wins. After a runner crash the next runner reads a member hash whose `node_name` matches and passes its `state` to `restore`, so a crash loses at most the last 100 ms. A clean stop deletes them after writing `RUNNER:KEPT` copies (below); the Supervisor's start-up cleanup deletes whatever a dead Engine left.
 
 ### `RUNNER:EVENTS:<graph>`
 

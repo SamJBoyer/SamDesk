@@ -7,8 +7,9 @@
 2. loads ``<graphs_root>/<graph>.json`` through ``samdesk_contracts.graph_file``
    (the validation the canvas uses), builds each member's model from the
    :class:`ModelCatalog` (``no_model`` is reported, not fatal), restores
-   member state from a crashed predecessor's ``RUNNER:MEMBER`` hashes whose
-   ``node_name`` matches, seats the cables, and starts the models;
+   member state from a crashed predecessor's ``RUNNER:MEMBER`` hashes, else
+   from the ``RUNNER:KEPT`` snapshots a clean stop left (both only when
+   ``node_name`` matches), seats the cables, and starts the models;
 3. asks the Supervisor for back-ends (``RUNNER:BACKEND`` ``ensure``) on one
    serial worker, so a ``release`` never overtakes the ``ensure`` before it;
 4. publishes ``RUNNER:STATE``, ``RUNNER:MEMBER`` (at most one write per member
@@ -289,6 +290,8 @@ class GraphRunner:
         document = read_graph_document(self.path)
         self.document = document
         previous = self._previous_states()
+        for member_id, kept in self._take_kept_states().items():
+            previous.setdefault(member_id, kept)
         for member_id, record in document.members.items():
             try:
                 rp.check_member_id(member_id)
@@ -342,6 +345,66 @@ class GraphRunner:
         except Exception:  # noqa: BLE001
             log.warning("Could not read earlier member hashes; starting fresh", exc_info=True)
         return found
+
+    def _kept_pattern(self) -> str:
+        escaped = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in self.graph)
+        return f"RUNNER:KEPT:{escaped}:*"
+
+    def _take_kept_states(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """``member_id -> (node_name, state)`` a clean stop kept; each is single-use.
+
+        The keys are deleted as they are read: from here the member hash is the
+        live copy (a crash restores it), and a later stop that is killed instead
+        of clean must not bring back older state.
+        """
+        found: dict[str, tuple[str, dict[str, Any]]] = {}
+        try:
+            for key in list(self.redis.scan_iter(match=self._kept_pattern(), count=200)):
+                fields = self.redis.hgetall(key)
+                self.redis.delete(key)
+                try:
+                    snap = rp.parse_member_snapshot(fields)
+                except rp.ProtocolError as exc:
+                    log.warning("Ignoring unreadable %s: %s", key, exc.detail)
+                    continue
+                if snap.graph == self.graph and key == rp.kept_key(snap.graph, snap.member_id):
+                    found[snap.member_id] = (snap.node_name, dict(snap.state))
+        except Exception:  # noqa: BLE001
+            log.warning("Could not read kept member state; starting fresh", exc_info=True)
+        return found
+
+    def _keep_states(self) -> None:
+        """A clean stop: write every working member's snapshot to ``RUNNER:KEPT``.
+
+        Only a member with a built model and no error; a ``no_model`` member has
+        no state of its own to keep.
+        """
+        try:
+            pipe = self.redis.pipeline()
+            kept = 0
+            for member in self.host.members():
+                if member.model is None or member.status == rp.MEMBER_ERROR:
+                    continue
+                snap = self.host.snapshot(member.member_id)
+                if not snap["state"]:
+                    continue
+                snapshot = rp.MemberSnapshot(
+                    self.graph,
+                    member.member_id,
+                    member.node_name,
+                    snap["status"],
+                    state=snap["state"],
+                    parameters=snap["parameters"],
+                )
+                key = rp.kept_key(self.graph, member.member_id)
+                pipe.delete(key)
+                pipe.hset(key, mapping=snapshot.fields())
+                pipe.expire(key, rp.KEPT_TTL_SEC)
+                kept += 1
+            if kept:
+                pipe.execute()
+        except Exception:  # noqa: BLE001
+            log.warning("Could not keep the member state of %s", self.graph, exc_info=True)
 
     def _member_pattern(self) -> str:
         escaped = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in self.graph)
@@ -827,6 +890,7 @@ class GraphRunner:
         log.info("Stop requested for %s (%s)", self.graph, request.sender or "?")
         self._set_status(rp.GRAPH_STOPPING, request.sender or "")
         self._closing = True
+        self._keep_states()
         self.host.stop()
         self.liveness.halt()
         keys = [rp.state_key(self.graph), rp.heartbeat_key(self.graph)]
@@ -999,7 +1063,7 @@ class GraphRunner:
         self._dirty.discard(member_id)
         self._last_write.pop(member_id, None)
         try:
-            self.redis.delete(rp.member_key(self.graph, member_id))
+            self.redis.delete(rp.member_key(self.graph, member_id), rp.kept_key(self.graph, member_id))
         except Exception:  # noqa: BLE001
             log.warning("Could not delete the member hash of %s", member_id, exc_info=True)
         if had_backends:

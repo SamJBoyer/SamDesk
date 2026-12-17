@@ -50,6 +50,12 @@ WORK_CONTRACT_FIELDS = (
 # infers a fix from ``ref`` (anything but dev / agents / master / main).
 FIXES_PR_FIELD = "fixes_pr"
 
+# Set on the WORK hash by a stage that holds the order for a WHEN (TaskStage);
+# its value is the holding member id. A held order is in hand however long it
+# waits (``claims.issue_claims``). The stage clears it when it sends or replaces
+# the order. Never part of a forwarded package.
+HELD_BY_FIELD = "held_by"
+
 _BOOL_KEYS = frozenset({"auto_pr"})
 _PICTURE_KEYS = frozenset({"pictures"})
 _TEXT_KEYS = frozenset({"instructions"})
