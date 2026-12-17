@@ -3,7 +3,7 @@
 A dispatcher must not send a second agent at work that is already in hand,
 and must offer the work again once its agent failed. GitHub does not record
 that; the factories' Redis registry does (WORK hashes, ``CLOUDRUN:*`` /
-``REMOTERUN:*``, ``CLOUDQUEUE:*``, ``CLOUDSETTLED:*``, ``CLOUDFINISHED``).
+``REMOTERUN:*``, ``CLAUDECODERUN:*``, ``CLOUDQUEUE:*``, ``CLAUDECODEQUEUE:*``, ``CLOUDSETTLED:*``, ``CLOUDFINISHED``).
 ``issue_claims`` reads it for one repo. ``SessionOrders`` bridges the moment
 between a click and the first record a factory writes.
 
@@ -19,6 +19,7 @@ import time
 from typing import Iterable, Mapping, Optional
 
 from samdesk_contracts.human_gate import parse_github_repo
+from samdesk_contracts.wire import claude_code as claude_wire
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
@@ -179,7 +180,11 @@ def issue_claims(
             targets.setdefault(order_id, target[1])
 
     runs: dict[str, dict[str, str]] = {}
-    for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
+    for prefix in (
+        cloud_wire.CLOUDRUN_PREFIX,
+        remote_wire.REMOTERUN_PREFIX,
+        claude_wire.CLAUDECODERUN_PREFIX,
+    ):
         for key in client.scan_iter(match=f"{prefix}*", count=100):
             fields = client.hgetall(key)
             try:
@@ -202,8 +207,9 @@ def issue_claims(
     durable = durable_outcomes(client, targets)
 
     held: set[str] = set()
-    for key in client.scan_iter(match=f"{remote_wire.CLOUDQUEUE_PREFIX}*", count=100):
-        held.update(remote_wire.parse_queue_ids(client.lrange(key, 0, -1)))
+    for prefix in (remote_wire.CLOUDQUEUE_PREFIX, claude_wire.CLAUDECODEQUEUE_PREFIX):
+        for key in client.scan_iter(match=f"{prefix}*", count=100):
+            held.update(remote_wire.parse_queue_ids(client.lrange(key, 0, -1)))
 
     claimed: set[int] = set()
     newest: dict[int, tuple[int, str]] = {}

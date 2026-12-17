@@ -214,12 +214,21 @@ class CloudFactoryManager:
 
     # --- the held line (survives a restart) ---
 
+    def _queue_key(self) -> str:
+        """``CLOUDQUEUE:<input_id>``, or the factory's own name for it (``self.wire``)."""
+        name = getattr(self.wire, "cloudqueue_key", None) or remote_wire.cloudqueue_key
+        return name(self.input_id)
+
+    def _queue_meta_key(self) -> str:
+        name = getattr(self.wire, "cloudqueuemeta_key", None) or remote_wire.cloudqueuemeta_key
+        return name(self.input_id)
+
     def _queue_ids(self) -> list[str]:
         """Oldest-first order ids last written for this input."""
         if not self.input_id:
             return []
         try:
-            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.input_id), 0, -1)
+            raw = self.redis.lrange(self._queue_key(), 0, -1)
         except Exception:  # noqa: BLE001
             self.log.debug("Could not read the held queue", exc_info=True)
             return []
@@ -258,8 +267,8 @@ class CloudFactoryManager:
         state = (ids, meta)
         if state == self._persisted:
             return
-        key = remote_wire.cloudqueue_key(self.input_id)
-        meta_key = remote_wire.cloudqueuemeta_key(self.input_id)
+        key = self._queue_key()
+        meta_key = self._queue_meta_key()
         try:
             pipe = self.redis.pipeline()
             pipe.delete(key)
@@ -276,7 +285,7 @@ class CloudFactoryManager:
     def _queue_meta(self) -> dict[str, dict[str, float]]:
         """Attempt counts and retry times saved by ``_persist_queue``."""
         try:
-            raw = self.redis.hgetall(remote_wire.cloudqueuemeta_key(self.input_id)) or {}
+            raw = self.redis.hgetall(self._queue_meta_key()) or {}
         except Exception:  # noqa: BLE001
             return {}
         out: dict[str, dict[str, float]] = {}

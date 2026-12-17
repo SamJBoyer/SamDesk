@@ -52,6 +52,8 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 | `WORK` | pub/sub | `WORK:<input_id>` | `samdesk_contracts.wire.work` |
 | `CLOUDFINISHED` | stream | `CLOUDFINISHED` | `samdesk_contracts.wire.cloud` |
 | Cloud run | hash | `CLOUDRUN:<agent_id>` | `samdesk_contracts.wire.cloud` |
+| Claude Code run | hash | `CLAUDECODERUN:<run_key>` | `samdesk_contracts.wire.claude_code` |
+| Claude Code held line | list, hash | `CLAUDECODEQUEUE:<input_id>`, `CLAUDECODEQUEUEMETA:<input_id>` | `samdesk_contracts.wire.claude_code` |
 | `AGENTTRACE` (db 1) | stream | `AGENTTRACE` | [Agent traces](#agent-traces-db-1) |
 | `AGENTLOG` (db 1) | stream | `AGENTLOG` | [Agent traces](#agent-traces-db-1) |
 | Trace meta (db 1) | hash (TTL) | `TRACEMETA:<agent_id>` | [Agent traces](#agent-traces-db-1) |
@@ -70,6 +72,11 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 - **`CLOUDRUNWATCH:<agent_id>` / `REMOTERUNWATCH:<agent_id>` (manager state, not wire).** After a handoff the back-end keeps asking Cursor about the stopped agent for `WATCH_AFTER_HANDOFF_SEC` (30 minutes) and cancels any run it finds. Hash with `order_id`, `until` (epoch seconds), `relapses` (runs found and cancelled). It sits outside the `CLOUDRUN:*` / `REMOTERUN:*` scan on purpose, so nothing that reads live runs or claims a ticket sees it. The key is deleted when the window ends and also carries a TTL.
 - **`CLOUDQUEUE:<input_id>`** is the only restart path of both factories (CursorCloudFactory holds an order here while it waits out a retryable launch failure, CursorRemoteFactory while it waits for a machine): on start the back-end recovers the orders listed there, and only those addressed to its input with no run (`CLOUDRUN` / `REMOTERUN`) and no settled row (`CLOUDSETTLED`). An aborted, rejected, launched or finished order is therefore never launched again. It does not scan `WORK:*`.
 - **`CLOUDQUEUEMETA:<input_id>`** (hash, order id to JSON `{"attempts", "retry_at"}` with `retry_at` in epoch seconds) keeps the retry state of a held order whose launch failed, so a restart neither resets its attempt count nor ignores the provider's retry delay. Its name does not match `CLOUDQUEUE:*`. The line and this hash are rewritten only when they change.
+- **ClaudeCodeFactory (`wire.claude_code`, #555).** The Claude Code CLI in the canvas container reuses the whole cloud loop (`CloudFactoryManager`, through `runtime=`) with its own key names, so a Cursor board never follows a Claude process:
+  - `CLAUDECODERUN:<run_key>` (hash): the `CLOUDRUN` fields, plus `pid` (the process-group leader), `session_id` (same as `run_id`; the back-end picks it with `--session-id`), `branch`, and `input_id` (the member that launched it; `MAX_AGENTS` counts per member). `run_key` is `cc-<order_id>`, and `$AGENT_WORKDIR/<order_id>` is the workspace. `parse_cloudrun` returns these four extras (empty on a row that lacks them). The process's own state (pid and its start time, byte offset into `.samdesk/events.jsonl`, the stream summary) lives in `<workspace>/.samdesk/run.json`, which is what a restarted back-end follows.
+  - `CLAUDECODEQUEUE:<input_id>` (list) and `CLAUDECODEQUEUEMETA:<input_id>` (hash): `CLOUDQUEUE` and `CLOUDQUEUEMETA` for this factory (a held order, `MAX_AGENTS` busy or waiting out a retry; recovered on restart, and only those orders). `CloudFactoryManager` picks the names from `self.wire`.
+  - The outcome is the shared `CLOUDSETTLED:<order_id>` / `CLOUDFINISHED` (success on `CLOUDSETTLED` only). Here an `error` or `startup_error` row (and its stream entry) carries an extra `detail` field with the reason (no pull request, usage limit, timeout, ...). `parse_cloudfinished` ignores it.
+  - Liveness is the pid, never an agent API: a pid that is gone with no terminal `result` event in `events.jsonl` is `error` and is never relaunched (a second launch would open a second pull request).
 - **`CLOUDLAUNCHING:<order_id>`** (hash, `started` epoch) is written before a factory asks Cursor to create an agent and deleted once the launch has an answer (an agent hash was written, or a startup error came back). One found without a run (a crash between Cursor minting the agent and the `CLOUDRUN` write) means a paid agent may exist that nothing tracks: the order is never launched again and is settled as `error` with `agent_id` `launch-unknown` ("launch outcome unknown, check Cursor"). An unexpected exception during a launch leaves the mark for the same reason.
 - **Undelivered orders.** An unsettled `WORK` hash that is on no `CLOUDQUEUE` line, has no run and was posted more than 90 s ago (sent while the factory was down, or refused as unusable) shows on the board with status `undelivered`. It does not count as `starting`, and REMOVE_QUEUED_ORDER settles it as `cancelled`. It is never launched. A hash with no `created` (written before that field) is not judged.
 - **`CLOUDSETTLED` keeps the ticket.** `publish_finished` copies `issue`, `repo_url` and `repo` from the order's `WORK` hash onto the settled row (not onto the `CLOUDFINISHED` stream entry), and `claims.issue_claims` reads targets from the settled rows too, so a claim outlives the expiring `WORK` hash. A back-end start sweeps (at most 5000 settled rows, once) settled orders whose `WORK` hash has no expiry: it backfills those fields and sets the expiry.
@@ -77,7 +84,7 @@ Selkies stack: [`docs/humans/container.md`](../../docs/humans/container.md).
 
 ## Agent traces (db 1)
 
-CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trace.TraceFile`; the Engine's trace-sync thread (`samdesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
+CursorCloudFactory, CursorRemoteFactory and ClaudeCodeFactory write through `samdesk_contracts.trace.TraceFile` (Claude Code's stream-json becomes `run`, `init`, `assistant`, `thinking`, `tool_call`, `tool_result`, `usage`, `cost`, `result`, `error` and `rate_limit` records); the Engine's trace-sync thread (`samdesk_engine.trace_sync.TraceSync`) is the file exporter. Any other reader can follow the same streams with its own consumer group or plain `XREAD`.
 
 | Key | Type | Fields | Retention |
 |-----|------|--------|-----------|
@@ -87,7 +94,7 @@ CursorCloudFactory and CursorRemoteFactory write through `samdesk_contracts.trac
 
 `TraceFile` replaces every secret value with `[redacted:NAME]` before anything is published or appended: `write` redacts each string in the record (keys included) and then serializes, so a secret holding a quote, backslash, or newline is still caught; `log` redacts the line before it collapses whitespace. The Engine files what it reads as is.
 
-`agent_id` (the `bc-` id, also on `CLOUDRUN` / `REMOTERUN`) groups one run; `run` records also carry `run_id` and `order_id`. The Engine reads both streams as group `engine-trace-sync`, consumer `engine`, and acknowledges an entry only after it is on disk (at least once). It files them under `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl` (records) and `<agent_id>.log` (`<ts> [<level>] <node>: <line>`). While Redis is unreachable a writer appends records to the `.jsonl` itself and retries Redis after 30 s.
+`agent_id` (the `bc-` id, also on `CLOUDRUN` / `REMOTERUN`; `cc-<order_id>` for ClaudeCodeFactory, on `CLAUDECODERUN`) groups one run; `run` records also carry `run_id` and `order_id`. The Engine reads both streams as group `engine-trace-sync`, consumer `engine`, and acknowledges an entry only after it is on disk (at least once). It files them under `metrics/Traces/<graph>/issue-<n>/<agent_id>.jsonl` (records) and `<agent_id>.log` (`<ts> [<level>] <node>: <line>`). While Redis is unreachable a writer appends records to the `.jsonl` itself and retries Redis after 30 s.
 
 ## Encoding
 
@@ -105,6 +112,7 @@ there. A node shipping its own `redis_packets.py` is a bug, not a shortcut:
 - `contracts/samdesk_contracts/wire/factory.py` — status vocabulary
 - `contracts/samdesk_contracts/wire/work.py` — `WORK` hash + input PUBLISH
 - `contracts/samdesk_contracts/wire/cloud.py` — `CLOUDFINISHED`, `CLOUDRUN`
+- `contracts/samdesk_contracts/wire/claude_code.py` — `CLAUDECODERUN`, `CLAUDECODEQUEUE` (ClaudeCodeFactory)
 
 Supervisor keys/streams (Canvas-owned BE):
 

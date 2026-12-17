@@ -16,10 +16,12 @@ legitimately define the same names (``DEFAULT_MODEL``, ``parse_*``)::
 ``wire.work`` is the order contract (hash + input-addressed PUBLISH).
 ``wire.cloud`` is CursorCloudFactory's run registry. ``wire.remote`` is CursorRemoteFactory's
 (REMOTERUN, plus the machine list and the selected target). Both failure
-paths write ``CLOUDFINISHED``. ``wire.factory`` holds statuses.
+paths write ``CLOUDFINISHED``. ``wire.claude_code`` is ClaudeCodeFactory's (CLAUDECODERUN, CLAUDECODEQUEUE).
+``wire.factory`` holds statuses.
 """
 
 from samdesk_contracts.wire import (
+    claude_code,
     cloud,
     factory,
     remote,
@@ -32,6 +34,7 @@ __all__ = [
     "BOOL_FALSE",
     "BOOL_TRUE",
     "bool_field",
+    "claude_code",
     "cloud",
     "factory",
     "is_true",
