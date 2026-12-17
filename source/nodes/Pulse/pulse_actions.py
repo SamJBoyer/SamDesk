@@ -22,5 +22,6 @@ ACTIONS: tuple[NodeAction, ...] = (
         fn="pulse_app.pulse",
         summary="Fire one pulse now: every node cabled to the output runs its trigger action (a poll, a stamp, another pulse).",
         returns="nothing",
+        external=True,
     ),
 )
