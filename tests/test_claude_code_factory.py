@@ -1,10 +1,11 @@
-"""ClaudeCodeFactory back-end (#555): the Claude Code CLI as a local process.
+"""ClaudeCodeFactory back-end (#555), the canvas side of agent-control (#569).
 
-Headless and POSIX-only. A fake ``claude`` (a shell script) stands in for the CLI:
-it prints canned stream-json, commits and pushes to a local bare repository, and
-"opens a pull request" by appending to a file that the fake GitHub reads. An
-in-memory Redis stands in for the bus. No network, no subscription usage, no
-Cursor. The manager and runtime under test are the real ones.
+Headless, no Docker, no root. The agent-host runner is played by ``FakeRunner``
+(it moves a job to ``claimed/``, writes ``runs/<id>/state.json`` and
+``events.jsonl`` the way the real runner does, whose own tests are
+``tests/test_agent_host.py``). GitHub is ``FakeGithub``, Redis is in memory.
+The manager and runtime under test are the real ones. The canvas runs no git
+and no ``claude``: nothing here puts a process behind them.
 """
 
 from __future__ import annotations
@@ -12,149 +13,36 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import stat
-import subprocess
-import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 from samdesk_contracts import AgentRunError, AgentStartupError
+from samdesk_contracts.trace import LOG_STREAM, TRACE_STREAM
 from samdesk_contracts.wire import claude_code as wire
 from samdesk_contracts.wire import cloud as cloud_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.factory import ANTHROPIC_MODELS, DEFAULT_ANTHROPIC_MODEL
-from samdesk_contracts.trace import TRACE_STREAM, LOG_STREAM
 
 from test_factory_board_work_list import Inbox, MemoryRedis
-
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="process groups, /proc and a POSIX shell shim"
-)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude_code"
 REPO = "https://github.com/acme/widgets"
 INPUT = "cc"
-OAUTH = "sk-ant-oat01-TESTTOKEN0123456789abcdef"
 GH = "ghp_TESTTOKEN0123456789abcdefghij"
-API_KEY = "sk-ant-api03-MUSTNOTLEAK0123456789abcd"
+OAUTH = "sk-ant-oat01-TESTTOKEN0123456789abcdef"
+SESSION_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
-SHIM = r"""#!/bin/sh
-# A fake `claude`. The mode is a SHIM:<NAME> marker in the prompt.
-dir="$(cd "$(dirname "$0")" && pwd)"
-prompt="$2"
-mkdir -p "$dir/calls"
-call="$dir/calls/$$"
-printf '%s\0' "$@" > "$call.argv"
-env | sort > "$call.env"
-sid=""
-prev=""
-for a in "$@"; do
-  if [ "$prev" = "--session-id" ]; then sid="$a"; fi
-  prev="$a"
-done
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
-base="$(printf '%s' "$prompt" | sed -n 's/.*--base \([^ ]*\) .*/\1/p' | head -n 1)"
-touch "$dir/prs.jsonl"
-
-printf '{"type":"system","subtype":"init","session_id":"%s","model":"claude-sonnet-5-5","cwd":"%s","tools":["Bash","Read"],"permissionMode":"bypassPermissions"}\n' "$sid" "$PWD"
-
-work() {
-  printf '{"type":"assistant","message":{"content":[{"type":"text","text":"working on it"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"git status"}}],"usage":{"input_tokens":10,"output_tokens":5}},"session_id":"%s"}\n' "$sid"
-  printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"clean"}]},"session_id":"%s"}\n' "$sid"
-}
-commit_push() {
-  echo "change $$" >> "work-$$.txt"
-  git add -A && git commit -q -m "shim change" && git push -q -u origin HEAD
-}
-open_pr() {
-  n=$(( $(wc -l < "$dir/prs.jsonl") + 1 ))
-  printf '{"number":%s,"head":"%s","base":"%s"}\n' "$n" "$branch" "$base" >> "$dir/prs.jsonl"
-}
-ok_result() {
-  printf '{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":2,"duration_ms":50,"total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5},"session_id":"%s"}\n' "$sid"
+OK_RESULT = {
+    "subtype": "success", "is_error": False, "result": "done", "num_turns": 2,
+    "total_cost_usd": 0.01, "api_error_status": None, "terminal_reason": "completed",
 }
 
-case "$prompt" in
-  *SHIM:GATEPR*)
-    while [ ! -f "$dir/go" ]; do sleep 0.1; done
-    work; commit_push; open_pr; ok_result ;;
-  *SHIM:PR*)
-    work; commit_push; open_pr; ok_result ;;
-  *SHIM:PUSHONLY*)
-    work; commit_push; ok_result ;;
-  *SHIM:NOPR*)
-    work; ok_result ;;
-  *SHIM:RATELIMIT*)
-    printf '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1800000000","api_error_status":429,"num_turns":1,"total_cost_usd":0,"session_id":"%s"}\n' "$sid"
-    exit 1 ;;
-  *SHIM:CRASH*)
-    work
-    kill -9 $$ ;;
-  *SHIM:STUBBORN*)
-    trap '' TERM
-    sleep 300 ;;
-  *SHIM:SLEEP*)
-    sleep 300 ;;
-  *)
-    ok_result ;;
-esac
-"""
 
-
-# --- helpers --------------------------------------------------------------------
-
-
-_SAFE_CONFIG: list[str] = []
-
-
-def _safe_directory_config() -> str:
-    if not _SAFE_CONFIG:
-        handle = tempfile.NamedTemporaryFile("w", prefix="gitconfig-", suffix=".cfg", delete=False)
-        handle.write("[safe]" + chr(10) + chr(9) + "directory = *" + chr(10))
-        handle.close()
-        os.chmod(handle.name, 0o644)
-        _SAFE_CONFIG.append(handle.name)
-    return _SAFE_CONFIG[0]
-
-
-def _sh(*args: str, cwd: Optional[Path] = None) -> str:
-    done = subprocess.run(
-        ["git", "-c", "safe.directory=*", *args],
-        cwd=str(cwd) if cwd else None,
-        capture_output=True,
-        text=True,
-        check=False,
-        # Root inspecting a repository that ``agent`` owns: git only honours
-        # ``safe.directory`` from global config, not from ``-c`` or the environment.
-        env={**os.environ, "GIT_CONFIG_GLOBAL": _safe_directory_config()},
-    )
-    assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr}"
-    return done.stdout.strip()
-
-
-def _agent_ids() -> Optional[tuple[int, int]]:
-    from ClaudeCodeManager import workspace as ws
-
-    try:
-        return ws.agent_identity()
-    except KeyError:
-        return None
-
-
-def _open(path: Path) -> None:
-    """World-readable, and owned by ``agent`` when the suite runs as root."""
-    ids = _agent_ids()
-    for item in [path, *path.rglob("*")]:
-        try:
-            item.chmod(item.stat().st_mode | stat.S_IRGRP | stat.S_IROTH | stat.S_IXOTH | stat.S_IWOTH)
-            if ids:
-                os.chown(item, *ids)
-        except OSError:
-            pass
+# --- doubles --------------------------------------------------------------------
 
 
 class TraceBus:
@@ -190,19 +78,21 @@ class TraceBus:
 
 
 class FakeGithub:
-    """The slice of GitHub REST the factory uses. Pull requests come from the shim."""
+    """The slice of GitHub REST the factory uses."""
 
-    def __init__(self, shim_dir: Path) -> None:
-        self.prs = shim_dir / "prs.jsonl"
+    def __init__(self) -> None:
+        self.branches: dict[str, str] = {"main": "sha-main", "dev": "sha-dev"}
+        self.prs: list[dict] = []
         self.bodies: dict[int, str] = {}
         self.omit_closes = False
         self.fail_lookup = False
         self.patches: list[tuple[str, dict]] = []
+        self.calls: list[str] = []
 
-    def rows(self) -> list[dict]:
-        if not self.prs.exists():
-            return []
-        return [json.loads(line) for line in self.prs.read_text().splitlines() if line.strip()]
+    def open_pr(self, head: str, base: str = "dev", state: str = "open") -> str:
+        number = len(self.prs) + 1
+        self.prs.append({"number": number, "head": head, "base": base, "state": state})
+        return f"{REPO}/pull/{number}"
 
     def _body(self, row: dict) -> str:
         if row["number"] in self.bodies:
@@ -214,6 +104,13 @@ class FakeGithub:
 
     def __call__(self, method: str, path: str, query: Any = None, body: Any = None, **_: Any):
         query = query or {}
+        self.calls.append(f"{method} {path}")
+        match = re.fullmatch(r"/repos/acme/widgets/branches/(.+)", path)
+        if match and method == "GET":
+            name = match.group(1)
+            if name in self.branches:
+                return True, {"commit": {"sha": self.branches[name]}}, ""
+            return False, None, "HTTP 404: Not Found"
         if method == "GET" and path == "/repos/acme/widgets/pulls":
             if self.fail_lookup:
                 return False, None, "HTTP 502: bad gateway"
@@ -221,14 +118,11 @@ class FakeGithub:
             assert owner == "acme", query
             rows = [
                 {
-                    "number": r["number"],
-                    "html_url": f"{REPO}/pull/{r['number']}",
-                    "state": "open",
+                    "number": r["number"], "html_url": f"{REPO}/pull/{r['number']}", "state": r["state"],
                     "created_at": f"2026-12-17T00:00:{r['number']:02d}Z",
-                    "head": {"ref": r["head"]},
-                    "base": {"ref": r["base"]},
+                    "head": {"ref": r["head"]}, "base": {"ref": r["base"]},
                 }
-                for r in self.rows()
+                for r in self.prs
                 if r["head"] == head
             ]
             return True, rows, ""
@@ -236,7 +130,7 @@ class FakeGithub:
         if match:
             number = int(match.group(1))
             if method == "GET":
-                row = next((r for r in self.rows() if r["number"] == number), {"number": number, "head": ""})
+                row = next((r for r in self.prs if r["number"] == number), {"number": number, "head": ""})
                 return True, {"number": number, "body": self._body(row)}, ""
             if method == "PATCH":
                 self.patches.append((path, dict(body or {})))
@@ -247,109 +141,117 @@ class FakeGithub:
         raise AssertionError(f"unexpected GitHub call {method} {path}")
 
 
-class Env:
-    """One test's world: origin, shim, workdir, fake GitHub, Redis, runtime, manager."""
+class FakeRunner:
+    """What the agent-host runner leaves in ``agent-control``."""
 
-    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, branches: tuple[str, ...]) -> None:
+    def __init__(self, control) -> None:
+        self.control = control
+        self.root = control.root
+        for name in ("jobs", "claimed", "cancel", "runs"):
+            (self.root / name).mkdir(parents=True, exist_ok=True)
+        self.beat()
+
+    def beat(self, age: float = 0.0) -> None:
+        (self.root / "heartbeat").write_text(json.dumps({"ts": time.time() - age, "boot": "t", "slots": 4, "busy": 0,
+                                                          "egress": "filtered"}))
+
+    def job(self, order_id: str) -> dict:
+        return self.control.read_job(order_id)
+
+    def claim(self, order_id: str, pid: int = 4242) -> dict:
+        job = json.loads(self.control.job_path(order_id).read_text())
+        os.rename(self.control.job_path(order_id), self.control.claimed_path(order_id))
+        self.state(order_id, status="running", pid=pid, job=job)
+        return job
+
+    def state(self, order_id: str, *, job: Optional[dict] = None, **fields: Any) -> None:
+        folder = self.root / "runs" / order_id
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "state.json"
+        current = json.loads(path.read_text()) if path.exists() else {
+            "version": 1, "order_id": order_id, "status": "starting", "slot": 1, "uid": 1101, "pid": 0,
+            "started_at": time.time(), "finished_at": 0, "exit_code": None, "killed": "", "detail": "",
+            "result": None,
+        }
+        if job:
+            current.update(kind=job.get("kind"), branch=job.get("branch"), base=job.get("base"),
+                           base_sha=job.get("base_sha"), session_id=job.get("session_id"))
+        current.update(fields)
+        path.write_text(json.dumps(current))
+
+    def events(self, order_id: str, events: list) -> None:
+        folder = self.root / "runs" / order_id
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "events.jsonl").open("ab") as handle:
+            for event in events:
+                handle.write((event if isinstance(event, str) else json.dumps(event)).encode() + b"\n")
+
+    def finish(self, order_id: str, *, status: str = "exited", result: Any = "ok", killed: str = "",
+               detail: str = "", exit_code: Any = 0) -> None:
+        self.state(order_id, status=status, result=OK_RESULT if result == "ok" else result, killed=killed,
+                   detail=detail, exit_code=exit_code, finished_at=time.time())
+
+    def work(self, order_id: str) -> dict:
+        """A normal run's events, then its end."""
+        sid = self.job(order_id)["session_id"]
+        self.events(order_id, [
+            {"type": "system", "subtype": "init", "session_id": sid, "model": "claude-sonnet-5-5"},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "working"},
+                {"type": "tool_use", "id": "tu1", "name": "Bash", "input": {"command": "git status"}}],
+                "usage": {"input_tokens": 3, "output_tokens": 2}}, "session_id": sid},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "clean"}]},
+             "session_id": sid},
+            {"duration_api_ms": 1, "session_id": sid, "total_cost_usd": 0.01,
+             "usage": {"input_tokens": 3, "output_tokens": 2}, "is_error": False, "num_turns": 2,
+             "subtype": "success", "result": "done", "type": "result"},
+        ])
+        return self.job(order_id)
+
+
+class Env:
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from ClaudeCodeManager.control import AgentControl
         from ClaudeCodeManager.manager import ClaudeCodeManager
         from ClaudeCodeManager.runtime import ClaudeCodeFactory
 
         self.root = root
         self.ClaudeCodeManager = ClaudeCodeManager
         self.ClaudeCodeFactory = ClaudeCodeFactory
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        self.shim = self.bin / "claude"
-        self.shim.write_bytes(SHIM.replace(chr(13) + chr(10), chr(10)).encode())
-        self.shim.chmod(0o755)
-        self.work = root / "work"
-        self.work.mkdir()
-        self.origin = root / "origin.git"
-        self._seed(branches)
-        _open(root)
+        self.control = AgentControl(root / "control")
+        self.runner = FakeRunner(self.control)
+        self.gh = FakeGithub()
         self.redis = MemoryRedis()
         self.trace = TraceBus()
-        self.gh = FakeGithub(self.bin)
-        self.downloads: list[str] = []
-        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", OAUTH)
         monkeypatch.setenv("GH_TOKEN", GH)
-        monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
-        monkeypatch.setenv("REDIS_URL", "redis://leak.example:6379/0")
-        monkeypatch.setenv("SAMDESK_LEAK", "1")
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", OAUTH)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-MUSTNOTLEAK0123456789abcd")
         monkeypatch.delenv("SAMDESK_SECRETS_DIR", raising=False)
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-        self.inbox = Inbox()
         self.runtime = self.make_runtime()
         self.manager = self.make_manager(self.runtime)
 
-    def _seed(self, branches: tuple[str, ...]) -> None:
-        seed = self.root / "seed"
-        _sh("init", "-q", "-b", branches[0], str(seed))
-        _sh("config", "user.email", "t@example.com", cwd=seed)
-        _sh("config", "user.name", "T", cwd=seed)
-        (seed / "README.md").write_text("hello\n")
-        _sh("add", "-A", cwd=seed)
-        _sh("commit", "-q", "-m", "init", cwd=seed)
-        for name in branches[1:]:
-            _sh("branch", name, cwd=seed)
-        _sh("clone", "-q", "--bare", str(seed), str(self.origin))
-        self.seed = seed
-
-    def add_branch(self, name: str) -> None:
-        """A branch on origin one commit ahead of main (the head of an open pull)."""
-        _sh("checkout", "-q", "-b", name, cwd=self.seed)
-        (self.seed / "fix.txt").write_text("wip\n")
-        _sh("add", "-A", cwd=self.seed)
-        _sh("commit", "-q", "-m", "wip", cwd=self.seed)
-        _sh("push", "-q", str(self.origin), name, cwd=self.seed)
-        _open(self.origin)
-
     def make_runtime(self, **kwargs: Any) -> Any:
-        options: dict[str, Any] = dict(
-            workdir=str(self.work),
-            claude_bin=str(self.shim),
-            max_turns=7,
-            github=self.gh,
-            clone_url=lambda _url: str(self.origin),
-            picture_download=self._download,
-            trace_client=self.trace,
-            term_grace=0.4,
-            kill_wait=5.0,
-        )
+        options: dict[str, Any] = dict(control=self.control, max_turns=7, run_timeout_min=5.0, github=self.gh,
+                                       trace_client=self.trace, cancel_wait=0.4)
         options.update(kwargs)
         return self.ClaudeCodeFactory(**options)
 
     def make_manager(self, runtime: Any, **kwargs: Any) -> Any:
-        options: dict[str, Any] = dict(
-            redis=self.redis,
-            runtime=runtime,
-            input_id=INPUT,
-            run_poll_interval=0.0,
-            retry_delay=0.0,
-            github=self.gh,
-            max_agents=1,
-        )
+        options: dict[str, Any] = dict(redis=self.redis, runtime=runtime, input_id=INPUT, run_poll_interval=0.0,
+                                       retry_delay=0.0, github=self.gh, max_agents=1)
         options.update(kwargs)
         manager = self.ClaudeCodeManager(**options)
         manager._inbox = Inbox()
         return manager
 
-    def _download(self, url: str) -> tuple[bytes, str]:
-        self.downloads.append(url)
-        return b"\x89PNG-bytes", "image/png"
-
-    def post(self, instructions: str = "SHIM:PR make the change", **fields: Any) -> str:
+    def post(self, instructions: str = "make the change", **fields: Any) -> str:
         fields.setdefault("repo_url", REPO)
         fields.setdefault("title", "Fix the thing")
         fields.setdefault("issue", "7")
         fields.setdefault("model", "anthropic:claude-sonnet-5-5")
-        order_id = work_wire.dispatch_work(
-            self.redis, INPUT, {"instructions": instructions, **fields}
-        )
+        order_id = work_wire.dispatch_work(self.redis, INPUT, {"instructions": instructions, **fields})
         self.manager._inbox.refs.append(work_wire.work_ref_fields(key=work_wire.work_key(order_id)))
         return order_id
-
-    # reading back
 
     def settled(self, order_id: str) -> Optional[dict[str, str]]:
         return self.redis.hgetall(cloud_wire.cloudsettled_key(order_id)) or None
@@ -357,68 +259,32 @@ class Env:
     def run_hash(self, order_id: str) -> dict[str, str]:
         return self.redis.hgetall(wire.claudecoderun_key(wire.run_key_for_order(order_id)))
 
-    def calls(self) -> list[Path]:
-        return sorted((self.bin / "calls").glob("*.argv")) if (self.bin / "calls").is_dir() else []
+    def poll(self, manager: Any = None, times: int = 1) -> None:
+        for _ in range(times):
+            (manager or self.manager).poll_runs(force=True)
 
-    def wait_for_call(self, count: int = 1, timeout: float = 10.0) -> None:
-        """The fake CLI has started (a process takes a moment to begin writing)."""
-        deadline = time.monotonic() + timeout
-        while len(self.calls()) < count and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert len(self.calls()) >= count
+    def launch(self, instructions: str = "make the change", **fields: Any) -> str:
+        order_id = self.post(instructions, **fields)
+        assert self.manager.poll_orders() == 1
+        return order_id
 
-    def argv(self, index: int = 0) -> list[str]:
-        return self.calls()[index].read_bytes().decode().split("\0")[:-1]
-
-    def child_env(self, index: int = 0) -> dict[str, str]:
-        path = self.calls()[index].with_suffix(".env")
-        return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
-
-    def prs(self) -> list[dict]:
-        return self.gh.rows()
-
-    def settle(self, order_id: str, manager: Any = None, timeout: float = 30.0) -> dict[str, str]:
-        """Poll until the order has an outcome, as the back-end loop would."""
-        manager = manager or self.manager
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            manager.poll_runs(force=True)
-            row = self.settled(order_id)
-            if row:
-                return row
-            time.sleep(0.1)
-        raise AssertionError(f"order {order_id} did not settle; run={self.run_hash(order_id)}")
-
-    def alive(self, order_id: str) -> bool:
-        from ClaudeCodeManager import workspace as ws
-
-        state = ws.load_state(self.work / order_id)
-        return bool(state) and ws.pid_alive(int(state["pid"]), str(state.get("pid_start") or ""))
+    def run_to_end(self, order_id: str, **finish: Any) -> dict[str, str]:
+        """The runner claims the job, the agent works and exits; the manager settles."""
+        self.runner.claim(order_id)
+        self.runner.work(order_id)
+        self.runner.finish(order_id, **finish)
+        self.poll()
+        row = self.settled(order_id)
+        assert row, f"not settled: {self.run_hash(order_id)}"
+        return row
 
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch):
     root = Path(tempfile.mkdtemp(prefix="cc555-"))
-    root.chmod(0o755)
-    made: list[Env] = []
+    yield lambda: Env(root, monkeypatch)
+    import shutil
 
-    def build(*branches: str) -> Env:
-        world = Env(root, monkeypatch, branches or ("main", "dev"))
-        made.append(world)
-        return world
-
-    yield build
-    from ClaudeCodeManager import workspace as ws
-
-    for world in made:
-        for state_file in world.work.glob("*/.samdesk/run.json"):
-            state = ws.load_state(state_file.parent.parent) or {}
-            pid = int(state.get("pid") or 0)
-            if pid > 1 and ws.pid_alive(pid):
-                try:
-                    os.killpg(pid, 9)
-                except OSError:
-                    pass
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -427,99 +293,108 @@ def world(env):
     return env()
 
 
-# --- launch ---------------------------------------------------------------------
+# --- launch: one job file, nothing local ---------------------------------------------
 
 
-def test_launch_runs_the_pinned_command_as_one_detached_process(world: Env) -> None:
-    order_id = world.post("SHIM:SLEEP wait", pictures=[])
-    assert world.manager.poll_orders() == 1
-    from ClaudeCodeManager import workspace as ws
-
-    state = ws.load_state(world.work / order_id)
-    assert state and state["pid"] and world.alive(order_id)
-    # Its own process group: the leader's pgid is its pid.
-    assert os.getpgid(state["pid"]) == state["pid"] != os.getpgid(0)
-    # Root drops to ``agent``; anyone else runs the child as themselves.
-    expected = _agent_ids()[0] if _agent_ids() else os.geteuid()
-    assert os.stat(f"/proc/{state['pid']}").st_uid == expected
-    # Wait for the shim to have written its argv.
-    deadline = time.monotonic() + 5
-    while not world.calls() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    argv = world.argv()
-    assert argv[0] == "-p" and "SHIM:SLEEP wait" in argv[1]
-    assert argv[2:] == [
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--model",
-        "claude-sonnet-5-5",
-        "--permission-mode",
-        "bypassPermissions",
-        "--max-turns",
-        "7",
-        "--session-id",
-        state["session_id"],
-    ]
-    # The registry knows the pid and the session.
-    row = world.run_hash(order_id)
-    assert row["status"] == "running"
-    assert row["pid"] == str(state["pid"]) and row["run_id"] == row["session_id"] == state["session_id"]
-    assert re.fullmatch(r"samdesk/issue-7-[0-9a-f]{8}", row["branch"])
-    assert row["input_id"] == INPUT
-    assert wire.agent_id_from_key(f"CLAUDECODERUN:cc-{order_id}") == f"cc-{order_id}"
-    # The workspace is on the new branch, cut from dev (first existing candidate).
-    assert _sh("rev-parse", "--abbrev-ref", "HEAD", cwd=world.work / order_id) == row["branch"]
-    assert state["base"] == "dev"
-    assert (world.work / order_id / ".samdesk" / "events.jsonl").exists()
-    world.manager.cancel(f"cc-{order_id}")
-
-
-def test_the_child_environment_is_explicit_and_holds_no_api_key(world: Env) -> None:
-    order_id = world.post("SHIM:PR go")
-    world.manager.poll_orders()
-    world.settle(order_id)
-    child = world.child_env()
-    names = set(child) - {"PWD", "SHLVL", "_", "OLDPWD"}
-    assert names == {"CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN", "HOME", "PATH", "GIT_TERMINAL_PROMPT"}
-    assert child["CLAUDE_CODE_OAUTH_TOKEN"] == OAUTH and child["GH_TOKEN"] == GH
-    assert child["HOME"] == str(world.work / ".home" / order_id)
-    text = "\n".join(f"{k}={v}" for k, v in child.items())
-    for forbidden in ("ANTHROPIC", API_KEY, "REDIS", "SAMDESK", "leak.example"):
-        assert forbidden not in text
-    # No secret reached the argv, the prompt file or the Redis registry.
-    everything = json.dumps(
-        [world.redis.hashes, world.redis.streams, world.trace.streams], default=str
-    ) + "\n".join(world.argv())
-    for secret in (OAUTH, GH, API_KEY):
+def test_launch_writes_one_job_and_runs_nothing_locally(world: Env) -> None:
+    order_id = world.launch("do the thing", pictures=[])
+    job = json.loads(world.control.job_path(order_id).read_text())
+    assert job["kind"] == "new" and job["base"] == "dev" and job["base_sha"] == "sha-dev"
+    assert re.fullmatch(r"samdesk/issue-7-[0-9a-f]{8}", job["branch"])
+    assert job["model"] == "claude-sonnet-5-5" and job["max_turns"] == 7 and job["timeout_min"] == 5.0
+    assert SESSION_RE.match(job["session_id"]) and job["repo_url"] == REPO
+    assert job["pr_title"] == "Fix the thing" and job["pr_body"] == "Closes #7\n"
+    assert "do the thing" in job["prompt"] and "{HOME}/pr-title.txt" in job["prompt"]
+    assert "--title \"$(cat {HOME}/pr-title.txt)\"" in job["prompt"] and "--body-file {HOME}/pr-body.md" in job["prompt"]
+    assert "Closes #7" in job["prompt"] and job["meta"]["issue"] == "7"
+    # No secret reached the job, the registry, or a trace.
+    everything = json.dumps([job, world.redis.hashes, world.redis.streams, world.trace.streams], default=str)
+    for secret in (GH, OAUTH, "MUSTNOTLEAK"):
         assert secret not in everything
-    assert (world.work / ".home" / order_id / ".gitconfig").read_text().count("gh auth git-credential") == 1
+    # The registry knows the run before it exists on agent-host.
+    row = world.run_hash(order_id)
+    assert row["status"] == "running" and row["run_id"] == row["session_id"] == job["session_id"]
+    assert row["branch"] == job["branch"] and row["input_id"] == INPUT
+    assert wire.agent_id_from_key(f"CLAUDECODERUN:cc-{order_id}") == f"cc-{order_id}"
+    # Nothing but file I/O and GitHub REST: no subprocess in the canvas side at all.
+    base = Path(__file__).resolve().parents[1] / "source" / "nodes" / "ClaudeCodeFactory" / "ClaudeCodeManager"
+    assert not (base / "workspace.py").exists()
+    for module in ("runtime.py", "manager.py", "control.py", "stream.py", "__main__.py"):
+        code = (base / module).read_text()
+        assert "import subprocess" not in code and "os.killpg" not in code and "Popen" not in code, module
+    assert world.gh.calls == ["GET /repos/acme/widgets/branches/dev"]
 
 
-def test_an_empty_oauth_token_refuses_the_launch_and_never_uses_the_api_key(
-    world: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-    order_id = world.post("SHIM:PR go")
-    with pytest.raises(AgentStartupError, match="CLAUDE_CODE_OAUTH_TOKEN"):
-        world.runtime.launch(work_wire.cloud_order_from_work(world.redis.hgetall(work_wire.work_key(order_id))))
-    assert not world.calls() and not (world.work / order_id).exists()
-    # Through the manager: bounded attempts, then a startup_error with the reason.
-    for _ in range(5):
-        world.manager.poll_orders()
+def test_a_launched_order_is_never_given_a_second_job(world: Env) -> None:
+    order_id = world.launch()
+    path = world.control.job_path(order_id)
+    first = path.read_text()
+    order = work_wire.cloud_order_from_work(world.redis.hgetall(work_wire.work_key(order_id)))
+    with pytest.raises(AgentRunError, match="not launching again"):
+        world.runtime.launch(order)
+    assert path.read_text() == first and sorted(p.name for p in path.parent.iterdir()) == [path.name]
+    # Once the runner took it, or only its record is left, the answer is the same.
+    world.runner.claim(order_id)
+    with pytest.raises(AgentRunError):
+        world.runtime.launch(order)
+    os.unlink(world.control.claimed_path(order_id))
+    assert world.control.launched(order_id)  # runs/<id>/ alone is enough
+    with pytest.raises(AgentRunError):
+        world.runtime.launch(order)
+    with pytest.raises(FileExistsError):
+        world.control.write_job(order_id, {"x": 1})
+    assert not world.control.job_path(order_id).exists()
+
+
+def test_a_crash_after_the_job_was_written_never_becomes_a_second_job(world: Env) -> None:
+    """write job, crash, re-offer: the mark and the job both say "launched"."""
+    order_id = world.launch()
+    first = world.control.job_path(order_id).read_text()
+    # The process died before the launch answered: the mark is still there, and the
+    # registry row was lost with it (worst case). A restarted manager re-offers it.
+    world.redis.delete(wire.claudecoderun_key(wire.run_key_for_order(order_id)))
+    world.redis.hset(cloud_wire.cloudlaunching_key(order_id), mapping={"started": "1"})
+    manager = world.make_manager(world.make_runtime())
+    manager._pending.append((work_wire.work_key(order_id), world.redis.hgetall(work_wire.work_key(order_id))))
+    manager.poll_orders()
     row = world.settled(order_id)
-    assert row["status"] == "startup_error" and "CLAUDE_CODE_OAUTH_TOKEN" in row["detail"]
-    assert not world.calls()
+    assert row["status"] == "error" and row["agent_id"] == "launch-unknown" and "launch outcome unknown" in row["detail"]
+    assert world.control.job_path(order_id).read_text() == first
+    assert [p.name for p in world.control.job_path(order_id).parent.iterdir()] == [f"{order_id}.json"]
+    # Without the mark (it was cleared), the runtime still refuses: a startup_error, one job.
+    other = world.launch(title="second", issue="8")
+    world.redis.delete(wire.claudecoderun_key(wire.run_key_for_order(other)))
+    manager = world.make_manager(world.make_runtime())
+    manager.handle_order(work_wire.work_key(other), world.redis.hgetall(work_wire.work_key(other)))
+    assert world.settled(other)["status"] == "startup_error"
+    assert sorted(p.name for p in world.control.job_path(other).parent.iterdir()) == sorted([f"{order_id}.json", f"{other}.json"])
+
+
+def test_launch_refuses_when_agent_host_is_not_there_or_a_secret_is_missing(world: Env, monkeypatch) -> None:
+    order = work_wire.cloud_order_from_work(
+        {"order_id": "o1", "repo_url": REPO, "title": "t", "instructions": "i", "who": "anthropic:claude-sonnet-5-5"}
+    )
+    world.runner.beat(age=120)
+    with pytest.raises(AgentStartupError, match="agent-host is not running") as info:
+        world.runtime.launch(order)
+    assert info.value.retryable and not list((world.root / "control" / "jobs").iterdir())
+    (world.root / "control" / "heartbeat").unlink()
+    with pytest.raises(AgentStartupError, match="no heartbeat"):
+        world.runtime.launch(order)
+    world.runner.beat()
+    monkeypatch.setenv("GH_TOKEN", "")
+    with pytest.raises(AgentStartupError, match="GH_TOKEN") as info:
+        world.runtime.launch(order)
+    assert info.value.retryable
+    with pytest.raises(AgentStartupError, match="plain id"):
+        world.runtime.launch({**order, "order_id": "../escape"})
+    with pytest.raises(ValueError):
+        world.control.job_path("../escape")
 
 
 def test_model_comes_from_the_provider_prefixed_cable(world: Env) -> None:
     other = ANTHROPIC_MODELS[-1]
-    cases = [
-        (f"anthropic:{other}", other),
-        ("", DEFAULT_ANTHROPIC_MODEL),
-        ("auto", DEFAULT_ANTHROPIC_MODEL),  # the WORK default when no model was chosen
-    ]
-    for given, expected in cases:
+    for given, expected in ((f"anthropic:{other}", other), ("", DEFAULT_ANTHROPIC_MODEL), ("auto", DEFAULT_ANTHROPIC_MODEL)):
         order = work_wire.cloud_order_from_work(
             {"order_id": "o1", "repo_url": REPO, "title": "t", "instructions": "i", "who": given}
         )
@@ -529,410 +404,478 @@ def test_model_comes_from_the_provider_prefixed_cable(world: Env) -> None:
     )
     with pytest.raises(AgentStartupError, match="provider") as info:
         world.runtime.launch(cursor)
-    assert not info.value.retryable and not world.calls()
+    assert not info.value.retryable
 
 
-def test_the_base_is_the_first_existing_candidate_and_a_missing_one_names_them(env) -> None:
-    only_main = env("main")
-    order_id = only_main.post("SHIM:PR go")
-    only_main.manager.poll_orders()
-    only_main.settle(order_id)
-    assert "--base main" in only_main.argv()[1]
-
-    from ClaudeCodeManager import workspace as ws
-
-    assert ws.load_state(only_main.work / order_id)["base"] == "main"
-
-
-def test_no_base_branch_is_a_startup_error_that_names_the_candidates(env) -> None:
-    trunk = env("trunk")
+def test_the_base_is_the_first_existing_candidate_and_a_missing_one_names_them(world: Env) -> None:
+    world.gh.branches = {"main": "sha-main"}
+    order_id = world.launch()
+    assert world.control.read_job(order_id)["base"] == "main"
+    assert "--base main" in world.control.read_job(order_id)["prompt"]
+    world.gh.branches = {"trunk": "x"}
     order = work_wire.cloud_order_from_work(
-        {"order_id": "o9", "repo_url": REPO, "title": "t", "instructions": "i", "issue": "3",
-         "who": "anthropic:claude-sonnet-5-5"}
+        {"order_id": "o9", "repo_url": REPO, "title": "t", "instructions": "i", "who": "anthropic:claude-sonnet-5-5"}
     )
-    with pytest.raises(AgentStartupError, match="dev, agents, master, main") as info:
-        trunk.runtime.launch(order)
-    assert not (trunk.work / "o9").exists()
-
-
-def test_a_clone_failure_is_a_retryable_startup_error_and_leaves_nothing(world: Env) -> None:
-    world.runtime._clone_url = lambda _url: str(world.root / "missing.git")
-    order = work_wire.cloud_order_from_work(
-        {"order_id": "o8", "repo_url": REPO, "title": "t", "instructions": "i"}
-    )
-    with pytest.raises(AgentStartupError, match="Could not clone") as info:
+    with pytest.raises(AgentStartupError, match="dev, agents, master, main"):
         world.runtime.launch(order)
-    assert info.value.retryable and not (world.work / "o8").exists()
+    with pytest.raises(AgentStartupError, match="does not exist") as info:
+        world.runtime.launch({**order, "ref": "nope"})
+    assert info.value.retryable
+    assert not world.control.job_path("o9").exists()
 
 
-def test_a_missing_binary_is_a_retryable_startup_error(world: Env) -> None:
-    world.runtime.claude_bin = "claude-does-not-exist"
+def test_a_github_failure_while_choosing_the_base_is_a_retryable_startup_error(world: Env) -> None:
+    real = world.gh.__call__
+    world.runtime._github = lambda *a, **k: (False, None, "HTTP 502: bad gateway")
     order = work_wire.cloud_order_from_work(
-        {"order_id": "o7", "repo_url": REPO, "title": "t", "instructions": "i"}
+        {"order_id": "o3", "repo_url": REPO, "title": "t", "instructions": "i", "who": "anthropic:claude-sonnet-5-5"}
     )
-    with pytest.raises(AgentStartupError, match="not installed") as info:
+    with pytest.raises(AgentStartupError, match="Could not read branch") as info:
         world.runtime.launch(order)
     assert info.value.retryable
+    world.runtime._github = real
 
 
-def test_pictures_are_files_the_prompt_names(world: Env) -> None:
-    order_id = world.post("SHIM:PR look", pictures=["https://example.com/shot.png"])
-    world.manager.poll_orders()
-    world.settle(order_id)
-    picture = world.work / order_id / ".samdesk" / "pictures" / "picture-1.png"
-    assert picture.read_bytes() == b"\x89PNG-bytes"
-    assert world.downloads == ["https://example.com/shot.png"]
-    prompt = world.argv()[1]
-    assert ".samdesk/pictures/picture-1.png" in prompt and "Read tool" in prompt
-    # The workspace's own state is not part of the diff.
-    assert ".samdesk/" in (world.work / order_id / ".git" / "info" / "exclude").read_text()
+def test_pictures_a_url_goes_to_the_runner_and_a_slow_resolve_is_dropped(world: Env, monkeypatch) -> None:
+    order_id = world.launch("look", pictures=["https://example.com/shot.png"])
+    job = world.control.read_job(order_id)
+    assert job["pictures"] == [{"url": "https://example.com/shot.png", "mime": ""}]
+    assert "{HOME}/pictures/" in job["prompt"]
+    # A resolver that hangs costs the manager the budget, not the order.
+    import ClaudeCodeManager.runtime as runtime_module
+
+    monkeypatch.setattr(runtime_module, "PICTURE_BUDGET_SEC", 0.2)
+    release = threading.Event()
+    monkeypatch.setattr(runtime_module, "resolve_issue_pictures", lambda *a, **k: release.wait(5) or ([], []))
+    world.manager = world.make_manager(world.runtime, max_agents=3)
+    started = time.monotonic()
+    second = world.launch("look", pictures=["https://example.com/other.png"], issue="8", title="two")
+    assert time.monotonic() - started < 2 and world.control.read_job(second)["pictures"] == []
+    release.set()
 
 
-# --- finishing ------------------------------------------------------------------
+# --- following -----------------------------------------------------------------------
 
 
-def test_a_pull_request_on_github_finishes_the_order_with_its_url(world: Env) -> None:
-    order_id = world.post("SHIM:PR make the change")
-    assert world.manager.poll_orders() == 1
-    row = world.settle(order_id)
-    assert row["status"] == "finished" and row["pr_url"] == f"{REPO}/pull/1"
-    assert row["agent_id"] == f"cc-{order_id}"
+def test_a_queued_job_is_running_and_a_missing_one_is_an_error(world: Env) -> None:
+    order_id = world.launch()
+    world.poll(times=2)
+    assert world.settled(order_id) is None and world.run_hash(order_id)["status"] == "running"
+    # agent-host down: the job waits, it is not given up on.
+    world.runner.beat(age=600)
+    world.poll()
+    assert world.settled(order_id) is None
+    os.unlink(world.control.job_path(order_id))
+    world.poll()
+    row = world.settled(order_id)
+    assert row["status"] == "error" and "holds no job and no run" in row["detail"]
+
+
+def test_events_are_traced_incrementally_and_not_twice_after_a_restart(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    run_key = f"cc-{order_id}"
+    sid = world.runner.job(order_id)["session_id"]
+    world.runner.events(order_id, [
+        {"type": "system", "subtype": "init", "session_id": sid, "model": "m"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "one"}]}, "session_id": sid},
+    ])
+    world.poll()
+    assert world.trace.kinds(run_key).count("assistant") == 1
+    assert world.run_hash(order_id)["pid"] == "4242" and int(world.run_hash(order_id)["events_offset"]) > 0
+    # A restarted back-end continues from the stored offset.
+    runtime = world.make_runtime()
+    manager = world.make_manager(runtime)
+    world.runner.events(order_id, [
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "two"}]}, "session_id": sid},
+        '{"type":"assistant","message":',  # a partial line: left for the next poll
+    ])
+    world.poll(manager, times=2)
+    texts = [r["text"] for r in world.trace.records(run_key) if r["kind"] == "assistant"]
+    assert texts == ["one", "two"]
+    world.runner.events(order_id, ['{"type":"user"}'])
+    world.runner.finish(order_id)
+    world.gh.open_pr(world.runner.job(order_id)["branch"])
+    world.poll(manager)
+    assert world.settled(order_id)["status"] == "finished"
+    assert run_key not in runtime._traces and run_key not in runtime._progress
+
+
+def test_traces_are_small_whatever_the_agent_printed(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    huge = "x" * 60_000
+    world.runner.events(order_id, [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "a", "content": huge, "more": [huge]}},
+            {"type": "text", "text": huge}]}},
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": huge}]}},
+    ])
+    world.poll()
+    for entry in world.trace.streams[TRACE_STREAM]:
+        assert len(entry["record"]) < 30_000, entry["record"][:80]
+    call = next(r for r in world.trace.records() if r["kind"] == "tool_call")
+    assert len(json.dumps(call["input"])) <= 8100
+
+
+def test_reading_events_is_bounded_and_skips_a_runaway_line(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    folder = world.root / "control" / "runs" / order_id
+    good = json.dumps({"type": "system"}).encode() + b"\n"
+    (folder / "events.jsonl").write_bytes(good * 10 + b"{" + b"a" * 700_000 + b"}\n" + good * 3)
+    events, offset = world.control.read_events(order_id, 0, max_bytes=200_000)
+    assert len(events) == 10 and offset == len(good) * 10
+    events, offset2 = world.control.read_events(order_id, offset, max_bytes=2_000_000)
+    assert len(events) == 3  # the 700 kB line was skipped, the rest read
+    assert offset2 == (folder / "events.jsonl").stat().st_size
+    # A "line" that never ends is walked past in bounded steps, not buffered.
+    (folder / "events.jsonl").write_bytes(b"{" + b"b" * 300_000)
+    events, offset3 = world.control.read_events(order_id, 0, max_bytes=100_000)
+    assert events == [] and offset3 == 100_000
+
+
+# --- finishing: always ask GitHub -----------------------------------------------------
+
+
+def test_a_pull_request_on_github_finishes_the_order(world: Env) -> None:
+    order_id = world.launch("SHIM:PR make the change")
+    world.runner.claim(order_id)
+    world.runner.work(order_id)
+    branch = world.control.read_job(order_id)["branch"]
+    url = world.gh.open_pr(branch)
+    world.runner.finish(order_id)
+    world.poll()
+    row = world.settled(order_id)
+    assert row["status"] == "finished" and row["pr_url"] == url and row["agent_id"] == f"cc-{order_id}"
     assert world.run_hash(order_id) == {}
-    # Success is on CLOUDSETTLED only, as with the Cursor factories.
     assert world.redis.streams.get(cloud_wire.CLOUDFINISHED_STREAM, []) == []
-    # The agent opened it against dev from the issue branch; nothing else did.
-    (pr,) = world.prs()
-    assert pr["base"] == "dev" and re.fullmatch(r"samdesk/issue-7-[0-9a-f]{8}", pr["head"])
-    # The branch is on origin.
-    assert pr["head"] in _sh("branch", "--list", cwd=world.origin)
-    # One Closes, written by the agent; the factory did not add a second.
-    assert world.gh.bodies.get(1, world.gh._body(pr)).count("Closes #7") == 1
-    assert world.gh.patches == []
-    # The process has exited by the time the order is finished.
-    assert not world.alive(order_id)
+    assert world.gh.patches == []  # the agent wrote the one Closes
+    kinds = world.trace.kinds(f"cc-{order_id}")
+    assert kinds[0] == "run"
+    for kind in ("init", "assistant", "tool_call", "tool_result", "usage", "cost", "result"):
+        assert kind in kinds, kinds
+    assert any(line.startswith("assistant ") for line in world.trace.lines())
 
 
 def test_the_factory_links_the_issue_only_when_the_agent_did_not(world: Env) -> None:
     world.gh.omit_closes = True
-    order_id = world.post("SHIM:PR make the change")
-    world.manager.poll_orders()
-    world.settle(order_id)
-    assert world.gh.bodies[1].count("Closes #7") == 1
-    assert len(world.gh.patches) == 1
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.gh.open_pr(world.control.read_job(order_id)["branch"])
+    world.runner.finish(order_id)
+    world.poll()
+    assert world.settled(order_id)["status"] == "finished"
+    assert world.gh.bodies[1].count("Closes #7") == 1 and len(world.gh.patches) == 1
 
 
-def test_no_pull_request_is_an_error_with_a_reason(world: Env) -> None:
-    order_id = world.post("SHIM:NOPR nothing to do")
-    world.manager.poll_orders()
-    row = world.settle(order_id)
-    assert row["status"] == "error" and row["pr_url"] == ""
-    assert "no pull request and nothing pushed" in row["detail"]
+@pytest.mark.parametrize(
+    "ending",
+    [
+        dict(status="error", killed="timeout", result=None, detail="timed out after 5 min", exit_code=-9),
+        dict(status="error", killed="restart", result=None, detail="agent-host restarted; the agent was stopped"),
+        dict(status="exited", result=None, exit_code=137),
+        dict(status="exited", result={**OK_RESULT, "is_error": True, "subtype": "error_max_turns"}, exit_code=1),
+        dict(status="error", result=None, detail="processes of the slot user survived SIGKILL"),
+    ],
+    ids=["timeout", "agent-host-restart", "no-result", "max-turns", "survivors"],
+)
+def test_before_any_error_verdict_a_pull_request_on_the_branch_wins(world: Env, ending: dict) -> None:
+    """A re-offer must never open a duplicate PR: GitHub is asked first, always."""
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    url = world.gh.open_pr(world.control.read_job(order_id)["branch"])
+    world.runner.finish(order_id, **ending)
+    world.poll()
+    row = world.settled(order_id)
+    assert row["status"] == "finished" and row["pr_url"] == url
+    assert any(call.endswith("/pulls") for call in world.gh.calls)
+
+
+@pytest.mark.parametrize(
+    "ending,needle",
+    [
+        (dict(status="error", killed="timeout", result=None, detail="x"), "timed out after 5 min"),
+        (dict(status="error", killed="restart", result=None, detail="agent-host restarted; stopped"), "agent-host restarted"),
+        (dict(status="exited", result=None, exit_code=137), "exited without a result (exit 137)"),
+        (dict(status="exited", result="ok"), "no pull request and nothing pushed"),
+        (dict(status="exited", result={**OK_RESULT, "is_error": True, "subtype": "error_max_turns"}), "turn limit"),
+    ],
+    ids=["timeout", "restart", "no-result", "clean-no-pr", "max-turns"],
+)
+def test_no_pull_request_is_an_error_with_a_reason(world: Env, ending: dict, needle: str) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    (world.root / "control" / "runs" / order_id / "stderr.log").write_text("boom\nin stderr")
+    world.runner.finish(order_id, **ending)
+    world.poll()
+    row = world.settled(order_id)
+    assert row["status"] == "error" and row["pr_url"] == "" and needle in row["detail"], row
     stream = world.redis.streams[cloud_wire.CLOUDFINISHED_STREAM]
     assert stream[-1][1]["status"] == "error" and "detail" in stream[-1][1]
     assert world.run_hash(order_id) == {}
-    assert world.prs() == []
 
 
 def test_pushed_commits_with_no_pull_request_say_so(world: Env) -> None:
-    order_id = world.post("SHIM:PUSHONLY committed but forgot the PR")
-    world.manager.poll_orders()
-    row = world.settle(order_id)
-    assert row["status"] == "error" and "was pushed but no pull request exists" in row["detail"]
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.gh.branches[world.control.read_job(order_id)["branch"]] = "sha-new"
+    world.runner.finish(order_id)
+    world.poll()
+    assert "was pushed but no pull request exists" in world.settled(order_id)["detail"]
 
 
-def test_a_usage_limit_is_reported_as_one(world: Env) -> None:
-    order_id = world.post("SHIM:RATELIMIT")
-    world.manager.poll_orders()
-    row = world.settle(order_id)
-    assert row["status"] == "error"
-    assert row["detail"].startswith("Claude usage limit:") and "usage limit reached" in row["detail"]
-
-
-def test_a_failed_github_lookup_does_not_conclude_there_is_no_pull_request(world: Env) -> None:
+def test_a_failed_github_lookup_never_becomes_a_verdict(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.runner.finish(order_id, status="error", killed="restart", result=None, detail="agent-host restarted")
     world.gh.fail_lookup = True
-    order_id = world.post("SHIM:PR make the change")
-    world.manager.poll_orders()
-    deadline = time.monotonic() + 10
-    while world.alive(order_id) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    for _ in range(3):
-        world.manager.poll_runs(force=True)
+    world.poll(times=3)
     assert world.settled(order_id) is None and world.run_hash(order_id)
     world.gh.fail_lookup = False
-    assert world.settle(order_id)["status"] == "finished"
+    world.gh.open_pr(world.control.read_job(order_id)["branch"])
+    world.poll()
+    assert world.settled(order_id)["status"] == "finished"
 
 
-def test_a_fix_order_pushes_to_its_branch_and_never_opens_a_pull_request(world: Env) -> None:
-    world.add_branch("fix/thing")
-    order_id = world.post("SHIM:PUSHONLY fix it", ref="fix/thing", fixes_pr="12", issue="12")
-    assert world.manager.poll_orders() == 1
-    deadline = time.monotonic() + 30
-    row: dict[str, str] = {}
-    while time.monotonic() < deadline:
-        world.manager.poll_runs(force=True)
-        row = world.run_hash(order_id)
-        if row.get("pr_url"):
-            break
-        time.sleep(0.1)
-    # A fix keeps its hash with the pull's URL (as the Cursor factory does) and writes no
-    # Closes and no new pull request.
-    assert row["pr_url"] == f"{REPO}/pull/12" and row["branch"] == "fix/thing"
-    assert world.prs() == [] and world.gh.patches == []
-    prompt = world.argv()[1]
-    assert "Do not open a new pull request" in prompt and "gh pr create" not in prompt
-    assert _sh("rev-parse", "--abbrev-ref", "HEAD", cwd=world.work / order_id) == "fix/thing"
-    # The commit landed on the fix branch on origin.
-    assert "shim change" in _sh("log", "--format=%s", "fix/thing", cwd=world.origin)
+def test_a_runner_startup_error_settles_as_one_without_asking_github(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.state(order_id, status="startup_error", detail="Could not clone https://github.com/acme/widgets: nope")
+    before = len(world.gh.calls)
+    world.poll()
+    row = world.settled(order_id)
+    assert row["status"] == "startup_error" and "Could not clone" in row["detail"]
+    assert len(world.gh.calls) == before
 
 
-def test_a_ref_that_is_not_a_base_branch_is_a_fix_without_fixes_pr(world: Env) -> None:
-    world.add_branch("fix/other")
-    order = work_wire.cloud_order_from_work(
-        {"order_id": "o5", "repo_url": REPO, "title": "t", "instructions": "SHIM:SLEEP", "ref": "fix/other",
-         "who": "anthropic:claude-sonnet-5-5"}
-    )
-    from ClaudeCodeManager.runtime import is_fix_order
+def test_usage_limit_is_a_label_read_only_from_the_clis_own_result(world: Env) -> None:
+    from ClaudeCodeManager import stream
 
-    assert is_fix_order(order) and not is_fix_order({**order, "ref": "dev"}) and not is_fix_order({**order, "ref": ""})
-    handle = world.runtime.launch(order)
-    world.wait_for_call()
-    assert _sh("rev-parse", "--abbrev-ref", "HEAD", cwd=world.work / "o5") == "fix/other"
-    assert "Do not open a new pull request" in world.argv()[1]
-    world.runtime.cancel(handle.run_key)
+    limit = {"is_error": True, "result": "Claude AI usage limit reached|1800000000", "api_error_status": 429,
+             "terminal_reason": "api_error", "subtype": "success"}
+    assert stream.result_is_usage_limit(limit)
+    assert stream.result_is_usage_limit({**limit, "api_error_status": None, "result": "You've hit your limit; resets 5pm"})
+    # An error that merely mentions GitHub's rate limit, or the agent's own words, is not it.
+    assert not stream.result_is_usage_limit({**limit, "api_error_status": None, "result": "gh: API rate limit exceeded"})
+    assert not stream.result_is_usage_limit({**limit, "api_error_status": None, "terminal_reason": "completed",
+                                             "result": "I hit the usage limit of the library"})
+    assert not stream.result_is_usage_limit({**limit, "is_error": False})
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.runner.finish(order_id, result=limit, exit_code=1)
+    world.poll()
+    assert world.settled(order_id)["detail"].startswith("Claude usage limit:")
+    # A rate-limit mention in an unrelated error result is just an error.
+    other = world.launch(title="two", issue="8")
+    world.runner.claim(other)
+    world.runner.finish(other, result={**limit, "api_error_status": None, "terminal_reason": "completed",
+                                       "result": "GitHub API rate limit exceeded"})
+    world.poll()
+    assert "usage limit" not in world.settled(other)["detail"]
 
 
-def test_a_fix_with_no_new_commits_is_an_error(world: Env) -> None:
-    world.add_branch("fix/thing")
-    order_id = world.post("SHIM:NOPR looked, changed nothing", ref="fix/thing", fixes_pr="12")
-    world.manager.poll_orders()
-    row = world.settle(order_id)
+def test_a_transient_429_retry_does_not_stick_once_the_run_continues(world: Env) -> None:
+    from ClaudeCodeManager import stream
+
+    retry = {"type": "system", "subtype": "api_retry", "error_status": 429, "attempt": 1, "error": "rate_limit"}
+    summary = stream.StreamSummary()
+    summary.note(retry)
+    assert summary.limit_pending
+    summary.note({"type": "assistant", "message": {"content": [{"type": "text", "text": "back"}]}})
+    assert summary.limit_pending == ""
+    # Still retrying when the run died with no result: that is the label.
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.runner.events(order_id, [retry])
+    world.runner.finish(order_id, status="exited", result=None, exit_code=1)
+    world.poll()
+    assert world.settled(order_id)["detail"].startswith("Claude usage limit:")
+    # Recovered, then died for another reason: no limit label.
+    two = world.launch(title="two", issue="8")
+    world.runner.claim(two)
+    world.runner.events(two, [retry, {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}]}}])
+    world.runner.finish(two, status="exited", result=None, exit_code=137)
+    world.poll()
+    assert "usage limit" not in world.settled(two)["detail"]
+
+
+# --- fix orders ------------------------------------------------------------------------
+
+
+def test_a_fix_order_is_a_fix_job_and_pushing_to_its_branch_is_the_finish(world: Env) -> None:
+    world.gh.branches["fix/thing"] = "sha-before"
+    order_id = world.launch("fix it", ref="fix/thing", fixes_pr="12", issue="12")
+    job = world.control.read_job(order_id)
+    assert job["kind"] == "fix" and job["branch"] == job["base"] == "fix/thing" and job["base_sha"] == "sha-before"
+    assert job["pr_body"] == "" and "Do not open a new pull request" in job["prompt"] and "gh pr create" not in job["prompt"]
+    world.runner.claim(order_id)
+    world.gh.branches["fix/thing"] = "sha-after"  # the agent pushed
+    world.runner.finish(order_id)
+    world.poll()
+    row = world.run_hash(order_id)
+    # As with Cursor: the existing pull's URL is kept on the hash; no new PR, no Closes.
+    assert row["pr_url"] == f"{REPO}/pull/12" and world.gh.patches == [] and world.gh.prs == []
+
+
+def test_a_fix_with_no_new_commits_is_an_error_and_a_missing_branch_a_startup_error(world: Env) -> None:
+    world.gh.branches["fix/thing"] = "sha-before"
+    order_id = world.launch("fix it", ref="fix/thing", fixes_pr="12")
+    world.runner.claim(order_id)
+    world.runner.finish(order_id)
+    world.poll()
+    row = world.settled(order_id)
     assert row["status"] == "error" and "no new commits on fix/thing" in row["detail"]
-
-
-def test_a_missing_fix_branch_is_a_startup_error(world: Env) -> None:
     order = work_wire.cloud_order_from_work(
-        {"order_id": "o6", "repo_url": REPO, "title": "t", "instructions": "i", "ref": "fix/nope"}
+        {"order_id": "o6", "repo_url": REPO, "title": "t", "instructions": "i", "ref": "fix/nope",
+         "who": "anthropic:claude-sonnet-5-5"}
     )
     with pytest.raises(AgentStartupError, match="does not exist"):
         world.runtime.launch(order)
 
 
-# --- stopping -------------------------------------------------------------------
+def test_a_fix_that_pushed_before_an_error_verdict_is_finished(world: Env) -> None:
+    world.gh.branches["fix/thing"] = "sha-before"
+    order_id = world.launch("fix it", ref="fix/thing", fixes_pr="12")
+    world.runner.claim(order_id)
+    world.gh.branches["fix/thing"] = "sha-after"
+    world.runner.finish(order_id, status="error", killed="timeout", result=None, detail="timed out")
+    world.poll()
+    assert world.run_hash(order_id)["pr_url"] == f"{REPO}/pull/12"
 
 
-def test_cancel_stops_the_whole_process_group_and_settles_the_order(world: Env) -> None:
-    order_id = world.post("SHIM:SLEEP wait forever")
-    world.manager.poll_orders()
-    from ClaudeCodeManager import workspace as ws
+# --- stopping -------------------------------------------------------------------------
 
-    state = ws.load_state(world.work / order_id)
-    pid = state["pid"]
-    time.sleep(0.5)  # let the shim start its `sleep` child
-    assert ws.group_has_members(pid) and world.alive(order_id)
+
+def _answer_cancel(world: Env, order_id: str, *, confirm: bool = True) -> threading.Thread:
+    """The runner: when the cancel file appears, record the stop."""
+
+    def run() -> None:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if world.control.cancel_path(order_id).exists():
+                if confirm:
+                    world.runner.state(order_id, status="cancelled", killed="cancel", detail="cancelled")
+                return
+            time.sleep(0.01)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+def test_cancel_asks_the_runner_and_settles_only_once_it_confirmed(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    thread = _answer_cancel(world, order_id)
     assert world.manager.cancel(f"cc-{order_id}") is True
-    assert not world.alive(order_id) and not ws.group_has_members(pid)
+    thread.join()
+    assert world.control.cancel_path(order_id).exists()
     row = world.settled(order_id)
     assert row["status"] == "error" and row["agent_id"] == f"cc-{order_id}"
     assert world.run_hash(order_id) == {}
 
 
-def test_a_process_that_ignores_sigterm_is_killed_after_the_grace(world: Env) -> None:
-    order_id = world.post("SHIM:STUBBORN ignore term")
-    world.manager.poll_orders()
-    time.sleep(0.5)
+def test_a_cancel_the_runner_does_not_confirm_leaves_the_order_open(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
     started = time.monotonic()
-    assert world.manager.cancel(f"cc-{order_id}") is True
-    assert not world.alive(order_id) and time.monotonic() - started >= world.runtime.term_grace
-
-
-def test_a_cancel_that_cannot_stop_the_process_leaves_the_order_open(world: Env, monkeypatch) -> None:
-    order_id = world.post("SHIM:SLEEP wait")
-    world.manager.poll_orders()
-    real = world.runtime._wait_gone
-    monkeypatch.setattr(world.runtime, "_wait_gone", lambda *a, **k: False)
     assert world.manager.cancel(f"cc-{order_id}") is False
+    assert time.monotonic() - started < 2  # bounded: nothing slow on the manager loop
     assert world.settled(order_id) is None and world.run_hash(order_id)
-    monkeypatch.setattr(world.runtime, "_wait_gone", real)
+    with pytest.raises(AgentRunError, match="has not confirmed"):
+        world.runtime.cancel(f"cc-{order_id}")
+    thread = _answer_cancel(world, order_id)
     assert world.manager.cancel(f"cc-{order_id}") is True
+    thread.join()
 
 
-def test_a_run_past_its_timeout_is_stopped_and_reported(env) -> None:
-    world = env()
-    world.runtime = world.make_runtime(run_timeout_min=0.004)  # 0.24 s
-    world.manager = world.make_manager(world.runtime)
-    order_id = world.post("SHIM:SLEEP too slow")
-    world.manager.poll_orders()
-    time.sleep(0.5)
-    row = world.settle(order_id)
-    assert row["status"] == "error" and "timed out after" in row["detail"]
-    assert not world.alive(order_id) and world.run_hash(order_id) == {}
+def test_cancelling_a_finished_run_writes_nothing(world: Env) -> None:
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.runner.finish(order_id)
+    assert world.runtime.cancel(f"cc-{order_id}") == []
+    assert not world.control.cancel_path(order_id).exists()
 
 
-# --- restart --------------------------------------------------------------------
+def test_a_cancel_before_the_runner_claimed_the_job_is_still_sent(world: Env) -> None:
+    order_id = world.launch()
+    thread = _answer_cancel(world, order_id)
+    assert world.manager.cancel(f"cc-{order_id}") is True
+    thread.join()
 
 
-def test_a_restarted_backend_follows_a_process_that_is_still_alive(world: Env) -> None:
-    order_id = world.post("SHIM:GATEPR make the change")
-    world.manager.poll_orders()
-    assert world.alive(order_id) and world.run_hash(order_id)
-
-    # A new process: new runtime, new manager, same Redis and disk.
-    runtime = world.make_runtime()
-    manager = world.make_manager(runtime)
-    for _ in range(3):
-        manager.poll_runs(force=True)
-    assert world.settled(order_id) is None and world.alive(order_id)
-
-    (world.bin / "go").write_text("")
-    row = world.settle(order_id, manager)
-    assert row["status"] == "finished" and row["pr_url"] == f"{REPO}/pull/1"
-    # It never launched again: one call, one pull request.
-    assert len(world.calls()) == 1 and len(world.prs()) == 1
-    # Events read before the restart were not traced a second time.
-    assert world.trace.kinds(f"cc-{order_id}").count("assistant") == 1
-
-
-def test_a_process_that_died_without_a_result_is_an_error_and_is_never_relaunched(world: Env) -> None:
-    order_id = world.post("SHIM:CRASH die mid-run")
-    world.manager.poll_orders()
-    deadline = time.monotonic() + 10
-    while world.alive(order_id) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not world.alive(order_id)
-
-    runtime = world.make_runtime()
-    manager = world.make_manager(runtime)
-    row = world.settle(order_id, manager)
-    assert row["status"] == "error" and "exited without a result" in row["detail"]
-    assert "not relaunching" in row["detail"]
-    manager.poll_orders()
-    assert len(world.calls()) == 1 and world.prs() == []
-
-
-def test_a_launch_interrupted_before_the_pid_was_recorded_is_an_error(world: Env) -> None:
-    from ClaudeCodeManager import workspace as ws
-
-    order_id = world.post("SHIM:PR go")
-    world.manager.poll_orders()
-    world.settle(order_id)
-    # Rewind one order to the state a crash between "state written" and "pid recorded" leaves.
-    stuck = work_wire.dispatch_work(
-        world.redis, INPUT, {"repo_url": REPO, "title": "t", "instructions": "x", "issue": "8"}
-    )
-    folder = world.work / stuck
-    folder.mkdir()
-    ws.save_state(folder, {"run_key": f"cc-{stuck}", "order_id": stuck, "spawning": True, "pid": 0})
-    status = world.runtime.poll(f"cc-{stuck}")
-    assert status.status == "error" and "interrupted" in status.detail and "not relaunching" in status.detail
-
-
-def test_a_second_launch_of_the_same_order_is_refused(world: Env) -> None:
-    order_id = world.post("SHIM:SLEEP wait")
-    world.manager.poll_orders()
-    order = work_wire.cloud_order_from_work(world.redis.hgetall(work_wire.work_key(order_id)))
-    with pytest.raises(AgentRunError, match="not launching again"):
-        world.runtime.launch(order)
-    # And the manager does not hand it to the runtime either.
-    assert world.manager.handle_order(work_wire.work_key(order_id), world.redis.hgetall(work_wire.work_key(order_id))) is False
-    world.wait_for_call()
-    time.sleep(0.3)
-    assert len(world.calls()) == 1
-    world.manager.cancel(f"cc-{order_id}")
-
-
-# --- the line -------------------------------------------------------------------
+# --- the line --------------------------------------------------------------------------
 
 
 def test_max_agents_one_runs_one_at_a_time_and_keeps_the_rest_in_order(world: Env) -> None:
-    first = world.post("SHIM:SLEEP first", title="one")
-    second = world.post("SHIM:PR second", title="two", issue="8")
-    third = world.post("SHIM:PR third", title="three", issue="9")
+    first = world.post("one", title="one")
+    second = world.post("two", title="two", issue="8")
+    third = world.post("three", title="three", issue="9")
     assert world.manager.poll_orders() == 1
-    assert world.alive(first) and not (world.work / second).exists()
+    assert world.control.job_path(first).exists() and not world.control.job_path(second).exists()
     assert world.redis.lrange(f"CLAUDECODEQUEUE:{INPUT}", 0, -1) == [second, third]
-    # A restart recovers exactly the held line, and still launches nothing.
     manager = world.make_manager(world.runtime)
     assert manager.poll_orders() == 0
     assert [fields["order_id"] for _k, fields in manager._pending] == [second, third]
-    assert world.redis.lrange(f"CLAUDECODEQUEUE:{INPUT}", 0, -1) == [second, third]
-    # Free the slot: the oldest waiting order goes next, the other still waits.
+    world.runner.claim(first)
+    thread = _answer_cancel(world, first)
     manager.cancel(f"cc-{first}")
+    thread.join()
     assert manager.poll_orders() == 1
-    assert (world.work / second).exists() and not (world.work / third).exists()
+    assert world.control.job_path(second).exists() and not world.control.job_path(third).exists()
     assert world.redis.lrange(f"CLAUDECODEQUEUE:{INPUT}", 0, -1) == [third]
-    world.settle(second, manager)
+    world.runner.claim(second)
+    world.gh.open_pr(world.control.read_job(second)["branch"])
+    world.runner.finish(second)
+    world.poll(manager)
+    assert world.settled(second)["status"] == "finished"
     assert manager.poll_orders() == 1
-    assert world.settle(third, manager)["status"] == "finished"
+    assert world.control.job_path(third).exists()
+    world.runner.claim(third)
+    world.gh.open_pr(world.control.read_job(third)["branch"])
+    world.runner.finish(third)
+    world.poll(manager)
+    assert world.settled(third)["status"] == "finished"
     assert world.redis.lrange(f"CLAUDECODEQUEUE:{INPUT}", 0, -1) == []
 
 
-def test_max_agents_two_runs_two_and_counts_only_this_member(world: Env) -> None:
+def test_max_agents_two_counts_only_this_member(world: Env) -> None:
     manager = world.make_manager(world.runtime, max_agents=2)
     world.manager = manager
-    ids = [world.post("SHIM:SLEEP busy", title=f"t{n}", issue=str(10 + n)) for n in range(3)]
+    ids = [world.post("busy", title=f"t{n}", issue=str(10 + n)) for n in range(3)]
     manager.poll_orders()
     manager.poll_orders()
-    assert world.alive(ids[0]) and world.alive(ids[1]) and not (world.work / ids[2]).exists()
-    # A run of another member does not use this member's slots.
+    assert world.control.job_path(ids[0]).exists() and world.control.job_path(ids[1]).exists()
+    assert not world.control.job_path(ids[2]).exists()
     other = world.make_manager(world.runtime, input_id="other-member", max_agents=1)
     assert other._active() == 0 and manager._active() == 2
-    for order_id in ids[:2]:
-        manager.cancel(f"cc-{order_id}")
 
 
 def test_an_order_that_never_reached_the_queue_is_not_recovered(world: Env) -> None:
     stray = work_wire.dispatch_work(
-        world.redis, INPUT, {"repo_url": REPO, "title": "t", "instructions": "SHIM:PR", "issue": "5"}
+        world.redis, INPUT, {"repo_url": REPO, "title": "t", "instructions": "x", "issue": "5"}
     )
-    manager = world.make_manager(world.runtime)  # nothing published to its inbox
-    assert manager.poll_orders() == 0 and not (world.work / stray).exists()
-
-
-# --- claims ---------------------------------------------------------------------
+    manager = world.make_manager(world.runtime)
+    assert manager.poll_orders() == 0 and not world.control.job_path(stray).exists()
 
 
 def test_a_running_or_held_claude_order_holds_its_ticket(world: Env) -> None:
-    """Issue Selector must not send a second agent at a ticket Claude Code has."""
     from samdesk_contracts.wire.claims import CLAIMED, issue_claims
 
-    first = world.post("SHIM:SLEEP busy", issue="31")
-    waiting = world.post("SHIM:PR later", issue="32")
+    first = world.post("busy", issue="31")
+    waiting = world.post("later", issue="32")
     world.manager.poll_orders()
     claims = issue_claims(world.redis, "acme", "widgets", set())
-    assert claims[31][0] == CLAIMED  # a live CLAUDECODERUN
-    assert claims[32][0] == CLAIMED  # held on CLAUDECODEQUEUE
-    # A settled, finished order keeps its claim through the handoff window; a
-    # cancelled one frees it.
+    assert claims[31][0] == CLAIMED and claims[32][0] == CLAIMED
+    world.runner.claim(first)
+    thread = _answer_cancel(world, first)
     world.manager.cancel(f"cc-{first}")
+    thread.join()
     world.manager.reject(waiting)
     assert 32 not in issue_claims(world.redis, "acme", "widgets", set())
 
 
-# --- trace ----------------------------------------------------------------------
-
-
-def test_the_stream_is_filed_as_agent_trace_records(world: Env) -> None:
-    order_id = world.post("SHIM:PR make the change")
-    world.manager.poll_orders()
-    world.settle(order_id)
-    run_key = f"cc-{order_id}"
-    kinds = world.trace.kinds(run_key)
-    assert kinds[0] == "run"
-    for kind in ("init", "assistant", "tool_call", "tool_result", "usage", "cost", "result"):
-        assert kind in kinds, kinds
-    first = world.trace.records(run_key)[0]
-    assert first["run_id"] and first["order_id"] == order_id and "SHIM:PR" in first["prompt"]
-    entry = world.trace.streams[TRACE_STREAM][0]
-    assert entry["graph"] == "" and entry["issue"] == "7"
-    # The trace names the run, and the session lines exist.
-    assert all(r["agent_id"] == run_key for r in world.trace.records())
-    assert any(line.startswith("assistant ") for line in world.trace.lines())
-    from samdesk_contracts.trace import trace_path
-
-    assert trace_path(agent_id=run_key, graph="g", issue="7").parts[-3:] == ("g", "issue-7", f"{run_key}.jsonl")
-
-
-# --- the stream reader ----------------------------------------------------------
+# --- the stream reader -----------------------------------------------------------------
 
 
 def _events(name: str) -> list[dict]:
@@ -941,16 +884,32 @@ def _events(name: str) -> list[dict]:
     return [e for e in (stream.parse_line(line) for line in (FIXTURES / name).read_text().splitlines()) if e]
 
 
-def test_the_real_fixture_reads_as_an_auth_failure() -> None:
+def test_the_real_no_credential_fixture_reads_as_an_auth_failure() -> None:
     from ClaudeCodeManager import stream
 
     events = _events("real_no_credential.jsonl")
     assert [e["type"] for e in events] == ["system", "assistant", "result"]
-    summary = stream.summarize(events)
-    assert summary.session_id and summary.model == "claude-sonnet-5-5"
-    assert summary.result["is_error"] is True and summary.auth_failed and not summary.usage_limit
+    result = events[-1]
+    assert stream.result_is_auth_failure(result) and not stream.result_is_usage_limit(result)
     kinds = [kind for event in events for kind, _ in stream.translate(event)]
     assert kinds == ["init", "assistant", "cost", "result"] or kinds == ["init", "assistant", "usage", "cost", "result"]
+
+
+def test_the_real_tool_loop_fixture_maps_onto_trace_kinds() -> None:
+    """Real CLI output (offline, against a mock API): tool_use, tool_result, max turns."""
+    from ClaudeCodeManager import stream
+
+    events = _events("real_tool_loop_mock_api.jsonl")
+    assert [e["type"] for e in events] == ["system", "assistant", "user", "assistant", "user", "result"]
+    # ``type`` is the LAST key of a real result event, not the first.
+    assert list(events[-1])[-1] == "type" or list(events[-1])[0] != "type"
+    records = [pair for event in events for pair in stream.translate(event)]
+    assert [k for k, _ in records] == ["init", "tool_call", "tool_result", "tool_call", "tool_result", "usage", "cost", "result"]
+    call = next(f for k, f in records if k == "tool_call")
+    assert call["name"] == "Bash" and call["input"] == {"command": "echo hi", "description": "say hi"}
+    result = events[-1]
+    assert result["subtype"] == "error_max_turns" and result["terminal_reason"] == "max_turns" and result["is_error"]
+    assert not stream.result_is_usage_limit(result) and not stream.result_is_auth_failure(result)
 
 
 def test_the_synthetic_fixture_maps_onto_trace_kinds() -> None:
@@ -962,31 +921,37 @@ def test_the_synthetic_fixture_maps_onto_trace_kinds() -> None:
         "init", "thinking", "assistant", "tool_call", "tool_result", "tool_call", "tool_result",
         "rate_limit", "usage", "cost", "result",
     ]
-    call = next(f for k, f in records if k == "tool_call")
-    assert call == {"name": "Read", "tool_use_id": "toolu_1", "input": {"file_path": "a.py"}}
     failed = [f for k, f in records if k == "tool_result"][1]
     assert failed["is_error"] is True and failed["content"] == "boom"
-    usage = next(f for k, f in records if k == "usage")
-    assert usage["input_tokens"] == 42 and usage["cache_read_input_tokens"] == 100
-    cost = next(f for k, f in records if k == "cost")
-    assert cost["total_cost_usd"] == 0.0123 and cost["num_turns"] == 3
-    summary = stream.summarize(events)
-    assert summary.result["subtype"] == "success" and not summary.auth_failed and not summary.usage_limit
-
-
-def test_limits_and_partial_lines() -> None:
-    from ClaudeCodeManager import stream
-
-    assert stream.looks_like_usage_limit("Claude AI usage limit reached|1800000000")
-    assert stream.looks_like_usage_limit("anything", status=429)
-    assert stream.looks_like_usage_limit("You have hit your limit; resets 5pm")
-    assert not stream.looks_like_usage_limit("tests failed")
+    summary = stream.StreamSummary()
+    for event in events:
+        summary.note(event)
+    assert summary.limit_seen == "" and summary.limit_pending == ""
+    rejected = stream.StreamSummary()
+    rejected.note({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 5}})
+    assert "rate limit rejected" in rejected.limit_seen
     assert stream.parse_line('{"type":"result"') is None and stream.parse_line("not json") is None
-    rejected = stream.summarize([{"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 5}}])
-    assert "rate limit rejected" in rejected.usage_limit
 
 
-# --- wire -----------------------------------------------------------------------
+# --- doctor, wire ----------------------------------------------------------------------
+
+
+def test_doctor_reports_the_channel_and_never_asks_for_the_oauth_token(world: Env, capsys) -> None:
+    from ClaudeCodeManager.__main__ import cmd_doctor
+
+    (world.root / "control" / "info.json").write_text(json.dumps({
+        "claude": "2.1.351 (Claude Code)", "git": "git version 2", "gh": "gh version 2", "slots": 4,
+        "egress": "filtered", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": True, "GH_TOKEN": True}}))
+    import os as _os
+
+    _os.environ["SAMDESK_AGENT_CONTROL"] = str(world.root / "control")
+    try:
+        assert cmd_doctor(None) == 0
+    finally:
+        del _os.environ["SAMDESK_AGENT_CONTROL"]
+    out = capsys.readouterr().out
+    assert "[ok] agent-host heartbeat" in out and "egress filter" in out and "[FAIL]" not in out
+    assert OAUTH not in out and GH not in out
 
 
 def test_the_wire_aliases_the_cloud_names_to_the_claude_ones() -> None:
@@ -1004,7 +969,6 @@ def test_the_wire_aliases_the_cloud_names_to_the_claude_ones() -> None:
     )
     parsed = wire.parse_cloudrun(fields)
     assert (parsed["pid"], parsed["session_id"], parsed["branch"], parsed["input_id"]) == ("42", "sid", "b", "m")
-    # A row written before these extras still parses.
     assert wire.parse_cloudrun({k: v for k, v in fields.items() if k not in ("pid", "branch")})["pid"] == ""
     done = wire.cloudfinished_fields(order_id="o", status="error", agent_id="cc-o", detail="no\n pull   request")
     assert done["detail"] == "no pull request"

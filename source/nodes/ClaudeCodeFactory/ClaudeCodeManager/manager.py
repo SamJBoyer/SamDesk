@@ -1,4 +1,4 @@
-"""WORK in, a Claude Code process in this container, a PR out.
+"""WORK in, a Claude Code run on agent-host, a PR out.
 
 The same loop as CursorCloudFactory (``CloudFactoryManager``), with the runtime
 swapped through its ``runtime=`` seam and the wire aliased to ``wire.claude_code``
@@ -9,16 +9,18 @@ is inherited: the persistent held line and its retry state, the
 
 What this class adds:
 
-* ``MAX_AGENTS`` (default 1): an order launches only when it is the oldest waiting
-  and this member has fewer than ``MAX_AGENTS`` live runs. The rest stay queued,
-  first in first out, and the line survives a restart (``CLAUDECODEQUEUE``).
-* ``CLAUDECODERUN`` carries the pid and the Claude session id, recorded by the
-  runtime as the process starts.
+* ``MAX_AGENTS`` (default 1, at most the runner's 4 slots): an order launches only
+  when it is the oldest waiting and this member has fewer than ``MAX_AGENTS`` live
+  runs. The rest stay queued, first in first out, and the line survives a restart
+  (``CLAUDECODEQUEUE``).
+* ``CLAUDECODERUN`` carries the pid, the branch and the events offset, kept there by
+  the runtime (``bind_store``).
 * A reason with every failure: the ``detail`` of the runtime's answer rides on the
   ``CLOUDSETTLED`` row (and the stream entry) of an ``error`` or ``startup_error``.
 
-The Claude process is detached: stopping or restarting this back-end does not stop
-it. The next start follows the processes by the pids on disk.
+The agent runs in the agent-host container and outlives this process: stopping or
+restarting this back-end does not stop it, and the next start follows the run
+through ``agent-control`` (``source/contracts/agent-control.md``).
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ from CloudFactoryManager.manager import CloudFactoryManager
 # A local process: asking costs a file read, so poll faster than a remote agent.
 RUN_POLL_INTERVAL_SEC = 2.0
 DEFAULT_MAX_AGENTS = 1
+# agent-host has this many slot users.
+MAX_SLOTS = 4
 
 
 def _number(raw: Any, default: float, *, minimum: float = 0.0) -> float:
@@ -61,11 +65,12 @@ class ClaudeCodeManager(CloudFactoryManager):
         params = parameters_from_env()
         from ClaudeCodeManager.runtime import DEFAULT_MAX_TURNS, DEFAULT_RUN_TIMEOUT_MIN
 
-        self.max_agents = int(
+        wanted = int(
             max_agents
             if max_agents is not None
             else _number(params.get("MAX_AGENTS"), DEFAULT_MAX_AGENTS, minimum=0.5)
         )
+        self.max_agents = max(1, min(wanted, MAX_SLOTS))
         self.run_timeout_min = float(
             run_timeout_min
             if run_timeout_min is not None
@@ -120,15 +125,18 @@ class ClaudeCodeManager(CloudFactoryManager):
     def _record_extras(self, run_key: str, fields: Mapping[str, str]) -> None:
         self.redis.hset(self.wire.cloudrun_key(run_key), mapping=dict(fields))
 
-    def _call_launch(self, order: dict[str, Any], on_agent: Any) -> Any:
-        bind = getattr(self.runtime, "bind_extras", None)
+    def _recall_extras(self, run_key: str) -> Mapping[str, str]:
+        return self.redis.hgetall(self.wire.cloudrun_key(run_key)) or {}
+
+    def _bind_transcripts(self) -> None:
+        """Give the runtime the run hash to keep the pid, the events offset and the limit label on."""
+        super()._bind_transcripts()
+        if getattr(self, "_store_bound", False):
+            return
+        bind = getattr(self.runtime, "bind_store", None)
         if callable(bind):
-            bind(self._record_extras)
-        try:
-            return super()._call_launch(order, on_agent)
-        finally:
-            if callable(bind):
-                bind(None)
+            bind(self._recall_extras, self._record_extras)
+            self._store_bound = True
 
     # --- reasons ---
 

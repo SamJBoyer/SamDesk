@@ -69,6 +69,17 @@ case "$prompt" in
     echo "change" > "work-$$.txt"
     git add -A && git commit -q -m "shim change" && git push -q -u origin HEAD
     ok_result ;;
+  *SHIM:PRTHENSLEEP*|*SHIM:PRFILE*)
+    printf '{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]},"session_id":"%s"}
+' "$sid"
+    echo "change" > "work-$$.txt"
+    git add -A && git commit -q -m "shim change" && git push -q -u origin HEAD
+    # "open a pull request": the fake GitHub of the canvas-side test reads this file
+    n=$(( $(wc -l < "$dir/prs.jsonl" 2>/dev/null || echo 0) + 1 ))
+    printf '{"number":%s,"head":"%s","base":"dev"}
+' "$n" "$(git rev-parse --abbrev-ref HEAD)" >> "$dir/prs.jsonl"
+    case "$prompt" in *SHIM:PRTHENSLEEP*) sleep 300 ;; esac
+    ok_result ;;
   *SHIM:SLEEP*)
     sleep 300 ;;
   *SHIM:ESCAPE*)
@@ -131,6 +142,8 @@ class Harness:
         self.bin.chmod(0o777)  # the shim writes its call records here, as a slot user
         (self.bin / "calls").mkdir(mode=0o777)
         (self.bin / "calls").chmod(0o777)
+        (self.bin / "prs.jsonl").write_text("")
+        (self.bin / "prs.jsonl").chmod(0o666)
         self.origin = root / "origin.git"
         self._origin()
         # Slot users cannot read a checkout under someone's home; give them a copy.

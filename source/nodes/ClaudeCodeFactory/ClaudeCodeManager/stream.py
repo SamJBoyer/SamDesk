@@ -1,21 +1,25 @@
 """Claude Code ``--output-format stream-json`` events, read for the factory.
 
-One JSON object per line on stdout. The shapes below were checked against the
-pinned CLI (2.1.351) where the README says so; the rest follow Anthropic's
-documented schema and are covered by a synthetic fixture.
+One JSON object per line. Shapes checked against the pinned CLI (2.1.351), run
+offline against a local mock of the Messages API and with no credential (see the
+README and ``tests/fixtures/claude_code``):
 
-* ``{"type":"system","subtype":"init","session_id",...,"model","cwd","tools"}``
+* ``{"type":"system","subtype":"init","session_id","model","cwd","tools",...}``
 * ``{"type":"system","subtype":"api_retry","error_status":401,"error":...}``
 * ``{"type":"assistant","message":{"content":[block,...],"usage":{...}}}`` where a
   block is ``text``, ``thinking`` or ``tool_use`` (``id``, ``name``, ``input``)
-* ``{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id",...}]}}``
-* ``{"type":"result","subtype","is_error","result","num_turns","duration_ms",
-  "total_cost_usd","usage":{...},"api_error_status"}`` (always the last event)
-* ``{"type":"rate_limit_event","rate_limit_info":{"status":...}}``
+* ``{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id",
+  "content","is_error"}]}}``
+* ``{"duration_api_ms",...,"type":"result","subtype","is_error","result",
+  "num_turns","total_cost_usd","usage":{...},"terminal_reason","api_error_status"}``:
+  the terminal event, and ``type`` is **not** its first key.
+* ``{"type":"rate_limit_event","rate_limit_info":{"status":...}}`` (documented;
+  not seen offline)
 
-``translate`` maps an event onto AGENTTRACE records (``kind``, fields), the kinds
-the Cursor factories already file: ``assistant``, ``thinking``, ``tool_call``,
-``usage``, ``cost``, plus ``tool_result``, ``init``, ``result`` and ``error``.
+``translate`` maps an event onto AGENTTRACE records (``kind``, fields): the kinds
+the Cursor factories file (``assistant``, ``thinking``, ``tool_call``, ``usage``,
+``cost``) plus ``tool_result``, ``init``, ``result``, ``error``, ``rate_limit``.
+Large values are clipped: a trace record stays small whatever the agent printed.
 Nothing here touches Redis or the disk.
 """
 
@@ -23,15 +27,20 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from dataclasses import dataclass
+from typing import Any, Optional
 
 TOOL_RESULT_MAXLEN = 4000
 TEXT_MAXLEN = 20000
+# One string inside a tool call's input, and the whole input once serialized.
+INPUT_STRING_MAXLEN = 2000
+INPUT_TOTAL_MAXLEN = 8000
 
+# The CLI's own wording when the subscription's usage limit is hit. Deliberately
+# narrow: a GitHub or tool error that merely mentions a "rate limit" is not it.
 _USAGE_LIMIT = re.compile(
     r"usage limit|hit your (?:usage )?limit|limit reached|limit will reset"
-    r"|(?:5-hour|weekly|daily|monthly|session) limit|rate[ _-]?limit|too many requests",
+    r"|(?:5-hour|weekly|daily|monthly|session) limit",
     re.IGNORECASE,
 )
 _AUTH_FAILED = re.compile(
@@ -54,7 +63,7 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
 
 
 def looks_like_usage_limit(*texts: Any, status: Any = None) -> bool:
-    """The subscription's usage or rate limit, from what the CLI printed."""
+    """Whether the CLI's own message reads as the subscription's usage limit."""
     if status in (429, "429"):
         return True
     return any(_USAGE_LIMIT.search(str(text or "")) for text in texts)
@@ -66,11 +75,56 @@ def looks_like_auth_failure(*texts: Any, status: Any = None) -> bool:
     return any(_AUTH_FAILED.search(str(text or "")) for text in texts)
 
 
-def _clip(text: Any, limit: int) -> str:
+def result_is_usage_limit(result: Optional[dict]) -> bool:
+    """A terminal ``result`` that is the usage limit (and only a ``result``).
+
+    The text is matched only on an error result that ended on an API error, so
+    the agent's own final message, however it words things, cannot trip it.
+    """
+    if not result or not result.get("is_error"):
+        return False
+    if result.get("api_error_status") in (429, "429"):
+        return True
+    if result.get("terminal_reason") not in ("api_error", None, ""):
+        return False
+    return looks_like_usage_limit(result.get("result"))
+
+
+def result_is_auth_failure(result: Optional[dict]) -> bool:
+    if not result or not result.get("is_error"):
+        return False
+    return looks_like_auth_failure(result.get("result"), status=result.get("api_error_status"))
+
+
+def clip(text: Any, limit: int) -> str:
     value = str(text if text is not None else "")
     if len(value) <= limit:
         return value
     return value[:limit] + f"... [{len(value) - limit} more characters]"
+
+
+def clip_value(value: Any, string_limit: int = INPUT_STRING_MAXLEN, total_limit: int = INPUT_TOTAL_MAXLEN) -> Any:
+    """``value`` with every long string clipped, and replaced by a preview when still large."""
+
+    def shrink(item: Any, depth: int = 0) -> Any:
+        if isinstance(item, str):
+            return clip(item, string_limit)
+        if depth > 6:
+            return clip(json.dumps(item, default=str), 200)
+        if isinstance(item, dict):
+            return {str(key): shrink(inner, depth + 1) for key, inner in list(item.items())[:60]}
+        if isinstance(item, (list, tuple)):
+            return [shrink(inner, depth + 1) for inner in list(item)[:60]]
+        return item
+
+    small = shrink(value)
+    try:
+        text = json.dumps(small, default=str)
+    except (TypeError, ValueError):
+        return clip(small, total_limit)
+    if len(text) > total_limit:
+        return {"clipped": clip(text, total_limit)}
+    return small
 
 
 def _result_text(content: Any) -> str:
@@ -132,7 +186,7 @@ def translate(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
                         "stage": "api_retry",
                         "attempt": event.get("attempt"),
                         "status": event.get("error_status"),
-                        "error": event.get("error"),
+                        "error": clip(event.get("error"), 300),
                     },
                 )
             )
@@ -140,23 +194,22 @@ def translate(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     if kind == "assistant":
         message = event.get("message") if isinstance(event.get("message"), dict) else {}
         content = message.get("content")
-        blocks = content if isinstance(content, list) else []
-        for block in blocks:
+        for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
                 continue
             btype = block.get("type")
             if btype == "text" and str(block.get("text") or "").strip():
-                out.append(("assistant", {"text": _clip(block.get("text"), TEXT_MAXLEN)}))
+                out.append(("assistant", {"text": clip(block.get("text"), TEXT_MAXLEN)}))
             elif btype == "thinking" and str(block.get("thinking") or "").strip():
-                out.append(("thinking", {"text": _clip(block.get("thinking"), TEXT_MAXLEN)}))
+                out.append(("thinking", {"text": clip(block.get("thinking"), TEXT_MAXLEN)}))
             elif btype == "tool_use":
                 out.append(
                     (
                         "tool_call",
                         {
-                            "name": block.get("name"),
-                            "tool_use_id": block.get("id"),
-                            "input": block.get("input"),
+                            "name": clip(block.get("name"), 100),
+                            "tool_use_id": clip(block.get("id"), 100),
+                            "input": clip_value(block.get("input")),
                         },
                     )
                 )
@@ -170,9 +223,9 @@ def translate(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
                     (
                         "tool_result",
                         {
-                            "tool_use_id": block.get("tool_use_id"),
+                            "tool_use_id": clip(block.get("tool_use_id"), 100),
                             "is_error": bool(block.get("is_error")),
-                            "content": _clip(_result_text(block.get("content")), TOOL_RESULT_MAXLEN),
+                            "content": clip(_result_text(block.get("content")), TOOL_RESULT_MAXLEN),
                         },
                     )
                 )
@@ -200,49 +253,45 @@ def translate(event: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
                     "is_error": bool(event.get("is_error")),
                     "terminal_reason": event.get("terminal_reason"),
                     "api_error_status": event.get("api_error_status"),
-                    "text": _clip(event.get("result"), TEXT_MAXLEN),
+                    "text": clip(event.get("result"), TEXT_MAXLEN),
                 },
             )
         )
         return out
     if kind == "rate_limit_event":
         info = event.get("rate_limit_info")
-        out.append(("rate_limit", dict(info) if isinstance(info, dict) else {}))
+        out.append(("rate_limit", clip_value(info if isinstance(info, dict) else {})))
+    if kind == "samdesk_truncated":
+        out.append(("error", {"stage": "truncated", "bytes": event.get("bytes")}))
     return out
 
 
 @dataclass
 class StreamSummary:
-    """What the factory needs to remember about a run's stream."""
+    """The part of a stream the factory acts on, kept across polls.
+
+    ``limit_pending`` is a 429 ``api_retry`` that the run has not got past yet:
+    the CLI retries those, so it clears the moment the run produces anything
+    else. ``limit_seen`` is the CLI's own ``rate_limit_event`` that was rejected
+    (a label, kept). The terminal ``result`` comes from the runner's state, not
+    from here.
+    """
 
     session_id: str = ""
-    model: str = ""
-    # The terminal ``result`` event, when one was seen.
-    result: Optional[dict[str, Any]] = None
-    # Set on the first 401/403 ``api_retry`` or an ``authentication_failed`` result.
-    auth_failed: bool = False
-    # The reason text for a usage or rate limit, when the stream showed one.
-    usage_limit: str = ""
+    limit_pending: str = ""
+    limit_seen: str = ""
     events: int = 0
-    notes: list[str] = field(default_factory=list)
 
     def note(self, event: dict[str, Any]) -> None:
-        """Fold one event into the summary."""
         self.events += 1
         kind = str(event.get("type") or "")
         if event.get("session_id") and not self.session_id:
             self.session_id = str(event["session_id"])
-        if kind == "system":
-            sub = str(event.get("subtype") or "")
-            if sub == "init" and event.get("model"):
-                self.model = str(event["model"])
-            if sub == "api_retry":
-                status = event.get("error_status")
-                if looks_like_auth_failure(event.get("error"), status=status):
-                    self.auth_failed = True
-                if looks_like_usage_limit(event.get("error"), status=status):
-                    self.usage_limit = self.usage_limit or f"API error {status}: {event.get('error')}"
-        elif kind == "rate_limit_event":
+        if kind == "system" and event.get("subtype") == "api_retry":
+            if event.get("error_status") in (429, "429"):
+                self.limit_pending = f"API error 429 on retry {event.get('attempt')}"
+            return
+        if kind == "rate_limit_event":
             info = event.get("rate_limit_info")
             if isinstance(info, dict) and str(info.get("status") or "").lower() in {
                 "rejected",
@@ -250,33 +299,23 @@ class StreamSummary:
                 "exceeded",
             }:
                 resets = info.get("resetsAt") or info.get("resets_at") or ""
-                self.usage_limit = self.usage_limit or (
+                self.limit_seen = self.limit_seen or (
                     "rate limit rejected" + (f" (resets {resets})" if resets else "")
                 )
-        elif kind == "result":
-            self.result = {
-                key: event.get(key)
-                for key in (
-                    "subtype",
-                    "is_error",
-                    "result",
-                    "num_turns",
-                    "total_cost_usd",
-                    "api_error_status",
-                    "terminal_reason",
-                )
-            }
-            text = str(event.get("result") or "")
-            status = event.get("api_error_status")
-            if event.get("is_error"):
-                if looks_like_usage_limit(text, status=status):
-                    self.usage_limit = self.usage_limit or text or f"API error {status}"
-                if looks_like_auth_failure(text, event.get("api_error"), status=status):
-                    self.auth_failed = True
+            return
+        if kind in {"assistant", "user"}:
+            # The run got past the retries.
+            message = event.get("message") if isinstance(event.get("message"), dict) else {}
+            if not event.get("error") and message.get("model") != "<synthetic>":
+                self.limit_pending = ""
 
+    def as_dict(self) -> dict[str, Any]:
+        return {"limit_pending": self.limit_pending, "limit_seen": self.limit_seen}
 
-def summarize(events: Iterable[dict[str, Any]]) -> StreamSummary:
-    summary = StreamSummary()
-    for event in events:
-        summary.note(event)
-    return summary
+    @classmethod
+    def from_dict(cls, raw: Any) -> "StreamSummary":
+        data = raw if isinstance(raw, dict) else {}
+        return cls(
+            limit_pending=str(data.get("limit_pending") or ""),
+            limit_seen=str(data.get("limit_seen") or ""),
+        )

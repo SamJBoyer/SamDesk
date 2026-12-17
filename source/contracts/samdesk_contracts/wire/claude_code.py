@@ -13,16 +13,17 @@ names address ``CLAUDECODERUN`` and ``CLAUDECODEQUEUE``.
 (HASH) CLAUDECODERUN:<run_key>
   - the ``CLOUDRUN`` fields (``order_id``, ``repo_url``, ``title``, ``status``,
     ``pr_url``, ``run_id``, ``issue``, ``repo``, ``ref``) plus, set by the
-    back-end as the process starts:
-  - ``run_id``: the Claude session id (the back-end picks it with
-    ``--session-id``, so it is known before the process runs)
-  - ``pid``: the process-group leader, ``session_id``: same value as ``run_id``
+    back-end:
+  - ``run_id``: the Claude session id (the back-end picks it and the runner
+    passes it as ``--session-id``, so it is known before the process runs)
+  - ``pid``: the CLI's pid in agent-host, once the runner reports it
   - ``branch``: the branch the agent works on
   - ``input_id``: the factory member that launched it (``MAX_AGENTS`` counts per
     member)
-  ``run_key`` is ``cc-<order_id>``: the workspace is ``$AGENT_WORKDIR/<order_id>``.
-  The pid, offsets and the rest of the run state live in
-  ``<workspace>/.samdesk/run.json``; the hash is the board's view of it.
+  - ``events_offset``, ``stream_summary``: how far ``events.jsonl`` has been read
+    into the trace, and the small summary kept across polls (manager state)
+  ``run_key`` is ``cc-<order_id>``. The run itself lives in agent-host; the job
+  and run files are ``source/contracts/agent-control.md``.
 
 (LIST) CLAUDECODEQUEUE:<input_id>
   - order ids waiting to launch, oldest first (``MAX_AGENTS`` busy, or a launch
