@@ -41,6 +41,8 @@ ENV_SECRETS_DIR = "SAMDESK_SECRETS_DIR"
 # declares it, no back-end inherits it, and logs redact it if it is ever set.
 PLATFORM_SECRETS = (
     "CURSOR_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "REDIS_PASSWORD",

@@ -468,9 +468,26 @@ def show_boot_splash() -> threading.Thread | None:
     return thread
 
 
+def lock_secrets_dir(path: Path | None = None) -> bool:
+    """Make ``/run/secrets`` root-only, so the unprivileged ``agent`` user cannot read it.
+
+    Compose writes file secrets mode 0444; the directory mode is what keeps
+    other users out. Returns False when there is nothing to lock or it cannot be.
+    """
+    target = path or Path(os.environ.get("SAMDESK_SECRETS_DIR", "/run/secrets"))
+    try:
+        if not target.is_dir():
+            return False
+        target.chmod(0o700)
+        return True
+    except OSError:
+        return False
+
+
 def main() -> int:
     stopper = StopForwarder()
     stopper.install()
+    lock_secrets_dir()
     os.environ["DISPLAY"] = current_display()
     os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     os.environ.setdefault("GLFW_PLATFORM", "X11")
