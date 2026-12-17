@@ -38,20 +38,7 @@ RUN --mount=type=cache,id=selkies-web-npm,target=/root/.npm \
     && cp -a dist/. /opt/selkies_web/ \
     && rm -rf /src/.git /src/addons/selkies-web-core/node_modules
 
-# Claude Code CLI for ClaudeCodeFactory. Installed here (Node 22 is already in
-# this stage), then Node and the install prefix are copied into the Ubuntu
-# stage. Bump the pin on purpose; the final stage prints `claude --version`
-# and fails the build when it differs.
-FROM node:22-bookworm-slim AS claude-cli
-
-ARG CLAUDE_CODE_VERSION=2.1.351
-RUN --mount=type=cache,id=claude-cli-npm,target=/root/.npm \
-    npm install -g --prefix /opt/claude --no-audit --no-fund \
-        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
-
 FROM ubuntu:24.04
-
-ARG CLAUDE_CODE_VERSION=2.1.351
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -181,25 +168,9 @@ RUN --mount=type=cache,id=selkies-pip,target=/root/.cache/pip \
     && /opt/selkies-venv/bin/python -c "import pixelflux; assert hasattr(pixelflux, 'SOFTWARE_ENCODERS'); assert hasattr(pixelflux.StripeFrame, 'capture_ns')" \
     && /opt/selkies-venv/bin/selkies --help >/dev/null
 
-# Node.js 22 (runtime for the Claude Code CLI) and the pinned CLI. The CLI runs
-# as the non-root `agent` user, never as root and never with /run/secrets.
-COPY --from=claude-cli /usr/local/bin/node /usr/local/bin/node
-COPY --from=claude-cli /opt/claude /opt/claude
-RUN ln -s /opt/claude/bin/claude /usr/local/bin/claude \
-    && node --version | grep -q '^v22[.]' \
-    && test "$(claude --version | awk '{print $1}')" = "${CLAUDE_CODE_VERSION}" \
-    && git --version \
-    && gh --version
-
-# `agent` has a home but no sudo and no group that can read /run/secrets (the
-# entrypoint also makes that directory root-only). AGENT_WORKDIR is the mount
-# point of the agent-work named volume; Docker copies this ownership into the
-# volume on first use.
-ENV AGENT_WORKDIR=/agent-work
-RUN useradd --create-home --uid 1001 --shell /bin/bash agent \
-    && mkdir -p "${AGENT_WORKDIR}" \
-    && chown agent:agent "${AGENT_WORKDIR}" \
-    && chmod 750 "${AGENT_WORKDIR}"
+# git and gh stay (the nodes use them). The Claude Code CLI is not here: it runs
+# in the agent-host container (source/agent_host/), which has no path to this one.
+RUN git --version && gh --version
 
 COPY requirements.txt /tmp/samdesk-requirements.txt
 RUN --mount=type=cache,id=samdesk-pip,target=/root/.cache/pip \
