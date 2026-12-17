@@ -12,14 +12,14 @@ from samdesk_contracts.actions import ActionParam, NodeAction, PinSpec
 SUMMARY = "Chooses the coding model and broadcasts it to the Task Stage cabled to it."
 
 PINS: tuple[PinSpec, ...] = (
-    PinSpec("model", "model", "out", required=False, description="The model string, including parameters such as effort=xhigh."),
+    PinSpec("model", "model", "out", required=False, description="The model string. Cursor: bare id plus parameters such as effort=xhigh. Anthropic: anthropic:<id>."),
 )
 
 ACTIONS: tuple[NodeAction, ...] = (
     NodeAction(
         name="LIST_MODELS",
         fn="model_app.list_models",
-        summary="The model catalog from the Cursor SDK, one string per model and parameter variant.",
+        summary="The catalog of the chosen provider: Cursor SDK models (one per parameter variant) or anthropic:<id> strings.",
         returns="[str]; empty when the SDK cannot be asked.",
         read_only=True,
     ),

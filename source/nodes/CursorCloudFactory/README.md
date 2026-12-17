@@ -47,7 +47,7 @@ after the ping does the same and leaves those rows on the board.
   and a failed run call that stop. A send that fails after `create` uses the
   same stop and does not call `close()`.
 
-Task Stage writes a `WORK:<order_id>` hash and publishes that key on this node's input. The hash carries who, what, when, where, and why; `model` is who. This node does not take a GitHub URL
+Task Stage writes a `WORK:<order_id>` hash and publishes that key on this node's input. The hash carries who, what, when, where, and why; `model` is who. An `anthropic:<id>` model (Model node provider filter) is refused with a startup fault, never sent to Cursor. This node does not take a GitHub URL
 or issue text of its own. The FE **abort** on the queued column writes `CLOUDFINISHED` with
 `cancelled` (no `agent_id` if nothing has launched yet); the BE then skips that
 order instead of starting a VM. **abort** on the running column stops the live

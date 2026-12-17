@@ -1,6 +1,7 @@
 """Model view — a searchable catalog and a depth queue. Logic lives in ``model_model``.
 
-Left: a search field, then every model the Cursor SDK lists. Picking one
+Left: a provider filter (cursor or anthropic), a search field, then every
+model that provider lists (the Cursor SDK or the Anthropic list). Picking one
 adds it to the depth queue. Right: the queue length, then the queue. Clicking
 a row broadcasts that model on the MODEL pin. The row that is the output is
 highlighted. A lamp is not a selection.
@@ -27,8 +28,10 @@ from model_model import (  # noqa: F401 - re-exported for older callers and test
     DEFAULT_DEPTH,
     MAX_DEPTH_LIMIT,
     PARAM_CHOSEN,
+    DEFAULT_PROVIDER,
     PARAM_MAX_DEPTH,
     PARAM_SHORT_LIST,
+    PROVIDERS,
     ModelModel,
     catalog_entries,
     clamp_depth,
@@ -165,6 +168,15 @@ class ModelNode(ModelView):
             dpg.bind_item_theme(body, layout.node_body_theme())
             with dpg.group(horizontal=True, tag=self._tag("columns")):
                 with dpg.group(tag=self._tag("catalog_col")):
+                    layout.combo(
+                        self._tag("catalog_col"),
+                        self._tag("provider"),
+                        list(PROVIDERS),
+                        COL,
+                        default_value=str(self.state().get("provider") or DEFAULT_PROVIDER),
+                        callback=self._on_provider,
+                        tooltip="provider filter — cursor or anthropic models",
+                    )
                     layout.text_input(
                         self._tag("catalog_col"),
                         self._tag("search"),
@@ -220,6 +232,12 @@ class ModelNode(ModelView):
         if drawn.get("catalog") != catalog:
             drawn["catalog"] = catalog
             self._show_catalog(catalog)
+        provider = str(state.get("provider") or DEFAULT_PROVIDER)
+        if drawn.get("provider") != provider:
+            drawn["provider"] = provider
+            tag = self._tag("provider")
+            if dpg.does_item_exist(tag):
+                dpg.set_value(tag, provider)
         depth = int(state.get("depth") or DEFAULT_DEPTH)
         short = list(state.get("short_list") or [])
         chosen = str(state.get("chosen") or "")
@@ -278,6 +296,10 @@ class ModelNode(ModelView):
         _ = sender, user_data
         self._query = str(app_data or "")
         self._show_catalog()
+
+    def _on_provider(self, sender, app_data, user_data=None) -> None:
+        _ = sender, user_data
+        self.request("set_provider", provider=str(app_data or ""))
 
     def _on_catalog(self, sender, app_data, user_data=None) -> None:
         _ = sender, user_data

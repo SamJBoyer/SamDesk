@@ -49,6 +49,79 @@ def is_terminal(status: str) -> bool:
     return str(status).strip() in TERMINAL_STATUSES
 
 
+PROVIDER_CURSOR = "cursor"
+PROVIDER_ANTHROPIC = "anthropic"
+PROVIDERS = (PROVIDER_CURSOR, PROVIDER_ANTHROPIC)
+DEFAULT_PROVIDER = PROVIDER_CURSOR
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+# Static catalog used when no ANTHROPIC_API_KEY can list models (the
+# subscription CLI factory has no key).
+ANTHROPIC_MODELS = (
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+)
+
+
+class ModelProviderError(ValueError):
+    """A MODEL value belongs to a different provider than the factory serves."""
+
+
+def split_provider(value: str) -> tuple[str, str]:
+    """``(provider, rest)`` for a MODEL wire string.
+
+    The MODEL cable stays one string. Anthropic values are ``anthropic:<id>``.
+    A Cursor value is the bare ``id [key=value ...]`` every saved graph already
+    holds; ``cursor:<id ...>`` is accepted too and read the same way. Anything
+    without a known provider prefix is Cursor (legacy).
+    """
+    raw = str(value or "").strip()
+    head, sep, rest = raw.partition(":")
+    if sep and head.strip().lower() in PROVIDERS:
+        return head.strip().lower(), rest.strip()
+    return PROVIDER_CURSOR, raw
+
+
+def provider_of(value: str) -> str:
+    """Provider that owns a MODEL wire string (legacy values are Cursor)."""
+    return split_provider(value)[0]
+
+
+def format_provider_model(provider: str, model: str) -> str:
+    """Wire string for ``model`` under ``provider``.
+
+    Cursor stays bare so saved graphs and old orders read unchanged. Anthropic
+    gets the ``anthropic:`` prefix. Blank stays blank.
+    """
+    text = split_provider(model)[1]
+    if not text:
+        return ""
+    if str(provider or "").strip().lower() == PROVIDER_ANTHROPIC:
+        return f"{PROVIDER_ANTHROPIC}:{text}"
+    return text
+
+
+def model_for_provider(value: str, provider: str) -> str:
+    """The provider-native model text for ``value``, or a refusal.
+
+    ``model_for_provider("anthropic:claude-sonnet-5-5", "anthropic")`` is
+    ``"claude-sonnet-5-5"``. A value from another provider raises
+    ``ModelProviderError`` with a message fit for a startup fault. A blank
+    value returns ``""`` so the caller can apply its own default.
+    """
+    want = str(provider or "").strip().lower()
+    have, rest = split_provider(value)
+    if not rest:
+        return ""
+    if have != want:
+        raise ModelProviderError(
+            f"model {str(value).strip()!r} belongs to provider {have!r}, "
+            f"but this factory runs {want!r} models"
+        )
+    return rest
+
+
 def format_model(model_id: str, params: Sequence[tuple[str, str]] = ()) -> str:
     """Wire string for a Cursor model and its parameters.
 

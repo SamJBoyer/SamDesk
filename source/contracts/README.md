@@ -32,7 +32,7 @@ from samdesk_contracts import (
 | [`samdesk_contracts/log_session.py`](samdesk_contracts/log_session.py) | One log session per Engine start (`begin_log_session`, `output/logs/CURRENT`, `{node}.md`) |
 | [`samdesk_contracts/wire/`](samdesk_contracts/wire/) | `cloud`, `factory`, `remote`, `signal`, `work` — canonical payloads with build / parse helpers |
 | [`samdesk_contracts/wire/work.py`](samdesk_contracts/wire/work.py) | `WORK:<order_id>` hash + `WORK:<input_id>` publish; `dispatch_to_inputs` stamps and sends one order per addressed input on the runner's headless bus |
-| [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, and `normalize_status` |
+| [`samdesk_contracts/wire/factory.py`](samdesk_contracts/wire/factory.py) | The status vocabulary CursorCloudFactory reports in, `normalize_status`, and the MODEL cable's provider format (`split_provider`, `format_provider_model`, `model_for_provider`): Cursor values stay bare, Anthropic values are `anthropic:<id>` |
 | [`samdesk_contracts/repo.py`](samdesk_contracts/repo.py) | `ensure_clone` / `refresh_clone` for disposable read-only clones |
 | [`samdesk_contracts/agent_errors.py`](samdesk_contracts/agent_errors.py) | `AgentStartupError` (never ran, maybe retry) vs `AgentRunError` (ran and failed) |
 | [`samdesk_contracts/factory.py`](samdesk_contracts/factory.py) | `AgentFactory` — the launch / poll / cancel surface, plus `RunHandle` / `RunStatus` |

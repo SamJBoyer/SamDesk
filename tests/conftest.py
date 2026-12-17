@@ -702,6 +702,7 @@ def node_graph(redis_client, monkeypatch):
     from node_graph import NodeGraph
 
     monkeypatch.setattr(model_model, "load_catalog", lambda: [])
+    monkeypatch.setattr(model_model, "list_anthropic_models", model_model.static_anthropic_catalog)
     graph = NodeGraph(lambda: redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True))
     try:
         yield graph
