@@ -179,6 +179,52 @@ def test_an_order_nobody_picked_up_is_not_a_claim_unless_this_process_sent_it(
     assert claims(redis_client, sent={order_id}) == {7: (CLAIMED, "")}
 
 
+def test_an_order_a_stage_holds_keeps_its_claim_past_the_session_window(
+    redis_client, monkeypatch
+) -> None:
+    from samdesk_contracts.wire import claims as claims_module
+
+    clock = [1000.0]
+    monkeypatch.setattr(claims_module.time, "monotonic", lambda: clock[0])
+    sent = claims_module.SessionOrders()
+    held_id = place_order(redis_client, issue="7")
+    lost_id = place_order(redis_client, issue="8")
+    sent.remember([held_id, lost_id])
+    holder = work_wire.holder_id("g", "stage-1")
+    redis_client.hset(work_wire.work_key(held_id), work_wire.HELD_BY_FIELD, holder)
+    redis_client.hset(f"RUNNER:MEMBER:{holder}", mapping={"v": "1"})
+
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, ""), 8: (CLAIMED, "")}
+    clock[0] += claims_module.SESSION_CLAIM_TTL_SEC + 1
+    # Past the window the order nobody holds is free again; the held one is not.
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, "")}
+    # A clean stop moved the member hash to the kept copy: still held.
+    redis_client.delete(f"RUNNER:MEMBER:{holder}")
+    redis_client.hset(f"RUNNER:KEPT:{holder}", mapping={"v": "1"})
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, "")}
+    # The keep expired (or the graph was forgotten): the mark lapses by itself.
+    redis_client.delete(f"RUNNER:KEPT:{holder}")
+    assert claims(redis_client, sent=sent.live()) == {}
+    # The stage sent or replaced it: the mark is gone and so is the claim.
+    redis_client.hset(f"RUNNER:MEMBER:{holder}", mapping={"v": "1"})
+    assert claims(redis_client, sent=sent.live()) == {7: (CLAIMED, "")}
+    redis_client.hdel(work_wire.work_key(held_id), work_wire.HELD_BY_FIELD)
+    assert claims(redis_client, sent=sent.live()) == {}
+
+
+def test_release_holds_clears_one_member_or_a_whole_graph(redis_client) -> None:
+    a = place_order(redis_client, issue="1")
+    b = place_order(redis_client, issue="2")
+    c = place_order(redis_client, issue="3")
+    for order, holder in ((a, "g:s1"), (b, "g:s2"), (c, "other:s1")):
+        redis_client.hset(work_wire.work_key(order), work_wire.HELD_BY_FIELD, holder)
+    assert work_wire.release_holds(redis_client, "g", "s1") == 1
+    assert not redis_client.hget(work_wire.work_key(a), work_wire.HELD_BY_FIELD)
+    assert work_wire.release_holds(redis_client, "g") == 1
+    assert not redis_client.hget(work_wire.work_key(b), work_wire.HELD_BY_FIELD)
+    assert redis_client.hget(work_wire.work_key(c), work_wire.HELD_BY_FIELD) == "other:s1"
+
+
 def test_a_running_run_and_a_handed_off_pull_request_both_hold_the_ticket(
     CursorCloudFactory, fake_cloud_factory, redis_client
 ) -> None:

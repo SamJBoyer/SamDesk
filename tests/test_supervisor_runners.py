@@ -255,6 +255,34 @@ def test_stop_stops_the_graphs_backends(redis_client, make_supervisor, graphs, m
     assert backend_hashes(redis_client) == []
 
 
+def test_stop_forgets_kept_state_only_when_asked(redis_client, make_supervisor, graphs) -> None:
+    write_graph(graphs, "alpha")
+    make_supervisor()
+    assert ask(redis_client, rp.lifecycle_start("alpha")).ok
+    assert _wait(lambda: heartbeat(redis_client, "alpha").get("status") == rp.GRAPH_RUNNING)
+    kept = rp.kept_key("alpha", "m1")
+    other = rp.kept_key("alphabet", "m1")
+    redis_client.hset(kept, mapping={"x": "1"})
+    redis_client.hset(other, mapping={"x": "1"})
+    assert ask(redis_client, rp.lifecycle_stop("alpha")).ok
+    assert redis_client.exists(kept)
+    assert ask(redis_client, rp.lifecycle_start("alpha")).ok
+    order = "o-held"
+    redis_client.hset(f"WORK:{order}", mapping={"order_id": order, "held_by": "alpha:m1"})
+    assert ask(redis_client, rp.lifecycle_stop("alpha", forget=True)).ok
+    assert not redis_client.exists(kept)
+    assert not redis_client.hget(f"WORK:{order}", "held_by")
+    assert redis_client.exists(other)  # another graph whose name starts the same
+
+
+def test_a_new_graph_under_an_old_name_inherits_no_kept_state(redis_client, make_supervisor, graphs) -> None:
+    make_supervisor()
+    stale = rp.kept_key("brandnew", "m1")
+    redis_client.hset(stale, mapping={"x": "1"})
+    assert ask(redis_client, rp.lifecycle_start("brandnew", create=True)).ok
+    assert not redis_client.exists(stale)
+
+
 def test_reload_serves_the_runners_ensures_while_it_waits(
     redis_client, make_supervisor, graphs, monkeypatch
 ) -> None:

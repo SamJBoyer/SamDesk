@@ -59,6 +59,17 @@ class FakeRedis:
         with self.server.lock:
             return dict(self.server.hashes.get(key, {}))
 
+    def hdel(self, key: str, *fields: str) -> int:
+        self._check()
+        with self.server.lock:
+            table = self.server.hashes.get(key, {})
+            return sum(1 for f in fields if table.pop(f, None) is not None)
+
+    def exists(self, *keys: str) -> int:
+        self._check()
+        with self.server.lock:
+            return sum(1 for k in keys if self.server.hashes.get(k))
+
     def publish(self, channel: str, message: Any) -> int:
         self._check()
         with self.server.lock:

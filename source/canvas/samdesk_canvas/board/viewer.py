@@ -87,6 +87,28 @@ SNAPSHOT_WAIT_SEC = 2.0
 CableKey = tuple[str, str, str, str]
 
 
+def _forget_kept(graph: str) -> None:
+    """Drop what an earlier graph of this name kept (``RUNNER:KEPT``) and the holds it left.
+
+    A file written under a name must not inherit a deleted graph's held orders.
+    Best effort: the holds also lapse by themselves when their holder is gone.
+    """
+    from samdesk_contracts.supervisor_client import redis_connect
+    from samdesk_contracts.wire import work as work_wire
+
+    client = redis_connect()
+    try:
+        escaped = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in graph)
+        keys = list(client.scan_iter(match=f"RUNNER:KEPT:{escaped}:*", count=200))
+        if keys:
+            client.delete(*keys)
+        work_wire.release_holds(client, graph)
+    except Exception:  # noqa: BLE001
+        log.warning("Could not clear the kept state of %s", graph, exc_info=True)
+    finally:
+        client.close()
+
+
 def _position(record: Mapping[str, Any]) -> tuple[float, float]:
     raw = record.get("position") or (0.0, 0.0)
     try:
@@ -664,6 +686,7 @@ class BoardViewer:
                     raise GraphError(f"{graph} is not running; nothing to copy")
                 document = rp.parse_graph_snapshot(fields).document
                 atomic_write_json(target, dict(document))
+                _forget_kept(target.stem)
                 return target.stem
 
             offload.submit(
@@ -815,7 +838,7 @@ class BoardViewer:
                 self.view(nxt.stem, nxt)
             self.note(f"deleted {graph}", pubsub.TONE_OK)
 
-        return self._lifecycle(rp.lifecycle_stop(graph, sender="canvas"), f"stop {graph}", stopped)
+        return self._lifecycle(rp.lifecycle_stop(graph, forget=True, sender="canvas"), f"stop {graph}", stopped)
 
     # --- the banner --------------------------------------------------------------------
 

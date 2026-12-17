@@ -39,6 +39,7 @@ are imported for their types only; clients come from ``redis_connect``
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Mapping, Optional
 
@@ -56,6 +57,7 @@ from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.supervisor_client import redis_connect  # noqa: F401 - an io_name default
 from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.factory import (
     STATUS_CANCELLED,
@@ -78,6 +80,7 @@ __all__ = [
     "PARAM_MAX_DEPTH",
     "POLL_INTERVAL_SEC",
     "PollResult",
+    "STATUS_UNDELIVERED",
     "clamp_depth",
     "depth_input",
     "lamp_tip",
@@ -86,6 +89,12 @@ __all__ = [
 POLL_INTERVAL_SEC = 1.5
 WORK_RECENT = 12
 FINISHED_RECENT = 12
+# A queued row's status when nothing will ever launch it: no run, not on the
+# back-end's ``CLOUDQUEUE`` line, and posted more than ``STALE_AFTER_SEC`` ago
+# (an order sent while the factory was down, or one the back-end refused). It is
+# not ``starting``, and REMOVE_QUEUED_ORDER settles it as cancelled.
+STATUS_UNDELIVERED = "undelivered"
+STALE_AFTER_SEC = 90.0
 HASH_SCAN_COUNT = 100
 # The canvas copy's connect, as the board's: fail fast on the frame thread.
 CONNECT_TIMEOUT_SEC = 1.5
@@ -155,6 +164,8 @@ def lamp_tip(kind: str, status: str) -> str:
         return "died"
     if status == STATUS_CANCELLED:
         return "cancelled"
+    if status == STATUS_UNDELIVERED:
+        return "undelivered"
     if not status:
         return "in progress"
     return "ready"
@@ -526,21 +537,6 @@ class FactoryModel(HostIo, NodeModel):
             runs[agent_id] = parsed
         return runs
 
-    def _remembered_outcome(self, client: Any, order_id: str) -> dict[str, str]:
-        """``CLOUDSETTLED`` for this order, or empty when it has not finished."""
-        if not order_id:
-            return {}
-        try:
-            raw = client.hgetall(self.wire.cloudsettled_key(order_id))
-        except RedisError:
-            return {}
-        if not raw:
-            return {}
-        try:
-            return self.wire.parse_cloudfinished(raw)
-        except ValueError:
-            return {}
-
     def _finished_by_order(self, client: Any) -> dict[str, dict[str, str]]:
         entries = client.xrevrange(self.wire.CLOUDFINISHED_STREAM, count=FINISHED_RECENT)
         by_order: dict[str, dict[str, str]] = {}
@@ -565,24 +561,40 @@ class FactoryModel(HostIo, NodeModel):
         A pull URL or a terminal status means the order is done and lands on
         the complete column.
         """
-        hashes = work_wire.list_work(client, input_id=member_id)
-        if member_id:
-            seen = {str(item.get("order_id") or "") for item in hashes}
-            for fields in work_wire.list_work(client):
-                if str(fields.get("input_id") or "").strip():
-                    continue
-                oid = str(fields.get("order_id") or "")
-                if oid and oid not in seen:
-                    hashes.append(fields)
-                    seen.add(oid)
-        hashes = hashes[:WORK_RECENT]
+        # ``list_work(input_id=...)`` already includes hashes with no owner.
+        # Newest first, by the time each order was posted, so the recent cut
+        # below keeps the newest settled orders and not whatever SCAN met first.
+        hashes = sorted(
+            work_wire.list_work(client, input_id=member_id),
+            key=lambda fields: (
+                work_wire.created_at(fields),
+                str(fields.get("order_id") or ""),
+            ),
+            reverse=True,
+        )
+        outcomes = self._remembered_outcomes(
+            client, [str(fields.get("order_id") or "") for fields in hashes]
+        )
+        held = self._held_ids(client, member_id)
+        now = time.time()
+
+        def stale(fields: Mapping[str, Any], order_id: str) -> bool:
+            """Unsettled, unheld and old: no back-end will ever pick it up."""
+            posted = work_wire.created_at(fields)
+            return bool(posted) and order_id not in held and now - posted > STALE_AFTER_SEC
+
         queued: list[OrderRow] = []
         completed: list[OrderRow] = []
         for fields in hashes:
             try:
                 parsed = work_wire.cloud_order_from_work(fields)
             except ValueError:
-                queued.append(OrderRow(str(fields.get("order_id") or ""), "untitled", ""))
+                order_id = str(fields.get("order_id") or "")
+                done = outcomes.get(order_id) or {}
+                row = OrderRow(order_id, "untitled", str(done.get("status") or ""))
+                if not row.status and stale(fields, order_id):
+                    row.status = STATUS_UNDELIVERED
+                (completed if row.status in TERMINAL_STATUSES else queued).append(row)
                 continue
             order_id = parsed["order_id"]
             if live_by_order.get(order_id):
@@ -590,9 +602,7 @@ class FactoryModel(HostIo, NodeModel):
             # The stream window is short and shared. The hash is the outcome
             # that remains after that window, including a handoff (PR URL,
             # no stream entry).
-            done = self._remembered_outcome(client, order_id) or (
-                finished_by_order.get(order_id) or {}
-            )
+            done = outcomes.get(order_id) or (finished_by_order.get(order_id) or {})
             status = str(done.get("status") or "")
             pr_url = str(done.get("pr_url") or "") or handed_off.get(order_id, "")
             success = order_id in handed_off or (bool(pr_url) and status not in FAILURES)
@@ -608,8 +618,45 @@ class FactoryModel(HostIo, NodeModel):
             if status in TERMINAL_STATUSES or success:
                 completed.append(row)
                 continue
+            if not status and stale(fields, order_id):
+                row.status = STATUS_UNDELIVERED
             queued.append(row)
-        return queued, completed
+        # Only settled orders count toward the recent limit. An order that has
+        # not settled is never cut, however many settled ones are newer.
+        return queued, completed[:WORK_RECENT]
+
+    def _held_ids(self, client: Any, member_id: str) -> set[str]:
+        """Order ids on this member's ``CLOUDQUEUE`` line (empty when unreadable)."""
+        if not member_id:
+            return set()
+        try:
+            return set(
+                remote_wire.parse_queue_ids(client.lrange(remote_wire.cloudqueue_key(member_id), 0, -1))
+            )
+        except RedisError:
+            return set()
+
+    def _remembered_outcomes(self, client: Any, order_ids: list[str]) -> dict[str, dict[str, str]]:
+        """``CLOUDSETTLED`` for each order that has one, in one round trip."""
+        ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+        if not ids:
+            return {}
+        try:
+            pipe = client.pipeline()
+            for order_id in ids:
+                pipe.hgetall(self.wire.cloudsettled_key(order_id))
+            rows = list(pipe.execute())
+        except RedisError:
+            return {}
+        out: dict[str, dict[str, str]] = {}
+        for order_id, raw in zip(ids, rows):
+            if not raw:
+                continue
+            try:
+                out[order_id] = self.wire.parse_cloudfinished(raw)
+            except ValueError:
+                continue
+        return out
 
     def _live_from_runs(
         self,
@@ -636,6 +683,7 @@ class FactoryModel(HostIo, NodeModel):
         """A poll's result, on the loop (or the canvas frame)."""
         self.polls += 1
         self._redis = result.client
+        before = self.state()
         faults: list[tuple[str, Optional[BaseException]]] = []
         if result.down:
             self.orders = []
@@ -668,7 +716,10 @@ class FactoryModel(HostIo, NodeModel):
         if not faults and self.report is None:
             # Re-arm the log for the next failure (the canvas view clears its own).
             clear_fe_error(self.node_name, instance=self.ctx.member_id)
-        self.changed()
+        # ``changed`` publishes a full member snapshot. A poll that read what
+        # the board already shows (every 1.5 s, most of the time) sends nothing.
+        if self.state() != before:
+            self.changed()
 
     def _apply_more(
         self, result: PollResult, faults: list[tuple[str, Optional[BaseException]]]

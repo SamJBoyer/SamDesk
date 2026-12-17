@@ -13,8 +13,9 @@ only a PUBLISH does.
 
 from __future__ import annotations
 
+import time
 import uuid
-from typing import Any, Callable, Mapping, Optional, Sequence
+from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from samdesk_contracts.wire._fields import (
     bool_field,
@@ -42,13 +43,53 @@ WORK_CONTRACT_FIELDS = (
     "graphtype",
     "graph",
     "input_id",
+    "created",
 )
+
+# When the order was first posted: epoch seconds with milliseconds, stamped by
+# ``dispatch_work`` and kept when an order is forwarded. A hash written before
+# this field has none and reads as the oldest (``created_at`` returns 0.0).
+CREATED_FIELD = "created"
+
+# How long a settled order's WORK hash is kept (seconds). ``publish_finished``
+# sets it on the hash of an order that reached a terminal status. The hash is
+# the only record of which issue an order was for once the live run is gone
+# (``claims.issue_claims`` reads it), so the window is long: it bounds Redis
+# without freeing the ticket of a pull request that is still open. An
+# unsettled order never expires.
+SETTLED_WORK_TTL_SEC = 30 * 24 * 3600
 
 # Optional. The pull request number a fix order is for. MergeResolver sets it.
 # A factory that sees it treats the order as a fix on
 # that pull's branch whatever the branch is called; absent, the factory still
 # infers a fix from ``ref`` (anything but dev / agents / master / main).
 FIXES_PR_FIELD = "fixes_pr"
+
+# Set on the WORK hash by a stage that holds the order for a WHEN (TaskStage);
+# its value is ``holder_id(graph, member_id)``. A held order is in hand however
+# long it waits, but only while its holder still exists: ``claims.issue_claims``
+# checks ``RUNNER:MEMBER:<holder>`` or ``RUNNER:KEPT:<holder>``, so a mark left
+# by a deleted member, graph or expired keep stops claiming by itself. The stage
+# clears it when it sends or replaces the order. Never part of a forwarded package.
+HELD_BY_FIELD = "held_by"
+
+
+def holder_id(graph: str, member_id: str) -> str:
+    """The ``held_by`` value: ``<graph>:<member_id>`` (neither contains ``:``)."""
+    return f"{graph}:{member_id}"
+
+
+def release_holds(redis: Any, graph: str, member_id: str = "") -> int:
+    """Clear ``held_by`` on every WORK hash held by that member, or by any member of ``graph``."""
+    exact = holder_id(graph, member_id) if member_id else ""
+    prefix = f"{graph}:"
+    cleared = 0
+    for key in redis.scan_iter(match=f"{WORK_PREFIX}*", count=100):
+        holder = str(redis.hget(key, HELD_BY_FIELD) or "")
+        if holder and (holder == exact if exact else holder.startswith(prefix)):
+            redis.hdel(key, HELD_BY_FIELD)
+            cleared += 1
+    return cleared
 
 _BOOL_KEYS = frozenset({"auto_pr"})
 _PICTURE_KEYS = frozenset({"pictures"})
@@ -69,7 +110,9 @@ class WorkUndelivered(WorkUnrouted):
     The ``WORK:<order_id>`` hash is left in place (it is the only record of
     what was lost, and a hash never starts work on its own). ``delivered``
     lists the orders of the same dispatch that did reach a listener, so a
-    caller can still claim those.
+    caller can still claim those. ``delivered_inputs`` and ``missed_inputs``
+    name the sink input ids that did and did not take their order, so a
+    caller can retry only the missed ones (``dispatch_to_inputs(only=...)``).
     """
 
     def __init__(
@@ -79,11 +122,15 @@ class WorkUndelivered(WorkUnrouted):
         order_id: str = "",
         input_id: str = "",
         delivered: Sequence[str] = (),
+        delivered_inputs: Sequence[str] = (),
+        missed_inputs: Sequence[str] = (),
     ) -> None:
         super().__init__(message)
         self.order_id = order_id
         self.input_id = input_id
         self.delivered = list(delivered)
+        self.delivered_inputs = list(delivered_inputs)
+        self.missed_inputs = list(missed_inputs)
 
 
 def new_order_id() -> str:
@@ -161,6 +208,8 @@ def dispatch_work(
     order_id = fields.get("order_id") or new_order_id()
     fields["order_id"] = order_id
     fields["input_id"] = input
+    if not fields.get(CREATED_FIELD):
+        fields[CREATED_FIELD] = f"{time.time():.3f}"
     if "repo_url" not in fields and fields.get("repo"):
         fields["repo_url"] = fields["repo"]
     if "issue" not in fields and fields.get("ticket"):
@@ -186,8 +235,12 @@ def dispatch_to_inputs(
     output_id: str,
     graph: str = "",
     pin: str = "work_order",
+    only: Optional[Collection[str]] = None,
 ) -> list[str]:
     """Post ``contract`` to every addressed input of one output, one order each.
+
+    ``only`` limits the post to those sink input ids (a retry of the inputs
+    that missed). ``None`` addresses every input.
 
     ``inputs`` are ``{"input_id", "graphtype"}`` maps in cable order (the
     sink member id and its node name). Each order gets ``graphtype`` and
@@ -200,9 +253,12 @@ def dispatch_to_inputs(
     the rest are still sent, then ``WorkUndelivered`` names the missed ones
     and lists the delivered order ids.
     """
+    if only is not None:
+        inputs = [target for target in inputs if target["input_id"] in only]
     if not inputs:
         raise WorkUnrouted(f"no {pin.upper()} input connected")
     order_ids: list[str] = []
+    taken: list[str] = []
     missed: list[WorkUndelivered] = []
     for target in inputs:
         payload = dict(contract)
@@ -212,6 +268,7 @@ def dispatch_to_inputs(
         payload["order_id"] = new_order_id()
         try:
             order_ids.append(dispatch_work(redis, target["input_id"], payload))
+            taken.append(target["input_id"])
         except WorkUndelivered as exc:
             # Keep going: one dead input must not strand the others.
             missed.append(exc)
@@ -223,6 +280,8 @@ def dispatch_to_inputs(
             order_id=first.order_id,
             input_id=first.input_id,
             delivered=order_ids,
+            delivered_inputs=taken,
+            missed_inputs=[m.input_id for m in missed],
         )
     return order_ids
 
@@ -335,6 +394,27 @@ def list_work(redis: Any, *, input_id: str = "") -> list[dict[str, str]]:
             continue
         out.append(fields)
     return out
+
+
+def created_at(fields: Mapping[str, Any]) -> float:
+    """When the order was posted (epoch seconds), ``0.0`` when unknown."""
+    try:
+        return float(stripped(fields.get(CREATED_FIELD)) or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def expire_settled_work(redis: Any, order_id: str) -> None:
+    """Start the keep-for window of a settled order's WORK hash. Best effort.
+
+    A no-op when the hash is already gone. Never raises: the outcome is written
+    first, and a missed expiry only leaves the hash until the next settlement
+    write for the order.
+    """
+    try:
+        redis.expire(work_key(order_id), SETTLED_WORK_TTL_SEC)
+    except Exception:  # noqa: BLE001 - housekeeping must not undo a settlement
+        pass
 
 
 def cloud_order_from_work(fields: Mapping[str, Any]) -> dict[str, Any]:

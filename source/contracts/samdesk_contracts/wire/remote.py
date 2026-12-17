@@ -19,6 +19,9 @@ The factory loop calls the cloud-shaped names (``cloudrun_key``,
 (LIST) CLOUDQUEUE:<input_id>
   - order ids waiting to launch, oldest first. The manager rewrites this
     from its in-memory line so a restart does not follow Redis SCAN order.
+(HASH) CLOUDQUEUEMETA:<input_id>
+  - order_id -> JSON ``{"attempts": n, "retry_at": epoch}`` for a held order
+    whose launch failed, so a restart keeps its backoff and attempt count.
 """
 
 from __future__ import annotations
@@ -51,6 +54,9 @@ REMOTERUN_PREFIX = "REMOTERUN:"
 CLOUDMACHINES_KEY = "CLOUDMACHINES"
 CLOUDTARGET_PREFIX = "CLOUDTARGET:"
 CLOUDQUEUE_PREFIX = "CLOUDQUEUE:"
+# Retry state of the held orders: a hash order_id -> JSON ``{"attempts", "retry_at"}``
+# (``retry_at`` is epoch seconds). Its name must not match ``CLOUDQUEUE:*``.
+CLOUDQUEUEMETA_PREFIX = "CLOUDQUEUEMETA:"
 
 # Aliases the shared factory loop already calls.
 CLOUDRUN_PREFIX = REMOTERUN_PREFIX
@@ -60,6 +66,7 @@ __all__ = [
     "CLOUDFINISHED_MAXLEN",
     "CLOUDFINISHED_STREAM",
     "CLOUDRUN_PREFIX",
+    "CLOUDQUEUEMETA_PREFIX",
     "CLOUDQUEUE_PREFIX",
     "CLOUDSETTLED_PREFIX",
     "CLOUDSETTLED_SEQ",
@@ -119,6 +126,13 @@ def cloudqueue_key(input_id: str) -> str:
     if not text:
         raise ValueError("CLOUDQUEUE requires an input_id")
     return f"{CLOUDQUEUE_PREFIX}{text}"
+
+
+def cloudqueuemeta_key(input_id: str) -> str:
+    text = stripped(input_id)
+    if not text:
+        raise ValueError("CLOUDQUEUEMETA requires an input_id")
+    return f"{CLOUDQUEUEMETA_PREFIX}{text}"
 
 
 def parse_queue_ids(raw: Any) -> list[str]:

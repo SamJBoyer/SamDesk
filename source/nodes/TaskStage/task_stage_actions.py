@@ -36,5 +36,6 @@ ACTIONS: tuple[NodeAction, ...] = (
         fn="task_stage_app.stamp",
         summary="A WHEN arrival. Release the held work order, or arm a short window and say the stage is empty.",
         returns="nothing",
+        external=True,
     ),
 )

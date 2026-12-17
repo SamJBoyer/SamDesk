@@ -156,7 +156,7 @@ def test_only_the_server_gets_the_tunnel_secrets() -> None:
     for name in ("GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN"):
         assert f"      - {name}\n" in server_block.replace("\r\n", "\n")
         assert name not in canvas_block
-    for name in ("CURSOR_API_KEY", "GH_TOKEN"):
+    for name in ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
         assert name not in server_block
 
 
@@ -188,7 +188,7 @@ def test_launchers_report_the_address_from_the_state_file(tmp_path, monkeypatch)
     assert ingress_status.report(wait=0) == ["public url not up; NGROK_AUTHTOKEN is not set"]
 
 
-def test_compose_env_hands_the_reserved_name_and_the_four_secrets(tmp_path, monkeypatch) -> None:
+def test_compose_env_hands_the_reserved_name_and_the_compose_secrets(tmp_path, monkeypatch) -> None:
     import stack_env
     from samdesk_contracts.secret_store import LaunchSecrets
 
@@ -203,7 +203,16 @@ def test_compose_env_hands_the_reserved_name_and_the_four_secrets(tmp_path, monk
 
     monkeypatch.setattr(stack_env, "resolve_launch_secrets", fake)
     env, _notes = stack_env.compose_env()
-    assert asked == [("CURSOR_API_KEY", "GH_TOKEN", "GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN")]
+    assert asked == [
+        (
+            "CURSOR_API_KEY",
+            "GH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "GITHUB_WEBHOOK_SECRET",
+            "NGROK_AUTHTOKEN",
+        )
+    ]
     assert env["NGROK_AUTHTOKEN"] == "v-NGROK_AUTHTOKEN"
     assert env["GITHUB_WEBHOOK_SECRET"] == "v-GITHUB_WEBHOOK_SECRET"
     assert env["NGROK_DOMAIN"] == ""

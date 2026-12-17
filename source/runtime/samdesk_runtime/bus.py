@@ -58,7 +58,7 @@ import copy
 import json
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Collection, Iterable, Mapping, Optional
 
 from samdesk_contracts.actions import PinSpec
 from samdesk_contracts.runner.kinds import (
@@ -539,7 +539,13 @@ class HeadlessBus:
             )
         return out
 
-    def dispatch(self, member_id: str, pin: str, contract: Mapping[str, Any]) -> list[str]:
+    def dispatch(
+        self,
+        member_id: str,
+        pin: str,
+        contract: Mapping[str, Any],
+        only: Optional[Collection[str]] = None,
+    ) -> list[str]:
         self._check_thread()
         self._check_out(member_id, pin, BUS_ADDRESS)
         inputs = self.addressed_inputs(member_id, pin)
@@ -550,7 +556,7 @@ class HeadlessBus:
             redis = self._redis()
         # Raises WorkUnrouted with no input, WorkUndelivered when a sink has no listener.
         return dispatch_to_inputs(
-            redis, inputs, contract, output_id=member_id, graph=self.graph, pin=pin
+            redis, inputs, contract, output_id=member_id, graph=self.graph, pin=pin, only=only
         )
 
     def forward(self, member_id: str, pin: str, fields: Mapping[str, Any]) -> list[str]:
@@ -650,9 +656,11 @@ class MemberPort:
         self._open()
         self.bus.deliver(self.member_id, pin, packet)
 
-    def dispatch(self, pin: str, contract: Mapping[str, Any]) -> list[str]:
+    def dispatch(
+        self, pin: str, contract: Mapping[str, Any], only: Optional[Collection[str]] = None
+    ) -> list[str]:
         self._open()
-        return self.bus.dispatch(self.member_id, pin, contract)
+        return self.bus.dispatch(self.member_id, pin, contract, only)
 
     def forward(self, pin: str, fields: Mapping[str, Any]) -> list[str]:
         self._open()

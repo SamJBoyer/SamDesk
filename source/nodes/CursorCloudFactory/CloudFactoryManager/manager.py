@@ -34,6 +34,7 @@ hands off, so the merge workflow knows which issue to close.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -54,6 +55,7 @@ from samdesk_contracts.human_gate import (
     resolve_github_token,
 )
 from samdesk_contracts.wire import cloud as wire
+from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 from samdesk_contracts.wire.signal import FieldInbox
 
@@ -63,6 +65,8 @@ POLL_INTERVAL_SEC = 1.0
 RUN_POLL_INTERVAL_SEC = 10.0
 RECONNECT_WAIT_SEC = 3.0
 MAX_LAUNCH_ATTEMPTS = 3
+# How many settled orders the one-time start-up sweep looks at.
+SWEEP_LIMIT = 5000
 # What a run hash waits to do once a failed cancel finally lands. These ride on
 # the hash beside ``cancel_pending``; they are manager state, not wire fields.
 SETTLE_DROP = wire.SETTLE_DROP
@@ -116,6 +120,10 @@ class CloudFactoryManager:
         self._watch_next: dict[str, float] = {}
         self._blocked_until: dict[str, float] = {}
         self._attempts: dict[str, int] = {}
+        # What ``_persist_queue`` last wrote: it writes only on a change.
+        self._retry_epoch: dict[str, float] = {}
+        self._persisted: Optional[tuple[list[str], dict[str, str]]] = None
+        self._swept = False
         self._ticket_kind: dict[tuple[str, str, int], str] = {}
         # Stream fallback for outcomes written before ``CLOUDSETTLED`` existed.
         # Invalidated at the start of each poll so a new stream entry is seen.
@@ -179,7 +187,12 @@ class CloudFactoryManager:
         """Drain WORK references published on this input. Returns how many launched."""
         self._finished_cache = None
         self._bind_transcripts()
+        self._sweep_settled_once()
         self._ingest()
+        self._requeue_open_orders()
+        # Before any launch: an order is on the line while its (slow) launch
+        # runs, so the board does not take it for one nobody holds.
+        self._persist_queue()
         launched = 0
         still: list[tuple[str, dict[str, Any]]] = []
         for entry_id, fields in self._pending:
@@ -196,7 +209,178 @@ class CloudFactoryManager:
             if order_id in self._attempts and self._attempts[order_id] < MAX_LAUNCH_ATTEMPTS:
                 still.append((entry_id, fields))
         self._pending = still
+        self._persist_queue()
         return launched
+
+    # --- the held line (survives a restart) ---
+
+    def _queue_ids(self) -> list[str]:
+        """Oldest-first order ids last written for this input."""
+        if not self.input_id:
+            return []
+        try:
+            raw = self.redis.lrange(remote_wire.cloudqueue_key(self.input_id), 0, -1)
+        except Exception:  # noqa: BLE001
+            self.log.debug("Could not read the held queue", exc_info=True)
+            return []
+        return remote_wire.parse_queue_ids(raw)
+
+    def _persist_queue(self) -> None:
+        """Remember the in-memory line in ``CLOUDQUEUE:<input_id>``.
+
+        ``_pending`` is memory: an order waiting out a retry, or held for a
+        remote machine, would otherwise sit queued forever after a restart.
+        SCAN order is not arrival order, so the line is written as a list. An
+        order that already failed to launch keeps its attempt count and its
+        retry time (epoch) in ``CLOUDQUEUEMETA:<input_id>``, so a restart does
+        not give it a fresh set of attempts or ignore the provider's delay.
+        Written only when it changed.
+        """
+        if not self.input_id:
+            return
+        ids: list[str] = []
+        for _key, fields in self._pending:
+            order_id = str(fields.get("order_id") or "").strip()
+            if order_id and order_id not in ids:
+                ids.append(order_id)
+        meta: dict[str, str] = {}
+        now_mono = time.monotonic()
+        for order_id in ids:
+            attempts = self._attempts.get(order_id, 0)
+            waiting = self._blocked_until.get(order_id, 0.0) > now_mono
+            if attempts or waiting:
+                # The epoch time is fixed when the failure happens, so the
+                # saved value does not drift (and rewrite) while it waits.
+                retry_at = self._retry_epoch.get(order_id, 0.0) if waiting else 0.0
+                meta[order_id] = json.dumps(
+                    {"attempts": attempts, "retry_at": retry_at}, sort_keys=True
+                )
+        state = (ids, meta)
+        if state == self._persisted:
+            return
+        key = remote_wire.cloudqueue_key(self.input_id)
+        meta_key = remote_wire.cloudqueuemeta_key(self.input_id)
+        try:
+            pipe = self.redis.pipeline()
+            pipe.delete(key)
+            pipe.delete(meta_key)
+            if ids:
+                pipe.rpush(key, *ids)
+            if meta:
+                pipe.hset(meta_key, mapping=meta)
+            pipe.execute()
+            self._persisted = state
+        except Exception:  # noqa: BLE001
+            self.log.debug("Could not remember the held queue", exc_info=True)
+
+    def _queue_meta(self) -> dict[str, dict[str, float]]:
+        """Attempt counts and retry times saved by ``_persist_queue``."""
+        try:
+            raw = self.redis.hgetall(remote_wire.cloudqueuemeta_key(self.input_id)) or {}
+        except Exception:  # noqa: BLE001
+            return {}
+        out: dict[str, dict[str, float]] = {}
+        for order_id, text in raw.items():
+            try:
+                data = json.loads(text)
+                out[str(order_id)] = {
+                    "attempts": int(data.get("attempts") or 0),
+                    "retry_at": float(data.get("retry_at") or 0.0),
+                }
+            except (ValueError, TypeError, AttributeError):
+                continue
+        return out
+
+    def _sweep_settled_once(self) -> None:
+        """Once per process: give settled orders from before the TTL its window.
+
+        A settled order's ``WORK`` hash used to live forever. Bounded to
+        ``SWEEP_LIMIT`` settled rows. For each whose hash still has no expiry:
+        copy its ticket onto the settled row (so its claim outlives the hash),
+        then set the expiry.
+        """
+        if self._swept:
+            return
+        self._swept = True
+        seen = 0
+        try:
+            for key in self.redis.scan_iter(match=f"{wire.CLOUDSETTLED_PREFIX}*", count=100):
+                seen += 1
+                if seen > SWEEP_LIMIT:
+                    break
+                order_id = key[len(wire.CLOUDSETTLED_PREFIX) :]
+                work_key = work_wire.work_key(order_id)
+                if self.redis.ttl(work_key) != -1:
+                    continue  # no hash (-2) or already expiring
+                work = self.redis.hgetall(work_key) or {}
+                row = self.redis.hgetall(key) or {}
+                fill = {
+                    name: str(value)
+                    for name, value in (
+                        ("issue", work.get("issue") or work.get("ticket")),
+                        ("repo_url", work.get("repo_url")),
+                        ("repo", work.get("repo")),
+                    )
+                    if value and not row.get(name)
+                }
+                if fill:
+                    self.redis.hset(key, mapping=fill)
+                work_wire.expire_settled_work(self.redis, order_id)
+        except Exception:  # noqa: BLE001 - housekeeping must not stop the launcher
+            self.log.warning("Could not sweep settled WORK hashes", exc_info=True)
+
+    def _requeue_open_orders(self) -> None:
+        """Pick up the orders this input was holding when the process restarted.
+
+        A held order lives in memory until it launches. ``CLOUDQUEUE`` is the
+        copy that survives this process: the ids this manager last wrote, oldest
+        first. Only those ids come back, and only when the order has no run and
+        no settled outcome: an order that was launched, aborted, rejected or
+        finished is never launched again. A ``WORK`` hash that is not on that
+        list never reached this manager's line (nothing published it here, or
+        it was dropped), and hashes only expire once settled, so scanning for
+        them would launch a paid agent for an old forgotten order. Leftover
+        hashes do not start work.
+        """
+        if not self.input_id:
+            return
+        pending: set[str] = set()
+        meta: Optional[dict[str, dict[str, float]]] = None
+        for _key, fields in self._pending:
+            pending.add(str(fields.get("order_id") or "").strip())
+        for order_id in self._queue_ids():
+            if not order_id or order_id in pending:
+                continue
+            try:
+                fields = work_wire.load_work(self.redis, work_wire.work_key(order_id))
+            except ValueError:
+                continue  # the hash is gone; nothing to launch
+            except Exception:  # noqa: BLE001
+                self.log.debug("Could not reread held WORK %s", order_id, exc_info=True)
+                continue
+            if str(fields.get("input_id") or "").strip() != self.input_id:
+                continue
+            try:
+                work_wire.cloud_order_from_work(fields)
+            except ValueError:
+                continue
+            if self.run_for_order(order_id) is not None:
+                continue
+            if self.settled_order(order_id) is not None:
+                continue
+            if meta is None:
+                meta = self._queue_meta()
+            saved = meta.get(order_id)
+            if saved:
+                if saved["attempts"]:
+                    self._attempts[order_id] = int(saved["attempts"])
+                wait = saved["retry_at"] - time.time()
+                if wait > 0:
+                    self._blocked_until[order_id] = time.monotonic() + wait
+                    self._retry_epoch[order_id] = saved["retry_at"]
+            self._pending.append((work_wire.work_key(order_id), fields))
+            pending.add(order_id)
+            self.log.info("Order %s recovered from the held queue", order_id)
 
     def _launch_ready(self, fields: dict[str, Any]) -> bool:
         """Whether this pass may start the order. CursorCloudFactory always may."""
@@ -284,6 +468,9 @@ class CloudFactoryManager:
             self.log.info("Order %s already settled; skipping", order_id)
             return False
 
+        if self._launch_outcome_unknown(order):
+            return False
+
         wait_until = self._blocked_until.get(order_id, 0.0)
         if wait_until > time.monotonic():
             # Cursor asked for a delay. Leave it pending so it is retried on the
@@ -292,6 +479,9 @@ class CloudFactoryManager:
 
         order = self._order_for_launch(order)
         created: list[str] = []
+        # Durable before Cursor is asked: a crash from here to the ``CLOUDRUN``
+        # write may have created a paid agent nothing names.
+        self._mark_launching(order_id)
 
         def on_agent(agent_id: str, run_id: str = "") -> None:
             # Before ``send`` returns. A crash after this still has a hash, so
@@ -307,10 +497,14 @@ class CloudFactoryManager:
         try:
             handle = self._call_launch(order, on_agent)
         except AgentStartupError as exc:
+            # The launch has an answer (it did not start), so the mark goes.
+            # Any other exception leaves it: the outcome is not known.
+            self._clear_launching(order_id)
             if created:
                 self._drop_run(created[-1])
             return self._launch_failed(entry_id, order, exc)
         except AgentError as exc:
+            self._clear_launching(order_id)
             self.log.error("Order %s failed to launch: %s", order_id, exc)
             if created:
                 self._drop_run(created[-1])
@@ -324,6 +518,7 @@ class CloudFactoryManager:
             str(getattr(handle, "run_id", "") or ""),
             status=self.wire.STATUS_RUNNING,
         )
+        self._clear_launching(order_id)
 
         # Rejected while Cursor was minting the id. The settlement is already
         # written. Drop the hash only after the VM is actually cancelled; a
@@ -347,6 +542,7 @@ class CloudFactoryManager:
             return False
 
         self._attempts.pop(order_id, None)
+        self._retry_epoch.pop(order_id, None)
         self._blocked_until.pop(order_id, None)
         self.log.info("Order %s is agent %s", order_id, handle.run_key)
         return True
@@ -355,6 +551,40 @@ class CloudFactoryManager:
         """A settled order is not launched again and does not hold the queue."""
         self._attempts.pop(order_id, None)
         self._blocked_until.pop(order_id, None)
+        self._retry_epoch.pop(order_id, None)
+
+    def _mark_launching(self, order_id: str) -> None:
+        """``CLOUDLAUNCHING:<order_id>``. Raises when it cannot be written: no mark, no launch."""
+        self.redis.hset(
+            wire.cloudlaunching_key(order_id), mapping={"started": f"{time.time():.3f}"}
+        )
+
+    def _clear_launching(self, order_id: str) -> None:
+        try:
+            self.redis.delete(wire.cloudlaunching_key(order_id))
+        except Exception:  # noqa: BLE001 - a stale mark is the safe failure
+            self.log.warning("Could not clear the launch mark of %s", order_id, exc_info=True)
+
+    def _launch_outcome_unknown(self, order: Mapping[str, Any]) -> bool:
+        """A launch mark with no run: a crash left it. Never relaunch; file it as failed.
+
+        ``on_agent`` writes the ``CLOUDRUN`` hash the moment Cursor returns an
+        id. A mark that outlived the process with no run behind it means the
+        process died between asking Cursor and that write, so an agent may be
+        running (and will open a pull request) that nothing here tracks.
+        """
+        order_id = str(order["order_id"])
+        if not self.redis.exists(wire.cloudlaunching_key(order_id)):
+            return False
+        self.log.error(
+            "Order %s: a launch was started and its outcome was never recorded. "
+            "Not launching again; check Cursor for an agent of this order.",
+            order_id,
+        )
+        self._publish(order_id=order_id, status=self.wire.STATUS_ERROR, agent_id="launch-unknown")
+        self._clear_launching(order_id)
+        self._forget_retry(order_id)
+        return True
 
     def _launch_failed(
         self, entry_id: str, order: dict[str, Any], exc: AgentStartupError
@@ -368,6 +598,7 @@ class CloudFactoryManager:
         if retryable and attempts < MAX_LAUNCH_ATTEMPTS:
             delay = float(getattr(exc, "retry_after", None) or self.retry_delay)
             self._blocked_until[order_id] = time.monotonic() + delay
+            self._retry_epoch[order_id] = round(time.time() + delay, 1)
             self.log.warning(
                 "Order %s could not start (attempt %d/%d), retrying in %.1fs: %s",
                 order_id,

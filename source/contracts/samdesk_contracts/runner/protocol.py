@@ -57,6 +57,11 @@ def member_key(graph: str, member_id: str) -> str:
     return f"RUNNER:MEMBER:{check_graph(graph)}:{check_member_id(member_id)}"
 
 
+def kept_key(graph: str, member_id: str) -> str:
+    """``RUNNER:KEPT:<graph>:<member_id>``: a member snapshot a clean stop left for the next start."""
+    return f"RUNNER:KEPT:{check_graph(graph)}:{check_member_id(member_id)}"
+
+
 def heartbeat_key(graph: str) -> str:
     return f"RUNNER:HB:{check_graph(graph)}"
 
@@ -74,6 +79,7 @@ RUNNER_HEARTBEAT_INTERVAL_SEC = HEARTBEAT_INTERVAL_SEC  # same cadence as NODEHB
 RUNNER_HEARTBEAT_TTL_SEC = HEARTBEAT_TTL_SEC
 REDIS_DOWN_EXIT_SEC = 20.0  # a runner that cannot reach Redis this long exits
 MEMBER_PUBLISH_MIN_SEC = 0.1  # at most 10 member writes per second per member
+KEPT_TTL_SEC = 30 * 24 * 3600  # a kept snapshot of a graph nobody starts again expires
 
 SUPERVISOR_GROUP = "supervisor"  # reads RUNNER:LIFECYCLE and RUNNER:BACKEND
 RUNNER_GROUP = "runner"  # reads RUNNER:CONTROL / DESIGN / ACTION:<graph>
@@ -106,7 +112,7 @@ MAX_TIMEOUT_MS = 120_000
 OPS: Mapping[str, Mapping[str, Mapping[str, str]]] = {
     LIFECYCLE: {
         "start": {"create": "bool?"},
-        "stop": {},
+        "stop": {"forget": "bool?"},
         "reload": {},
     },
     BACKEND: {
@@ -541,8 +547,8 @@ def lifecycle_start(graph: str, *, create: bool = False, **kw: Any) -> Request:
     return request(LIFECYCLE, "start", graph, create=create or None, **kw)
 
 
-def lifecycle_stop(graph: str, **kw: Any) -> Request:
-    return request(LIFECYCLE, "stop", graph, **kw)
+def lifecycle_stop(graph: str, *, forget: bool = False, **kw: Any) -> Request:
+    return request(LIFECYCLE, "stop", graph, forget=forget or None, **kw)
 
 
 def lifecycle_reload(graph: str, **kw: Any) -> Request:

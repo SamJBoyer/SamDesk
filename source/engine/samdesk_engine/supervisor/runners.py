@@ -45,6 +45,7 @@ from samdesk_contracts.node_runtime import ENV_LOG_PATH
 from samdesk_contracts.parameters import parameters_to_json
 from samdesk_contracts.paths import resolve_source_root
 from samdesk_contracts.runner import protocol as rp
+from samdesk_contracts.wire import work as work_wire
 
 from samdesk_engine.supervisor.executor import ExecutionEngine, NodeKillError, NodeLaunchError
 from samdesk_engine.supervisor.process_registry import (
@@ -271,6 +272,8 @@ class RunnerManager:
                 )
             write_empty_graph(path)
             log.info("Created empty graph %s", path)
+            # A new file under an old name must not inherit what the old one kept.
+            self._delete_kept_keys(graph)
         with self._lock:
             self._check_open()
             self.running.add(graph)
@@ -285,7 +288,7 @@ class RunnerManager:
             self._spawn(entry)
             return {"runner_id": entry.runner_id, "pid": entry.process.pid, "started": True}
 
-    def stop(self, graph: str) -> dict[str, Any]:
+    def stop(self, graph: str, forget: bool = False) -> dict[str, Any]:
         with self._lock:
             self.running.remove(graph)
             try:
@@ -303,6 +306,8 @@ class RunnerManager:
                     time.sleep(0.05)
             self._kill(entry, "lifecycle stop")
         self._delete_runner_keys(graph)
+        if forget:
+            self._delete_kept_keys(graph)
         stopped = self._stop_backends(owned)
         log.info(
             "Stopped graph %s (runner %s, %d back-end(s))",
@@ -640,6 +645,16 @@ class RunnerManager:
                 self.client.delete(key)
         except Exception:
             log.warning("Could not delete %s", key, exc_info=True)
+
+    def _delete_kept_keys(self, graph: str) -> None:
+        """``RUNNER:KEPT`` snapshots of ``graph`` (its file is being deleted)."""
+        try:
+            keys = list(self.client.scan_iter(match=f"RUNNER:KEPT:{_glob_escape(graph)}:*", count=200))
+            if keys:
+                self.client.delete(*keys)
+            work_wire.release_holds(self.client, graph)
+        except Exception:
+            log.warning("Could not delete the kept state of %s", graph, exc_info=True)
 
     def _delete_runner_keys(self, graph: str) -> None:
         """``RUNNER:HB``, ``RUNNER:STATE`` and every ``RUNNER:MEMBER`` of ``graph``

@@ -169,6 +169,9 @@ class WorkOrderStageModel(HostIo, NodeModel):
         self.published: Optional[Trio] = None
         # Posted, but nothing was listening. The next WHEN posts it again.
         self.undelivered: Optional[Trio] = None
+        # Sink input ids of ``undelivered`` that have not taken it yet. A retry
+        # posts to these only; the sinks that took the order are never sent it twice.
+        self.pending_inputs: set[str] = set()
         # Redis refused this trio. The next WHEN dials again.
         self.redis_gave_up: Optional[Trio] = None
         # A WHEN just found the inputs unchanged and already delivered.
@@ -185,6 +188,9 @@ class WorkOrderStageModel(HostIo, NodeModel):
             "fault": self.fault,
             "publishes": self.publishes,
             "published": list(self.published) if self.published else None,
+            # A partial delivery survives a restart: the retry still skips the sinks that took it.
+            "undelivered": list(self.undelivered) if self.undelivered else None,
+            "pending_inputs": sorted(self.pending_inputs),
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -198,6 +204,16 @@ class WorkOrderStageModel(HostIo, NodeModel):
         if isinstance(published, (list, tuple)) and len(published) == 3:
             # A runner restarted mid-run must not post the same order again.
             self.published = tuple(str(part) for part in published)  # type: ignore[assignment]
+        undelivered = state.get("undelivered")
+        pending = state.get("pending_inputs")
+        if (
+            isinstance(undelivered, (list, tuple))
+            and len(undelivered) == 3
+            and isinstance(pending, (list, tuple))
+            and pending
+        ):
+            self.undelivered = tuple(str(part) for part in undelivered)  # type: ignore[assignment]
+            self.pending_inputs = {str(part) for part in pending}
 
     def start(self) -> None:
         self.refresh()
@@ -289,18 +305,32 @@ class WorkOrderStageModel(HostIo, NodeModel):
         if not self.connected("work_order"):
             return
         contract = build_contract(*triple)
+        retry = triple == self.undelivered and bool(self.pending_inputs)
         try:
-            self.emit_work("work_order", contract)
+            if retry:
+                self.emit_work("work_order", contract, only=set(self.pending_inputs))
+            else:
+                self.emit_work("work_order", contract)
         except WorkUndelivered as exc:
             self.undelivered = triple
+            if exc.missed_inputs:
+                self.pending_inputs = set(exc.missed_inputs)
+            elif not retry:
+                self.pending_inputs = set()
             self.fault = f"not delivered — {exc}"
             return
         except WorkUnrouted:
-            return
+            if not retry:
+                return
+            # Every sink still owed the order is uncabled; the rest already have it.
         except Exception as exc:  # noqa: BLE001 - Redis refused: the face says so
             self.redis_gave_up = triple
             self.fault = f"redis down — {exc}"
             return
+        self._mark_published(triple)
+
+    def _mark_published(self, triple: Trio) -> None:
+        self.pending_inputs = set()
         self.published = triple
         self.undelivered = None
         self.redis_gave_up = None
