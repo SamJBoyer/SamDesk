@@ -50,6 +50,32 @@ WORK_CONTRACT_FIELDS = (
 # infers a fix from ``ref`` (anything but dev / agents / master / main).
 FIXES_PR_FIELD = "fixes_pr"
 
+# Set on the WORK hash by a stage that holds the order for a WHEN (TaskStage);
+# its value is ``holder_id(graph, member_id)``. A held order is in hand however
+# long it waits, but only while its holder still exists: ``claims.issue_claims``
+# checks ``RUNNER:MEMBER:<holder>`` or ``RUNNER:KEPT:<holder>``, so a mark left
+# by a deleted member, graph or expired keep stops claiming by itself. The stage
+# clears it when it sends or replaces the order. Never part of a forwarded package.
+HELD_BY_FIELD = "held_by"
+
+
+def holder_id(graph: str, member_id: str) -> str:
+    """The ``held_by`` value: ``<graph>:<member_id>`` (neither contains ``:``)."""
+    return f"{graph}:{member_id}"
+
+
+def release_holds(redis: Any, graph: str, member_id: str = "") -> int:
+    """Clear ``held_by`` on every WORK hash held by that member, or by any member of ``graph``."""
+    exact = holder_id(graph, member_id) if member_id else ""
+    prefix = f"{graph}:"
+    cleared = 0
+    for key in redis.scan_iter(match=f"{WORK_PREFIX}*", count=100):
+        holder = str(redis.hget(key, HELD_BY_FIELD) or "")
+        if holder and (holder == exact if exact else holder.startswith(prefix)):
+            redis.hdel(key, HELD_BY_FIELD)
+            cleared += 1
+    return cleared
+
 _BOOL_KEYS = frozenset({"auto_pr"})
 _PICTURE_KEYS = frozenset({"pictures"})
 _TEXT_KEYS = frozenset({"instructions"})

@@ -45,6 +45,7 @@ def _every_request() -> list[p.Request]:
         p.lifecycle_start(g),
         p.lifecycle_start(g, create=True),
         p.lifecycle_stop(g),
+        p.lifecycle_stop(g, forget=True),
         p.lifecycle_reload(g),
         p.backend_ensure(g, "m1", "CursorCloudFactory", {"MAX_DEPTH": "2"}),
         p.backend_release(g, "m1"),
@@ -265,6 +266,7 @@ def test_snapshots_and_heartbeat_round_trip() -> None:
     assert p.parse_heartbeat(hb.fields()) == hb
     assert p.state_key("ark") == "RUNNER:STATE:ark"
     assert p.member_key("ark", "m1") == "RUNNER:MEMBER:ark:m1"
+    assert p.kept_key("ark", "m1") == "RUNNER:KEPT:ark:m1"
     assert p.heartbeat_key("ark") == "RUNNER:HB:ark"
 
 

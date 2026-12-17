@@ -521,6 +521,105 @@ def test_restart_restores_member_state_whose_node_matches(
     assert not redis_client.exists(rp.member_key("alpha", "ghost"))
 
 
+def _stop_cleanly(redis_client, runner, thread) -> None:
+    assert ask(redis_client, rp.control_stop("alpha", sender="supervisor")).ok
+    thread.join(timeout=5)
+    assert not thread.is_alive() and runner.exit_code == 0
+    runner.close()
+
+
+def test_a_clean_stop_keeps_member_state_for_the_next_start(
+    redis_client, graphs, start_runner, fake_supervisor
+) -> None:
+    write_graph(graphs, "alpha")
+    first, thread = start_runner("alpha")
+    assert _wait(lambda: _ready(redis_client, "alpha", "c1"))
+    assert ask(redis_client, rp.action_call("alpha", "c1", "BUMP", {"by": 7})).ok
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+    _stop_cleanly(redis_client, first, thread)
+    # The live keys are gone; the kept copy is not, and only members with state have one.
+    assert not list(redis_client.scan_iter(match="RUNNER:MEMBER:alpha:*"))
+    assert redis_client.exists(rp.kept_key("alpha", "c1"))
+    assert 0 < redis_client.ttl(rp.kept_key("alpha", "c1")) <= rp.KEPT_TTL_SEC
+
+    second, _ = start_runner("alpha")
+    assert _wait(lambda: redis_client.hget(rp.state_key("alpha"), "runner_id") == second.runner_id)
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+    # Single use: the member hash is the live copy now.
+    assert not list(redis_client.scan_iter(match="RUNNER:KEPT:alpha:*"))
+
+
+def test_kept_state_never_lands_on_another_node_or_member(
+    redis_client, graphs, start_runner, fake_supervisor
+) -> None:
+    write_graph(graphs, "alpha")
+    first, thread = start_runner("alpha")
+    assert _wait(lambda: _ready(redis_client, "alpha", "c1"))
+    assert ask(redis_client, rp.action_call("alpha", "c1", "BUMP", {"by": 7})).ok
+    assert ask(redis_client, rp.action_call("alpha", "c2", "BUMP", {"by": 9})).ok
+    assert _wait(lambda: member(redis_client, "alpha", "c2").state.get("count") == 9)
+    _stop_cleanly(redis_client, first, thread)
+    # c2 changed node type while the graph was closed; c3 was deleted from the file.
+    document = json.loads(json.dumps(FIXTURE_GRAPH))
+    document["members"]["c2"]["node_name"] = "RunnerTestWorker"
+    del document["members"]["c3"]
+    document["connections"] = [c for c in document["connections"] if "c3" not in (c["src"]["member_id"], c["dst"]["member_id"])]
+    write_graph(graphs, "alpha", document)
+
+    second, _ = start_runner("alpha")
+    assert _wait(lambda: redis_client.hget(rp.state_key("alpha"), "runner_id") == second.runner_id)
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+    assert member(redis_client, "alpha", "c2").node_name == "RunnerTestWorker"
+    assert "count" not in member(redis_client, "alpha", "c2").state
+    assert not list(redis_client.scan_iter(match="RUNNER:KEPT:alpha:*"))
+    assert not redis_client.exists(rp.member_key("alpha", "c3"))
+
+
+def test_a_crash_while_loading_leaves_the_kept_state_for_the_next_start(
+    redis_client, graphs, start_runner, fake_supervisor, monkeypatch
+) -> None:
+    write_graph(graphs, "alpha")
+    first, thread = start_runner("alpha")
+    assert _wait(lambda: _ready(redis_client, "alpha", "c1"))
+    assert ask(redis_client, rp.action_call("alpha", "c1", "BUMP", {"by": 7})).ok
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+    _stop_cleanly(redis_client, first, thread)
+    assert redis_client.exists(rp.kept_key("alpha", "c1"))
+
+    def boom(self, *_a, **_kw):
+        raise RuntimeError("redis write failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(GraphRunner, "_flush", boom)
+        broken = GraphRunner(
+            "alpha",
+            runner_id=uuid.uuid4().hex,
+            redis_url=os.environ["REDIS_URL"],
+            graphs_root=graphs,
+            supervisor_grace=None,
+            hard_exit=False,
+        )
+        with pytest.raises(RuntimeError):
+            broken.open()
+        broken.close()
+    # No member hash was written, so the keep must still be there ...
+    assert redis_client.exists(rp.kept_key("alpha", "c1"))
+    # ... and the next start restores from it.
+    redis_client.delete(rp.heartbeat_key("alpha"), rp.state_key("alpha"))
+    second, _ = start_runner("alpha")
+    assert _wait(lambda: redis_client.hget(rp.state_key("alpha"), "runner_id") == second.runner_id)
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+
+
+def test_removing_a_member_drops_its_kept_state(redis_client, graphs, start_runner, fake_supervisor) -> None:
+    write_graph(graphs, "alpha")
+    start_runner("alpha")
+    assert _wait(lambda: _ready(redis_client, "alpha", "c1"))
+    redis_client.hset(rp.kept_key("alpha", "c1"), mapping={"stale": "1"})
+    assert ask(redis_client, rp.design_remove_member("alpha", "c1")).ok
+    assert not redis_client.exists(rp.kept_key("alpha", "c1"))
+
+
 def test_a_graph_that_cannot_load_exits_non_zero(redis_client, graphs, runner_nodes) -> None:
     (graphs / "broken.json").write_text("{not json", encoding="utf-8")
     runner = GraphRunner(

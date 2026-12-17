@@ -219,7 +219,7 @@ class RunnerServer:
         if request.op == "start":
             return self.manager.start(request.graph, bool(request.body.get("create", False)))
         if request.op == "stop":
-            return self.manager.stop(request.graph)
+            return self.manager.stop(request.graph, forget=bool(request.body.get("forget", False)))
         if request.op == "reload":
             return self.manager.reload(request.graph, deadline_ms=deadline_ms, now_ms=now_ms)
         raise RequestFailed(rp.E_BAD_REQUEST, f"unknown lifecycle op {request.op!r}")

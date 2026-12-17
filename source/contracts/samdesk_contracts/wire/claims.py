@@ -29,7 +29,8 @@ FAILED = "failed"
 # CLOUDFINISHED entries read back when settling orders; newest first.
 FINISHED_LOOKBACK = 500
 # An order this process sent holds its number only while nothing else in Redis
-# knows it: no run, no remote queue entry, no settled row. If none of those
+# knows it: no run, no remote queue entry, no settled row, no stage holding it
+# (``work_wire.HELD_BY_FIELD``, which has no time limit). If none of those
 # appears inside this window the order never reached a factory (a dead stage,
 # a factory that was not running), so the number is free again.
 SESSION_CLAIM_TTL_SEC = 15 * 60
@@ -136,8 +137,9 @@ def issue_claims(
     reason)}`` has a newest settled order that errored. A number whose newest
     order was cancelled, or that has no order at all, is absent: it is free.
 
-    A WORK hash with no run and no outcome, that this process did not send and
-    no remote machine is holding, never started. It is not a claim.
+    A WORK hash with no run and no outcome, that this process did not send, no
+    remote machine is holding and no stage is holding for a WHEN, never started.
+    It is not a claim. A held order stays claimed for as long as it is held.
 
     ``handoff_holds=False`` frees a number once its order handed a pull request
     to GitHub. MergeResolver passes it: a finished fix is done, and a pull that
@@ -145,11 +147,26 @@ def issue_claims(
     """
     wanted = (owner.lower(), repo.lower())
     targets: dict[str, int] = {}
+    stage_held: dict[str, str] = {}
     for fields in work_wire.list_work(client):
         target = order_target(fields)
         order_id = str(fields.get("order_id") or "").strip()
         if target and target[0] == wanted and order_id:
             targets[order_id] = target[1]
+            holder = str(fields.get(work_wire.HELD_BY_FIELD) or "").strip()
+            if holder:
+                stage_held[order_id] = holder
+    alive: dict[str, bool] = {}
+
+    def holder_alive(holder: str) -> bool:
+        # A hold lasts as long as its holder: a live member hash, or the copy a
+        # clean stop kept. A deleted member or graph, or an expired keep, frees it.
+        if holder not in alive:
+            try:
+                alive[holder] = bool(client.exists(f"RUNNER:MEMBER:{holder}", f"RUNNER:KEPT:{holder}"))
+            except Exception:
+                alive[holder] = True  # cannot tell: keep the order claimed
+        return alive[holder]
 
     runs: dict[str, dict[str, str]] = {}
     for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
@@ -210,7 +227,8 @@ def issue_claims(
             if number not in newest or settled[0] < newest[number][0]:
                 newest[number] = settled
             continue
-        if run is None and (order_id in session_orders or order_id in held):
+        held_here = order_id in stage_held and holder_alive(stage_held[order_id])
+        if run is None and (order_id in session_orders or order_id in held or held_here):
             claimed.add(number)
 
     claims: dict[int, tuple[str, str]] = {}

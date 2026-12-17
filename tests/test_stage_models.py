@@ -251,6 +251,82 @@ def test_a_cabled_when_holds_the_newest_order_until_the_pulse(
     assert stage.held is None
 
 
+def _hold_marks(server: FakeServer) -> dict[str, str]:
+    return {
+        key.removeprefix("WORK:"): fields[work_wire.HELD_BY_FIELD]
+        for key, fields in server.hashes.items()
+        if key.startswith("WORK:") and work_wire.HELD_BY_FIELD in fields
+    }
+
+
+def test_a_held_order_is_marked_on_its_hash_and_a_replacement_says_so(
+    host: ModelHost, server: FakeServer, monkeypatch
+) -> None:
+    monkeypatch.setattr("task_stage_model.redis_connect", lambda _url=None, **_kw: server.client())
+    strings, stage, factory = _stage_graph(host, when=True)
+    first = _order(server, "stage", title="Alpha")
+    _wait(host, lambda: stage.held is not None)
+    assert _hold_marks(server) == {first: "stages:stage"}
+
+    second = _order(server, "stage", title="Beta")
+    _wait(host, lambda: (stage.held or {}).get("title") == "Beta")
+    # The replaced order is free again, the new one is held, and the stage says so.
+    assert _hold_marks(server) == {second: "stages:stage"}
+    assert stage.note == f"replaced held order {first}"
+
+    strings.emit_when("when")
+    _wait(host, lambda: factory.orders)
+    assert _hold_marks(server) == {}
+    assert work_wire.HELD_BY_FIELD not in factory.orders[0]
+
+
+def test_a_deleted_stage_releases_its_hold_and_a_redis_failure_never_loses_the_order(
+    host: ModelHost, server: FakeServer, monkeypatch
+) -> None:
+    monkeypatch.setattr("task_stage_model.redis_connect", lambda _url=None, **_kw: server.client())
+    strings, stage, factory = _stage_graph(host, when=True)
+    first = _order(server, "stage", title="Alpha")
+    _wait(host, lambda: stage.held is not None)
+    assert _hold_marks(server) == {first: "stages:stage"}
+    stage.forget()  # what the runner calls on remove_member; the unmark is off-loop
+    assert stage.held is None
+    _wait(host, lambda: _hold_marks(server) == {})
+
+    second = _order(server, "stage", title="Beta")
+    _wait(host, lambda: (stage.held or {}).get("title") == "Beta")
+    # Redis fails while the order is sent: the unmark is lost, the order is not.
+    server.down = True
+    stage.stamp()
+    server.down = False
+    assert stage.held is None
+    # The stale mark is left behind; claims ignore it once the holder is gone.
+    assert _hold_marks(server) == {second: "stages:stage"}
+
+
+def test_a_restored_held_order_is_marked_again_on_start(server: FakeServer, monkeypatch) -> None:
+    monkeypatch.setattr("task_stage_model.redis_connect", lambda _url=None, **_kw: server.client())
+
+    class Port:
+        def connected(self, pin: str) -> bool:
+            return pin == "when"
+
+        def read(self, pin: str) -> str:
+            return ""
+
+    order_id = "o-held"
+    server.client().hset(work_wire.work_key(order_id), mapping={"order_id": order_id, "title": "Alpha"})
+    ctx = ModelContext(graph="g", member_id="stage", port=Port(), redis_url="redis://fake")  # type: ignore[arg-type]
+    stage = TaskStageModel(ctx)
+    stage.restore({"held": {"title": "Alpha", "order_id": order_id}, "stamps": 1})
+    assert _hold_marks(server) == {}
+    stage.start()
+    assert _hold_marks(server) == {order_id: "g:stage"}
+    # A restored order whose hash is gone is not resurrected as a hash.
+    server.hashes.pop(f"WORK:{order_id}")
+    stage.start()
+    assert _hold_marks(server) == {}
+
+
 def test_the_release_window_is_about_two_seconds() -> None:
     assert ARM_SEC == 2.0
 
@@ -326,6 +402,19 @@ def test_task_stage_state_survives_a_restore() -> None:
     assert (again.stamps, again.sent) == (3, 2)
     again.restore({})  # an older or empty snapshot
     assert again.held is None and again.sent == 0
+
+
+def test_work_order_stage_published_survives_a_restore() -> None:
+    class Port:
+        def connected(self, pin: str) -> bool:
+            return False
+
+    ctx = ModelContext(graph="g", member_id="wo", port=Port())  # type: ignore[arg-type]
+    stage = WorkOrderStageModel(ctx)
+    stage.published = (REPO, "dev", "fix the lamp")
+    again = WorkOrderStageModel(ctx)
+    again.restore(stage.state())
+    assert again.published == (REPO, "dev", "fix the lamp")
 
 
 # --- Switch ---------------------------------------------------------------------

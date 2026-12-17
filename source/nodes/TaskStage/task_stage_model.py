@@ -19,13 +19,15 @@ canvas, which draws the published state.
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any, Mapping, Optional
 
 from samdesk_contracts import load_parameter_names
 from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
-from samdesk_contracts.wire.work import WorkUndelivered, WorkUnrouted
+from samdesk_contracts.supervisor_client import redis_connect  # noqa: F401 - an io name
+from samdesk_contracts.wire.work import HELD_BY_FIELD, WorkUndelivered, WorkUnrouted, holder_id, work_key
 
 from task_stage_actions import ACTIONS, PINS
 
@@ -51,7 +53,7 @@ def assemble_package(
     factory launch reads the same string. An empty who does not invent a
     model.
     """
-    payload = {key: value for key, value in dict(fields).items() if key != "model"}
+    payload = {key: value for key, value in dict(fields).items() if key not in ("model", HELD_BY_FIELD)}
     why = str(payload.get("why") or payload.get("instructions") or "")
     repo = str(payload.get("what") or payload.get("repo_url") or "").strip()
     place = (where or graphtype or "").strip()
@@ -100,6 +102,8 @@ class TaskStageModel(HostIo, NodeModel):
         # Test seam (older tests set ``_when_cabled`` on the view). ``None``
         # reads the live WHEN cable.
         self.when_cabled: Optional[bool] = None
+        # Redis client for the ``held_by`` mark on the WORK hash; made on first use.
+        self._mark_client: Any = None
 
     # --- state ------------------------------------------------------------
 
@@ -129,6 +133,9 @@ class TaskStageModel(HostIo, NodeModel):
 
     def start(self) -> None:
         self.who = str(self.read("model") or "").strip()
+        if self.held is not None:
+            # A restored order keeps its claim: the mark may have been lost with Redis.
+            self._mark_held(self.held)
 
     # --- inputs -----------------------------------------------------------
 
@@ -170,7 +177,61 @@ class TaskStageModel(HostIo, NodeModel):
     def arm_open(self) -> bool:
         return self.armed_until > self._now()
 
+    def _hash_key(self, fields: Mapping[str, Any]) -> str:
+        order_id = str(fields.get("order_id") or "").strip()
+        return work_key(order_id) if order_id else ""
+
+    def _mark_held(self, fields: Mapping[str, Any]) -> None:
+        """Say on the order's WORK hash that this stage holds it (best effort)."""
+        key = self._hash_key(fields)
+        if not key:
+            return
+        try:
+            client = self._redis_client()
+            if client.exists(key):
+                client.hset(key, HELD_BY_FIELD, holder_id(self.ctx.graph, self.ctx.member_id))
+        except Exception:  # noqa: BLE001 - a missing mark must not lose the order
+            self._mark_client = None
+
+    def _redis_client(self) -> Any:
+        if self._mark_client is None:
+            self._mark_client = self.io_name("redis_connect")(self.ctx.redis_url)
+        return self._mark_client
+
+    def _unmark_held(self, fields: Optional[Mapping[str, Any]]) -> None:
+        key = self._hash_key(fields) if fields else ""
+        if not key:
+            return
+        try:
+            self._redis_client().hdel(key, HELD_BY_FIELD)
+        except Exception:  # noqa: BLE001
+            self._mark_client = None
+
+    def forget(self) -> None:
+        """The runner calls this when the member is deleted: a deleted stage holds nothing.
+
+        The mark is cleared on a worker thread: this runs on the runner's loop
+        and a Redis that does not answer (connect 2 s, read 5 s) must not stall
+        ``remove_member``. A mark that is not cleared lapses by itself once the
+        member's hashes are gone (``claims.issue_claims``).
+        """
+        held, self.held = self.held, None
+        key = self._hash_key(held) if held else ""
+        if not key:
+            return
+        connect = self.io_name("redis_connect")
+        url = self.ctx.redis_url
+
+        def clear() -> None:
+            try:
+                connect(url).hdel(key, HELD_BY_FIELD)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=clear, name="task-stage-forget", daemon=True).start()
+
     def _clear_hold(self) -> None:
+        self._unmark_held(self.held)
         self.held = None
         self.armed_until = 0.0
         self.note = ""
@@ -199,9 +260,17 @@ class TaskStageModel(HostIo, NodeModel):
             self._clear_hold()
             batch.append(fields)
         else:
-            # A newer order replaces one that has not been sent.
+            # A newer order replaces one that has not been sent. Say so: the
+            # older one is free again (its claim is released with its mark).
+            old = self.held
+            replaced = old is not None and not (
+                old.get("order_id") and old.get("order_id") == fields.get("order_id")
+            )
+            if replaced:
+                self._unmark_held(old)
             self.held = fields
-            self.note = ""
+            self._mark_held(fields)
+            self.note = f"replaced held order {_order_name(old)}" if replaced else ""
         for item in batch:
             self._send(item)
         self.changed()
