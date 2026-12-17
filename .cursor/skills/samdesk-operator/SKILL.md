@@ -54,7 +54,7 @@ SamDesk is a **harness for an orchestrator**, not an orchestrator. You (or the h
 
 1. Label the wave. `call_action` → Issue Selector `POLL_REMOTE`.
 2. **Wait for the poll, then confirm with `LIST_TICKETS`.** `wait(graph, member_id, status_contains=…)` matches the member's published status line only (#428), so it is safe for "N agent-ready issue(s)"; `text_contains` matches anywhere in the published state. Then `LIST_TICKETS` until the expected ids appear (about 4 s apart, up to 60 s). `call_action` returns the method's real value, so list actions work.
-3. `SEND_TICKETS(ticket_id)` per issue. Sends are external actions that launch paid agents; say so to the human.
+3. `SEND_TICKETS(ticket_id)` per issue. Sends are external actions that can start a paid agent downstream; say so to the human. The external ones are: Issue Selector `SEND_TICKETS`, Branch Selector `SEND_TICKETS`, MergeResolver `SEND_TICKET`, Task Stage `STAMP`, Pulse `PULSE` (it fires every cabled node's trigger), Issue Builder `FILE_ISSUE`, the factory `ABORT_CLOUD_AGENT`, and CursorRemoteFactory `abort_cloud_agent` and `select_available_remote`. `list_actions` shows the flag; `tests/test_external_action_flags.py` pins it.
 4. Check the factory's `LIST_QUEUED_ORDERS` and `LIST_RUNNING_CLOUD_AGENTS`. The factory launches one at a time; "queued" is normal.
 
 ## Watch
@@ -93,13 +93,11 @@ python tools/scripts/samdesk_mcp.py call screenshot --args '{"graph": "bug-intak
 
 ## Known quirks (check whether they're fixed before working around them)
 
-All are labelled `samdesk-heal` on GitHub. Check whether an issue is closed before working around it.
-- Switching graphs stops the factory back-end mid-run: no `Closes #N` on the PR, and no completed state (#458).
-- `LIST_TICKETS` `url` holds the repo URL, not the issue's link (#460).
-- A node may change a parameter value it is given (Pulse clamps `TIMER_SEC` to 0.05..3600 s). `add_node` and `set_parameters` return the effective `parameters` and `adjusted`; read them (#462).
-- `describe_graph` lists MergeResolver's open conflicts under "Needs attention" (#463), and MergeResolver reads "No Git connection" until its first poll (#464).
-- If `output/logs/` is wiped while the canvas runs, back-end launches fail silently; restart the canvas (#465).
-- Loading merged code means a container restart, which can reopen a different graph (#466).
+Check each against GitHub (`gh api repos/SamJBoyer/SamDesk/issues/<n> --jq .state`) before relying on it. Issues labelled `samdesk-heal` are the open list.
+- **`close_graph` stops the graph's factory back-ends.** That ends the follow-up of every in-flight agent: no PR detection, no `Closes #N`, no completed state, although the agent keeps running remotely. Close a graph only when no agent is in flight.
+- **Worker-backed actions return `None`.** `POLL_REMOTE` and `FILE_ISSUE` hand the work to a worker and return at once. Confirm the effect with `wait` (`status_contains`) or `read_node`, never from the `call_action` result.
+- **Graph-level faults** (a node that will not start, a cable refused, an action that errors) are in `get_logs node='runner-<graph>'`. A back-end's own log is `get_logs node='<BackendName>'`.
+- A node may change a parameter value it is given (Pulse clamps `TIMER_SEC` to 0.05..3600 s). `add_node` and `set_parameters` return the effective `parameters` and `adjusted`; read them.
 - A container restart can leave tracked graphs dirty in git (`docs/bugs/container_restart_rewrites_tracked_graphs.md`); restore them with git if so.
 
 When SamDesk itself looks broken, load **samdesk-self-heal**.

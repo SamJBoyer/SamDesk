@@ -67,6 +67,7 @@ ACTIONS: tuple[NodeAction, ...] = (
             ActionParam("ticket_id", "str", "A branch name from LIST_TICKETS."),
         ),
         returns="bool: false when that branch is not on the board.",
+        external=True,
     ),
     NodeAction(
         name="HIGHLIGHT_TICKET",
