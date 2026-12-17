@@ -509,6 +509,27 @@ def test_work_stage_retries_only_the_sinks_that_missed_the_order(host: ModelHost
     assert len(good.orders) == 1 and len(late.orders) == 1 and work.note == "already sent"
 
 
+def test_work_stage_partial_delivery_survives_a_restart(host: ModelHost) -> None:
+    strings, work, good = _work_graph(host)
+    late = host.add_member("late", "OrderSink", OrderSink).model
+    host.connect(conn("work", "work_order", "late", "work_order", "work_order"))
+    _fill(strings)
+    strings.emit_when("when")
+    _wait(host, lambda: len(good.orders) == 1)
+    state = work.state()
+    assert state["pending_inputs"] == ["late"] and state["undelivered"] is not None
+
+    fresh = WorkOrderStageModel(ModelContext(graph="g", member_id="work", port=work.ctx.port))
+    fresh.restore(state)
+    assert fresh.pending_inputs == {"late"} and fresh.undelivered == work.undelivered
+    host.start_member("late")
+    _ready(host, "late")
+    fresh.start()
+    fresh.on_when("when")
+    _wait(host, lambda: len(late.orders) == 1)
+    assert len(good.orders) == 1 and fresh.published == fresh.trio()
+
+
 def test_work_stage_retries_a_refused_order_on_when() -> None:
     class Port:
         def __init__(self) -> None:

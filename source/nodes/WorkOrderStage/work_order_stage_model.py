@@ -188,6 +188,9 @@ class WorkOrderStageModel(HostIo, NodeModel):
             "fault": self.fault,
             "publishes": self.publishes,
             "published": list(self.published) if self.published else None,
+            # A partial delivery survives a restart: the retry still skips the sinks that took it.
+            "undelivered": list(self.undelivered) if self.undelivered else None,
+            "pending_inputs": sorted(self.pending_inputs),
         }
 
     def restore(self, state: Mapping[str, Any]) -> None:
@@ -201,6 +204,16 @@ class WorkOrderStageModel(HostIo, NodeModel):
         if isinstance(published, (list, tuple)) and len(published) == 3:
             # A runner restarted mid-run must not post the same order again.
             self.published = tuple(str(part) for part in published)  # type: ignore[assignment]
+        undelivered = state.get("undelivered")
+        pending = state.get("pending_inputs")
+        if (
+            isinstance(undelivered, (list, tuple))
+            and len(undelivered) == 3
+            and isinstance(pending, (list, tuple))
+            and pending
+        ):
+            self.undelivered = tuple(str(part) for part in undelivered)  # type: ignore[assignment]
+            self.pending_inputs = {str(part) for part in pending}
 
     def start(self) -> None:
         self.refresh()
