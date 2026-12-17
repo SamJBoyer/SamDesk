@@ -54,7 +54,12 @@ from samdesk_contracts.human_gate import resolve_github_token, resolve_issue_pic
 from samdesk_contracts.trace import TraceFile
 from samdesk_contracts.wire._fields import parse_pictures
 from samdesk_contracts.wire import cloud as wire
-from samdesk_contracts.wire.factory import model_selection, normalize_status
+from samdesk_contracts.wire.factory import (
+    ModelProviderError,
+    model_for_provider,
+    model_selection,
+    normalize_status,
+)
 
 from CloudFactoryManager.transcript import Transcript
 
@@ -498,6 +503,12 @@ class CursorCloudFactory:
         chosen = str(
             order.get("who") or order.get("model") or self.model
         ).strip() or DEFAULT_MODEL
+        try:
+            # An Anthropic id is not a Cursor model. Refuse it here rather
+            # than hand it to Cursor; ``cursor:`` and bare ids pass.
+            chosen = model_for_provider(chosen, "cursor") or DEFAULT_MODEL
+        except ModelProviderError as exc:
+            raise AgentStartupError(str(exc)) from exc
         try:
             # Repository list before ``git ls-remote``. A private repo with no
             # token otherwise dies as "Could not list branches" and never says

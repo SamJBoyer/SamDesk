@@ -252,6 +252,7 @@ def test_model_queues_trims_and_broadcasts(host: ModelHost, monkeypatch) -> None
     import model_model
 
     monkeypatch.setattr(model_model, "load_catalog", lambda: [])
+    monkeypatch.setattr(model_model, "list_anthropic_models", model_model.static_anthropic_catalog)
     host.add_member(
         "m", "Model", ModelModel, parameters={"MAX_DEPTH": "2", "SHORT_LIST": "a|b|c", "CHOSEN": "a"}
     )
@@ -269,7 +270,12 @@ def test_model_queues_trims_and_broadcasts(host: ModelHost, monkeypatch) -> None
     assert sink.values[-1] == ("model", "d")
     host.call("m", "set_depth", {"depth": 1})
     assert host.snapshot("m")["state"]["short_list"] == ["d"]
-    assert host.snapshot("m")["parameters"] == {"MAX_DEPTH": "1", "SHORT_LIST": "d", "CHOSEN": "d"}
+    assert host.snapshot("m")["parameters"] == {
+        "MAX_DEPTH": "1",
+        "SHORT_LIST": "d",
+        "CHOSEN": "d",
+        "PROVIDER": "cursor",
+    }
     host.call("m", "set_depth", {"depth": 99})
     assert host.snapshot("m")["state"]["depth"] == 20
 
@@ -279,6 +285,7 @@ def test_model_loads_its_catalog_on_a_worker(live_host, monkeypatch) -> None:
 
     host, scheduler = live_host
     monkeypatch.setattr(model_model, "load_catalog", lambda: ["grok-4.7", "composer-2.5 fast=true"])
+    monkeypatch.setattr(model_model, "list_anthropic_models", model_model.static_anthropic_catalog)
     host.add_member("m", "Model", ModelModel)
     host.start()
     assert scheduler.run_until(lambda: host.snapshot("m")["state"]["catalog"], timeout=5.0)
