@@ -12,7 +12,7 @@ Options weighed:
 2. Persist elsewhere (a file next to the graph). Rejected: state is runtime, "never saved in the file" (runner.md), and a file in the graphs home is copied by save-as, which is exactly how a held order would reach two graphs.
 3. A separate hash `RUNNER:KEPT:<graph>:<member_id>`, written once by the runner at a clean stop (the member snapshot), read once at the next load, deleted as it is read. Chosen.
 
-Why single use: after the read, the member hash is again the live copy and a crash restores that. If the next stop is a kill rather than a clean stop, the old kept copy would otherwise bring back state older than the last write (a held order already sent). Crash path is unchanged and still wins over a kept copy for the same member.
+Why single use: after the member hash is written, the member hash is again the live copy and a crash restores that. If the next stop is a kill rather than a clean stop, the old kept copy would otherwise bring back state older than the last write (a held order already sent). Crash path is unchanged and still wins over a kept copy for the same member.
 
 Why a TTL (30 days): a graph file deleted outside the canvas leaves kept keys nobody will read.
 
@@ -23,6 +23,14 @@ Why a TTL (30 days): a graph file deleted outside the canvas leaves kept keys no
 - Graph renamed or saved as: keys are by graph name, so the copy starts fresh. It shares member ids but must not inherit a held order. The old graph's keys stay for it (or expire).
 - Node type change: the kept `node_name` must match (`canonical_node_name`), as for crash restore; otherwise the state is dropped. A reused member id for another node starts fresh.
 - No model, `error` status, or empty `state()`: nothing is kept.
+
+## Review fixes (follow-up commit)
+
+- Blocker: a `held_by` mark could claim an issue forever. The mark is now `<graph>:<member_id>` and `issue_claims` counts it only while `RUNNER:MEMBER:<holder>` or `RUNNER:KEPT:<holder>` exists, so a deleted member, deleted or renamed graph, expired keep, or a failed unmark lapses by itself (one lifetime: the 30-day keep). It is also cleared explicitly on `remove_member` (a model `forget()` hook, which TaskStage implements) and on forget / new-file (`work.release_holds`). Known remaining case: a crashed runner's member hash stays until it restarts or the Engine restarts, so its held order stays claimed meanwhile (intended: the order is still in hand).
+- S1: kept keys are deleted only after the member's hash was flushed (`_consume_kept`), so a crash during load keeps them.
+- S2: a stale keep could return under a new graph of the same name. New (`lifecycle start create=true`) and the canvas's Save As now clear that name's keep keys and holds. Member ids are `uuid4`, so unrelated graphs do not collide; the real risk is copies of one graph (Save As shares ids), which this covers. Editing a file by hand onto a name is not covered; the TTL bounds it.
+- Nit: `_keep_states` writes per member, so one failing member does not discard the rest.
+- Added tests: holder deleted, keep expired (claim lapses), forget (clears marks and keeps, other graph untouched), new graph under an old name, crash between take and flush, Redis failure during the unmark, `release_holds`.
 
 ## Claims
 

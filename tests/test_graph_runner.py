@@ -575,6 +575,42 @@ def test_kept_state_never_lands_on_another_node_or_member(
     assert not redis_client.exists(rp.member_key("alpha", "c3"))
 
 
+def test_a_crash_while_loading_leaves_the_kept_state_for_the_next_start(
+    redis_client, graphs, start_runner, fake_supervisor, monkeypatch
+) -> None:
+    write_graph(graphs, "alpha")
+    first, thread = start_runner("alpha")
+    assert _wait(lambda: _ready(redis_client, "alpha", "c1"))
+    assert ask(redis_client, rp.action_call("alpha", "c1", "BUMP", {"by": 7})).ok
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+    _stop_cleanly(redis_client, first, thread)
+    assert redis_client.exists(rp.kept_key("alpha", "c1"))
+
+    def boom(self, *_a, **_kw):
+        raise RuntimeError("redis write failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(GraphRunner, "_flush", boom)
+        broken = GraphRunner(
+            "alpha",
+            runner_id=uuid.uuid4().hex,
+            redis_url=os.environ["REDIS_URL"],
+            graphs_root=graphs,
+            supervisor_grace=None,
+            hard_exit=False,
+        )
+        with pytest.raises(RuntimeError):
+            broken.open()
+        broken.close()
+    # No member hash was written, so the keep must still be there ...
+    assert redis_client.exists(rp.kept_key("alpha", "c1"))
+    # ... and the next start restores from it.
+    redis_client.delete(rp.heartbeat_key("alpha"), rp.state_key("alpha"))
+    second, _ = start_runner("alpha")
+    assert _wait(lambda: redis_client.hget(rp.state_key("alpha"), "runner_id") == second.runner_id)
+    assert _wait(lambda: member(redis_client, "alpha", "c1").state.get("count") == 7)
+
+
 def test_removing_a_member_drops_its_kept_state(redis_client, graphs, start_runner, fake_supervisor) -> None:
     write_graph(graphs, "alpha")
     start_runner("alpha")

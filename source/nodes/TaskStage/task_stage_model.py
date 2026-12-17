@@ -26,7 +26,7 @@ from samdesk_contracts import load_parameter_names
 from samdesk_contracts.runner.io_seam import HostIo
 from samdesk_contracts.runner.model import ModelContext, NodeModel
 from samdesk_contracts.supervisor_client import redis_connect  # noqa: F401 - an io name
-from samdesk_contracts.wire.work import HELD_BY_FIELD, WorkUndelivered, WorkUnrouted, work_key
+from samdesk_contracts.wire.work import HELD_BY_FIELD, WorkUndelivered, WorkUnrouted, holder_id, work_key
 
 from task_stage_actions import ACTIONS, PINS
 
@@ -188,7 +188,7 @@ class TaskStageModel(HostIo, NodeModel):
         try:
             client = self._redis_client()
             if client.exists(key):
-                client.hset(key, HELD_BY_FIELD, self.ctx.member_id)
+                client.hset(key, HELD_BY_FIELD, holder_id(self.ctx.graph, self.ctx.member_id))
         except Exception:  # noqa: BLE001 - a missing mark must not lose the order
             self._mark_client = None
 
@@ -205,6 +205,11 @@ class TaskStageModel(HostIo, NodeModel):
             self._redis_client().hdel(key, HELD_BY_FIELD)
         except Exception:  # noqa: BLE001
             self._mark_client = None
+
+    def forget(self) -> None:
+        """The runner calls this when the member is deleted: a deleted stage holds nothing."""
+        self._unmark_held(self.held)
+        self.held = None
 
     def _clear_hold(self) -> None:
         self._unmark_held(self.held)

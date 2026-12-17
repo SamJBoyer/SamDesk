@@ -147,14 +147,26 @@ def issue_claims(
     """
     wanted = (owner.lower(), repo.lower())
     targets: dict[str, int] = {}
-    stage_held: set[str] = set()
+    stage_held: dict[str, str] = {}
     for fields in work_wire.list_work(client):
         target = order_target(fields)
         order_id = str(fields.get("order_id") or "").strip()
         if target and target[0] == wanted and order_id:
             targets[order_id] = target[1]
-            if str(fields.get(work_wire.HELD_BY_FIELD) or "").strip():
-                stage_held.add(order_id)
+            holder = str(fields.get(work_wire.HELD_BY_FIELD) or "").strip()
+            if holder:
+                stage_held[order_id] = holder
+    alive: dict[str, bool] = {}
+
+    def holder_alive(holder: str) -> bool:
+        # A hold lasts as long as its holder: a live member hash, or the copy a
+        # clean stop kept. A deleted member or graph, or an expired keep, frees it.
+        if holder not in alive:
+            try:
+                alive[holder] = bool(client.exists(f"RUNNER:MEMBER:{holder}", f"RUNNER:KEPT:{holder}"))
+            except Exception:
+                alive[holder] = True  # cannot tell: keep the order claimed
+        return alive[holder]
 
     runs: dict[str, dict[str, str]] = {}
     for prefix in (cloud_wire.CLOUDRUN_PREFIX, remote_wire.REMOTERUN_PREFIX):
@@ -215,7 +227,8 @@ def issue_claims(
             if number not in newest or settled[0] < newest[number][0]:
                 newest[number] = settled
             continue
-        if run is None and (order_id in session_orders or order_id in held or order_id in stage_held):
+        held_here = order_id in stage_held and holder_alive(stage_held[order_id])
+        if run is None and (order_id in session_orders or order_id in held or held_here):
             claimed.add(number)
 
     claims: dict[int, tuple[str, str]] = {}

@@ -45,6 +45,7 @@ from samdesk_contracts.node_runtime import ENV_LOG_PATH
 from samdesk_contracts.parameters import parameters_to_json
 from samdesk_contracts.paths import resolve_source_root
 from samdesk_contracts.runner import protocol as rp
+from samdesk_contracts.wire import work as work_wire
 
 from samdesk_engine.supervisor.executor import ExecutionEngine, NodeKillError, NodeLaunchError
 from samdesk_engine.supervisor.process_registry import (
@@ -271,6 +272,8 @@ class RunnerManager:
                 )
             write_empty_graph(path)
             log.info("Created empty graph %s", path)
+            # A new file under an old name must not inherit what the old one kept.
+            self._delete_kept_keys(graph)
         with self._lock:
             self._check_open()
             self.running.add(graph)
@@ -649,6 +652,7 @@ class RunnerManager:
             keys = list(self.client.scan_iter(match=f"RUNNER:KEPT:{_glob_escape(graph)}:*", count=200))
             if keys:
                 self.client.delete(*keys)
+            work_wire.release_holds(self.client, graph)
         except Exception:
             log.warning("Could not delete the kept state of %s", graph, exc_info=True)
 
