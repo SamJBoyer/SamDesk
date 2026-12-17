@@ -4,10 +4,11 @@ Logic lives in ``work_order_stage_model`` (combine, dedupe, publish). This
 module draws the model's state.
 
 The three strings arrive on cables. COMMAND outputs commit their text, so
-this does not see keystrokes. When all three are non-empty, and that trio is
-not the one already published, the model posts one WORK hash on each cabled
-task stage. The face shows each input in short form, or that it is missing,
-and the time of the last publish.
+this does not see keystrokes. Only a WHEN sends: the model then posts one
+WORK hash on each cabled task stage, unless that trio was already delivered.
+The face shows each input in short form, or that its pin is unplugged or
+carries an empty value (never "missing" for a seated cable), and the time of
+the last publish.
 """
 
 from __future__ import annotations
@@ -35,55 +36,58 @@ from samdesk_ui.cables import (
     add_command_pin,
     add_repo_pin,
     add_target_pin,
+    add_when_pin,
     add_work_order_pin,
     dispatch_to_connected_inputs,
 )
 from samdesk_ui.hosted_model import ModelView
 
 from work_order_stage_model import (  # noqa: F401 - re-exported for older callers
+    NOTE_ALREADY,
     NOTE_NO_INPUT,
+    NOTE_READY,
     NOTE_REDIS,
     NOTE_UNDELIVERED,
     ROLES,
+    WORD_EMPTY,
+    WORD_UNPLUGGED,
     WorkOrderStageModel,
     build_contract,
     canonical_repo,
     command_title,
     issue_number,
+    gap_line,
     missing_names,
-    needs_line,
     publish_stamp,
 )
 
-WORD_MISSING = "missing"
 WORD_WORK = "work_order"
 
 
 # Width follows the longest resting label. A longer value falls back to a
-# shorter word; the tooltip keeps the rest. The all-missing status is
-# ``waiting`` so this list is not the three names spelled out.
+# shorter word; the tooltip keeps the rest. Several gaps say the bare word,
+# so this list is not the three names spelled out.
 _FACE_WORDS = (
-    "repo  missing",
-    "target  missing",
-    "command  missing",
-    "needs repo",
-    "needs target",
-    "needs command",
-    "waiting",
+    "command  unplugged",
+    "unplugged: command",
+    "empty: command",
+    "unplugged: when",
     "acme/widgets",
     "fix the lamp",
     WORD_WORK,
     NOTE_NO_INPUT,
     NOTE_REDIS,
     NOTE_UNDELIVERED,
+    NOTE_ALREADY,
+    NOTE_READY,
     "sent 00:00",
 )
 
 # Fallback before a font is loaded. build_ui measures the live face.
 DEFAULT_WIDTH = layout.W_XL + 2 * layout.NODE_PADDING[0]
 DEFAULT_HEIGHT = (
-    5 * layout.ROW_H
-    + 4 * layout.ITEM_SPACING[1]
+    6 * layout.ROW_H
+    + 5 * layout.ITEM_SPACING[1]
     + 2 * layout.NODE_PADDING[1]
 )
 
@@ -131,7 +135,7 @@ def _fits(text: str, width: int) -> bool:
     return layout.measure_label_width(text) <= max(1, int(width))
 
 
-def face_label(role: str, value: str, *, width: int) -> str:
+def face_label(role: str, value: str, *, width: int, plugged: bool = True) -> str:
     """Short value for one row. The full string stays in the tooltip.
 
     A string that does not fit the row becomes the role word. The row never
@@ -139,8 +143,9 @@ def face_label(role: str, value: str, *, width: int) -> str:
     """
     text = str(value or "").strip()
     if not text:
-        paired = f"{role}  {WORD_MISSING}"
-        return paired if _fits(paired, width) else WORD_MISSING
+        word = WORD_EMPTY if plugged else WORD_UNPLUGGED
+        paired = f"{role}  {word}"
+        return paired if _fits(paired, width) else word
     short = short_value(role, text)
     paired = f"{role}  {short}" if short else role
     if _fits(paired, width):
@@ -150,16 +155,22 @@ def face_label(role: str, value: str, *, width: int) -> str:
     return role
 
 
-def face_tip(role: str, value: str) -> str:
+def face_tip(role: str, value: str, *, plugged: bool = True) -> str:
     text = str(value or "").strip()
     if not text:
-        return f"no {role} on the cable"
+        if not plugged:
+            return f"{role} is not cabled"
+        return f"the {role} cable carries nothing yet"
     return f"{role} · {text}"
 
 
 def status_tip(note: str, sent: str, fault: str) -> str:
-    if note.startswith("needs"):
+    if note.startswith((WORD_UNPLUGGED, WORD_EMPTY)):
         text = note
+    elif note == NOTE_READY:
+        text = "inputs are set; a WHEN sends the order"
+    elif note == NOTE_ALREADY:
+        text = "these inputs were already sent; change one, then WHEN"
     elif note == NOTE_NO_INPUT:
         text = "cable work_order into a task stage"
     elif note.startswith("sent"):
@@ -193,9 +204,11 @@ class WorkOrderStage(ModelView):
         super().__init__()
         self._face_w = 0
         # What is on the face now (the model's state, or a preview latch).
-        self._note = needs_line(ROLES)
+        self._note = gap_line(WORD_UNPLUGGED, ROLES)
         self._sent_line = ""
         self._fault = ""
+        # Which input pins carry a cable. Unplugged and empty read differently.
+        self._plugged: dict[str, bool] = {role: False for role in ROLES}
         # The model fault last sent to the canvas log.
         self._logged = ""
         # Preview latch. The face keeps this and nothing publishes.
@@ -229,6 +242,16 @@ class WorkOrderStage(ModelView):
         self._work_theme = self._flat_theme(WORK, 1.0)
 
         with self._layout:
+            when = add_when_pin(tag_prefix, role="in", node="WorkOrderStage", caption="")
+            self._hide_spacer(when)
+            layout.tooltip(when, "a pulse here sends the work order")
+            self._label_button(
+                when,
+                "when",
+                "when",
+                "when — sends the work order. A changed input waits for it.",
+                self._muted_theme,
+            )
             for role, adder, pin_tip in _ROWS:
                 pin = adder(tag_prefix, role="in", node="WorkOrderStage", caption="")
                 self._hide_spacer(pin)
@@ -284,6 +307,12 @@ class WorkOrderStage(ModelView):
         self._note = str(state.get("note") or "")
         self._sent_line = str(state.get("sent_line") or "")
         self._fault = str(state.get("fault") or "")
+        plugged = state.get("plugged")
+        self._plugged = (
+            {role: bool(plugged.get(role)) for role in ROLES}
+            if isinstance(plugged, dict)
+            else {role: True for role in ROLES}
+        )
         self._paint(
             str(state.get("repo") or ""),
             str(state.get("target") or ""),
@@ -303,8 +332,9 @@ class WorkOrderStage(ModelView):
         values = {"repo": repo, "target": target, "command": command}
         for role in ROLES:
             value = values[role]
-            self._set_label(role, face_label(role, value, width=self._face_w))
-            self._set_tip(role, face_tip(role, value))
+            plugged = self._plugged.get(role, True)
+            self._set_label(role, face_label(role, value, width=self._face_w, plugged=plugged))
+            self._set_tip(role, face_tip(role, value, plugged=plugged))
             theme = self._paper_theme if value else self._muted_theme
             self._bind(role, theme)
         self._set_label("status", self._note)
@@ -347,10 +377,12 @@ class WorkOrderStage(ModelView):
         if self._note.startswith("sent"):
             return self._ok_theme
         if self._note in (NOTE_REDIS, NOTE_UNDELIVERED) or (
-            self._fault and not self._note.startswith("needs") and self._note != NOTE_NO_INPUT
+            self._fault
+            and not self._note.startswith((WORD_UNPLUGGED, WORD_EMPTY))
+            and self._note != NOTE_NO_INPUT
         ):
             return self._fail_theme
-        if self._note.startswith("needs") or self._note == NOTE_NO_INPUT:
+        if self._note.startswith((WORD_UNPLUGGED, WORD_EMPTY)) or self._note == NOTE_NO_INPUT:
             return self._warn_theme
         return self._muted_theme
 
@@ -425,7 +457,7 @@ def build_ui(
 
 
 def preview_fixtures(state: str) -> dict | None:
-    """Faces for layout preview. ``empty`` is every input missing."""
+    """Faces for layout preview. ``empty`` is every input unplugged."""
 
     def feed(tag: str, repo: str, target: str, command: str, note: str) -> None:
         node = _LIVE[tag]

@@ -86,6 +86,35 @@ def test_a_click_broadcasts_target_then_when(fake_gh, host) -> None:
     assert sink.events == [("value", "target", "green-b"), ("when", "when")]
 
 
+def test_highlighting_a_branch_puts_it_on_target_without_firing_when(fake_gh, host) -> None:
+    _stock(fake_gh)
+    model, sink = _board(fake_gh, host)
+    assert sink.events == []
+    assert host.call("board", "HIGHLIGHT_TICKET", {"ticket_id": "nope"}) is False
+    assert host.call("board", "HIGHLIGHT_TICKET", {"ticket_id": "plain"}) is True
+    assert sink.events == [("value", "target", "plain")]  # TARGET, and no WHEN: nothing is sent
+    assert host.call("board", "HIGHLIGHT_TICKET", {"ticket_id": "green-b"}) is True
+    assert sink.events[-1] == ("value", "target", "green-b")
+    assert all(event[0] == "value" for event in sink.events)
+    rows = {row["branch"]: row for row in host.snapshot("board")["state"]["rows"]}
+    assert rows["green-b"]["highlighted"] is True and rows["plain"]["highlighted"] is False
+    assert rows["green-b"]["label"].startswith("> ")
+    # A press still sends TARGET, then WHEN, and highlights what it sent.
+    sink.events.clear()
+    assert host.call("board", "SEND_TICKETS", {"ticket_id": "plain"}) is True
+    assert sink.events == [("value", "target", "plain"), ("when", "when")]
+    assert model.state()["highlight"] == "plain"
+
+
+def test_a_saved_highlight_is_on_target_again_at_start(fake_gh, host) -> None:
+    _stock(fake_gh)
+    model, feed, sink = _branch_board(host)
+    feed.put("repo", REPO)
+    model.restore({"repo": REPO, "branches": ["main", "plain"], "pulls": {}, "highlight": "plain"})
+    host.start()
+    assert sink.events == [("value", "target", "plain")]
+
+
 def test_a_second_poll_sends_the_etag_and_a_304_keeps_the_list(fake_gh, host) -> None:
     fake_gh.etag = 'W/"board"'
     fake_gh.branches = ["main", "topic"]

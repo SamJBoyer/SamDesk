@@ -49,7 +49,7 @@ from samdesk_contracts import (
 |--------|------|
 | **Issue Selector** | In WORK_ORDER mode, publishes a `WORK:<order_id>` hash and PUBLISHes that key on `WORK:<input_id>`. TARGET mode broadcasts `#N`. COMMAND mode broadcasts the issue text. A press that sends then fires WHEN. |
 | **Merge Resolver** | Same WORK dispatch, with `ref` set to the PR branch |
-| **Work Stage** (`WorkOrderStage`) | Publishes one WORK hash when REPO, TARGET, and COMMAND are all present and that trio is new. A branch TARGET is `ref`. A TARGET of `#N` or an issue URL is `issue`, and the instructions name it. |
+| **Work Stage** (`WorkOrderStage`) | Publishes one WORK hash when its WHEN fires and REPO, TARGET, and COMMAND are all present and not equal to the order already delivered. A changed input alone sends nothing. A branch TARGET is `ref`. A TARGET of `#N` or an issue URL is `issue`, and the instructions name it. |
 | **Task Stage** | Listens on its WORK channel. With WHEN unconnected, forwards one TASK to the cabled factory on arrival. With WHEN cabled, holds the newest unsent order until the pulse, or releases the next order that arrives inside the armed window. One pulse, one TASK. |
 | **Supervisor** (`engine/samdesk_engine/supervisor/`) | Runs inside the Engine process on its own threads. Consumes `SUPERVISOR:LAUNCHREQUEST` / `SUPERVISOR:KILLREQUEST`; writes `RUNNINGNODES:<unique_id>` + singleton/alive. Started by `Engine.start_services()`, stopped (with every back-end it launched) by `Engine.shutdown()` — not a Catalog node. |
 | **SamDesk canvas (`canvas/`)** | Views the selected runner's snapshots and events. Sends design and action requests to the runner and lifecycle requests to the Supervisor. |

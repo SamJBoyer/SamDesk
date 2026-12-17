@@ -14,7 +14,7 @@ SUMMARY = "Lists the repo's branches, filtered by open pull requests, and broadc
 PINS: tuple[PinSpec, ...] = (
     PinSpec("repo", "repo", "in", required=True, description="The repo this board reads."),
     PinSpec("when", "when", "in", required=False, description="A pulse here calls POLL_REMOTE."),
-    PinSpec("target", "target", "out", required=False, description="The chosen branch name."),
+    PinSpec("target", "target", "out", required=False, description="The highlighted or sent branch name. Set when the highlight changes, with no WHEN."),
     PinSpec(
         "when",
         "when",
@@ -62,7 +62,16 @@ ACTIONS: tuple[NodeAction, ...] = (
     NodeAction(
         name="SEND_TICKETS",
         fn="branch_selector_app.send_tickets",
-        summary="Broadcast that branch on TARGET, then fire WHEN once. Same path as the row button.",
+        summary="Highlight that branch, broadcast it on TARGET, then fire WHEN once. Same path as the row button.",
+        params=(
+            ActionParam("ticket_id", "str", "A branch name from LIST_TICKETS."),
+        ),
+        returns="bool: false when that branch is not on the board.",
+    ),
+    NodeAction(
+        name="HIGHLIGHT_TICKET",
+        fn="branch_selector_app.highlight_ticket",
+        summary="Highlight that branch and put it on TARGET. WHEN does not fire, so nothing is sent.",
         params=(
             ActionParam("ticket_id", "str", "A branch name from LIST_TICKETS."),
         ),

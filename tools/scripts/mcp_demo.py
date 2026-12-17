@@ -10,6 +10,7 @@ the graph ``mcp-demo``, and builds the composed path:
     GhAccessNode ─repo→ CursorSkill
     GhAccessNode ─repo→ WorkOrderStage
     BranchSelector ─target→ WorkOrderStage
+    BranchSelector ─when→ WorkOrderStage   (Work Stage sends only on WHEN)
     BranchSelector ─when→ TaskStage
     WorkOrderStage ─work_order→ TaskStage ←model─ Model
     TaskStage ─task→ CursorCloudFactory
@@ -113,6 +114,7 @@ async def run(url: str, out: Path, repo: str, pause: float, close: bool) -> int:
         await cable(branch, "target", order, "target")
         await cable(skill, "command", order, "command")
         await cable(order, "work_order", stage, "work_order")
+        await cable(branch, "when", order, "when")
         await cable(branch, "when", stage, "when")
         await cable(coder, "model", stage, "model")
         await cable(stage, "task", factory, "task")

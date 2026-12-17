@@ -4,9 +4,10 @@ Fakes stop at GitHub and the Cursor VM. The widgets (on the viewer canvas),
 the cables, the graph runner (in process), Redis, and the factory loop are
 real. Each releasing click delivers one TASK.
 
-A click is an action request to the runner. Work Stage publishes once the
-runner's models have the new order, and WHEN fires with the click. Task Stage's armed window covers that order, and the other order: the
-work order is already held, and the click releases it. One click, one task.
+A click is an action request to the runner. The selector's WHEN is cabled to
+Work Stage and to Task Stage: on that WHEN Work Stage reads the selector's
+TARGET and COMMAND and sends its order (#544; a value change alone sends
+nothing), and Task Stage's armed window or held order meets it. One click, one task.
 """
 
 from __future__ import annotations
@@ -190,6 +191,7 @@ def _skill_chain(fake_gh, harness, manager):
     _cable(harness, branch, "target", skill, "target")
     _cable(harness, branch, "target", work, "target")
     _cable(harness, skill, "command", work, "command")
+    _cable(harness, branch, "when", work, "when")
     _cable(harness, branch, "when", stage, "when")
     harness.settle()
     harness.wait_until(
@@ -228,6 +230,7 @@ def _issue_chain(fake_gh, harness, manager):
     _cable(harness, git, "repo", work, "repo")
     _cable(harness, gate, "target", work, "target")
     _cable(harness, prompt, "command", work, "command")
+    _cable(harness, gate, "when", work, "when")
     _cable(harness, gate, "when", stage, "when")
     _poll_issues(harness, gate)
     harness.wait_for_widget(gate, "ticket_btn_44")
@@ -262,38 +265,40 @@ def test_a_skill_on_a_branch_reaches_the_factory_once(
     assert _held(harness, stage) is None
 
 
-def test_skill_clicks_release_one_task_in_either_order(
+def test_a_skill_change_sends_only_on_the_next_click(
     fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory
 ) -> None:
-    """The work order can be held already, or arrive inside the armed window."""
+    """Work Stage sends on WHEN only: choosing a skill never dispatches by itself."""
     branch, skill, stage, factory, button = _skill_chain(
         fake_gh, harness, CursorCloudFactory
     )
     input = factory.member_id
+    # No skill is chosen yet: the click sends nothing, and choosing one is not a trigger.
     branch.click(button)
-    # The pulse expires before a skill is chosen, so the order waits.
     _let_the_arm_close()
     _select_skill(harness, skill, "alpha")
-    harness.wait_until(
-        lambda: (_held(harness, stage) or {}).get("instructions") == _skill_text("alpha"),
-        message="the skill order to be held",
-    )
+    harness.pump(5)
+    assert _held(harness, stage) is None
     assert fake_cloud_factory.launches == []
 
     branch.click(button)
     found, launches = _receive(
         harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 1,
-        "the held skill task",
+        "the skill task",
     )
     _assert_task(found, launches[0], instructions=_skill_text("alpha"), ref="topic")
     assert _held(harness, stage) is None
 
-    # WHEN first: the click arms, then the new skill arrives inside the window.
-    branch.click(button)
+    # A new skill alone sends nothing. The next click sends it.
+    _let_the_arm_close()
     _select_skill(harness, skill, "beta")
+    harness.pump(5)
+    CursorCloudFactory.poll_orders()
+    assert len(fake_cloud_factory.launches) == 1
+    branch.click(button)
     found, launches = _receive(
         harness, CursorCloudFactory, redis_client, fake_cloud_factory, input, 2,
-        "the armed skill task",
+        "the second skill task",
     )
     _assert_task(found, launches[1], instructions=_skill_text("beta"), ref="topic")
     assert _held(harness, stage) is None
@@ -323,21 +328,19 @@ def test_a_freehand_command_on_an_issue_reaches_the_factory_once(
     assert gate.exists("ticket_btn_41")
 
 
-def test_issue_clicks_release_one_task_in_either_order(
+def test_issue_clicks_send_one_task_each_and_a_commit_sends_none(
     fake_gh, harness, redis_client, CursorCloudFactory, fake_cloud_factory, monkeypatch
 ) -> None:
-    """One task per issue click, whether WHEN or the work order arrives first."""
+    """One task per issue click. A committed prompt never sends by itself."""
     gate, prompt, stage, factory = _issue_chain(fake_gh, harness, CursorCloudFactory)
     input = factory.member_id
 
-    # Order first. The pulse expires before the prompt exists, so the order waits.
+    # No prompt yet: the click sends nothing, and committing one is not a trigger.
     gate.click("ticket_btn_41")
     _let_the_arm_close()
     _commit(prompt, monkeypatch, PROMPT)
-    harness.wait_until(
-        lambda: (_held(harness, stage) or {}).get("issue") == "41",
-        message="the issue order to be held",
-    )
+    harness.pump(5)
+    assert _held(harness, stage) is None
     assert fake_cloud_factory.launches == []
     gate.click("ticket_btn_41")
     found, launches = _receive(
@@ -347,7 +350,7 @@ def test_issue_clicks_release_one_task_in_either_order(
     _assert_task(found, launches[0], instructions=_issue_text(41), issue="41")
     assert _held(harness, stage) is None
 
-    # WHEN first. The prompt is already committed. Each click adds one task.
+    # The prompt is committed. Each click adds one task.
     for number, count in ((42, 2), (43, 3)):
         gate.click(f"ticket_btn_{number}")
         found, launches = _receive(

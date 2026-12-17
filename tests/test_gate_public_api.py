@@ -56,6 +56,7 @@ def test_node_entry_reexports_the_api() -> None:
     assert merge_resolver_node.send_ticket is merge_resolver_app.send_ticket
     assert branch_selector_node.list_tickets is branch_selector_app.list_tickets
     assert branch_selector_node.send_tickets is branch_selector_app.send_tickets
+    assert branch_selector_node.highlight_ticket is branch_selector_app.highlight_ticket
     assert branch_selector_node.set_pr_box is branch_selector_app.set_pr_box
     assert branch_selector_node.set_green_box is branch_selector_app.set_green_box
     assert branch_selector_node.set_red_box is branch_selector_app.set_red_box

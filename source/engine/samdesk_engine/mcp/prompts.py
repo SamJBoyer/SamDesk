@@ -36,7 +36,7 @@ SamDesk runs each graph in its own runner, and a person may be watching it on th
 A task is a work order plus a model. Task Stage joins them.
 
 - Direct path. Issue Selector in WORK_ORDER mode cables work_order straight into Task Stage. Leave Task Stage's WHEN unconnected and the task goes out when the issue is clicked. This is the path saved graphs already use.
-- Composed path. A COMMAND (Cursor Skill or Freehand Command) and a TARGET (Branch Selector, or Issue Selector in TARGET mode) meet Work Stage (WorkOrderStage) together with the REPO. Work Stage's work_order feeds Task Stage. Cable the selector's WHEN into Task Stage's WHEN so one click releases one task. WHEN and the work order may arrive in either order: Task Stage holds the order, or arms a short window and takes the next order that arrives inside it.
+- Composed path. A COMMAND (Cursor Skill or Freehand Command) and a TARGET (Branch Selector, or Issue Selector in TARGET mode) meet Work Stage (WorkOrderStage) together with the REPO. Work Stage's work_order feeds Task Stage. Work Stage sends only when its own WHEN fires, never on a value change: cable the selector's WHEN (or a Pulse) into Work Stage's WHEN, and into Task Stage's WHEN, so one click sends and releases one task. WHEN and the work order may arrive in either order: Task Stage holds the order, or arms a short window and takes the next order that arrives inside it.
 
 4. Set values with set_parameters. Parameters are plain settings. Never put a secret or a host path in one.
 5. arrange, then describe_graph. Read its "Needs attention" list and fix every line (an unconnected required pin, a node reporting an error, a back-end that is not running) before running anything. Repeat until it reads the way the goal reads.

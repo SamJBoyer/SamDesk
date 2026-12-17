@@ -55,7 +55,7 @@ def test_demo_builds_describes_screenshots_and_saves(runner_canvas, monkeypatch,
     assert sorted(m["nickname"] for m in saved["members"].values()) == [
         "Branch", "Cloud agents", "Coder", "Order", "Repo", "Skill", "Stage",
     ]
-    assert len(saved["connections"]) == 10
+    assert len(saved["connections"]) == 11
     assert mcp_harness.board.viewer.graph == "mcp-demo"
 
     printed = capsys.readouterr().out
