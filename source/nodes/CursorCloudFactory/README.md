@@ -90,6 +90,13 @@ candidates — it does not assume `dev`. An order that already carries a `ref`
 | db 0 stream | `CLOUDFINISHED` | `agent_id`, `order_id`, `status`, `pr_url` |
 | db 0 hash | `CLOUDRUN:<agent_id>` | `order_id`, `repo_url`, `title`, `status`, `pr_url`, `run_id`, `issue`, `repo`, `ref` |
 
+A recovered order keeps its attempt count and retry time (`CLOUDQUEUEMETA:<input_id>`).
+Before it asks Cursor to create an agent the BE writes `CLOUDLAUNCHING:<order_id>`;
+if a crash leaves that mark with no `CLOUDRUN`, the order is settled as `error`
+(`launch-unknown`) and never launched again, because an agent may be running.
+An unsettled order on no line, with no run, older than 90 s shows as `undelivered`
+and can be removed. Settled rows keep the issue and repo so the claim outlives
+the `WORK` hash, and a start-up sweep gives older settled hashes their TTL.
 After a restart the BE recovers the orders listed in `CLOUDQUEUE:<input_id>`, and
 only those that have no `CLOUDRUN` and no `CLOUDSETTLED`, so an order that was
 launched, aborted, rejected or finished is never launched a second time. It does

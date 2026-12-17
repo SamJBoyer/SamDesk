@@ -8,6 +8,7 @@ counts ``launch`` calls, and the duplicate-launch tests assert that count.
 
 from __future__ import annotations
 
+import json
 import random
 import time
 from types import SimpleNamespace
@@ -40,6 +41,7 @@ class MemoryRedis:
         self.expiry: dict[str, int] = {}
         self.listeners = 1
         self.shuffle = random.Random(552)
+        self.rpushes = 0
 
     def ping(self) -> bool:
         return True
@@ -87,6 +89,8 @@ class MemoryRedis:
         return True
 
     def ttl(self, key: str) -> int:
+        if key not in self.hashes and key not in self.lists:
+            return -2
         return self.expiry.get(key, -1)
 
     def scan_iter(self, match: str = "*", count: int = 10):
@@ -102,6 +106,7 @@ class MemoryRedis:
 
     # lists
     def rpush(self, key: str, *values: str) -> int:
+        self.rpushes += 1
         self.lists.setdefault(key, []).extend(str(value) for value in values)
         return len(self.lists[key])
 
@@ -133,17 +138,17 @@ class MemoryRedis:
 class MemoryPipeline:
     def __init__(self, redis: MemoryRedis) -> None:
         self.redis = redis
-        self.calls: list[tuple[str, tuple]] = []
+        self.calls: list[tuple[str, tuple, dict]] = []
 
     def __getattr__(self, name: str):
         def record(*args: Any, **kwargs: Any) -> "MemoryPipeline":
-            self.calls.append((name, args))
+            self.calls.append((name, args, kwargs))
             return self
 
         return record
 
     def execute(self) -> list[Any]:
-        return [getattr(self.redis, name)(*args) for name, args in self.calls]
+        return [getattr(self.redis, name)(*args, **kwargs) for name, args, kwargs in self.calls]
 
 
 class ScriptedRuntime:
@@ -186,12 +191,19 @@ class Inbox:
         pass
 
 
-def post(redis: MemoryRedis, inbox: Optional[Inbox] = None, *, input_id: str = INPUT, title: str = "ticket") -> str:
+def post(
+    redis: MemoryRedis,
+    inbox: Optional[Inbox] = None,
+    *,
+    input_id: str = INPUT,
+    title: str = "ticket",
+    issue: str = "",
+) -> str:
     """An order exactly as a sender posts it, and (with an inbox) its wake-up."""
     order_id = work_wire.dispatch_work(
         redis,
         input_id,
-        {"repo_url": REPO, "title": title, "instructions": "Fix it.", "issue": ""},
+        {"repo_url": REPO, "title": title, "instructions": "Fix it.", "issue": issue},
     )
     if inbox is not None:
         inbox.refs.append(work_wire.work_ref_fields(key=work_wire.work_key(order_id)))
@@ -415,7 +427,12 @@ def test_a_launch_waiting_out_a_retry_is_launched_once_after_a_restart() -> None
     assert first.pending_count == 1 and runtime.launches == []
     assert redis.lrange(remote_wire.cloudqueue_key(INPUT), 0, -1) == [order]
 
-    # The back-end dies. Its replacement has no memory of the order.
+    # The back-end dies, and the provider's delay passes. Its replacement has no
+    # memory of the order (the delay itself is kept: see the retry-time test).
+    redis.hset(
+        remote_wire.cloudqueuemeta_key(INPUT),
+        mapping={order: json.dumps({"attempts": 1, "retry_at": time.time() - 1})},
+    )
     runtime2 = ScriptedRuntime()
     second = manager_for(CloudFactoryManager, redis, runtime2, Inbox())
     assert second.pending_count == 0
@@ -495,6 +512,214 @@ def test_an_order_recovered_and_launched_is_not_launched_again_by_the_same_proce
     redis.rpush(remote_wire.cloudqueue_key(INPUT), order)
     assert manager.poll_orders() == 0
     assert runtime.launches == [order]
+
+
+def test_a_recovered_order_keeps_its_attempts_and_its_retry_time() -> None:
+    redis = MemoryRedis()
+    inbox = Inbox()
+    order = post(redis, inbox)
+    first = manager_for(CloudFactoryManager, redis, ScriptedRuntime(fail_first=9), inbox, retry_delay=3600.0)
+    assert first.poll_orders() == 0
+    meta = redis.hgetall(remote_wire.cloudqueuemeta_key(INPUT))
+    saved = json.loads(meta[order])
+    assert saved["attempts"] == 1 and saved["retry_at"] > time.time() + 3000
+
+    # The delay survives the restart: nothing is launched, and no attempt is spent.
+    runtime = ScriptedRuntime()
+    second = manager_for(CloudFactoryManager, redis, runtime, Inbox())
+    assert second.poll_orders() == 0 and runtime.launches == []
+    assert second._attempts[order] == 1 and second.pending_count == 1
+    # Once the time has passed it launches.
+    saved["retry_at"] = time.time() - 1
+    redis.hset(remote_wire.cloudqueuemeta_key(INPUT), mapping={order: json.dumps(saved)})
+    third = manager_for(CloudFactoryManager, redis, runtime, Inbox())
+    assert third.poll_orders() == 1 and runtime.launches == [order]
+    assert redis.hgetall(remote_wire.cloudqueuemeta_key(INPUT)) == {}
+
+
+def test_a_crash_looping_back_end_gives_up_after_the_attempt_limit() -> None:
+    from CloudFactoryManager.manager import MAX_LAUNCH_ATTEMPTS
+
+    redis = MemoryRedis()
+    inbox = Inbox()
+    order = post(redis, inbox)
+    runtime = ScriptedRuntime(fail_first=99)
+    for _ in range(MAX_LAUNCH_ATTEMPTS):
+        # A new process every time: nothing is remembered but Redis.
+        manager = manager_for(CloudFactoryManager, redis, runtime, inbox)
+        manager.poll_orders()
+        inbox = Inbox()
+    settled = redis.hgetall(cloud_wire.cloudsettled_key(order))
+    assert settled["status"] == cloud_wire.STATUS_STARTUP_ERROR
+    assert runtime.launches == []
+    assert redis.lrange(remote_wire.cloudqueue_key(INPUT), 0, -1) == []
+    again = manager_for(CloudFactoryManager, redis, ScriptedRuntime(), Inbox())
+    assert again.poll_orders() == 0
+
+
+def test_the_queue_is_written_only_when_it_changed() -> None:
+    redis = MemoryRedis()
+    inbox = Inbox()
+    post(redis, inbox)
+    manager = manager_for(CloudFactoryManager, redis, ScriptedRuntime(fail_first=9), inbox, retry_delay=3600.0)
+    for _ in range(5):
+        manager.poll_orders()
+    # One write for the line as it first formed, one for the retry state.
+    assert redis.rpushes <= 2
+
+
+# --- orphans: nothing will ever launch them --------------------------------------
+
+
+def test_an_order_nobody_holds_is_undelivered_not_starting_and_removable() -> None:
+    redis = MemoryRedis()
+    long_ago = f"{time.time() - 3600:.3f}"
+    old = post(redis, title="sent while the factory was down")
+    redis.hset(work_wire.work_key(old), mapping={"created": long_ago})
+    held = post(redis, title="held by the back-end")
+    redis.hset(work_wire.work_key(held), mapping={"created": long_ago})
+    redis.rpush(remote_wire.cloudqueue_key(INPUT), held)
+    fresh = post(redis, title="just sent")
+    unusable = post(redis, title="no instructions")
+    redis.hset(work_wire.work_key(unusable), mapping={"instructions": "", "created": long_ago})
+    model, _port = board(redis)
+
+    model.poll_now()
+
+    rows = {row.order_id: row.status for row in model.orders}
+    assert rows[old] == "undelivered" and rows[unusable] == "undelivered"
+    assert rows[held] == "" and rows[fresh] == ""
+    assert model.starting is True  # the held and the fresh ones are about to start
+    assert model.remove_queued_order(old) is True and model.remove_queued_order(unusable) is True
+    model.poll_now()
+    assert old not in {row.order_id for row in model.orders}
+    assert {row.order_id: row.status for row in model.completed}[old] == cloud_wire.STATUS_CANCELLED
+
+    # No back-end launches an order that is on no line.
+    runtime = ScriptedRuntime()
+    manager_for(CloudFactoryManager, redis, runtime, Inbox()).poll_orders()
+    assert old not in runtime.launches and unusable not in runtime.launches
+
+
+def test_only_orphans_do_not_leave_the_board_starting() -> None:
+    redis = MemoryRedis()
+    orphan = post(redis)
+    redis.hset(work_wire.work_key(orphan), mapping={"created": f"{time.time() - 3600:.3f}"})
+    model, _port = board(redis)
+    model.poll_now()
+    assert model.starting is False and [r.status for r in model.orders] == ["undelivered"]
+
+
+# --- a crash between asking Cursor and recording the agent ---------------------------
+
+
+class Crash(Exception):
+    """Not an AgentError: the process died, the outcome is unknown."""
+
+
+class CrashingRuntime(ScriptedRuntime):
+    def launch(self, order: dict) -> Any:
+        self.launches.append(order["order_id"])  # Cursor created the agent...
+        raise Crash("killed before CLOUDRUN was written")
+
+
+def test_a_crash_after_the_agent_was_minted_never_relaunches_the_order() -> None:
+    redis = MemoryRedis()
+    inbox = Inbox()
+    order = post(redis, inbox)
+    crashing = CrashingRuntime()
+    first = manager_for(CloudFactoryManager, redis, crashing, inbox)
+    with pytest.raises(Crash):
+        first.poll_orders()
+    assert crashing.launches == [order]
+    assert redis.exists(cloud_wire.cloudlaunching_key(order))
+
+    # A restart (and the same process polling again) must not launch it again.
+    runtime = ScriptedRuntime()
+    for _ in range(2):
+        restarted = manager_for(CloudFactoryManager, redis, runtime, Inbox())
+        assert restarted.poll_orders() == 0
+    assert runtime.launches == []
+    settled = redis.hgetall(cloud_wire.cloudsettled_key(order))
+    assert settled["status"] == cloud_wire.STATUS_ERROR and settled["agent_id"] == "launch-unknown"
+    assert not redis.exists(cloud_wire.cloudlaunching_key(order))
+    assert redis.lrange(remote_wire.cloudqueue_key(INPUT), 0, -1) == []
+
+
+def test_a_launch_that_answered_leaves_no_mark() -> None:
+    redis = MemoryRedis()
+    inbox = Inbox()
+    order = post(redis, inbox)
+    manager = manager_for(CloudFactoryManager, redis, ScriptedRuntime(fail_first=1), inbox)
+    manager.poll_orders()  # retryable startup error: it answered
+    assert not redis.exists(cloud_wire.cloudlaunching_key(order))
+    assert manager.poll_orders() == 1
+    assert not redis.exists(cloud_wire.cloudlaunching_key(order))
+
+
+# --- claims outlive the WORK hash; legacy hashes get their window -------------------
+
+
+def test_a_claim_is_held_after_the_work_hash_has_expired() -> None:
+    from samdesk_contracts.wire.claims import CLAIMED, issue_claims
+
+    redis = MemoryRedis()
+    order = post(redis, issue="42")
+    settle(redis, order, pr_url=f"{REPO}/pull/9")
+    row = redis.hgetall(cloud_wire.cloudsettled_key(order))
+    assert row["issue"] == "42" and row["repo_url"] == REPO
+    assert cloud_wire.parse_cloudfinished(row)["status"] == cloud_wire.STATUS_FINISHED
+    # The stream entry keeps its canonical four fields.
+    failed = post(redis, issue="43")
+    cloud_wire.publish_finished(
+        redis, cloud_wire.cloudfinished_fields(order_id=failed, status=cloud_wire.STATUS_ERROR, agent_id="bc-e")
+    )
+    assert set(redis.xrange(cloud_wire.CLOUDFINISHED_STREAM)[-1][1]) == {"agent_id", "order_id", "status", "pr_url"}
+
+    del redis.hashes[work_wire.work_key(order)]  # 30 days later
+    assert issue_claims(redis, "acme", "widgets", set())[42] == (CLAIMED, "")
+
+
+def test_the_start_up_sweep_gives_old_settled_hashes_a_window_and_keeps_their_claim() -> None:
+    from samdesk_contracts.wire.claims import CLAIMED, issue_claims
+
+    redis = MemoryRedis()
+    legacy = post(redis, issue="7")
+    # Settled before this change: no issue on the row, no expiry on the hash.
+    redis.hset(
+        cloud_wire.cloudsettled_key(legacy),
+        mapping={"order_id": legacy, "status": "finished", "agent_id": "bc-1", "pr_url": f"{REPO}/pull/1", "seq": "1"},
+    )
+    waiting = post(redis, issue="8")
+    manager = manager_for(CloudFactoryManager, redis, ScriptedRuntime(), Inbox())
+
+    manager.poll_orders()
+
+    assert redis.ttl(work_wire.work_key(legacy)) == work_wire.SETTLED_WORK_TTL_SEC
+    assert redis.ttl(work_wire.work_key(waiting)) == -1
+    assert redis.hget(cloud_wire.cloudsettled_key(legacy), "issue") == "7"
+    del redis.hashes[work_wire.work_key(legacy)]
+    assert issue_claims(redis, "acme", "widgets", set())[7] == (CLAIMED, "")
+
+
+def test_the_sweep_is_bounded_and_runs_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import CloudFactoryManager.manager as manager_module
+
+    monkeypatch.setattr(manager_module, "SWEEP_LIMIT", 2)
+    redis = MemoryRedis()
+    ids = []
+    for _ in range(5):
+        order = post(redis)
+        redis.hset(
+            cloud_wire.cloudsettled_key(order),
+            mapping={"order_id": order, "status": "finished", "agent_id": "bc-1"},
+        )
+        ids.append(order)
+    manager = manager_for(CloudFactoryManager, redis, ScriptedRuntime(), Inbox())
+    manager.poll_orders()
+    assert sum(redis.ttl(work_wire.work_key(o)) > 0 for o in ids) == 2
+    manager.poll_orders()
+    assert sum(redis.ttl(work_wire.work_key(o)) > 0 for o in ids) == 2
 
 
 def test_the_remote_factory_still_recovers_its_line_in_order() -> None:

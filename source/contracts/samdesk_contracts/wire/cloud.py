@@ -45,7 +45,7 @@ from samdesk_contracts.wire.factory import (
     is_terminal,
     normalize_status,
 )
-from samdesk_contracts.wire.work import expire_settled_work, new_order_id
+from samdesk_contracts.wire.work import expire_settled_work, new_order_id, work_key
 
 CLOUDFINISHED_STREAM = "CLOUDFINISHED"
 # Approximate cap. Settlement does not live on this stream: ``CLOUDSETTLED``
@@ -53,6 +53,10 @@ CLOUDFINISHED_STREAM = "CLOUDFINISHED"
 CLOUDFINISHED_MAXLEN = 10_000
 CLOUDRUN_PREFIX = "CLOUDRUN:"
 CLOUDSETTLED_PREFIX = "CLOUDSETTLED:"
+# Written before a launch is attempted and removed once its outcome is known.
+# One that is left behind (a crash) means a paid agent may exist that no
+# ``CLOUDRUN`` names: the order is never launched again.
+CLOUDLAUNCHING_PREFIX = "CLOUDLAUNCHING:"
 # Counter, not a hash. The name must not match ``CLOUDSETTLED:*``.
 CLOUDSETTLED_SEQ = "CLOUDSETTLED_SEQ"
 CLOUD_AGENT_ID_PREFIX = "bc-"
@@ -69,6 +73,7 @@ SETTLE_FIX_DONE = "fix_done"
 __all__ = [
     "CLOUDFINISHED_MAXLEN",
     "CLOUDFINISHED_STREAM",
+    "CLOUDLAUNCHING_PREFIX",
     "CLOUDRUN_PREFIX",
     "CLOUDSETTLED_PREFIX",
     "CLOUDSETTLED_SEQ",
@@ -88,6 +93,7 @@ __all__ = [
     "STATUS_STARTUP_ERROR",
     "TERMINAL_STATUSES",
     "agent_id_from_key",
+    "cloudlaunching_key",
     "cloudsettled_key",
     "cloudfinished_fields",
     "cloudrun_fields",
@@ -171,6 +177,13 @@ def parse_cloudfinished(fields: Mapping[str, Any]) -> dict[str, str]:
     return parsed
 
 
+def cloudlaunching_key(order_id: str) -> str:
+    text = stripped(order_id)
+    if not text:
+        raise ValueError("CLOUDLAUNCHING requires an order_id")
+    return f"{CLOUDLAUNCHING_PREFIX}{text}"
+
+
 def cloudsettled_key(order_id: str) -> str:
     """Durable outcome for one order. Survives ``CLOUDFINISHED`` trimming."""
     text = stripped(order_id)
@@ -200,6 +213,19 @@ def publish_finished(
     stored = {str(key): "" if value is None else str(value) for key, value in fields.items()}
     stored["order_id"] = order_id
     stored["seq"] = str(seq)
+    # The durable row keeps the ticket the order was for. The ``WORK`` hash
+    # that names it expires; ``claims.issue_claims`` still needs the number.
+    try:
+        work = redis.hgetall(work_key(order_id)) or {}
+    except Exception:  # noqa: BLE001 - housekeeping
+        work = {}
+    for name, value in (
+        ("issue", work.get("issue") or work.get("ticket")),
+        ("repo_url", work.get("repo_url")),
+        ("repo", work.get("repo")),
+    ):
+        if stripped(value) and not stripped(stored.get(name)):
+            stored[name] = stripped(value)
     redis.hset(cloudsettled_key(order_id), mapping=stored)
     # The order is settled: its WORK hash no longer lives forever.
     expire_settled_work(redis, order_id)
@@ -207,7 +233,7 @@ def publish_finished(
         return
     redis.xadd(
         CLOUDFINISHED_STREAM,
-        {key: value for key, value in stored.items() if key != "seq"},
+        {key: value for key, value in stored.items() if key not in {"seq", "issue", "repo_url", "repo"}},
         maxlen=CLOUDFINISHED_MAXLEN,
         approximate=True,
     )

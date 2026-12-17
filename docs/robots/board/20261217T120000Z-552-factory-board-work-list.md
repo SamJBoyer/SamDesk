@@ -25,7 +25,16 @@ Recovery launches an id from the queue only if its hash still exists, is address
 
 Also run, against a private throwaway Redis: `test_factory_models`, `test_cloudremote_flow`, `test_issue_lifecycle`, `test_dispatch_lockin`, `test_wire_contract`, `test_humangate_flow`, `test_board_models`, `test_composed_chains`, `test_stage_models` (`-m "not canvas"`): 183 passed. The canvas-marked factory flow tests could not run on this host (timeouts connecting).
 
+## Review round (same PR)
+
+- Orphans: the board marks an unsettled order that is on no `CLOUDQUEUE` line, has no run and is over 90 s old as `undelivered` (`STATUS_UNDELIVERED`). It is not `starting`, `REMOVE_QUEUED_ORDER` settles it as cancelled, and nothing launches it. The manager persists the line before launching so a slow launch is never taken for an orphan. Hashes without `created` are not judged.
+- Retry state: `CLOUDQUEUEMETA:<input_id>` holds `attempts` and an epoch `retry_at` per held order; recovery restores both. A crash-looping back-end now spends its three attempts across restarts.
+- Claims: `publish_finished` copies `issue`, `repo_url`, `repo` from the WORK hash onto `CLOUDSETTLED` (not the stream), and `issue_claims` also reads targets from settled rows, so the TTL can no longer release a claim. Cost: one extra scan of `CLOUDSETTLED:*` per claims read.
+- Crash between mint and record: `on_agent` writes the `CLOUDRUN` hash the instant Cursor returns an id (`runtime.py` `_notify_agent`), so the gap is from the `create` call to that write. `CLOUDLAUNCHING:<order_id>` is written before the launch call (a failed write blocks the launch) and cleared when the launch answered (agent recorded, `AgentStartupError`, `AgentError`). A leftover mark settles the order as `error`, `agent_id` `launch-unknown`, and never relaunches. Any other exception leaves the mark. The existing `_drop_run` on `AgentStartupError` is unchanged: a startup error after `create` succeeded (send refused) still cancels the agent and drops the run, as before.
+- `_persist_queue` writes only when the line or retry state changed. A start-up sweep (once, at most 5000 settled rows) sets the TTL on settled WORK hashes that have none, after backfilling their ticket onto the settled row.
+- Tests added: retry time and attempts across a restart, attempt limit across restarts, write-on-change, undelivered/unusable orders (not starting, removable, never launched), crash after mint, no mark after an answered launch, claim past WORK expiry, sweep (legacy backfill, bounded, once). 30 tests in the file; 197 passed with the other suites on a private Redis (`-m "not canvas"`).
+
 ## Follow-ups
 
-- An unsettled order is never cut now, so a stale orphan WORK hash addressed to a factory (an undelivered order) stays on its queued list until someone removes it. That is the ticket's rule; a cleanup for orphans is separate.
+- An unsettled order is never cut now, so an orphan stays on the list (as `undelivered`) until someone removes it. Legacy orphans with no `created` are not flagged.
 - An order settled before CLOUDSETTLED existed, and outside the 12-entry stream window, would show as queued. Not seen in live data.
