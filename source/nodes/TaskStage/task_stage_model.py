@@ -19,6 +19,7 @@ canvas, which draws the published state.
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any, Mapping, Optional
 
@@ -207,9 +208,27 @@ class TaskStageModel(HostIo, NodeModel):
             self._mark_client = None
 
     def forget(self) -> None:
-        """The runner calls this when the member is deleted: a deleted stage holds nothing."""
-        self._unmark_held(self.held)
-        self.held = None
+        """The runner calls this when the member is deleted: a deleted stage holds nothing.
+
+        The mark is cleared on a worker thread: this runs on the runner's loop
+        and a Redis that does not answer (connect 2 s, read 5 s) must not stall
+        ``remove_member``. A mark that is not cleared lapses by itself once the
+        member's hashes are gone (``claims.issue_claims``).
+        """
+        held, self.held = self.held, None
+        key = self._hash_key(held) if held else ""
+        if not key:
+            return
+        connect = self.io_name("redis_connect")
+        url = self.ctx.redis_url
+
+        def clear() -> None:
+            try:
+                connect(url).hdel(key, HELD_BY_FIELD)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=clear, name="task-stage-forget", daemon=True).start()
 
     def _clear_hold(self) -> None:
         self._unmark_held(self.held)

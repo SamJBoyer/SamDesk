@@ -288,8 +288,9 @@ def test_a_deleted_stage_releases_its_hold_and_a_redis_failure_never_loses_the_o
     first = _order(server, "stage", title="Alpha")
     _wait(host, lambda: stage.held is not None)
     assert _hold_marks(server) == {first: "stages:stage"}
-    stage.forget()  # what the runner calls on remove_member
-    assert stage.held is None and _hold_marks(server) == {}
+    stage.forget()  # what the runner calls on remove_member; the unmark is off-loop
+    assert stage.held is None
+    _wait(host, lambda: _hold_marks(server) == {})
 
     second = _order(server, "stage", title="Beta")
     _wait(host, lambda: (stage.held or {}).get("title") == "Beta")

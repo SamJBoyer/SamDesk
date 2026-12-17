@@ -173,6 +173,13 @@ def test_delete_key_removes_the_member_from_the_model(harness) -> None:
 
     driver.close()
 
+    # Delete is a design command; the member leaves the board when the runner's
+    # new document arrives, not when the key is pressed.
+    harness.settle()
+    harness.wait_until(
+        lambda: driver.member_id not in harness.model.members,
+        message="the runner's document without the deleted member",
+    )
     assert driver.member_id not in harness.model.members
     assert not driver.is_hosted()
 
