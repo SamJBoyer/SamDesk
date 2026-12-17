@@ -30,7 +30,7 @@ COMPOSE_FILE = SOURCE_ROOT / "docker-compose.yml"
 OVERRIDE_FILENAME = "compose.override.json"
 
 # The canvas service's secrets in docker-compose.yml, in the same order.
-CANVAS_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN")
+CANVAS_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
 # The server service's secrets. The canvas never receives these.
 SERVER_SECRETS = ("GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN")
 # Every top-level secret in docker-compose.yml, in the same order.

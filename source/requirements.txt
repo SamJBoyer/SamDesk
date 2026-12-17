@@ -3,6 +3,9 @@
 dearpygui>=2.0
 redis>=5.0.0
 cursor-sdk>=0.1.0
+# ClaudeCloudFactory (Managed Agents: client.beta.agents, .environments,
+# .sessions). 2.22.0 is the release checked for those three resources.
+anthropic==2.22.0
 # The Engine's MCP server (source/engine/samdesk_engine/mcp). Pinned exactly:
 # the server is written against this release of the official SDK.
 mcp==2.3.0

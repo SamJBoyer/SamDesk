@@ -150,6 +150,43 @@ def test_backends_carry_their_declaration(monkeypatch) -> None:
         assert spec.secrets == load_secret_names(dirs[name]), name
 
 
+_CLAUDE_SECRETS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+
+
+def test_claude_secrets_are_platform_secrets_and_compose_delivered() -> None:
+    import sys
+
+    from samdesk_contracts.secrets import PLATFORM_SECRETS
+
+    scripts = str(ROOT / "tools" / "scripts")
+    sys.path.insert(0, scripts)
+    try:
+        from stack_env import CANVAS_SECRETS, SERVER_SECRETS
+    finally:
+        sys.path.remove(scripts)
+    compose = (SOURCE / "docker-compose.yml").read_text(encoding="utf-8")
+    for name in _CLAUDE_SECRETS:
+        assert name in PLATFORM_SECRETS and looks_like_credential(name)
+        assert name in CANVAS_SECRETS and name not in SERVER_SECRETS
+        assert f"  {name}:\n    environment: {name}\n" in compose
+
+
+def test_claude_secrets_stay_optional() -> None:
+    # Compose is handed "" for a name 1Password lacks, so nothing may require a
+    # value at start-up, and no image layer may bake one in.
+    dockerfile = (SOURCE / "docker" / "Dockerfile").read_text(encoding="utf-8")
+    compose = (SOURCE / "docker-compose.yml").read_text(encoding="utf-8")
+    for name in _CLAUDE_SECRETS:
+        assert name not in dockerfile
+        assert f"{name}: ${{" not in compose
+        assert f"{name}:?" not in compose
+
+
+def test_claude_token_shapes_are_caught_in_graphs() -> None:
+    assert _TOKEN.search("sk-ant-oat01-" + "A" * 40)
+    assert _TOKEN.search("sk-ant-api03-" + "b" * 40)
+
+
 def test_no_graph_parameter_is_a_secret() -> None:
     catalog = declared_secret_names(NODES)
     for directory in sorted(set(_node_dirs().values())):
