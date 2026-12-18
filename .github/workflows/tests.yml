@@ -52,7 +52,7 @@ jobs:
       - name: agent-host runner (root, slot users)
         run: |
           for n in 1 2 3 4; do sudo useradd --no-create-home --uid "110${n}" "agent${n}"; done
-          sudo env "PATH=$PATH" REDIS_URL="$REDIS_URL" "$(which python)" -m pytest tests/test_agent_host.py -p no:cacheprovider -q
+          sudo env "PATH=$PATH" REDIS_URL="$REDIS_URL" "$(which python)" -m pytest tests/test_agent_host.py tests/test_agent_host_e2e.py -p no:cacheprovider -q
 
   canvas:
     runs-on: ubuntu-latest

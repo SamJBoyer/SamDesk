@@ -37,6 +37,7 @@ sys.path[:0] = [
         "nodes/CursorCloudFactory",
         "nodes/CursorRemoteFactory",
         "nodes/ClaudeCloudFactory",
+        "nodes/ClaudeCodeFactory",
         "nodes/CursorSkill",
         "nodes/Pulse",
         "nodes/VisionBoard",

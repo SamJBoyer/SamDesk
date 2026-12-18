@@ -1,0 +1,3 @@
+- MAX_AGENTS # live Claude Code processes at once for this member (default 1)
+- RUN_TIMEOUT_MIN # minutes before a run is stopped and reported (default 60)
+- MAX_TURNS # passed as --max-turns (default 200)
