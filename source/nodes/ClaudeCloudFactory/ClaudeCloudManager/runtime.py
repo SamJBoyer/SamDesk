@@ -210,6 +210,7 @@ class ClaudeCloudFactory:
         budget_usd: Any = "",
         model: str = DEFAULT_MODEL,
         on_account_error: Optional[Callable[[str, str], None]] = None,
+        on_run_error: Optional[Callable[[str, str], None]] = None,
         sleep: Callable[[float], None] = time.sleep,
         follow_traces: bool = True,
         cursor_store: Optional[tuple[Callable[[str], str], Callable[[str, str], None]]] = None,
@@ -227,6 +228,7 @@ class ClaudeCloudFactory:
         self.budget_usd = budget_usd
         self.model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self._on_account_error = on_account_error
+        self._on_run_error = on_run_error
         self._sleep = sleep
         self.follow_traces = follow_traces
         self._cursor_store = cursor_store
@@ -639,7 +641,21 @@ class ClaudeCloudFactory:
     # --- polling ---
 
     def poll(self, run_key: str) -> RunStatus:
-        """Where the session is. Done = idle with ``end_turn`` and a pull request."""
+        """Where the session is. Done = idle with ``end_turn`` and a pull request.
+
+        An error result also tells ``on_run_error`` (session id, reason) so the
+        board can say why; that sink never changes the result.
+        """
+        state = self._poll_session(run_key)
+        sink = self._on_run_error
+        if sink is not None and state.status == wire.STATUS_ERROR and state.detail:
+            try:
+                sink(run_key, state.detail)
+            except Exception as exc:  # noqa: BLE001 - a note for the board, never the outcome
+                self.log.warning("could not record why %s failed: %s", run_key, exc)
+        return state
+
+    def _poll_session(self, run_key: str) -> RunStatus:
         try:
             session = self.client().beta.sessions.retrieve(run_key)
         except AgentError:

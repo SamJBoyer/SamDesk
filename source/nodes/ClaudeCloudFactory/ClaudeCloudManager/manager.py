@@ -52,6 +52,7 @@ class ClaudeCloudManager(CloudFactoryManager):
                 github=self.github,
                 budget_usd=self.budget_usd,
                 on_account_error=self.record_account_error,
+                on_run_error=self.record_run_reason,
                 cursor_store=(self.trace_cursor, self.set_trace_cursor),
                 on_token_synced=self.record_token_hash,
             )
@@ -129,6 +130,18 @@ class ClaudeCloudManager(CloudFactoryManager):
             "Order %s: adopted session %s found after an unconfirmed launch", order_id, session_id
         )
         return True
+
+    def record_run_reason(self, session_id: str, reason: str) -> None:
+        """Why a followed session failed, by order id, for the board. Expires."""
+        order_id = str(self.redis.hget(claude_wire.cloudrun_key(session_id), "order_id") or "")
+        if not order_id:
+            return
+        key = claude_wire.claudecloud_reason_key(order_id)
+        self.redis.hset(
+            key,
+            mapping={"reason": reason[:300], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+        )
+        self.redis.expire(key, claude_wire.REASON_TTL_SEC)
 
     def record_account_error(self, kind: str, message: str) -> None:
         """Remember an auth or credit fault for ``doctor``. Overwrites the last one."""

@@ -34,6 +34,14 @@ and ``cancel`` accept.
     The newest authentication, credit or other account-level fault a launch hit
     (``kind`` is ``auth`` or ``credit``). ``doctor`` prints it. Overwritten, not a log.
 
+(HASH) CLAUDECLOUD:REASON:<order_id>
+  - reason, at
+    Why a followed session failed (``budget reached``, ``session gave up after
+    retries``, ...), written by the back-end when a poll reports an error. The
+    board reads it to say *why* next to a failed order. Expires after
+    ``REASON_TTL_SEC``. Orders that fail without a session (startup errors) have
+    none; ``CLOUDSETTLED`` stays the only record of the outcome itself.
+
 ``CLOUDQUEUE:<input_id>`` and ``CLOUDQUEUEMETA:<input_id>`` are the shared
 persistent queue (see ``wire.remote``); ``CLOUDLAUNCHING:<order_id>`` and
 ``CLOUDSETTLED:<order_id>`` are shared with the other factories.
@@ -82,6 +90,9 @@ from samdesk_contracts.wire.cloud import (
 CLAUDECLOUDRUN_PREFIX = "CLAUDECLOUDRUN:"
 CLAUDECLOUD_CONFIG_KEY = "CLAUDECLOUD:CONFIG"
 CLAUDECLOUD_LASTERROR_KEY = "CLAUDECLOUD:LASTERROR"
+CLAUDECLOUD_REASON_PREFIX = "CLAUDECLOUD:REASON:"
+# How long a failure reason is kept: longer than a board remembers an order.
+REASON_TTL_SEC = 7 * 24 * 3600
 SESSION_ID_PREFIX = "sesn_"
 
 # Aliases the shared factory loop already calls.
@@ -102,6 +113,7 @@ __all__ = [
     "CLAUDECLOUDRUN_PREFIX",
     "CLAUDECLOUD_CONFIG_KEY",
     "CLAUDECLOUD_LASTERROR_KEY",
+    "CLAUDECLOUD_REASON_PREFIX",
     "CLOUDFINISHED_MAXLEN",
     "CLOUDFINISHED_STREAM",
     "CLOUDLAUNCHING_PREFIX",
@@ -109,6 +121,7 @@ __all__ = [
     "CLOUDSETTLED_PREFIX",
     "CLOUDSETTLED_SEQ",
     "CONFIG_FIELDS",
+    "REASON_TTL_SEC",
     "RUN_STATUSES",
     "SESSION_ID_PREFIX",
     "SETTLE_DROP",
@@ -124,6 +137,7 @@ __all__ = [
     "TERMINAL_STATUSES",
     "agent_id_from_key",
     "claudecloud_config_fields",
+    "claudecloud_reason_key",
     "claudecloudrun_fields",
     "claudecloudrun_key",
     "cloudfinished_fields",
@@ -133,6 +147,7 @@ __all__ = [
     "cloudsettled_key",
     "missing_config",
     "parse_claudecloud_config",
+    "parse_claudecloud_reason",
     "parse_claudecloudrun",
     "parse_cloudfinished",
     "parse_cloudrun",
@@ -185,6 +200,21 @@ def claudecloudrun_fields(
 
 def parse_claudecloudrun(fields: Mapping[str, Any]) -> dict[str, str]:
     return _parse_cloud_run(fields)
+
+
+def claudecloud_reason_key(order_id: str) -> str:
+    text = stripped(order_id)
+    if not text:
+        raise ValueError("CLAUDECLOUD:REASON requires an order_id")
+    return f"{CLAUDECLOUD_REASON_PREFIX}{text}"
+
+
+def parse_claudecloud_reason(raw: Mapping[str, Any] | None) -> str:
+    """The stored reason text (``""`` when there is none)."""
+    value = (raw or {}).get("reason")
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode()
+    return stripped(value)
 
 
 def token_digest(token: str) -> str:

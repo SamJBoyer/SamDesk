@@ -23,6 +23,10 @@ EXTERNAL = {
     ("CursorCloudFactory", "ABORT_CLOUD_AGENT"),
     ("CursorRemoteFactory", "abort_cloud_agent"),
     ("CursorRemoteFactory", "select_available_remote"),
+    # Claude Managed Agents sessions are paid per token: an abort stops one, and
+    # a remove refuses an order that would have launched one (#558).
+    ("ClaudeCloudFactory", "ABORT_CLOUD_AGENT"),
+    ("ClaudeCloudFactory", "REMOVE_QUEUED_ORDER"),
 }
 
 # Actions that are reviewed and deliberately not external (read-only, local
@@ -35,6 +39,8 @@ INTERNAL = {
     ("CursorCloudFactory", "LIST_QUEUED_ORDERS"), ("CursorCloudFactory", "LIST_RUNNING_CLOUD_AGENTS"),
     ("CursorCloudFactory", "REMOVE_QUEUED_ORDER"), ("CursorCloudFactory", "LIST_COMPLETED_ORDERS"),
     ("CursorCloudFactory", "DISMISS_COMPLETED_ORDER"),
+    ("ClaudeCloudFactory", "LIST_QUEUED_ORDERS"), ("ClaudeCloudFactory", "LIST_RUNNING_CLOUD_AGENTS"),
+    ("ClaudeCloudFactory", "LIST_COMPLETED_ORDERS"), ("ClaudeCloudFactory", "DISMISS_COMPLETED_ORDER"),
     ("CursorRemoteFactory", "list_queued_orders"), ("CursorRemoteFactory", "remove_queued_order"),
     ("CursorRemoteFactory", "list_running_cloud_agents"), ("CursorRemoteFactory", "list_completed_orders"),
     ("CursorRemoteFactory", "get_completed_order_status"), ("CursorRemoteFactory", "dismiss_completed_order"),
@@ -73,7 +79,8 @@ def test_new_actions_must_be_classified(actions) -> None:
     # nodes must be listed so a new dispatcher is noticed.
     watched = {
         "BranchSelector", "IssueSelector", "MergeResolver", "TaskStage", "Pulse",
-        "IssueBuilder", "CursorCloudFactory", "CursorRemoteFactory", "WorkOrderStage",
+        "IssueBuilder", "CursorCloudFactory", "CursorRemoteFactory", "ClaudeCloudFactory",
+        "WorkOrderStage",
     }
     unknown = {k for k in unknown if k[0] in watched}
     assert not unknown, f"classify these in EXTERNAL or INTERNAL: {sorted(unknown)}"

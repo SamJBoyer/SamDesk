@@ -160,6 +160,9 @@ _BLUE_TITLE = (32, 84, 140, 255)
 _BLUE_HOVER = (52, 130, 204, 255)
 _RED_TITLE = (156, 44, 54, 255)
 _RED_HOVER = (208, 68, 80, 255)
+# The Claude factories: teal, so they read apart from the purple Cursor factories.
+_TEAL_TITLE = (22, 98, 92, 255)
+_TEAL_HOVER = (44, 170, 154, 255)
 # Command sources. The STAGE indigo pair: a dark cousin of COMMAND, not the cable.
 _INDIGO_TITLE = (36, 48, 118, 255)
 _INDIGO_HOVER = (72, 92, 190, 255)
@@ -185,6 +188,12 @@ _COSTUMES: dict[str, NodeCostume] = {
         "09   machine",
         _PURPLE_TITLE,
         _PURPLE_HOVER,
+    ),
+    "ClaudeCloudFactory": NodeCostume(
+        "  CLAUDE CLOUD FACTORY",
+        "20   claude",
+        _TEAL_TITLE,
+        _TEAL_HOVER,
     ),
     "MergeResolver": NodeCostume(
         "  MERGE RESOLVER",

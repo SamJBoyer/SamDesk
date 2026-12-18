@@ -7,28 +7,67 @@ hands a pull request back. It is paid in **Anthropic API tokens**
 One order in, a GitHub PR out; the factory contract is the same as
 CursorCloudFactory's.
 
-This directory holds the **back-end** (`ClaudeCloudManager/`, wave 2 of project
-#548, issue #556). The node (model, view, `SamDesk.nodes` entry point, API.md,
-flow test) is wave 3. Until then there is no `pyproject.toml` here (the
-discovery test requires every `pyproject.toml` to declare a node), so the
-package is not on the import path by itself. To run its commands before the
-node lands: `PYTHONPATH=source/nodes/ClaudeCloudFactory python -m
-ClaudeCloudManager <command>`.
+This directory holds the whole node: the **back-end** (`ClaudeCloudManager/`,
+issue #556), the **model** and the **view** (issue #558), and `API.md`. All of it
+is part of project #548.
 
 ## Halves
 
 | Half | What it does |
 |------|--------------|
+| Model (`claude_cloud_model.py`) | The board: queued, running and completed orders read from Redis (`CLAUDECLOUDRUN`, `CLOUDSETTLED`, `CLOUDFINISHED`, `WORK`), the public actions, the MODEL pin check, the budget field and the reason a failed order failed. Runs in the headless graph runner; no Dear PyGui. On `samdesk_contracts.runner.factory.FactoryModel` with `wire = wire.claude_cloud` |
+| View (`claude_cloud_frontend/app.py`) | Draws the model's state on CursorCloudFactory's three wells (it subclasses that view) with a budget row above them and a `model` pin. `MAX_DEPTH` reserves that many rows in each well |
 | BE (`ClaudeCloudManager/`) | `manager.py`: `ClaudeCloudManager(CloudFactoryManager)`, the shared loop with `wire.claude_cloud` (`CLAUDECLOUDRUN:<session_id>`) and the runtime below. `runtime.py`: launch, poll, cancel. `setup.py`: `setup` and `doctor`. `events.py`: the trace follower. `config.py`: what setup asks Anthropic for. `__main__.py`: `run`, `setup`, `doctor`, `runs` |
-| Wire (`samdesk_contracts/wire/claude_cloud.py`) | `CLAUDECLOUDRUN:<session_id>` (same fields as `CLOUDRUN`), `CLAUDECLOUD:CONFIG`, `CLAUDECLOUD:LASTERROR`. Documented in `source/contracts/redis/README.md` |
-| Model, view | Wave 3 |
+| Wire (`samdesk_contracts/wire/claude_cloud.py`) | `CLAUDECLOUDRUN:<session_id>` (same fields as `CLOUDRUN`), `CLAUDECLOUD:CONFIG`, `CLAUDECLOUD:LASTERROR`, `CLAUDECLOUD:REASON:<order_id>`. Documented in `source/contracts/redis/README.md` |
 
-It reuses `CloudFactoryManager` through the `runtime=` seam, as
+The back-end reuses `CloudFactoryManager` through the `runtime=` seam, as
 `CloudRemoteManager` does. That brings the persistent `CLOUDQUEUE` /
 `CLOUDQUEUEMETA` line, the `CLOUDLAUNCHING` mark, settled-row claims, the
 handoff-then-stop sequence, the post-handoff watch, and `CLOUDSETTLED` /
 `CLOUDFINISHED`. The "agent id" the loop passes around is the **session id**
 (`sesn_...`).
+
+## The node
+
+Pins (the same contract as CursorCloudFactory, plus one):
+
+- `task` in (required): work orders from Task Stage or a switch. Orders arrive as `WORK:<member_id>`; the back-end listens, the model does not.
+- `model` in (optional): checked, not used to launch. A value that is not `anthropic:<id>` (a Cursor id, `cursor:<id>`) is refused: the `model` label turns red with the reason in its tooltip, the node's lamp is red and the canvas log names it, until the cable is cut or carries an Anthropic model. What launches is the model each order carries (Task Stage's MODEL), and an order with a Cursor model is a non-retryable startup error at launch (see Launch).
+
+Board: queued, running and complete wells with `remove`, `abort` and `dismiss`,
+the same semantics as CursorCloudFactory (`MAX_DEPTH` rows each). The running
+well lists sessions by title; a session that opened its PR stays there as
+"PR open - stopping agent" until it is confirmed idle. The lamp of a row is red
+for `error`, `startup_error` and `cancelled`.
+
+A session that stops with `budget_reached` is an `error` order, so it sits on the
+complete well as failed. Its row's tooltip says why (`failed · budget reached`),
+and `LIST_COMPLETED_ORDERS` returns `reason: "budget reached"`. The back-end
+writes the reason to `CLAUDECLOUD:REASON:<order_id>` (expires after 7 days) when a
+poll reports an error; an order that fails without a session (a startup error)
+has none and shows as plain failed.
+
+Parameters: `BUDGET_USD` (the budget field; empty is no cap) and `MAX_DEPTH`
+(the number field). `BUDGET_USD` reaches the back-end as a launch parameter, so
+it applies to sessions launched after the back-end next starts.
+`secrets.yaml` declares `ANTHROPIC_API_KEY` and `GH_TOKEN` only.
+
+`abort` and `remove` are `external` and destructive (`API.md`): abort stops a
+paid session, remove refuses an order that would have launched one. Dismiss only
+hides a row on this board.
+
+## Billing
+
+Paid in **Anthropic API credits** on a Console organisation (`ANTHROPIC_API_KEY`),
+not by a Claude subscription. Managed Agents is **beta** (header
+`managed-agents-2026-04-01`) and bills the session **runtime on top of tokens**
+(model tokens at list price, plus time the session spends running). An idle
+session costs nothing. `BUDGET_USD` is a hard cap per session at list price; the
+session stops with `budget_reached` and the order fails as above. With no budget
+a runaway session is bounded only by the model's own stopping and the loop's
+interrupt, so set one when the graph runs unattended. Account-level faults (a bad
+key, "credit balance is too low") are startup errors and are recorded for
+`python -m ClaudeCloudManager doctor`.
 
 ## Setup (once, never in the launch path)
 
@@ -36,6 +75,10 @@ handoff-then-stop sequence, the post-handoff watch, and `CLOUDSETTLED` /
 python -m ClaudeCloudManager setup [--model claude-sonnet-5-5]
 python -m ClaudeCloudManager doctor
 ```
+
+(`source/nodes/ClaudeCloudFactory` and `source/nodes/CursorCloudFactory` have to be on
+`PYTHONPATH`: the manager reuses `CloudFactoryManager`. Inside the canvas container
+they are.)
 
 `setup` needs `ANTHROPIC_API_KEY` and `GH_TOKEN`. It creates or updates, in this
 order, and stores the ids in the Redis hash `CLAUDECLOUD:CONFIG`
@@ -330,5 +373,9 @@ in-place update, adoption by name, policy, doctor) and
 checked against the real SDK method signatures), and
 `tests/test_claude_cloud_flow.py` (the real loop over the fake: registry,
 settlement, nothing sent after settle, restart, persistent queue, no blind
-relaunch). The fakes are `tests/claude_cloud_fakes.py` (a Managed Agents client
+relaunch), `tests/test_claude_cloud_node.py` (the model and the board over that
+loop: an order in, a PR out, the board settles; budget reached shows failed with
+its reason; abort, remove, dismiss; the MODEL pin; the budget) and
+`tests/test_claude_cloud_view.py` (`canvas`: the node on the canvas, its pins and
+flow). The fakes are `tests/claude_cloud_fakes.py` (a Managed Agents client
 that raises the SDK's own exceptions, and a GitHub). No test touches the network.
