@@ -102,6 +102,21 @@ def redact_text(text: Any) -> str:
     return redact_bytes(str(text).encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
 
 
+def redact_value(item: Any) -> Any:
+    """Decoded JSON with every string, and every key, redacted, recursively.
+
+    Redacting the raw line is not enough: a token written with JSON ``\\uXXXX``
+    escapes only becomes the token once parsed.
+    """
+    if isinstance(item, str):
+        return redact_text(item)
+    if isinstance(item, dict):
+        return {redact_value(key): redact_value(inner) for key, inner in item.items()}
+    if isinstance(item, list):
+        return [redact_value(inner) for inner in item]
+    return item
+
+
 def agent_text(text: Any, limit: int = 200) -> str:
     """Text that came from the agent, as a label: clipped, no control characters, no credentials."""
     value = _CONTROL.sub("", redact_text(text if text is not None else ""))
@@ -245,7 +260,7 @@ class AgentControl:
                 if json_depth_exceeds(raw):
                     self.skipped += 1
                     continue
-                value = json.loads(raw)
+                value = redact_value(json.loads(raw))
             except Exception:  # noqa: BLE001 - RecursionError, MemoryError, bad JSON, anything
                 self.skipped += 1
                 continue

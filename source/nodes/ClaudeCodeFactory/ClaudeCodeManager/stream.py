@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from ClaudeCodeManager.control import json_depth_exceeds
+from ClaudeCodeManager.control import json_depth_exceeds, redact_value
 
 TOOL_RESULT_MAXLEN = 4000
 TEXT_MAXLEN = 20000
@@ -60,7 +60,7 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
     try:
         if json_depth_exceeds(text.encode("utf-8", errors="replace")):
             return None
-        value = json.loads(text)
+        value = redact_value(json.loads(text))
     except Exception:  # noqa: BLE001 - agent output: RecursionError and the rest are just a skipped line
         return None
     return value if isinstance(value, dict) else None

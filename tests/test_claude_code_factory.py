@@ -906,6 +906,25 @@ def test_a_token_that_reaches_the_events_never_reaches_a_trace(world: Env) -> No
     assert "[redacted]" in blob
 
 
+def test_a_token_written_with_unicode_escapes_is_redacted_after_decoding(world: Env) -> None:
+    from ClaudeCodeManager import stream
+    from ClaudeCodeManager.control import redact_value
+
+    secret = "ghp_TESTTOKEN0123456789abcdefghij"
+    escaped = "".join(f"\\u{ord(c):04x}" for c in secret)
+    line = '{"type":"assistant","message":{"content":[{"type":"text","text":"x ' + escaped + ' y"}]}}'
+    assert secret not in line and json.loads(line)["message"]["content"][0]["text"] == f"x {secret} y"
+    parsed = stream.parse_line(line)
+    assert secret not in json.dumps(parsed) and "[redacted]" in json.dumps(parsed)
+    assert redact_value({"a": [secret, {secret: 1}]}) == {"a": ["[redacted]", {"[redacted]": 1}]}
+    order_id = world.launch()
+    world.runner.claim(order_id)
+    world.runner.events(order_id, [line])
+    world.poll()
+    blob = json.dumps([world.trace.streams, world.redis.hashes], default=str)
+    assert secret not in blob and "[redacted]" in blob
+
+
 def test_agent_text_in_a_detail_is_marked_clipped_and_clean(world: Env) -> None:
     order_id = world.launch()
     world.runner.claim(order_id)
