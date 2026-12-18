@@ -189,7 +189,7 @@ def test_canvas_gets_secrets_as_files_not_variables() -> None:
 
 def test_compose_delivers_every_secret_a_node_declares() -> None:
     _scripts_on_path()
-    from stack_env import CANVAS_SECRETS, COMPOSE_SECRETS, SERVER_SECRETS
+    from stack_env import AGENT_HOST_SECRETS, CANVAS_SECRETS, COMPOSE_SECRETS, SERVER_SECRETS
 
     from samdesk_contracts.secrets import SECRET_ALIASES, declared_secret_names
 
@@ -205,6 +205,7 @@ def test_compose_delivers_every_secret_a_node_declares() -> None:
     # Each service lists only its own secrets; the canvas never sees the server's.
     assert listed("canvas") == CANVAS_SECRETS
     assert listed("server") == SERVER_SECRETS
+    assert listed("agent-host") == AGENT_HOST_SECRETS
 
     aliases = {alias for names in SECRET_ALIASES.values() for alias in names}
     assert declared_secret_names() - aliases <= set(COMPOSE_SECRETS)
@@ -309,3 +310,84 @@ def test_the_server_service_never_talks_to_redis_or_the_canvas() -> None:
     code = source.split('"""', 2)[2]  # past the module docstring
     for needle in ("redis", "6379", "canvas", "samdesk_contracts"):
         assert needle not in code.lower(), needle
+
+
+def _service(name: str) -> str:
+    """The text of one compose service (up to the next top-level or service key)."""
+    start = COMPOSE.index(f"\n  {name}:\n") + 1
+    rest = COMPOSE[start:]
+    end = re.search(r"\n(?:  [a-z][a-z-]*:|[a-z]+:)", rest[len(name) + 3 :])
+    block = rest[: len(name) + 3 + end.start()] if end else rest
+    # Comments (including the next service's header comment) are not configuration.
+    return chr(10).join(line for line in block.splitlines() if not line.lstrip().startswith("#")) + chr(10)
+
+
+def _list(block: str, key: str) -> list[str]:
+    match = re.search(rf"^    {key}:\n((?:      - .*\n)+)", block + "\n", re.M)
+    return re.findall(r"^      - (.+)$", match.group(1), re.M) if match else []
+
+
+def test_agent_host_shares_no_network_with_the_canvas_or_the_server() -> None:
+    """The agent has a full shell; it must have no network path to SamDesk (#569)."""
+    agent = _service("agent-host")
+    networks = _list(agent, "networks")
+    assert networks == ["agent-net"]
+    for other in ("canvas", "server", "redis-insight"):
+        assert not set(networks) & set(_list(_service(other), "networks")), other
+    assert "network_mode" not in agent
+    # Nothing is published, and nothing is added that reaches the host.
+    assert "ports:" not in agent and "extra_hosts" not in agent
+    assert "\n  agent-net:\n" in COMPOSE
+
+
+def test_agent_host_holds_only_its_two_secrets_and_no_canvas_state() -> None:
+    agent = _service("agent-host")
+    assert _list(agent, "secrets") == ["CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN"]
+    # The agent has a GitHub token of its own, not the canvas's.
+    assert "      - GH_TOKEN\n" not in agent
+    for other in ("canvas", "server"):
+        assert "AGENT_GH_TOKEN" not in _service(other)
+    for name in ("ANTHROPIC_API_KEY", "CURSOR_API_KEY", "GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN"):
+        assert name not in agent
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in _service("canvas")
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in _service("server")
+    # No bind mount of the checkout, no SamDesk code, no Redis, no secrets directory.
+    volumes = _list(agent, "volumes")
+    assert volumes == ["agent-work:/agent-work", "agent-control:/agent-control"]
+    assert "REDIS_URL" not in agent and "SAMDESK" not in agent
+
+
+def test_agent_host_has_no_ipv6_and_a_private_tmp() -> None:
+    assert "agent-net:\n    enable_ipv6: false" in COMPOSE
+    agent = _service("agent-host")
+    assert _list(agent, "tmpfs") == ["/tmp:mode=1777,size=2g,exec", "/var/tmp:mode=1777,size=512m,exec"]
+
+
+def test_the_workspaces_are_mounted_in_agent_host_and_not_in_the_canvas() -> None:
+    canvas = _service("canvas")
+    assert "agent-work" not in canvas and "/agent-work" not in canvas
+    assert "agent-control:/agent-control" in canvas
+    assert "agent-work:/agent-work" in _service("agent-host")
+    for name in ("server", "redis-insight"):
+        assert "agent-" not in _service(name)
+
+
+def test_agent_host_runs_with_the_capabilities_the_runner_needs_and_no_more() -> None:
+    agent = _service("agent-host")
+    assert _list(agent, "cap_drop") == ["ALL"]
+    assert sorted(_list(agent, "cap_add")) == sorted(
+        ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID", "NET_ADMIN"]
+    )
+    assert "no-new-privileges:true" in agent and "privileged" not in agent
+    assert "init: true" in agent and "pids_limit:" in agent
+
+
+def test_the_canvas_image_no_longer_carries_the_agent() -> None:
+    for needle in ("claude-code", "useradd", "AGENT_WORKDIR", "/opt/claude"):
+        assert needle not in DOCKERFILE, needle
+    agent_image = (SOURCE / "agent_host" / "Dockerfile").read_text(encoding="utf-8")
+    code = chr(10).join(line for line in agent_image.splitlines() if not line.lstrip().startswith("#"))
+    assert "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" in agent_image
+    assert "seq 1 4" in agent_image or "for n in 1 2 3 4" in agent_image
+    for forbidden in ("redis", "samdesk_contracts", "selkies", "ANTHROPIC_API_KEY"):
+        assert forbidden not in code.lower().replace("samdesk-", ""), forbidden

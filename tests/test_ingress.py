@@ -156,7 +156,7 @@ def test_only_the_server_gets_the_tunnel_secrets() -> None:
     for name in ("GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN"):
         assert f"      - {name}\n" in server_block.replace("\r\n", "\n")
         assert name not in canvas_block
-    for name in ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN"):
         assert name not in server_block
 
 
@@ -209,6 +209,7 @@ def test_compose_env_hands_the_reserved_name_and_the_compose_secrets(tmp_path, m
             "GH_TOKEN",
             "ANTHROPIC_API_KEY",
             "CLAUDE_CODE_OAUTH_TOKEN",
+            "AGENT_GH_TOKEN",
             "GITHUB_WEBHOOK_SECRET",
             "NGROK_AUTHTOKEN",
         )

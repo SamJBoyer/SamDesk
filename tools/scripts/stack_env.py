@@ -5,7 +5,8 @@ into ``/run/secrets/<NAME>`` inside the container, and ``docker inspect``
 shows neither the value nor a mount. Every name in ``COMPOSE_SECRETS`` is set,
 empty when unknown, because compose refuses to start a service whose secret
 variable is unset. Each service lists only the secrets it needs: the canvas
-gets ``CANVAS_SECRETS`` and ``server`` gets ``SERVER_SECRETS``.
+gets ``CANVAS_SECRETS``, ``agent-host`` gets ``AGENT_HOST_SECRETS`` and ``server``
+gets ``SERVER_SECRETS``.
 
 A reserved ngrok name is not a secret. ``ngrok.json`` in the config folder
 (``{"domain": "bar.ngrok.dev"}``) becomes ``NGROK_DOMAIN`` for compose.
@@ -30,11 +31,14 @@ COMPOSE_FILE = SOURCE_ROOT / "docker-compose.yml"
 OVERRIDE_FILENAME = "compose.override.json"
 
 # The canvas service's secrets in docker-compose.yml, in the same order.
-CANVAS_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+CANVAS_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY")
+# The agent-host service's secrets: the subscription token and a GitHub token of
+# its own for the agent (not the canvas's GH_TOKEN). It never gets ANTHROPIC_API_KEY.
+AGENT_HOST_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN")
 # The server service's secrets. The canvas never receives these.
 SERVER_SECRETS = ("GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN")
 # Every top-level secret in docker-compose.yml, in the same order.
-COMPOSE_SECRETS = CANVAS_SECRETS + SERVER_SECRETS
+COMPOSE_SECRETS = CANVAS_SECRETS + AGENT_HOST_SECRETS + SERVER_SECRETS
 DOMAIN_FILENAME = "ngrok.json"
 ENV_DOMAIN = "NGROK_DOMAIN"
 
