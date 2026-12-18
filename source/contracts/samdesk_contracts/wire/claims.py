@@ -21,6 +21,7 @@ from typing import Iterable, Mapping, Optional
 from samdesk_contracts.human_gate import parse_github_repo
 from samdesk_contracts.wire import claude_code as claude_wire
 from samdesk_contracts.wire import cloud as cloud_wire
+from samdesk_contracts.wire import claude_cloud as claude_cloud_wire
 from samdesk_contracts.wire import remote as remote_wire
 from samdesk_contracts.wire import work as work_wire
 
@@ -183,6 +184,7 @@ def issue_claims(
     for prefix in (
         cloud_wire.CLOUDRUN_PREFIX,
         remote_wire.REMOTERUN_PREFIX,
+        claude_cloud_wire.CLAUDECLOUDRUN_PREFIX,
         claude_wire.CLAUDECODERUN_PREFIX,
     ):
         for key in client.scan_iter(match=f"{prefix}*", count=100):

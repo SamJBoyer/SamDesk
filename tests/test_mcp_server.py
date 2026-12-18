@@ -19,6 +19,7 @@ from mcp_harness import guard_frame_thread, text_of
 pytestmark = pytest.mark.canvas
 
 CATALOG = {
+    "ClaudeCloudFactory",
     "CursorCloudFactory",
     "CursorRemoteFactory",
     "CursorSkill",
