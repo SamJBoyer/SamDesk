@@ -1,16 +1,78 @@
 # Claude Code Factory
 
-Runs the **Claude Code CLI** on the owner's **Claude subscription** (not the API). It is
-the back-end half of ClaudeCodeFactory (#555, project #548). The CLI does not run in the
-canvas container: it runs in **agent-host** (`source/agent_host/`, #569), a container with
-no network path to the canvas, and this back-end talks to it through files
-(`source/contracts/agent-control.md`). The agent opens its own pull request with `gh`;
-this back-end finds it on GitHub.
+Runs the **Claude Code CLI** on the owner's **Claude subscription** (not the API) for each
+work order and follows it to a pull request. The node is a Dear PyGui board over a
+back-end (`ClaudeCodeManager/`, #555, project #548). The CLI does not run in the canvas
+container: it runs in **agent-host** (`source/agent_host/`, #569), a container with no
+network path to the canvas, and the back-end talks to it through files
+(`source/contracts/agent-control.md`). The agent opens its own pull request with `gh`; the
+back-end finds it on GitHub.
 
-This package is the back-end only (`ClaudeCodeManager/`). The node itself (view, model,
-board, `SamDesk.nodes` entry point, `pyproject.toml`) comes with its own issue, so the
-folder is not discovered as a node yet and holds no `API.md`. `secrets.yaml` and
-`parameters.yaml` are already here for it.
+## The node
+
+| | |
+|---|---|
+| Pins | `TASK` in (work orders from Work Stage or a switch), `MODEL` in (optional, checked not used) |
+| Board | three wells like CursorCloudFactory: queued, running, complete. Abort / remove / dismiss. `MAX_DEPTH` rows per well, extra orders scroll. A run whose fix is still pushing shows as running |
+| Fields | depth (`MAX_DEPTH`), agents (`MAX_AGENTS`), the node lamp |
+| Parameters | `MAX_AGENTS` (1, at most 4: agent-host's slots), `RUN_TIMEOUT_MIN` (60), `MAX_TURNS` (200), `MAX_DEPTH`. `RUN_TIMEOUT_MIN` and `MAX_TURNS` have no field: set them with `set_parameters`; the saved graph keeps them |
+| Secrets | `secrets.yaml` names `GH_TOKEN` only: the back-end looks up the agent's pull request with it. `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT_GH_TOKEN` are agent-host's, never the canvas's |
+| Actions | `LIST_QUEUED_ORDERS`, `LIST_RUNNING_CLOUD_AGENTS`, `ABORT_CLOUD_AGENT` (external, destructive), `REMOVE_QUEUED_ORDER` (external, destructive), `LIST_COMPLETED_ORDERS`, `DISMISS_COMPLETED_ORDER`. See `API.md` |
+| Title hue | rose `(150, 36, 108)` / hover `(220, 78, 168)`: apart from the purple Cursor factories and the teal Claude Cloud Factory |
+
+Layout: `claude_code_node.py` (the `SamDesk.nodes` entry, discovered through `pyproject.toml`),
+`claude_code_model.py` (the board model on `samdesk_contracts.runner.factory.FactoryModel`, no
+Dear PyGui), `claude_code_actions.py` (pins and actions as data), `claude_code_frontend/app.py`
+(the view, a `CursorCloudFactoryFE` subclass), `ClaudeCodeManager/` (the back-end).
+
+**The MODEL pin.** A cabled model that is not `anthropic:<id>` (a Cursor id) is refused:
+the pin label turns red, the node lamp is red and the canvas log says why. A blank pin or a
+cut cable clears it. What launches is the order's own model (Work Stage); an order whose
+model belongs to another provider fails at launch as a startup error.
+
+**Why an order failed.** The back-end writes a `detail` on the `CLOUDSETTLED` row of every
+`error` and `startup_error`. The board shows it on the failed row's tooltip, and
+`LIST_COMPLETED_ORDERS` returns it as `reason`. The ones to expect:
+
+| Reason starts with | Meaning |
+|---|---|
+| `Claude usage limit:` | the subscription's limit; the text after it is the CLI's own wording, marked as agent output |
+| `agent-host is not running` | no fresh heartbeat in `agent-control` (container stopped, or the egress filter is not installed, so the runner takes no jobs) |
+| `AGENT_GH_TOKEN is not set` | agent-host has no GitHub token for the agent |
+| `CLAUDE_CODE_OAUTH_TOKEN is not set` | agent-host has no subscription token |
+| `Claude authentication failed` | the OAuth token was rejected: make a new one |
+| `timed out after N min`, `stopped at the turn limit`, `no pull request ...` | see "One order" |
+
+The node lamp also goes red, with the reason on its tooltip, while agent-host has no fresh
+heartbeat or reports `egress` other than `filtered` (read from `agent-control/heartbeat`;
+the check is skipped when the runner has no `agent-control` volume).
+
+## Setup
+
+1. **A Claude subscription** (Pro or Max) on the account whose usage should pay. This
+   factory never bills the API.
+2. **`CLAUDE_CODE_OAUTH_TOKEN`**: on a computer logged in with that subscription run
+   `claude setup-token` and store the token as `CLAUDE_CODE_OAUTH_TOKEN` in the 1Password
+   `SamDesk` vault (item name rule `op://SamDesk/<NAME>/credential`, see
+   `source/secrets.op.env`). It is mounted into **agent-host only**.
+3. **`AGENT_GH_TOKEN`**: a **fine-grained** GitHub personal access token limited to the target
+   repositories, with Contents and Pull requests read and write and nothing else (no
+   Workflows, no Administration). Store it as `AGENT_GH_TOKEN`. agent-host only; the
+   agent sees it as `GH_TOKEN`. The canvas keeps its own `GH_TOKEN` (the pull request lookup).
+4. **The agent-host service** (`source/agent_host/README.md`): `docker compose up` starts it
+   with the canvas. Check it with
+   `docker compose exec agent-host python3 -m agent_host doctor [--no-run]` and, from the
+   canvas side, `python -m ClaudeCodeManager doctor`.
+5. Drop the node, cable `TASK` from Work Stage, and optionally cable a Model node set to an
+   Anthropic model.
+
+**Never set `ANTHROPIC_API_KEY` for this factory.** Claude Code prefers an API key to the
+subscription token when both exist, so a stray `ANTHROPIC_API_KEY` in the agent's environment
+would bill the API and ignore the subscription. agent-host's secret list does not contain it
+and the runner builds the child environment from a short allow-list; `ANTHROPIC_API_KEY` is
+the secret of ClaudeCloudFactory (Managed Agents, billed per token), not of this node.
+
+## The back-end
 
 Read `source/nodes/CursorCloudFactory/README.md` first. This back-end is
 `CloudFactoryManager` with a different runtime and wire, the way `CursorRemoteFactory` is
@@ -213,8 +275,12 @@ synthetic fixtures, doctor, the wire. `tests/test_agent_host_e2e.py` (root and t
 `test_agent_host.py`) runs the real runner with a fake `claude` script and this runtime together,
 including `kill -9` of the runner while an agent runs.
 
-## Not done here (follow-ups)
+## The node's tests
 
-- The node: `claude_code_node.py`, model, view, board, `SamDesk.nodes` entry, `BeSpec` with
-  `secrets=("GH_TOKEN",)`, and the board's reading of `CLAUDECODERUN` / `CLAUDECODEQUEUE`
-  (`runner/factory.py` only reads the Cursor names).
+`tests/test_claude_code_node.py` (headless; needs the test Redis): the model contract, the
+MODEL pin, the parameters, the agent-host check, and the board over the real
+`ClaudeCodeManager` and runtime with a fake runner and a fake GitHub (an order in, a PR out,
+the board settles; a second order waits for a slot; usage limit, missing `AGENT_GH_TOKEN`,
+agent-host down; abort; remove). `tests/test_claude_code_view.py` (`canvas`): the widgets,
+the same flow through the canvas harness, the red MODEL label, the agents field, and
+`list_catalog` / MCP exposure. `tests/test_external_action_flags.py` classifies the actions.

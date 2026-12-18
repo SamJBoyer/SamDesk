@@ -37,6 +37,7 @@ def specs():
 def test_the_catalog_is_the_installed_nodes() -> None:
     assert NODES == [
         "BranchSelector",
+        "ClaudeCodeFactory",
         "CursorCloudFactory",
         "CursorRemoteFactory",
         "CursorSkill",

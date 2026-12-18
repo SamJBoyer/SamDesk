@@ -1,3 +1,4 @@
-- MAX_AGENTS # live Claude Code processes at once for this member (default 1)
+- MAX_AGENTS # live Claude Code runs at once for this member, 1 to 4 (default 1; agent-host has 4 slots)
 - RUN_TIMEOUT_MIN # minutes before a run is stopped and reported (default 60)
 - MAX_TURNS # passed as --max-turns (default 200)
+- MAX_DEPTH # rows each well reserves; extra orders scroll

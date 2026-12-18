@@ -229,6 +229,15 @@ def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     _cloud(icon, 24, 12, accent, 0.55)
 
 
+def _claude_code(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    """A terminal window with a prompt chevron and a cursor: the CLI that does the work."""
+    icon.round_inset(9, 12, 39, 36, 3, mark)
+    icon.round_inset(12, 18, 36, 33, 2, NODE_BG)
+    icon.line(16, 22, 22, 26, accent, 2.4)
+    icon.line(22, 26, 16, 30, accent, 2.4)
+    icon.line(25, 30, 32, 30, accent, 2.4)
+
+
 def _issue_selector(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
@@ -325,6 +334,7 @@ _MARKS: dict[str, _Mark] = {
     "Pulse": _pulse,
     "CursorCloudFactory": _cloud_factory,
     "CursorRemoteFactory": _cloud_remote,
+    "ClaudeCodeFactory": _claude_code,
     "IssueSelector": _issue_selector,
     "MergeResolver": _merge_resolver,
     "IssueBuilder": _issue_builder,
