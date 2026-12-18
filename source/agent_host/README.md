@@ -29,7 +29,14 @@ The job and run file format is `source/contracts/agent-control.md`. The canvas s
 | The agent forges what the canvas reads | it can't: the runner reads stdout/stderr through pipes and writes `state.json`, `events.jsonl` and `stderr.log` in `agent-control`, which no slot user can see. The canvas reads only those files and GitHub's REST API, never a path in a workspace |
 | Root follows a planted symlink | root only creates (`mkdir` and `O_EXCL | O_NOFOLLOW`, `lchown`) in directories no slot user can write, and an existing name is an error. The clone and checkout run **as the slot user**; root never runs git in a workspace. Cleanup runs `purge` as the slot user (links are unlinked, never entered) and root only `rmdir`s the empty directory |
 | A process outlives its run (`setsid`, a double fork) | stopping kills **every process of the slot uid** by `/proc` scan, repeated until two scans find none; the runner does this before a run, on cancel, on timeout, when the CLI exits, and on start-up for all slots |
-| The CLI bills the API | the child environment is exactly `CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN`, `HOME`, `PATH`, `GIT_TERMINAL_PROMPT=0`; `ANTHROPIC_API_KEY` is not even in the container's secrets |
+| The CLI bills the API | the child environment is exactly `CLAUDE_CODE_OAUTH_TOKEN`, `GH_TOKEN` (the value of `AGENT_GH_TOKEN`), `HOME`, `PATH`, `GIT_TERMINAL_PROMPT=0`, `TMPDIR`; `ANTHROPIC_API_KEY` is not even in the container's secrets |
+| The agent prints its tokens (`env`, `gh auth status -t`, `/proc/self/environ`) | it holds both in its environment, so the runner **redacts** before it writes: the exact values, their base64 (all three alignments, URL-safe too) and URL-encoded forms, and anything shaped like a GitHub or Anthropic credential (`redact.py`), in every `events.jsonl` line, in `stderr.log` (line-based, with a carry so a token cut by a read boundary is still caught) and in the `result` text kept in `state.json`. The canvas redacts again on its side |
+| The agent writes lines into the CLI's stdout itself (`> /proc/<claude pid>/fd/1`) | stdout is agent output, never trusted: lines are capped at 256 KiB, the file at 64 MiB (a `result` line counts too), nesting is bounded **before** `json.loads` (a line of 200,000 `[` is skipped and counted in `events_skipped`, and a pump never dies on a bad line), only the **first** `result` event is kept, and its text is stripped of control characters. The verdict never comes from it: a forged line can change a label, nothing else |
+| The agent's own GitHub token is too strong | agent-host has its own secret `AGENT_GH_TOKEN`, not the canvas's `GH_TOKEN`: create a **fine-grained** personal access token limited to the target repositories with Contents and Pull requests read and write, and nothing else (no Workflows, no Administration), store it in the 1Password `SamDesk` vault as `AGENT_GH_TOKEN` (field `credential`). Without it every job is refused with `AGENT_GH_TOKEN is not set`. The canvas keeps `GH_TOKEN` for its own lookups |
+| Slot users share `/tmp`, `/dev/shm` | each run gets `TMPDIR` inside its own home (0700); `/tmp` and `/var/tmp` are tmpfs of the container; and the runner deletes a slot user's files in `/tmp`, `/var/tmp`, `/dev/shm` (as that user) before and after each run |
+| A slot is dirty | a process that survives SIGKILL before a run takes that **slot out of service** (the run is a `startup_error`, the heartbeat shows `unhealthy`), and with every slot out the runner refuses jobs until it restarts |
+| One slot starves the others | `RLIMIT_NPROC` 1024 per slot user (`prlimit`, 4 x 1024 = the container's `pids_limit`). There is no memory cap per slot: Node reserves a large address space, so `RLIMIT_AS` would break the CLI |
+| IPv6 bypasses the filter | `agent-net` has `enable_ipv6: false`, and the runner fails closed: a routable IPv6 address with no usable `ip6tables` means no jobs |
 | A fork bomb / flood | `pids_limit: 4096`; stdout is read through a pipe, lines capped at 256 KiB, the file at 64 MiB, stderr at 256 KiB |
 | The token in a git config | the home `.gitconfig` has only identity and `helper = !gh auth git-credential`; `gh` reads `GH_TOKEN` from the environment |
 
@@ -41,7 +48,7 @@ edit the egress filter). `no-new-privileges`, no published ports, no
 What it does **not** do: it is one network namespace and one `/tmp`, so slot users share
 `/tmp` and the loopback with each other (each run is killed before the next starts in the
 same slot, but two parallel slots see each other's loopback listeners). The agent can
-use the internet, GitHub through `GH_TOKEN`, and the subscription. It is not a sandbox
+use the internet, GitHub through `AGENT_GH_TOKEN`, and the subscription. It is not a sandbox
 against the GitHub token.
 
 ## One run
@@ -69,7 +76,8 @@ docker compose exec agent-host python3 -m agent_host doctor [--no-run]
 
 `doctor` checks the secrets (names only), the egress filter, `claude --version`, `git`,
 `gh`, `claude auth status`, and a one-turn dry run (a little subscription usage, `--no-run`
-skips it). `RETAIN_HOURS` (default 24) is how long a settled workspace stays.
+skips it; skipped when the egress filter is not installed). It only uses a slot that is idle (no run
+record, no process) and refuses when there is none. `RETAIN_HOURS` (default 24) is how long a settled workspace stays.
 
 Create the OAuth token on a computer logged in with the subscription:
 `claude setup-token`, then store it as `CLAUDE_CODE_OAUTH_TOKEN` in the 1Password

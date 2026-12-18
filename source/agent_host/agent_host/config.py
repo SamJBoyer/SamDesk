@@ -18,14 +18,21 @@ GITHUB_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(
 
 # The only variables the Claude process gets. ANTHROPIC_API_KEY and
 # ANTHROPIC_AUTH_TOKEN are deliberately not here: the CLI prefers an API key to
-# the OAuth token and would bill the API instead of the subscription.
+# the OAuth token and would bill the API instead of the subscription. ``GH_TOKEN``
+# holds the value of the ``AGENT_GH_TOKEN`` secret (a token of its own, limited to
+# the target repositories), not the canvas's token.
 CHILD_ENV_NAMES = (
     "CLAUDE_CODE_OAUTH_TOKEN",
     "GH_TOKEN",
     "HOME",
     "PATH",
     "GIT_TERMINAL_PROMPT",
+    "TMPDIR",
 )
+# The two secret files in agent-host's /run/secrets.
+SECRET_OAUTH = "CLAUDE_CODE_OAUTH_TOKEN"
+SECRET_GH = "AGENT_GH_TOKEN"
+SHARED_TMP_DIRS = ("/tmp", "/var/tmp", "/dev/shm")
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 
 SLOT_UID_BASE = 1100  # agent1 is 1101
@@ -65,6 +72,12 @@ class Config:
     allow_local_repos: bool = False
     # Tests run without NET_ADMIN. Production fails closed.
     require_firewall: bool = True
+    # Processes one slot user may have (RLIMIT_NPROC, via ``prlimit``); 0 means no limit.
+    nproc_limit: int = 1024
+    # All of a run's pictures together.
+    picture_budget_sec: float = 30.0
+    picture_total_bytes: int = 30 * 1024 * 1024
+    shared_tmp_dirs: tuple = SHARED_TMP_DIRS
     # Appended to each run's .gitconfig. Tests use it for ``safe.directory``.
     gitconfig_extra: str = ""
     # Where slot users import ``agent_host.purge`` from (they may not read the checkout).

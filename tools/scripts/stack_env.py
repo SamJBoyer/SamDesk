@@ -32,13 +32,13 @@ OVERRIDE_FILENAME = "compose.override.json"
 
 # The canvas service's secrets in docker-compose.yml, in the same order.
 CANVAS_SECRETS = ("CURSOR_API_KEY", "GH_TOKEN", "ANTHROPIC_API_KEY")
-# The agent-host service's secrets: the subscription token and the token the agent
-# opens its pull request with. It never gets ANTHROPIC_API_KEY.
-AGENT_HOST_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN")
+# The agent-host service's secrets: the subscription token and a GitHub token of
+# its own for the agent (not the canvas's GH_TOKEN). It never gets ANTHROPIC_API_KEY.
+AGENT_HOST_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN")
 # The server service's secrets. The canvas never receives these.
 SERVER_SECRETS = ("GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN")
 # Every top-level secret in docker-compose.yml, in the same order.
-COMPOSE_SECRETS = CANVAS_SECRETS + ("CLAUDE_CODE_OAUTH_TOKEN",) + SERVER_SECRETS
+COMPOSE_SECRETS = CANVAS_SECRETS + AGENT_HOST_SECRETS + SERVER_SECRETS
 DOMAIN_FILENAME = "ngrok.json"
 ENV_DOMAIN = "NGROK_DOMAIN"
 

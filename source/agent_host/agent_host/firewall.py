@@ -58,16 +58,54 @@ def _install(binary: str, deny: Sequence[str]) -> str:
     return ""
 
 
-def install_egress_filter() -> str:
-    """Install the rules for IPv4 and (when the kernel has it) IPv6. ``""`` is success."""
+def global_ipv6_addresses(proc_file: str = "/proc/net/if_inet6") -> list[str]:
+    """IPv6 addresses of this container that are not loopback or link-local.
+
+    ``/proc/net/if_inet6`` lines: address (32 hex), ifindex, prefix length, scope,
+    flags, device. Scope ``0x20`` is link-local, ``0x10`` host (loopback).
+    """
+    found = []
+    try:
+        lines = open(proc_file, encoding="utf-8").read().splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 6 and parts[3] not in ("20", "10"):
+            raw = parts[0]
+            found.append(":".join(raw[i : i + 4] for i in range(0, 32, 4)))
+    return found
+
+
+def install_egress_filter(proc_file: str = "/proc/net/if_inet6") -> str:
+    """Install the rules for IPv4 and IPv6. ``""`` is success; anything else is a reason to refuse jobs.
+
+    IPv6 fails closed: if the container has a routable IPv6 address and the rules
+    for it cannot be installed, the filter is not installed.
+    """
     error = _install("iptables", DENY_V4)
     if error:
         return error
-    # Docker networks are IPv4-only unless enabled; a missing ip6tables is fine.
     probe = _run(["ip6tables", "-S"])
     if probe.returncode == 0:
         return _install("ip6tables", DENY_V6)
+    addresses = global_ipv6_addresses(proc_file)
+    if addresses:
+        return (
+            "this container has a routable IPv6 address "
+            f"({addresses[0]}) and ip6tables is not usable ({(probe.stderr or probe.stdout).strip()[:80]}); "
+            "refusing to take jobs (set enable_ipv6: false on the network)"
+        )
     return ""
+
+
+def remove_egress_filter() -> None:
+    """Take the chain out again (tests; never called by the runner)."""
+    for binary in ("iptables", "ip6tables"):
+        while _run([binary, "-D", "OUTPUT", "-j", CHAIN]).returncode == 0:
+            pass
+        _run([binary, "-F", CHAIN])
+        _run([binary, "-X", CHAIN])
 
 
 def rules_present() -> bool:
