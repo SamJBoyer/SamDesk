@@ -202,7 +202,13 @@ services:
       - NET_ADMIN
     secrets:
       - CLAUDE_CODE_OAUTH_TOKEN
-      - GH_TOKEN
+      - AGENT_GH_TOKEN
+    # /tmp is shared by the four slot users; a tmpfs of its own is dropped with
+    # the container, and the runner also deletes a slot user's files there
+    # between runs. Not noexec (Docker's tmpfs default): agents build and run things.
+    tmpfs:
+      - /tmp:mode=1777,size=2g,exec
+      - /var/tmp:mode=1777,size=512m,exec
     volumes:
       - agent-work:/agent-work
       - agent-control:/agent-control
@@ -218,6 +224,11 @@ secrets:
     environment: ANTHROPIC_API_KEY
   CLAUDE_CODE_OAUTH_TOKEN:
     environment: CLAUDE_CODE_OAUTH_TOKEN
+  # agent-host's own GitHub token: a fine-grained token limited to the target
+  # repositories (contents and pull requests, read and write; no workflow, no
+  # admin). Not the canvas's GH_TOKEN, which the canvas keeps for its own lookups.
+  AGENT_GH_TOKEN:
+    environment: AGENT_GH_TOKEN
   GITHUB_WEBHOOK_SECRET:
     environment: GITHUB_WEBHOOK_SECRET
   NGROK_AUTHTOKEN:
@@ -233,8 +244,10 @@ secrets:
 networks:
   bus: {}
   ingress: {}
-  # agent-host only: internet, and nothing that is SamDesk's.
-  agent-net: {}
+  # agent-host only: internet, and nothing that is SamDesk's. No IPv6: the runner's
+  # egress filter covers it too, but an address that does not exist cannot leak.
+  agent-net:
+    enable_ipv6: false
 
 volumes:
   redis-insight:

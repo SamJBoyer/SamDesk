@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 from agent_host import firewall, fs, procs
-from agent_host.config import ORDER_ID, Config
+from agent_host.config import ORDER_ID, SECRET_GH, SECRET_OAUTH, Config
 from agent_host.run import TERMINAL, Run, cleanup_workspace, read_secret
 
 log = logging.getLogger("agent_host.runner")
@@ -40,6 +40,8 @@ class Runner:
         self.boot = uuid.uuid4().hex[:12]
         self._runs: dict[str, Run] = {}
         self._slots: list[Optional[str]] = [None] * len(config.slots)
+        # Slots with a process that survived SIGKILL: out of service until the runner restarts.
+        self._bad: set[int] = set()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._next_cleanup = 0.0
@@ -61,10 +63,11 @@ class Runner:
         os.chmod(self.control, 0o700)
         if cfg.secrets.is_dir():
             # Compose writes the files 0444; the directory mode keeps slot users out.
+            # If it cannot be locked the agent could read the tokens: do not run.
             try:
                 os.chmod(cfg.secrets, 0o700)
-            except OSError:
-                pass
+            except OSError as exc:
+                raise RuntimeError(f"cannot make {cfg.secrets} root-only: {exc}") from exc
         cfg.work.mkdir(parents=True, exist_ok=True)
         # Slot users traverse /agent-work to reach their own directory and can
         # list nothing there; they cannot create anything at this level.
@@ -127,11 +130,16 @@ class Runner:
             self.egress = "filtered"
 
     def info(self) -> dict:
+        # Root's own HOME: a directory only root can enter, not a shared /tmp.
+        root_home = self.control / ".root-home"
+        root_home.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(root_home, 0o700)
+
         def version(argv: list) -> str:
             try:
                 done = subprocess.run(
                     argv, capture_output=True, text=True, timeout=30, check=False,
-                    env={"PATH": self.config.path, "HOME": "/tmp"},
+                    env={"PATH": self.config.path, "HOME": str(root_home)},
                 )
             except (OSError, subprocess.TimeoutExpired):
                 return ""
@@ -146,7 +154,7 @@ class Runner:
             "egress": self.egress,
             "secrets": {
                 name: bool(read_secret(self.config, name))
-                for name in ("CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN")
+                for name in (SECRET_OAUTH, SECRET_GH)
             },
             "started_at": time.time(),
         }
@@ -179,7 +187,7 @@ class Runner:
         fs.write_json_atomic(
             self.control / "heartbeat",
             {"ts": time.time(), "boot": self.boot, "slots": len(self._slots), "busy": busy,
-             "egress": self.egress},
+             "unhealthy": len(self._bad), "egress": self.egress},
             mode=0o600,
         )
 
@@ -208,6 +216,9 @@ class Runner:
             if not self._accepting():
                 self._refuse(order_id, path, f"egress filter is not installed ({self.egress})")
                 continue
+            if len(self._bad) >= len(self._slots):
+                self._refuse(order_id, path, "every slot is out of service (a process survived SIGKILL); restart agent-host")
+                continue
             slot = self._take_slot(order_id)
             if slot is None:
                 continue  # all busy; the job stays where it is
@@ -230,7 +241,7 @@ class Runner:
     def _take_slot(self, order_id: str) -> Optional[int]:
         with self._lock:
             for index, held in enumerate(self._slots):
-                if held is None:
+                if held is None and index not in self._bad:
                     self._slots[index] = order_id
                     return index
         return None
@@ -246,8 +257,11 @@ class Runner:
             finished = [oid for oid, run in self._runs.items() if run.done.is_set()]
         for order_id in finished:
             with self._lock:
-                self._runs.pop(order_id, None)
+                run = self._runs.pop(order_id, None)
             self._release(order_id)
+            if run is not None and run.unhealthy:
+                self._bad.add(run.slot)
+                log.error("slot %s is out of service: a process of its user survived SIGKILL", run.slot + 1)
 
     def _record(self, order_id: str, status: str, detail: str) -> None:
         folder = self._dir("runs") / order_id

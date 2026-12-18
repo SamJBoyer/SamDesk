@@ -14,9 +14,26 @@ import sys
 import tempfile
 from pathlib import Path
 
-from agent_host import procs
-from agent_host.config import Config
-from agent_host.run import read_secret
+from agent_host import fs, procs
+from agent_host.config import SECRET_GH, SECRET_OAUTH, Config
+from agent_host.run import TERMINAL, read_secret
+
+
+def idle_slot(config: Config):
+    """The index of a slot with no run and no process, or ``None``.
+
+    ``doctor`` runs next to the runner, so it only ever uses a slot the runner is
+    not using, and never kills anything it did not start.
+    """
+    busy = set()
+    for path in (config.control / "runs").glob("*/state.json"):
+        state = fs.read_json(path) or {}
+        if state.get("status") not in TERMINAL and str(state.get("slot") or "").isdigit():
+            busy.add(int(state["slot"]) - 1)
+    for index, (uid, _gid) in enumerate(config.slots):
+        if index not in busy and not procs.uid_pids(uid):
+            return index
+    return None
 
 
 def cmd_run(_args: argparse.Namespace) -> int:
@@ -39,17 +56,22 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             failures += 1
         print(f"[{'ok' if ok else 'FAIL'}] {label}" + (f": {detail}" if detail else ""))
 
-    oauth = read_secret(config, "CLAUDE_CODE_OAUTH_TOKEN")
-    gh = read_secret(config, "GH_TOKEN")
+    oauth = read_secret(config, SECRET_OAUTH)
+    gh = read_secret(config, SECRET_GH)
     report(bool(oauth), "CLAUDE_CODE_OAUTH_TOKEN", "set" if oauth else "not set (run `claude setup-token`)")
-    report(bool(gh), "GH_TOKEN", "set" if gh else "not set")
+    report(bool(gh), "AGENT_GH_TOKEN", "set" if gh else "not set (a fine-grained token for the target repositories)")
     print("[info] ANTHROPIC_API_KEY is never passed to the claude process")
     report(firewall.rules_present(), "egress filter", "installed" if firewall.rules_present() else "missing")
     found = shutil.which(config.claude_bin)
     report(bool(found), "claude binary", found or "not found")
     if not found:
         return 1
-    uid, gid = config.slots[0]
+    index = idle_slot(config)
+    if index is None:
+        report(False, "idle slot", "every slot is running or holds a process; try again when a run finishes")
+        return 1
+    uid, gid = config.slots[index]
+    filtered = firewall.rules_present()
     home = Path(tempfile.mkdtemp(prefix="doctor-", dir=str(config.work)))
     os.chown(home, uid, gid)
     env = {"HOME": str(home), "PATH": config.path, "GIT_TERMINAL_PROMPT": "0",
@@ -65,7 +87,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             report(bool(info.get("loggedIn")), "claude auth status", f"loggedIn={info.get('loggedIn')} method={info.get('authMethod')}")
         except ValueError:
             report(False, "claude auth status", (status.stdout or status.stderr).strip()[:200])
-        if not args.no_run:
+        if not args.no_run and not filtered:
+            report(False, "dry run", "skipped: the egress filter is not installed, so the agent would not be isolated")
+        elif not args.no_run:
             dry = procs.run_as(
                 uid, gid,
                 [found, "-p", "Reply with the single word OK.", "--output-format", "json",

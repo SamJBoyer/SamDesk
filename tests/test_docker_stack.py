@@ -337,12 +337,16 @@ def test_agent_host_shares_no_network_with_the_canvas_or_the_server() -> None:
     assert "network_mode" not in agent
     # Nothing is published, and nothing is added that reaches the host.
     assert "ports:" not in agent and "extra_hosts" not in agent
-    assert "agent-net: {}" in COMPOSE
+    assert "\n  agent-net:\n" in COMPOSE
 
 
 def test_agent_host_holds_only_its_two_secrets_and_no_canvas_state() -> None:
     agent = _service("agent-host")
-    assert _list(agent, "secrets") == ["CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN"]
+    assert _list(agent, "secrets") == ["CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN"]
+    # The agent has a GitHub token of its own, not the canvas's.
+    assert "      - GH_TOKEN\n" not in agent
+    for other in ("canvas", "server"):
+        assert "AGENT_GH_TOKEN" not in _service(other)
     for name in ("ANTHROPIC_API_KEY", "CURSOR_API_KEY", "GITHUB_WEBHOOK_SECRET", "NGROK_AUTHTOKEN"):
         assert name not in agent
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in _service("canvas")
@@ -351,6 +355,12 @@ def test_agent_host_holds_only_its_two_secrets_and_no_canvas_state() -> None:
     volumes = _list(agent, "volumes")
     assert volumes == ["agent-work:/agent-work", "agent-control:/agent-control"]
     assert "REDIS_URL" not in agent and "SAMDESK" not in agent
+
+
+def test_agent_host_has_no_ipv6_and_a_private_tmp() -> None:
+    assert "agent-net:\n    enable_ipv6: false" in COMPOSE
+    agent = _service("agent-host")
+    assert _list(agent, "tmpfs") == ["/tmp:mode=1777,size=2g,exec", "/var/tmp:mode=1777,size=512m,exec"]
 
 
 def test_the_workspaces_are_mounted_in_agent_host_and_not_in_the_canvas() -> None:

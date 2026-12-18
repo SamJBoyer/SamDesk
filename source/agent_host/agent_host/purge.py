@@ -30,7 +30,38 @@ def purge(path: str) -> int:
     return failures
 
 
+def purge_owned(dirs: list) -> int:
+    """Delete, in each shared directory (``/tmp`` and friends), the top-level entries this user owns.
+
+    Run as the slot user, so it can touch nothing else; a link is unlinked, never entered.
+    """
+    me = os.getuid()
+    failures = 0
+    for base in dirs:
+        try:
+            names = os.listdir(base)
+        except OSError:
+            continue
+        for name in names:
+            child = os.path.join(base, name)
+            try:
+                info = os.lstat(child)
+                if info.st_uid != me:
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    os.chmod(child, 0o700)
+                    failures += purge(child)
+                    os.rmdir(child)
+                else:
+                    os.unlink(child)
+            except OSError:
+                failures += 1
+    return failures
+
+
 def main(argv: list) -> int:
+    if len(argv) >= 2 and argv[1] == "--shared":
+        return 1 if purge_owned(argv[2:]) else 0
     if len(argv) != 2:
         return 2
     target = argv[1]

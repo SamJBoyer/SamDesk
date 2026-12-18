@@ -174,6 +174,10 @@ def test_claude_secrets_are_platform_secrets_and_compose_delivered() -> None:
     assert "ANTHROPIC_API_KEY" in CANVAS_SECRETS and "ANTHROPIC_API_KEY" not in AGENT_HOST_SECRETS
     assert "CLAUDE_CODE_OAUTH_TOKEN" in AGENT_HOST_SECRETS
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in CANVAS_SECRETS
+    # The agent's GitHub token is its own secret, in agent-host only (the canvas keeps GH_TOKEN).
+    assert AGENT_HOST_SECRETS == ("CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_TOKEN")
+    assert "AGENT_GH_TOKEN" in PLATFORM_SECRETS and "AGENT_GH_TOKEN" not in CANVAS_SECRETS
+    assert "GH_TOKEN" not in AGENT_HOST_SECRETS
 
 
 def test_claude_secrets_stay_optional() -> None:

@@ -80,8 +80,8 @@ claimed records `cancelled` and removes the job. The timeout does the same with
 | `detail` | a reason for `error` / `startup_error` / `cancelled` |
 | `kind`, `branch`, `base`, `base_sha`, `session_id` | echoed from the job |
 | `head_sha` | the workspace head after checkout, before the agent ran |
-| `result` | the CLI's terminal `result` event reduced to `subtype`, `is_error`, `result` (2000 characters), `num_turns`, `total_cost_usd`, `api_error_status`, `terminal_reason`; `null` if none was seen |
-| `events_bytes`, `events_dropped` | what `events.jsonl` holds; lines dropped past the cap |
+| `result` | the **first** terminal `result` event of the CLI's stdout, reduced to `subtype`, `is_error`, `result` (2000 characters, control characters removed, tokens redacted), `num_turns`, `total_cost_usd`, `api_error_status`, `terminal_reason`; `null` if none was seen. It is **agent output** (the agent can write to that pipe): a label, never a verdict |
+| `events_bytes`, `events_dropped`, `events_skipped` | what `events.jsonl` holds; lines dropped past the cap; lines the runner could not use (too deeply nested, not JSON) |
 | `workspace_removed` | set when the workspace and home were cleaned up |
 
 Statuses: `startup_error` means the CLI was never started (a bad job, a clone
@@ -98,9 +98,14 @@ up on GitHub and settles `finished` when one exists.
 ## `events.jsonl`
 
 The CLI's `--output-format stream-json` stdout, one event per line, appended as it
-arrives. A line longer than 256 KiB is replaced by
+arrives. **It is agent output**, not the CLI's alone: the agent shares the CLI's uid and can write
+to the pipe. The runner redacts both tokens (exact, base64, URL-encoded, and credential shapes) from
+every line and from `stderr.log` before writing, and readers must treat every line as untrusted:
+parse defensively (a line can be nested deep enough to make a JSON parser fail), skip what does not
+parse, bound what they keep, and take no decision from it. A line longer than 256 KiB is replaced by
 `{"type":"samdesk_truncated","bytes":N}`. The file stops growing at 64 MiB (later
-lines are counted in `events_dropped`; the terminal `result` is always written).
+lines are counted in `events_dropped`; a `result` line counts too, and the first result is kept in
+`state.json` either way).
 Readers keep a byte offset and read only complete lines. `stderr.log` is capped at
 256 KiB.
 
@@ -109,8 +114,9 @@ Readers keep a byte offset and read only complete lines. `stderr.log` is capped 
 `heartbeat`: `{"ts", "boot", "slots", "busy", "egress"}`. A reader treats a `ts`
 older than 30 s as "agent-host is not running". `egress` is `filtered` once the
 egress filter is installed; the runner takes no jobs while it is anything else.
-`info.json`: `claude`, `git`, `gh` versions, `secrets` (names to booleans, never
-values), `slots`, `egress`, `boot`.
+`info.json`: `claude`, `git`, `gh` versions, `secrets` (`CLAUDE_CODE_OAUTH_TOKEN` and `AGENT_GH_TOKEN`
+to booleans, never values), `slots`, `egress`, `boot`. `heartbeat` also carries `unhealthy`, the number
+of slots taken out of service.
 
 ## Runner restart
 
