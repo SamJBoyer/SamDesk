@@ -147,8 +147,36 @@ class ClaudeCodeManager(CloudFactoryManager):
             self._details[order_id] = detail
         try:
             return super()._apply_state(agent_id, run, state)
+        except Exception:  # noqa: BLE001 - one run's trouble must not stop the pass over the others
+            self.log.exception("Could not apply the state of %s; it is asked again next poll", agent_id)
+            return False
         finally:
             self._details.pop(order_id, None)
+
+    # The base loop only catches ``AgentError``. These are what it does for one run
+    # after the runtime answered; any other exception there would end the whole pass
+    # and starve every run behind it, so each is contained to its own run.
+
+    def _retry_cancel(self, agent_id: str, run: Mapping[str, Any], *, first: bool = False) -> bool:
+        try:
+            return super()._retry_cancel(agent_id, run, first=first)
+        except Exception:  # noqa: BLE001
+            self.log.exception("Could not finish stopping %s; it is asked again next poll", agent_id)
+            return False
+
+    def _honor_reject(self, agent_id: str, run: dict) -> bool:
+        try:
+            return super()._honor_reject(agent_id, run)
+        except Exception:  # noqa: BLE001
+            self.log.exception("Could not honor the reject of %s", agent_id)
+            return False
+
+    def _honor_failure(self, agent_id: str, run: dict) -> bool:
+        try:
+            return super()._honor_failure(agent_id, run)
+        except Exception:  # noqa: BLE001
+            self.log.exception("Could not honor the failure of %s", agent_id)
+            return False
 
     def _finish_without_agent(self, order: dict[str, Any], detail: str) -> None:
         order_id = str(order.get("order_id") or "")

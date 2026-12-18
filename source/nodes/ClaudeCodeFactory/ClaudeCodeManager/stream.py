@@ -30,6 +30,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from ClaudeCodeManager.control import json_depth_exceeds
+
 TOOL_RESULT_MAXLEN = 4000
 TEXT_MAXLEN = 20000
 # One string inside a tool call's input, and the whole input once serialized.
@@ -56,8 +58,10 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
     if not text.startswith("{"):
         return None
     try:
+        if json_depth_exceeds(text.encode("utf-8", errors="replace")):
+            return None
         value = json.loads(text)
-    except ValueError:
+    except Exception:  # noqa: BLE001 - agent output: RecursionError and the rest are just a skipped line
         return None
     return value if isinstance(value, dict) else None
 

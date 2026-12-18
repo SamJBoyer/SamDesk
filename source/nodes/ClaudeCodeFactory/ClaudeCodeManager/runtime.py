@@ -70,7 +70,7 @@ from CloudFactoryManager.runtime import (
     prompt_for,
 )
 from ClaudeCodeManager import stream
-from ClaudeCodeManager.control import AgentControl, ORDER_ID, TERMINAL, clip
+from ClaudeCodeManager.control import AgentControl, ORDER_ID, TERMINAL, agent_text, clip
 
 DEFAULT_MAX_TURNS = 200
 DEFAULT_RUN_TIMEOUT_MIN = 60.0
@@ -82,6 +82,10 @@ MAX_PICTURES = 4
 PICTURE_MAX_BYTES = 5 * 1024 * 1024
 # Events folded into the trace per ``poll``: a flood is read over several polls.
 DRAIN_ROUNDS = 4
+# Trace records written for one run. A run (or an agent writing into its own stdout)
+# cannot fill the trace stream: past this one ``error`` record says so and the rest is
+# read (the offset moves on) but not traced.
+MAX_TRACE_RECORDS = 4000
 
 CLAUDE_PROMPT = """{task}
 
@@ -455,7 +459,21 @@ class ClaudeCodeFactory:
     # --- following ---
 
     def poll(self, run_key: str) -> RunStatus:
-        """Where the run is now: the runner's record, and GitHub once it is over."""
+        """Where the run is now: the runner's record, and GitHub once it is over.
+
+        Whatever goes wrong with one run (a state file that is not what it should
+        be, an event the reader did not expect) comes out as an ``AgentRunError``,
+        which the manager logs and moves past: one run never starves the others.
+        """
+        try:
+            return self._poll(run_key)
+        except AgentRunError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self.log.exception("polling %s failed", run_key)
+            raise AgentRunError(f"could not read {run_key}: {type(exc).__name__}") from exc
+
+    def _poll(self, run_key: str) -> RunStatus:
         order_id = wire.order_id_from_run_key(run_key)
         ctl = self.control
         state = ctl.read_state(order_id)
@@ -477,10 +495,7 @@ class ClaudeCodeFactory:
         if status not in TERMINAL:
             self._warn_if_down(run_key)
             return RunStatus(status=wire.STATUS_RUNNING)
-        try:
-            result = self._settle(run_key, order_id, job, state, summary)
-        except AgentRunError:
-            raise
+        result = self._settle(run_key, order_id, job, state, summary)
         if result.status != wire.STATUS_RUNNING or result.result or result.provider_finished:
             self._forget(run_key)
         return result
@@ -504,10 +519,14 @@ class ClaudeCodeFactory:
                 summary = stream.StreamSummary.from_dict(json.loads(saved.get("stream_summary") or "{}"))
             except ValueError:
                 summary = stream.StreamSummary()
-            progress = {"offset": offset, "summary": summary}
+            try:
+                records = int(saved.get("trace_records") or 0)
+            except ValueError:
+                records = 0
+            progress = {"offset": offset, "summary": summary, "records": records}
             self._progress[run_key] = progress
         summary = progress["summary"]
-        before = (progress["offset"], summary.as_dict())
+        before = (progress["offset"], summary.as_dict(), progress["records"])
         trace = None
         for _ in range(DRAIN_ROUNDS * (4 if final else 1)):
             events, new_offset = self.control.read_events(order_id, progress["offset"])
@@ -518,15 +537,22 @@ class ClaudeCodeFactory:
             for event in events:
                 summary.note(event)
                 for kind, fields in stream.translate(event):
+                    if progress["records"] >= MAX_TRACE_RECORDS:
+                        if progress["records"] == MAX_TRACE_RECORDS:
+                            progress["records"] += 1
+                            trace.write("error", stage="trace_capped", limit=MAX_TRACE_RECORDS)
+                        continue
+                    progress["records"] += 1
                     trace.write(kind, **fields)
                     line = _log_line(kind, fields)
                     if line:
                         trace.log(line)
             progress["offset"] = new_offset
-        if (progress["offset"], summary.as_dict()) != before:
+        if (progress["offset"], summary.as_dict(), progress["records"]) != before:
             self._remember(run_key, {
                 "events_offset": str(progress["offset"]),
                 "stream_summary": json.dumps(summary.as_dict()),
+                "trace_records": str(progress["records"]),
             })
         return summary
 
@@ -536,9 +562,10 @@ class ClaudeCodeFactory:
         status = str(state.get("status") or "")
         if status == "startup_error":
             # The CLI never started: nothing of it could have opened a pull request.
-            return self._failed(run_key, job, wire.STATUS_STARTUP_ERROR, str(state.get("detail") or "startup error"))
+            return self._failed(run_key, job, wire.STATUS_STARTUP_ERROR,
+                                agent_text(state.get("detail") or "startup error", 400))
         if status == "cancelled":
-            return RunStatus(status=wire.STATUS_CANCELLED, detail=str(state.get("detail") or "cancelled"))
+            return RunStatus(status=wire.STATUS_CANCELLED, detail=agent_text(state.get("detail") or "cancelled", 200))
         repo_url = str(job.get("repo_url") or "")
         branch = str(job.get("branch") or state.get("branch") or "")
         if not repo_url or not branch:
@@ -595,34 +622,33 @@ class ClaudeCodeFactory:
         if killed == "timeout":
             return f"timed out after {float(job.get('timeout_min') or self.run_timeout_min):g} min (RUN_TIMEOUT_MIN)"
         if killed == "restart":
-            return str(state.get("detail") or "agent-host restarted; the agent was stopped and is not relaunched")
+            return agent_text(state.get("detail") or "agent-host restarted; the agent was stopped and is not relaunched", 300)
         if str(state.get("status")) == "error":
-            return str(state.get("detail") or "the run failed")
+            return agent_text(state.get("detail") or "the run failed", 300)
         if result is None:
             if summary.limit_seen or summary.limit_pending:
-                return f"Claude usage limit: {summary.limit_seen or summary.limit_pending}"
+                return f"Claude usage limit: {_agent(summary.limit_seen or summary.limit_pending)}"
             tail = self.control.stderr_tail(order_id)
             code = state.get("exit_code")
             return (
                 "claude exited without a result"
                 + (f" (exit {code})" if code is not None else "")
                 + "; not relaunching, to avoid a second pull request"
-                + (f": {tail}" if tail else "")
+                + (f": {_agent(tail)}" if tail else "")
             )
         if result.get("is_error"):
             if stream.result_is_usage_limit(result) or summary.limit_seen:
-                return f"Claude usage limit: {clip(result.get('result') or summary.limit_seen, 200)}"
+                return f"Claude usage limit: {_agent(result.get('result') or summary.limit_seen)}"
             if stream.result_is_auth_failure(result):
-                return "Claude authentication failed (CLAUDE_CODE_OAUTH_TOKEN was rejected in agent-host): " + clip(
-                    result.get("result"), 200
-                )
+                return ("Claude authentication failed (CLAUDE_CODE_OAUTH_TOKEN was rejected in agent-host): "
+                        + _agent(result.get("result")))
             if result.get("subtype") == "error_max_turns":
                 return f"stopped at the turn limit (MAX_TURNS {job.get('max_turns') or self.max_turns})"
             return "claude ended with an error result" + _result_hint(result)
         return ""
 
     def _failed(self, run_key: str, job: Mapping[str, Any], status: str, detail: str) -> RunStatus:
-        text = " ".join(str(detail).split())[:600]
+        text = agent_text(detail, 600)
         self.log.warning("Claude Code %s: %s", run_key, text)
         try:
             trace = self._open_trace(run_key, job)
@@ -665,13 +691,19 @@ class ClaudeCodeFactory:
         )
 
 
+def _agent(text: Any, limit: int = 200) -> str:
+    """Agent output inside a label, marked as such so a reader (an orchestrating agent
+    included) does not take it for SamDesk's own words."""
+    return f"[agent output: {agent_text(text, limit)!r}]"
+
+
 def _result_hint(result: Any) -> str:
     if not isinstance(result, dict):
         return ""
-    subtype = str(result.get("subtype") or "")
-    text = " ".join(str(result.get("result") or "").split())[:200]
+    subtype = agent_text(result.get("subtype"), 60)
+    text = agent_text(result.get("result"), 200)
     bits = [bit for bit in (subtype if subtype != "success" else "", text) if bit]
-    return f" (claude said: {'; '.join(bits)})" if bits else ""
+    return f" {_agent('; '.join(bits))}" if bits else ""
 
 
 def _log_line(kind: str, fields: Mapping[str, Any]) -> str:

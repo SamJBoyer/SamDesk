@@ -62,7 +62,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
         report(bool(info.get("claude")), "claude in agent-host", str(info.get("claude")))
         secrets = info.get("secrets") or {}
         report(bool(secrets.get("CLAUDE_CODE_OAUTH_TOKEN")), "CLAUDE_CODE_OAUTH_TOKEN in agent-host")
-        report(bool(secrets.get("GH_TOKEN")), "GH_TOKEN in agent-host")
+        report(bool(secrets.get("AGENT_GH_TOKEN")), "AGENT_GH_TOKEN in agent-host")
         print(f"[info] git: {info.get('git')}; gh: {info.get('gh')}; slots: {info.get('slots')}")
     print("[info] for the CLI auth check and a one-turn dry run: "
           "docker compose exec agent-host python3 -m agent_host doctor")

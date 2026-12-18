@@ -8,13 +8,17 @@ imported from it, the two follow the contract.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any, Optional
+
+from samdesk_contracts import get_secret
 
 ORDER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 HEARTBEAT_MAX_AGE_SEC = 30.0
@@ -22,6 +26,87 @@ TERMINAL = {"exited", "error", "startup_error", "cancelled"}
 EVENTS_READ_MAX = 2 * 1024 * 1024
 EVENTS_LINE_MAX = 512 * 1024
 STDERR_TAIL = 400
+# A trace line is JSON nested a few levels; anything deeper is not the CLI's.
+MAX_JSON_DEPTH = 64
+MARK = b"[redacted]"
+_SHAPES = re.compile(
+    rb"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{32,}"
+)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def json_depth_exceeds(line: bytes, limit: int = MAX_JSON_DEPTH) -> bool:
+    """Whether the JSON in ``line`` nests deeper than ``limit`` (brackets inside strings do not count).
+
+    Checked before ``json.loads``: an agent can write a line of 200,000 ``[`` into
+    the CLI's stdout, and parsing it raises ``RecursionError``.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in line:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == 92:
+                escaped = True
+            elif char == 34:
+                in_string = False
+            continue
+        if char == 34:
+            in_string = True
+        elif char in (123, 91):
+            depth += 1
+            if depth > limit:
+                return True
+        elif char in (125, 93):
+            depth -= 1
+    return False
+
+
+def _variants(secret: str) -> set:
+    raw = secret.encode("utf-8")
+    out = {raw, urllib.parse.quote(secret, safe="").encode(), urllib.parse.quote_plus(secret).encode()}
+    for encode in (base64.b64encode, base64.urlsafe_b64encode):
+        for pad, lead in ((0, 0), (1, 2), (2, 3)):
+            text = encode(b"\0" * pad + raw).decode().rstrip("=")
+            core = text[lead : len(text) - 2]
+            if len(core) >= 8:
+                out.add(core.encode())
+    return {item for item in out if len(item) >= 8}
+
+
+_redactors: dict = {}
+
+
+def redact_bytes(data: bytes) -> bytes:
+    """Remove the canvas's own ``GH_TOKEN`` (exact, base64, URL-encoded) and credential-shaped text.
+
+    The runner already redacts the agent's tokens, which this process never has;
+    this is the second line: whatever the agent's output holds, a trace never
+    carries a credential, however it got there.
+    """
+    token = get_secret("GH_TOKEN")
+    needles = _redactors.get(token)
+    if needles is None:
+        needles = sorted(_variants(token), key=len, reverse=True) if len(token) >= 8 else []
+        _redactors.clear()
+        _redactors[token] = needles
+    for needle in needles:
+        if needle in data:
+            data = data.replace(needle, MARK)
+    return _SHAPES.sub(MARK, data)
+
+
+def redact_text(text: Any) -> str:
+    return redact_bytes(str(text).encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
+
+
+def agent_text(text: Any, limit: int = 200) -> str:
+    """Text that came from the agent, as a label: clipped, no control characters, no credentials."""
+    value = _CONTROL.sub("", redact_text(text if text is not None else ""))
+    value = " ".join(value.split())
+    return value if len(value) <= limit else value[:limit] + "..."
 
 
 def default_root() -> Path:
@@ -31,6 +116,8 @@ def default_root() -> Path:
 class AgentControl:
     def __init__(self, root: Optional[Path] = None) -> None:
         self.root = Path(root) if root else default_root()
+        # Event lines skipped since this object was made (too deep, not JSON, not an object).
+        self.skipped = 0
 
     # --- paths ---
 
@@ -146,14 +233,26 @@ class AgentControl:
             return [], offset
         events: list[dict] = []
         for raw in chunk[: end + 1].split(b"\n"):
-            if not raw or len(raw) > max_line or not raw.startswith(b"{"):
+            if not raw:
                 continue
+            if len(raw) > max_line or not raw.startswith(b"{"):
+                self.skipped += 1
+                continue
+            # Agent output: parse defensively. One bad line is counted and skipped; it
+            # never raises out of here, so it can never stop a poll pass.
             try:
+                raw = redact_bytes(raw)
+                if json_depth_exceeds(raw):
+                    self.skipped += 1
+                    continue
                 value = json.loads(raw)
-            except ValueError:
+            except Exception:  # noqa: BLE001 - RecursionError, MemoryError, bad JSON, anything
+                self.skipped += 1
                 continue
             if isinstance(value, dict):
                 events.append(value)
+            else:
+                self.skipped += 1
         return events, offset + end + 1
 
     def stderr_tail(self, order_id: str) -> str:
@@ -165,7 +264,7 @@ class AgentControl:
                 raw = handle.read()
         except OSError:
             return ""
-        return " ".join(raw.decode("utf-8", errors="replace").split())[-STDERR_TAIL:]
+        return agent_text(raw.decode("utf-8", errors="replace"), STDERR_TAIL)
 
 
 def _read_json(path: Path) -> Optional[dict]:

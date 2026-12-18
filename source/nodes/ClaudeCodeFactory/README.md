@@ -40,14 +40,26 @@ has.
 ## What this process does and does not do
 
 - It runs **no git and no `claude`** and has no `subprocess`. It never has
-  `CLAUDE_CODE_OAUTH_TOKEN` (agent-host's secret alone) and never `ANTHROPIC_API_KEY` for
-  Claude. Its only credential here is `GH_TOKEN`, used for GitHub REST (branches, pulls, the
-  `Closes #N` link).
+  `CLAUDE_CODE_OAUTH_TOKEN` (agent-host's secret alone) nor `AGENT_GH_TOKEN` (the agent's own
+  GitHub token, agent-host's alone) and never `ANTHROPIC_API_KEY` for Claude. Its only credential
+  here is `GH_TOKEN`, used for GitHub REST (branches, pulls, the `Closes #N` link).
 - It reads **nothing an agent can write**: only `agent-control` (the runner's state, events and
   stderr, its own job files) and GitHub's API.
 - A state file, an event line or a stderr tail is used only as text or as a number it
   compares; none is a path, a pid to signal, or a URL to trust. The pull request URL comes
   from GitHub.
+- **Everything the agent printed is untrusted.** It shares the CLI's uid and can write into the CLI's
+  stdout itself, and it holds both tokens in its environment. The runner redacts them before anything
+  reaches the volume; this side redacts again (its own `GH_TOKEN` in every form, and anything shaped
+  like a GitHub or Anthropic credential) before it parses a line, so no trace, log or Redis field can
+  carry one. Lines are parsed defensively: a depth check first, then `json.loads` under `except
+  Exception` (a line of 200,000 `[` raises `RecursionError`), the bad line counted in
+  `AgentControl.skipped` and passed over. One run's exception can never stop a poll pass (`poll`
+  only raises `AgentRunError`, and the manager contains its own steps per run). At most 4000
+  trace records are written per run (then one `trace_capped` record). Text of the agent's that ends up in a
+  label is clipped, stripped of control characters and marked `[agent output: '...']`, so an
+  orchestrator reading a detail can tell SamDesk's words from the agent's. A forged line can change a
+  label and nothing else: the verdict is GitHub's.
 
 ## One order
 
@@ -120,7 +132,8 @@ result. An error that merely mentions a GitHub or tool rate limit is not the lab
 `startup_error` (never started): no `GH_TOKEN`; agent-host not running (no fresh heartbeat);
 a base or fix branch that does not exist; no base branch; the repository not on GitHub; a model
 that belongs to another provider (not retryable); a job file that could not be written. The
-runner adds: no token in agent-host, a clone that failed, a bad job. Retryable ones go through
+runner adds: no `CLAUDE_CODE_OAUTH_TOKEN` or no `AGENT_GH_TOKEN` in agent-host (the job is refused with
+that name in the reason), a clone that failed, a bad job, no healthy slot. Retryable ones go through
 `CloudFactoryManager`'s bounded retry (3 attempts) **at launch**, which is safe because no job
 exists yet; anything after the job is written is `error`, never a retry.
 
