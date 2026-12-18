@@ -56,5 +56,52 @@ class Redactor:
                 data = data.replace(needle, MARK)
         return SHAPES.sub(MARK, data)
 
+    @property
+    def keep(self) -> int:
+        """How many trailing bytes of a stream to hold back so no secret is cut un-redacted.
+
+        At least the longest secret encoding, doubled, and never under 600 (a
+        credential-shaped token has no fixed length).
+        """
+        longest = len(self._needles[0]) if self._needles else 0
+        return max(600, longest * 2)
+
+    def _spans(self, data: bytes) -> list:
+        spans = [m.span() for m in SHAPES.finditer(data)]
+        for needle in self._needles:
+            start = data.find(needle)
+            while start != -1:
+                spans.append((start, start + len(needle)))
+                start = data.find(needle, start + 1)
+        return spans
+
+    def cut_point(self, data: bytes) -> int:
+        """Where ``data`` may be split: ``data[:cut]`` is redacted and written, the rest is carried.
+
+        The cut leaves ``keep`` bytes in the carry (a secret that starts in the last
+        ``keep`` bytes may continue in the next read) and is moved left of any
+        secret it would split, so redaction always sees a secret whole.
+        """
+        cut = max(0, len(data) - self.keep)
+        spans = self._spans(data)
+        moved = True
+        while moved:
+            moved = False
+            for start, end in spans:
+                if start < cut < end:
+                    cut = start
+                    moved = True
+        return cut
+
+    def value(self, item):
+        """``item`` (decoded JSON) with every string, and every key, redacted, recursively."""
+        if isinstance(item, str):
+            return self.text(item)
+        if isinstance(item, dict):
+            return {self.value(key): self.value(inner) for key, inner in item.items()}
+        if isinstance(item, list):
+            return [self.value(inner) for inner in item]
+        return item
+
     def text(self, text: str) -> str:
         return self.bytes(str(text).encode("utf-8", errors="replace")).decode("utf-8", errors="replace")

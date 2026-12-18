@@ -22,6 +22,7 @@ anything else.
   jobs/<order_id>.json        canvas writes; runner claims
   claimed/<order_id>.json     runner moved the job here and gave it a slot
   cancel/<order_id>           canvas writes (any content); runner removes it
+  reserved/<n>                `agent_host doctor` holds slot n with this file; the runner gives it no job
   runs/<order_id>/
     state.json                runner writes (the only writer)
     events.jsonl              the agent's stdout, line by line (bounded)

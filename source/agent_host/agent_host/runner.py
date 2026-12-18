@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Optional
 
 from agent_host import firewall, fs, procs
-from agent_host.config import ORDER_ID, SECRET_GH, SECRET_OAUTH, Config
+from agent_host.config import ORDER_ID, RESERVATION_TTL_SEC, SECRET_GH, SECRET_OAUTH, Config
 from agent_host.run import TERMINAL, Run, cleanup_workspace, read_secret
 
 log = logging.getLogger("agent_host.runner")
@@ -58,7 +59,7 @@ class Runner:
 
     def prepare(self) -> None:
         cfg = self.config
-        for name in ("jobs", "claimed", "cancel", "runs"):
+        for name in ("jobs", "claimed", "cancel", "runs", "reserved"):
             self._dir(name).mkdir(parents=True, exist_ok=True)
         os.chmod(self.control, 0o700)
         if cfg.secrets.is_dir():
@@ -152,6 +153,8 @@ class Runner:
             "gh": version(["gh", "--version"]),
             "slots": len(self.config.slots),
             "egress": self.egress,
+            "prlimit": bool(shutil.which("prlimit", path=self.config.path)),
+            "nproc_limit": self.config.nproc_limit,
             "secrets": {
                 name: bool(read_secret(self.config, name))
                 for name in (SECRET_OAUTH, SECRET_GH)
@@ -241,10 +244,18 @@ class Runner:
     def _take_slot(self, order_id: str) -> Optional[int]:
         with self._lock:
             for index, held in enumerate(self._slots):
-                if held is None and index not in self._bad:
+                if held is None and index not in self._bad and not self.reserved(index):
                     self._slots[index] = order_id
                     return index
         return None
+
+    def reserved(self, index: int) -> bool:
+        """Whether ``doctor`` holds this slot (``reserved/<n>``, created atomically by it)."""
+        try:
+            age = time.time() - (self._dir("reserved") / str(index + 1)).stat().st_mtime
+        except OSError:
+            return False
+        return age < RESERVATION_TTL_SEC
 
     def _release(self, order_id: str) -> None:
         with self._lock:
@@ -307,7 +318,14 @@ class Runner:
                 if not busy and ORDER_ID.match(order_id) and state.get("uid"):
                     uid = int(state["uid"])
                     gid = next((g for u, g in cfg.slots if u == uid), None)
-                    if gid is not None and cleanup_workspace(cfg, order_id, uid, gid):
+                    index = next((i for i, (u, _g) in enumerate(cfg.slots) if u == uid), None)
+                    with self._lock:
+                        slot_busy = index is not None and self._slots[index] is not None
+                    # Cleanup hands the directory back to its slot user for a moment, so it
+                    # only runs while that user has no run (the loop that starts runs is
+                    # this one, so none starts meanwhile).
+                    if gid is not None and not slot_busy and not (index is not None and self.reserved(index)) \
+                            and cleanup_workspace(cfg, order_id, uid, gid):
                         state["workspace_removed"] = True
                         fs.write_json_atomic(folder / "state.json", state)
             if age > cfg.keep_runs_days * 86400:
