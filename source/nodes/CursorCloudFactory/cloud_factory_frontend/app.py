@@ -850,7 +850,8 @@ class CursorCloudFactoryFE(ModelView):
             return
         dpg.add_drawlist(parent=well, tag=tag, width=width, height=height)
 
-    def _title_tip(self, kind: str, title: str, status: str) -> str:
+    def _title_tip(self, kind: str, title: str, status: str, key: str = "") -> str:
+        _ = key
         name = (title or "").strip() or "untitled"
         return f"{name}\n{_lamp_tip(kind, status)}"
 
@@ -904,7 +905,7 @@ class CursorCloudFactoryFE(ModelView):
         title_tip = self._tag(f"{kind}_title_tip_{key}")
         if dpg.does_item_exist(row_tag):
             self._label_ticket(kind, key, title)
-            _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+            _tooltip(title_tag, self._title_tip(kind, title, status, key), text_tag=title_tip)
             _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
             self._sync_empty(kind, True)
             return
@@ -932,7 +933,7 @@ class CursorCloudFactoryFE(ModelView):
                         "label": "",
                         "callback": self._on_ticket_pressed,
                         "user_data": (kind, key),
-                        "tooltip": self._title_tip(kind, title, status),
+                        "tooltip": self._title_tip(kind, title, status, key),
                     },
                 ),
             ],
@@ -945,7 +946,7 @@ class CursorCloudFactoryFE(ModelView):
             self._layout.apply_zoom(self._zoom)
             self._apply_depth()
         self._label_ticket(kind, key, title)
-        _tooltip(title_tag, self._title_tip(kind, title, status), text_tag=title_tip)
+        _tooltip(title_tag, self._title_tip(kind, title, status, key), text_tag=title_tip)
         _tooltip(f"{lamp_dl}::hover", tip, text_tag=tip_tag)
         self._sync_empty(kind, True)
 
@@ -954,21 +955,21 @@ class CursorCloudFactoryFE(ModelView):
             self._label_ticket("queue", row.order_id, row.title)
             _tooltip(
                 self._tag(f"queue_title_{row.order_id}"),
-                self._title_tip("queue", row.title, row.status),
+                self._title_tip("queue", row.title, row.status, row.order_id),
                 text_tag=self._tag(f"queue_title_tip_{row.order_id}"),
             )
         for row in self._live:
             self._label_ticket("live", row.agent_id, row.title)
             _tooltip(
                 self._tag(f"live_title_{row.agent_id}"),
-                self._title_tip("live", row.title, row.status),
+                self._title_tip("live", row.title, row.status, row.agent_id),
                 text_tag=self._tag(f"live_title_tip_{row.agent_id}"),
             )
         for row in self._completed:
             self._label_ticket("complete", row.order_id, row.title)
             _tooltip(
                 self._tag(f"complete_title_{row.order_id}"),
-                self._title_tip("complete", row.title, row.status),
+                self._title_tip("complete", row.title, row.status, row.order_id),
                 text_tag=self._tag(f"complete_title_tip_{row.order_id}"),
             )
 

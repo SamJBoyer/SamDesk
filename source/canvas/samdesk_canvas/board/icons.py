@@ -229,6 +229,15 @@ def _cloud_remote(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None
     _cloud(icon, 24, 12, accent, 0.55)
 
 
+def _claude_cloud(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
+    """A cloud with a four-point spark in it: the session the API tokens pay for."""
+    _cloud(icon, 24, 18, mark, 1.1)
+    icon.line(24, 25, 24, 41, accent, 2.4)
+    icon.line(16, 33, 32, 33, accent, 2.4)
+    icon.line(18, 27, 30, 39, accent, 2.0)
+    icon.line(30, 27, 18, 39, accent, 2.0)
+
+
 def _issue_selector(icon: _Icon, mark: _Color, accent: _Color, _name: str) -> None:
     icon.round_inset(14, 10, 36, 38, 3, mark)
     for y in (16, 24, 32):
@@ -325,6 +334,7 @@ _MARKS: dict[str, _Mark] = {
     "Pulse": _pulse,
     "CursorCloudFactory": _cloud_factory,
     "CursorRemoteFactory": _cloud_remote,
+    "ClaudeCloudFactory": _claude_cloud,
     "IssueSelector": _issue_selector,
     "MergeResolver": _merge_resolver,
     "IssueBuilder": _issue_builder,

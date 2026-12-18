@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-cloud-factory"
+version = "0.1.0"
+description = "SamDesk Factory node: run agents on Claude Managed Agents, paid in API tokens (BE) + run monitor (FE)"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=2.22.0",
+    "redis>=5.0.0",
+    "samdesk-contracts",
+    "samdesk-ui",
+]
+
+[project.optional-dependencies]
+# Dear PyGui is in the repo requirements.txt. This extra is for a
+# standalone install of the package outside the worktree.
+canvas = [
+    "dearpygui>=1.11.1",
+]
+
+[project.entry-points."SamDesk.nodes"]
+ClaudeCloudFactory = "claude_cloud_node"
+
+[tool.setuptools]
+py-modules = ["claude_cloud_node", "claude_cloud_actions", "claude_cloud_model"]
+
+[tool.setuptools.packages.find]
+include = ["ClaudeCloudManager*", "claude_cloud_frontend*"]
