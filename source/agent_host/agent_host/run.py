@@ -446,6 +446,7 @@ class Run(threading.Thread):
                 raise StartupError(f"claude could not be started: {exc}") from exc
             finally:
                 stdin.close()
+            self._verify_nproc(proc)
             self._save(status="running", pid=proc.pid)
             readers = [
                 threading.Thread(target=self._pump_stdout, args=(proc, events), daemon=True),
@@ -477,6 +478,36 @@ class Run(threading.Thread):
             self._finish(status="cancelled", killed="cancel", exit_code=code, detail="cancelled")
         else:
             self._finish(status="exited", exit_code=code)
+
+    def _verify_nproc(self, proc: subprocess.Popen) -> None:
+        """Check, in the child itself, that the process limit really is in effect; if not, do not run.
+
+        The limit is applied by ``prlimit`` after the uid switch and inherited by
+        everything the agent starts. Whatever differs between hosts (a different
+        ``prlimit``, a wrapper that did not run), the effective value is read from
+        ``/proc/<pid>/limits`` once the process has exec'd (a zombie keeps its
+        limits, so a very short run can still be checked) and the run fails closed
+        when it is not the configured one.
+        """
+        want = int(self.config.nproc_limit or 0)
+        if not want:
+            return
+        deadline = time.monotonic() + 5.0
+        seen = "unreadable"
+        while time.monotonic() < deadline:
+            seen = _nproc_limits(proc.pid)
+            if seen == (want, want):
+                return
+            time.sleep(0.02)
+        procs.kill_uid(self.uid, timeout=self.config.kill_timeout_sec)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        raise StartupError(
+            f"the process limit (RLIMIT_NPROC {want}) is not in effect in the agent process "
+            f"(it reads {seen}); not running an unbounded agent"
+        )
 
     def _watch(self, proc: subprocess.Popen) -> str:
         """Wait for the process; stop it on the timeout or a cancel file. Returns why."""
@@ -612,6 +643,19 @@ class Run(threading.Thread):
         out.write(data)
         out.flush()
         self._stderr_bytes += len(data)
+
+
+def _nproc_limits(pid: int):
+    """``(soft, hard)`` of "Max processes" for ``pid`` from ``/proc``, or ``None``."""
+    try:
+        for line in Path(f"/proc/{int(pid)}/limits").read_text(encoding="utf-8").splitlines():
+            if line.startswith("Max processes"):
+                parts = line.split()
+                soft, hard = parts[2], parts[3]
+                return (int(soft) if soft.isdigit() else -1, int(hard) if hard.isdigit() else -1)
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
 
 
 def lock_down(*paths: Path) -> None:
