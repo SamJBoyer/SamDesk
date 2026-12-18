@@ -89,6 +89,25 @@ def _signal(pid: int, sig: int) -> None:
         pass
 
 
+# What every slot process is given: nothing readable by another slot user.
+SLOT_UMASK = 0o077
+
+
+def nproc_prefix(limit: int, path: str) -> list:
+    """``prlimit --nproc=N --`` to put in front of a command (RLIMIT_NPROC), or ``[]`` for no limit.
+
+    Raises ``FileNotFoundError`` when a limit is wanted and ``prlimit`` is missing:
+    a slot that cannot be bounded is not run.
+    """
+    if not limit:
+        return []
+    import shutil
+
+    if not shutil.which("prlimit", path=path):
+        raise FileNotFoundError("prlimit is not installed, so a slot's process count cannot be limited")
+    return ["prlimit", f"--nproc={int(limit)}", "--"]
+
+
 def run_as(
     uid: int,
     gid: int,
@@ -99,7 +118,7 @@ def run_as(
     timeout: float = 300.0,
     stdin=subprocess.DEVNULL,
 ) -> subprocess.CompletedProcess:
-    """Run a command as the slot user, no groups, no shell, an explicit environment."""
+    """Run a command as the slot user, no groups, no shell, an explicit environment, umask 077."""
     return subprocess.run(
         list(argv),
         cwd=cwd,
@@ -113,4 +132,5 @@ def run_as(
         group=gid,
         extra_groups=[],
         close_fds=True,
+        umask=SLOT_UMASK,
     )

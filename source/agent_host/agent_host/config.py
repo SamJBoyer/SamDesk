@@ -33,6 +33,11 @@ CHILD_ENV_NAMES = (
 SECRET_OAUTH = "CLAUDE_CODE_OAUTH_TOKEN"
 SECRET_GH = "AGENT_GH_TOKEN"
 SHARED_TMP_DIRS = ("/tmp", "/var/tmp", "/dev/shm")
+# RLIMIT_NPROC per slot user. Four slots plus the runner and its threads must fit
+# under the container's ``pids_limit`` (4096 in compose): 4 * 768 = 3072.
+NPROC_PER_SLOT = 768
+# A reservation file (``agent-control/reserved/<slot>``) older than this is stale.
+RESERVATION_TTL_SEC = 600.0
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 
 SLOT_UID_BASE = 1100  # agent1 is 1101
@@ -73,7 +78,7 @@ class Config:
     # Tests run without NET_ADMIN. Production fails closed.
     require_firewall: bool = True
     # Processes one slot user may have (RLIMIT_NPROC, via ``prlimit``); 0 means no limit.
-    nproc_limit: int = 1024
+    nproc_limit: int = NPROC_PER_SLOT
     # All of a run's pictures together.
     picture_budget_sec: float = 30.0
     picture_total_bytes: int = 30 * 1024 * 1024

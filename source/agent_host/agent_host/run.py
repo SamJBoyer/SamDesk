@@ -18,7 +18,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -193,6 +192,10 @@ class Run(threading.Thread):
         finally:
             if not procs.kill_uid(self.uid, timeout=self.config.kill_timeout_sec):
                 self.unhealthy = True
+            else:
+                # Nothing of the slot is alive: take the directories out of every slot
+                # user's reach (the next run of this uid must not read this one).
+                lock_down(self.workspace, self.home)
             self._scrub_shared()
             self.done.set()
 
@@ -405,10 +408,12 @@ class Run(threading.Thread):
             "--max-turns", str(int(job["max_turns"])),
             "--session-id", str(job["session_id"]),
         ]
-        if cfg.nproc_limit and shutil.which("prlimit", path=cfg.path):
+        try:
             # RLIMIT_NPROC counts every process of the uid: one slot cannot use up
             # the container's pids_limit and starve the others.
-            argv = ["prlimit", f"--nproc={int(cfg.nproc_limit)}", "--", *argv]
+            argv = [*procs.nproc_prefix(cfg.nproc_limit, cfg.path), *argv]
+        except FileNotFoundError as exc:
+            raise StartupError(str(exc)) from exc
         return argv
 
     def _launch(self, env: dict) -> None:
@@ -435,6 +440,7 @@ class Run(threading.Thread):
                     user=self.uid,
                     group=self.gid,
                     extra_groups=[],
+                    umask=procs.SLOT_UMASK,
                 )
             except OSError as exc:
                 raise StartupError(f"claude could not be started: {exc}") from exc
@@ -523,6 +529,8 @@ class Run(threading.Thread):
         elif not line.endswith(b"\n"):
             line += b"\n"
         line = self.redactor.bytes(line)
+        if b"\\u" in line:
+            line = self._without_escaped_secrets(line)
         # The CLI does not put ``type`` first in a result event, so look for it.
         if b'"type":"result"' in line:
             self._note_result(line)
@@ -534,6 +542,22 @@ class Run(threading.Thread):
         out.write(line)
         out.flush()
         self._events_bytes += len(line)
+
+    def _without_escaped_secrets(self, line: bytes) -> bytes:
+        """A token written with JSON ``\\u`` escapes decodes to the real token downstream.
+
+        Decode the line, redact every string, and write that when it changed.
+        """
+        if json_depth_exceeds(line):
+            return line
+        try:
+            decoded = json.loads(line)
+            clean_value = self.redactor.value(decoded)
+        except Exception:  # noqa: BLE001 - not JSON, or too much: the raw redaction stands
+            return line
+        if clean_value == decoded:
+            return line
+        return json.dumps(clean_value, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n"
 
     def _note_result(self, line: bytes) -> None:
         """Keep the FIRST ``result`` event. A later one is agent output pretending to be the CLI."""
@@ -549,30 +573,33 @@ class Run(threading.Thread):
             return
         if isinstance(event, dict) and event.get("type") == "result":
             self._result = {
-                "subtype": clean(event.get("subtype"), 60),
+                "subtype": self.redactor.text(clean(event.get("subtype"), 60)),
                 "is_error": bool(event.get("is_error")),
                 "result": self.redactor.text(clean(event.get("result"), 2000)),
                 "num_turns": event.get("num_turns") if isinstance(event.get("num_turns"), (int, float)) else None,
                 "total_cost_usd": event.get("total_cost_usd") if isinstance(event.get("total_cost_usd"), (int, float)) else None,
                 "api_error_status": event.get("api_error_status") if isinstance(event.get("api_error_status"), (int, str)) else None,
-                "terminal_reason": clean(event.get("terminal_reason"), 60),
+                "terminal_reason": self.redactor.text(clean(event.get("terminal_reason"), 60)),
             }
 
     def _pump_stderr(self, proc: subprocess.Popen, out) -> None:
         cap = self.config.stderr_max_bytes
         pipe = proc.stderr
         carry = b""
-        tail = 600  # longer than any secret variant: a token cut by a read cannot slip through
         while True:
             chunk = pipe.readline(65536)
             if not chunk:
                 self._write_stderr(out, carry, cap)
                 return
             data = carry + chunk
-            if data.endswith(b"\n") or len(data) <= tail:
-                ready, carry = (data, b"") if data.endswith(b"\n") else (b"", data)
+            if data.endswith(b"\n"):
+                # A whole line: nothing can continue it.
+                ready, carry = data, b""
             else:
-                ready, carry = data[:-tail], data[-tail:]
+                # Hold back the unredacted tail (at least the longest secret, doubled) and
+                # never cut through a secret: the next read is redacted together with it.
+                cut = self.redactor.cut_point(data)
+                ready, carry = data[:cut], data[cut:]
             self._write_stderr(out, ready, cap)
 
     def _write_stderr(self, out, data: bytes, cap: int) -> None:
@@ -585,6 +612,43 @@ class Run(threading.Thread):
         out.write(data)
         out.flush()
         self._stderr_bytes += len(data)
+
+
+def lock_down(*paths: Path) -> None:
+    """Give each directory to root with mode 0700, through an fd that never follows a link.
+
+    Called once the slot has no process left. The directories sit in a parent no
+    slot user can write, so they cannot have been swapped; what is inside stays
+    as it was, and is out of reach of every slot user, the owner's uid included.
+    """
+    for path in paths:
+        try:
+            fd = fs.open_dir_nofollow(path)
+        except OSError:
+            continue
+        try:
+            os.fchown(fd, 0, 0)
+            os.fchmod(fd, 0o700)
+        except OSError as exc:
+            log.warning("could not lock down %s: %s", path, exc)
+        finally:
+            os.close(fd)
+
+
+def hand_back(path: Path, uid: int, gid: int) -> bool:
+    """Give a locked-down directory back to its slot user (so cleanup can run as that user)."""
+    try:
+        fd = fs.open_dir_nofollow(path)
+    except OSError:
+        return False
+    try:
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, 0o700)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 def cleanup_workspace(config: Config, order_id: str, uid: int, gid: int) -> bool:
@@ -603,6 +667,8 @@ def cleanup_workspace(config: Config, order_id: str, uid: int, gid: int) -> bool
             continue
         if not top.is_dir():
             continue
+        if not hand_back(top, uid, gid):
+            return False
         try:
             procs.run_as(
                 uid, gid,

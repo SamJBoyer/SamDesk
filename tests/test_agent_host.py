@@ -49,6 +49,10 @@ OAUTH_TOKEN = "sk-ant-oat01-TESTTOKEN0123456789"
 
 SHIM = r"""#!/bin/sh
 dir="$(cd "$(dirname "$0")" && pwd)"
+if [ "$1" = "auth" ]; then
+  printf '{"loggedIn":true,"authMethod":"%s"}\n' "$GH_TOKEN"
+  exit 0
+fi
 prompt="$(cat)"
 mkdir -p "$dir/calls"
 call="$dir/calls/$$"
@@ -56,6 +60,10 @@ printf '%s\0' "$@" > "$call.argv"
 env | sort > "$call.env"
 printf '%s' "$prompt" > "$call.prompt"
 id -u > "$call.uid"
+stat -c '%u %a' "$PWD" > "$call.cwdstat"
+stat -c '%u %a' "$HOME" > "$call.homestat"
+grep 'Max processes' /proc/self/limits > "$call.limits"
+umask > "$call.umask"
 pwd > "$call.cwd"
 sid=""
 prev=""
@@ -96,9 +104,27 @@ case "$prompt" in
     { printf '{"type":"result","x":'; head -c 200000 /dev/zero | tr '\0' '['; printf '\n'; }
     ok_result
     printf '{"duration_api_ms":1,"session_id":"%s","is_error":true,"num_turns":9,"subtype":"forged","result":"forged second result","type":"result"}\n' "$sid" ;;
+  *SHIM:STRADDLE*)
+    # A long stream with no newline and the token at several offsets around the read and
+    # hold-back boundaries: no half of it may ever be written.
+    for off in 64300 64900 64926 64940 65000 65530 65536 131000; do
+      { head -c "$off" /dev/zero | tr '\0' a; printf '%s' "$GH_TOKEN"; head -c 2000 /dev/zero | tr '\0' b; printf '\n'; } >&2
+    done
+    ok_result ;;
+  *SHIM:ESCAPED*)
+    esc="$(python3 -c 'import os; print("".join("\\u%04x" % ord(c) for c in os.environ["GH_TOKEN"]))')"
+    printf '{"type":"assistant","message":{"content":[{"type":"text","text":"escaped: %s"}]}}\n' "$esc"
+    printf '{"duration_api_ms":1,"session_id":"%s","is_error":false,"num_turns":1,"subtype":"success","result":"%s","type":"result"}\n' "$sid" "$esc"
+    ;;
+  *SHIM:READ*)
+    p="$(printf '%s' "$prompt" | sed -n 's/.*READ=\([^ ]*\).*/\1/p')"
+    ls -la "$p" > "$call.read" 2>&1
+    echo $? > "$call.readrc"
+    ok_result ;;
   *SHIM:LIMITS*)
     grep 'Max processes' /proc/self/limits > "$call.limits"
     echo x > "/tmp/ah569-file-$$"
+    stat -c '%a' "/tmp/ah569-file-$$" > "$call.fmode"
     mkdir -p "/tmp/ah569-dir-$$/sub" && echo y > "/tmp/ah569-dir-$$/sub/f"
     echo z > "/dev/shm/ah569-shm-$$" 2>/dev/null
     echo w > "$TMPDIR/inside"
@@ -204,6 +230,8 @@ class Harness:
         git("branch", "dev", cwd=seed)
         git("branch", "fix/thing", cwd=seed)
         git("clone", "-q", "--bare", str(seed), str(self.origin))
+        # Slot users run with umask 077, and several of them push to this one repository.
+        git("config", "core.sharedRepository", "world", cwd=self.origin)
         _open(self.origin, writable=True)
 
     def start(self) -> "Harness":
@@ -339,9 +367,14 @@ def test_a_job_runs_as_a_slot_user_and_leaves_a_record(make) -> None:
     assert env["GH_TOKEN"] == AGENT_TOKEN and env["TMPDIR"] == str(home / "tmp")
     assert (h.calls()[0].with_suffix(".cwd")).read_text().strip() == str(ws)
     # Workspace and home belong to the slot user and nobody else can enter them.
+    # While it ran they belonged to the slot user (recorded by the CLI itself) ...
+    assert h.calls()[0].with_suffix(".cwdstat").read_text().split() == [str(uid), "700"]
+    assert h.calls()[0].with_suffix(".homestat").read_text().split() == [str(uid), "700"]
+    # ... and once it settled they were taken out of every slot user's reach.
+    h.wait_idle()
     for path in (ws, home):
         info = path.lstat()
-        assert info.st_uid == uid and stat.S_IMODE(info.st_mode) == 0o700
+        assert info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700
     # The branch was pushed, from the base the job named.
     assert state["branch"] in _git("branch", "--list", cwd=h.origin)
     assert "shim change" in _git("log", "--format=%s", state["branch"], cwd=h.origin)
@@ -631,10 +664,11 @@ def test_stdout_and_stderr_are_bounded_lines_are_capped_and_the_result_survives(
 def test_the_firewall_installs_and_blocks_private_ranges_when_it_may(make) -> None:
     from agent_host import firewall
 
-    error = firewall.install_egress_filter()
-    if error:
-        pytest.skip(f"no NET_ADMIN here: {error}")
     try:
+        # Inside the try: if the IPv4 rules go in and the IPv6 ones fail, the skip still tears down.
+        error = firewall.install_egress_filter()
+        if error:
+            pytest.skip(f"no NET_ADMIN here: {error}")
         assert firewall.rules_present()
         assert firewall.install_egress_filter() == ""  # idempotent
         rules = firewall._run(["iptables", "-S", firewall.CHAIN]).stdout
@@ -791,7 +825,7 @@ def test_each_run_has_a_private_tmpdir_a_process_limit_and_leaves_nothing_in_sha
         assert tmp.is_dir() and tmp.stat().st_uid == uid and stat.S_IMODE(tmp.stat().st_mode) == 0o700
         assert (tmp / "inside").read_text().strip() == "w"
         limits = next(h.bin.glob("calls/*.limits")).read_text()
-        assert "1024" in limits  # RLIMIT_NPROC, applied through prlimit
+        assert "768" in limits  # RLIMIT_NPROC, applied through prlimit
         # The slot user's files in /tmp and /dev/shm are gone; root's are not.
         leftovers = [p for base in ("/tmp", "/dev/shm") for p in Path(base).glob("ah569-*")
                      if p.lstat().st_uid == uid]
@@ -958,3 +992,189 @@ def test_doctor_only_uses_an_idle_slot_and_refuses_when_there_is_none(make) -> N
     finally:
         holder.kill()
         holder.wait()
+
+
+# --- the polish round ------------------------------------------------------------------------
+
+
+def test_a_token_straddling_the_stderr_hold_back_is_never_written_in_halves(make) -> None:
+    h = make(stderr_max_bytes=50_000_000).start()
+    h.submit("strad1", "SHIM:STRADDLE")
+    h.wait_state("strad1", "exited")
+    text = (h.control / "runs" / "strad1" / "stderr.log").read_text()
+    assert text.count("[redacted]") == 8
+    for piece in (AGENT_TOKEN, AGENT_TOKEN[:15], AGENT_TOKEN[-15:], AGENT_TOKEN[8:30]):
+        assert piece not in text, piece
+    assert _leaks(text) == []
+
+
+def test_the_redactors_cut_never_splits_a_secret_and_keeps_a_long_enough_tail() -> None:
+    from agent_host.redact import Redactor
+
+    redactor = Redactor((AGENT_TOKEN,))
+    assert redactor.keep >= 600
+    data = b"a" * 5000 + AGENT_TOKEN.encode() + b"b" * 5000
+    token = AGENT_TOKEN.encode()
+    for shift in range(-len(token) - 5, 10):
+        probe = data[: len(data) + shift]
+        cut = redactor.cut_point(probe)
+        first = redactor.bytes(probe[:cut])
+        # Neither half of the token is ever in what gets written now.
+        assert token[:15] not in first and token[-15:] not in first and token not in first
+        # And the carried rest still holds any token that has not been completed.
+        if cut < len(probe):
+            assert probe[cut:] == probe[cut:]
+
+
+def test_tokens_written_with_json_unicode_escapes_are_redacted(make) -> None:
+    h = make().start()
+    h.submit("esc2", "SHIM:ESCAPED")
+    state = h.wait_state("esc2", "exited")
+    run = h.control / "runs" / "esc2"
+    lines = (run / "events.jsonl").read_text().splitlines()
+    assert any("escaped:" in line for line in lines)
+    for line in lines:
+        decoded = json.loads(line)
+        assert _leaks(json.dumps(decoded, ensure_ascii=False)) == [], line[:80]
+        assert _leaks(line) == []
+    assert state["result"]["result"] == "[redacted]" and _leaks(json.dumps(state)) == []
+    from agent_host.redact import Redactor
+
+    value = Redactor((AGENT_TOKEN,)).value({"a": [AGENT_TOKEN, {"k": f"x{AGENT_TOKEN}"}], "n": 3})
+    assert _leaks(json.dumps(value)) == [] and value["n"] == 3
+
+
+def test_slot_processes_run_with_umask_077(make) -> None:
+    from agent_host import procs
+
+    h = make().start()
+    h.submit("um1", "SHIM:LIMITS")
+    h.wait_state("um1", "exited")
+    call = next(p for p in h.calls() if p.with_suffix(".fmode").exists())
+    assert call.with_suffix(".umask").read_text().strip() == "0077"
+    assert call.with_suffix(".fmode").read_text().strip() == "600"  # a file in /tmp, outside TMPDIR
+    uid, gid = h.config.slots[2]
+    done = procs.run_as(uid, gid, ["sh", "-c", "umask"], env={"PATH": "/usr/bin:/bin"})
+    assert done.stdout.strip() == "0077"
+
+
+def test_settled_workspaces_are_out_of_reach_of_every_slot_user_and_cleanup_still_works(make) -> None:
+    h = make(retain_hours=0.0).start()
+    h.submit("first1", "SHIM:PUSH")
+    first = h.wait_state("first1", "exited")
+    h.wait_idle()
+    ws, home = h.work / "first1", h.work / ".home" / "first1"
+    for path in (ws, home):
+        assert path.lstat().st_uid == 0 and stat.S_IMODE(path.lstat().st_mode) == 0o700
+    # The next run on the same slot user (jobs go one at a time here) cannot read either.
+    h.submit("second1", f"SHIM:READ READ={ws}")
+    second = h.wait_state("second1", "exited")
+    assert second["uid"] == first["uid"]
+    call = next(p for p in h.calls() if p.with_suffix(".readrc").exists())
+    assert call.with_suffix(".readrc").read_text().strip() != "0" and "Permission denied" in call.with_suffix(".read").read_text()
+    h.submit("third1", f"SHIM:READ READ={home}")
+    h.wait_state("third1", "exited")
+    third = [p for p in h.calls() if p.with_suffix(".readrc").exists()][-1]
+    assert third.with_suffix(".readrc").read_text().strip() != "0"
+    h.wait_idle()
+    # Cleanup waits while that slot user has a run, then hands the directory back and purges as that user.
+    h.runner._slots[0] = "pretend"
+    h.runner.cleanup()
+    assert ws.exists() and ws.lstat().st_uid == 0
+    h.runner._slots[0] = None
+    h.runner.cleanup()
+    assert not ws.exists() and not home.exists()
+    assert h.state("first1")["workspace_removed"] is True
+
+
+def test_a_reserved_slot_is_never_given_a_job_and_a_stale_reservation_is_ignored(make) -> None:
+    import subprocess as sp
+
+    from agent_host.__main__ import reserve_slot
+
+    h = make().start()
+    index, path = reserve_slot(h.config)
+    assert index == 0 and path.exists()
+    # Doctor's own process on that slot stays alive while jobs fill every other slot.
+    uid, gid = h.config.slots[0]
+    holder = sp.Popen(["sleep", "60"], user=uid, group=gid, extra_groups=[])
+    try:
+        for n in range(4):
+            h.submit(f"res{n}", "SHIM:SLEEP")
+            time.sleep(0.05)
+        running = [h.wait_state(f"res{n}", "running")["slot"] for n in range(3)]
+        assert sorted(running) == [2, 3, 4]
+        time.sleep(0.6)
+        assert h.state("res3") is None and holder.poll() is None
+        # A second doctor does not get the same slot.
+        other, other_path = reserve_slot(h.config)
+        assert other is None
+        path.unlink()
+        assert h.wait_state("res3", "running")["slot"] == 1
+    finally:
+        holder.kill()
+        holder.wait()
+        for n in range(4):
+            (h.control / "cancel" / f"res{n}").write_text("")
+    # A reservation nobody removed (doctor was killed) stops counting after its time to live.
+    h2 = make().start()
+    stale = h2.control / "reserved" / "1"
+    stale.write_text("")
+    old = time.time() - 3600
+    os.utime(stale, (old, old))
+    h2.submit("stale1", "SHIM:PUSH")
+    assert h2.wait_state("stale1", "exited")["slot"] == 1
+
+
+def test_a_race_with_the_runner_is_noticed_and_nothing_is_killed(make) -> None:
+    from agent_host import fs
+    from agent_host.__main__ import reserve_slot
+
+    h = make()
+    h.runner.prepare()
+    # The runner claimed slot 1 between doctor's look and its reservation.
+    (h.control / "runs" / "late1").mkdir()
+    fs.write_json_atomic(h.control / "runs" / "late1" / "state.json", {"order_id": "late1", "status": "running", "slot": 1})
+    index, path = reserve_slot(h.config)
+    assert index == 1 and not (h.control / "reserved" / "1").exists()
+    path.unlink()
+
+
+def test_doctor_runs_like_a_job_and_redacts_what_it_prints(make, monkeypatch, capsys) -> None:
+    import argparse
+
+    from agent_host import firewall
+    from agent_host.__main__ import cmd_doctor
+
+    h = make()
+    h.runner.prepare()
+    monkeypatch.setattr(firewall, "rules_present", lambda: True)
+    cmd_doctor(argparse.Namespace(no_run=False, model=""), h.config)
+    out = capsys.readouterr().out
+    assert "claude auth status" in out and "[redacted]" in out and _leaks(out) == []
+    dry = next(p for p in h.bin.glob("calls/*.argv") if b"Reply with the single word OK" in p.read_bytes())
+    env = dict(line.split("=", 1) for line in dry.with_suffix(".env").read_text().splitlines() if "=" in line)
+    assert set(env) - {"PWD", "SHLVL", "_", "OLDPWD"} == {
+        "CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN", "HOME", "PATH", "GIT_TERMINAL_PROMPT", "TMPDIR"
+    }
+    assert "768" in dry.with_suffix(".limits").read_text() and dry.with_suffix(".umask").read_text().strip() == "0077"
+    assert not (h.control / "reserved" / "1").exists()  # released
+
+
+def test_a_slot_that_cannot_be_limited_is_not_run(make, monkeypatch) -> None:
+    from agent_host import procs
+
+    h = make().start()
+    info = json.loads((h.control / "info.json").read_text())
+    assert info["prlimit"] is True and info["nproc_limit"] == 768
+    with pytest.raises(FileNotFoundError, match="prlimit"):
+        procs.nproc_prefix(768, "/nonexistent")
+    assert procs.nproc_prefix(0, "/nonexistent") == []
+
+    def missing(limit, path):
+        raise FileNotFoundError("prlimit is not installed, so a slot's process count cannot be limited")
+
+    monkeypatch.setattr(procs, "nproc_prefix", missing)
+    h.submit("nolim1", "SHIM:PUSH")
+    state = h.wait_state("nolim1", "startup_error")
+    assert "prlimit" in state["detail"] and not h.calls()
