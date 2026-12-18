@@ -94,6 +94,33 @@ def test_list_catalog_names_every_node(mcp) -> None:
     assert nodes["IssueSelector"]["parameters"][0]["description"]
 
 
+def test_claude_code_factory_is_exposed_to_the_catalog_and_its_actions(mcp) -> None:
+    """ClaudeCodeFactory (#557): in list_catalog, with its actions and their flags."""
+    result = mcp.call_raw("list_catalog")
+    assert not result.is_error
+    node = {n["name"]: n for n in result.structured_content["nodes"]}["ClaudeCodeFactory"]
+    assert node["has_backend"] is True
+    assert {p["name"] for p in node["parameters"]} == {"MAX_AGENTS", "RUN_TIMEOUT_MIN", "MAX_TURNS", "MAX_DEPTH"}
+    assert "Claude Code" in node["summary"] or "Claude Code" in text_of(result)
+
+    member_id = mcp.add("ClaudeCodeFactory", "Claude code")
+    listed = mcp.call("list_actions", {"member_id": member_id})
+    by_name = {a["name"]: a for a in listed["actions"]}
+    assert set(by_name) == {
+        "LIST_QUEUED_ORDERS",
+        "LIST_RUNNING_CLOUD_AGENTS",
+        "ABORT_CLOUD_AGENT",
+        "REMOVE_QUEUED_ORDER",
+        "LIST_COMPLETED_ORDERS",
+        "DISMISS_COMPLETED_ORDER",
+    }
+    for name in ("ABORT_CLOUD_AGENT", "REMOVE_QUEUED_ORDER"):
+        assert by_name[name]["external"] is True and by_name[name]["destructive"] is True, name
+    assert by_name["DISMISS_COMPLETED_ORDER"]["external"] is False
+    assert by_name["LIST_COMPLETED_ORDERS"]["read_only"] is True
+    assert mcp.action(member_id, "LIST_QUEUED_ORDERS") == []
+
+
 def test_get_graph_reads_the_runners_published_graph(mcp_harness, mcp) -> None:
     empty = mcp.call("get_graph")
     assert empty["members"] == [] and empty["cables"] == []

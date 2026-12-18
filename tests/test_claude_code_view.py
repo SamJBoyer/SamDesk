@@ -1,4 +1,5 @@
-"""ClaudeCodeFactory on the canvas (#557): its widgets, the flow, and the MCP catalog.
+"""ClaudeCodeFactory on the canvas (#557): its widgets and the flow. Its catalog/MCP exposure is
+in ``test_mcp_server``.
 
 The canvas is a viewer; the node's model runs in the harness's in-process graph
 runner. The agent-host runner and GitHub are the fakes from
@@ -197,31 +198,3 @@ def test_the_graph_keeps_every_launch_parameter(harness) -> None:
     )
     saved = read_parameters(fe.tag_prefix)
     assert saved["MAX_TURNS"] == "50" and saved["MAX_AGENTS"] == "1" and "MAX_DEPTH" in saved
-
-
-def test_the_node_is_exposed_to_the_catalog_and_mcp(mcp) -> None:
-    from mcp_harness import text_of
-
-    result = mcp.call_raw("list_catalog")
-    assert not result.is_error
-    node = {n["name"]: n for n in result.structured_content["nodes"]}["ClaudeCodeFactory"]
-    assert node["has_backend"] is True
-    assert {p["name"] for p in node["parameters"]} == {"MAX_AGENTS", "RUN_TIMEOUT_MIN", "MAX_TURNS", "MAX_DEPTH"}
-    assert "Claude Code" in node["summary"] or "Claude Code" in text_of(result)
-
-    member_id = mcp.add("ClaudeCodeFactory", "Claude code")
-    listed = mcp.call("list_actions", {"member_id": member_id})
-    by_name = {a["name"]: a for a in listed["actions"]}
-    assert set(by_name) == {
-        "LIST_QUEUED_ORDERS",
-        "LIST_RUNNING_CLOUD_AGENTS",
-        "ABORT_CLOUD_AGENT",
-        "REMOVE_QUEUED_ORDER",
-        "LIST_COMPLETED_ORDERS",
-        "DISMISS_COMPLETED_ORDER",
-    }
-    for name in ("ABORT_CLOUD_AGENT", "REMOVE_QUEUED_ORDER"):
-        assert by_name[name]["external"] is True and by_name[name]["destructive"] is True, name
-    assert by_name["DISMISS_COMPLETED_ORDER"]["external"] is False
-    assert by_name["LIST_COMPLETED_ORDERS"]["read_only"] is True
-    assert mcp.action(member_id, "LIST_QUEUED_ORDERS") == []
