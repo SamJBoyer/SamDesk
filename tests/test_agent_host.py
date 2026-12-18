@@ -824,7 +824,10 @@ def test_each_run_has_a_private_tmpdir_a_process_limit_and_leaves_nothing_in_sha
         tmp = h.work / ".home" / "tmp1" / "tmp"
         assert tmp.is_dir() and tmp.stat().st_uid == uid and stat.S_IMODE(tmp.stat().st_mode) == 0o700
         assert (tmp / "inside").read_text().strip() == "w"
-        limits = next(h.bin.glob("calls/*.limits")).read_text()
+        # The run's own call (every call records its limits, the runner's version probe too).
+        run_call = next(p for p in h.calls() if p.with_suffix(".prompt").read_text().startswith("SHIM:LIMITS")
+                        or "SHIM:LIMITS" in p.with_suffix(".prompt").read_text())
+        limits = run_call.with_suffix(".limits").read_text()
         assert "768" in limits  # RLIMIT_NPROC, applied through prlimit
         # The slot user's files in /tmp and /dev/shm are gone; root's are not.
         leftovers = [p for base in ("/tmp", "/dev/shm") for p in Path(base).glob("ah569-*")
@@ -1178,3 +1181,20 @@ def test_a_slot_that_cannot_be_limited_is_not_run(make, monkeypatch) -> None:
     h.submit("nolim1", "SHIM:PUSH")
     state = h.wait_state("nolim1", "startup_error")
     assert "prlimit" in state["detail"] and not h.calls()
+
+
+def test_a_process_limit_that_is_not_in_effect_fails_closed(make, monkeypatch) -> None:
+    """Whatever is different on a host, an agent that is not bounded does not run."""
+    from agent_host import procs
+
+    h = make().start()
+    monkeypatch.setattr(procs, "nproc_prefix", lambda limit, path: [])  # the wrapper "did not run"
+    h.submit("unb1", "SHIM:SLEEP")
+    state = h.wait_state("unb1", "startup_error")
+    assert "RLIMIT_NPROC 768) is not in effect" in state["detail"] and "not running an unbounded agent" in state["detail"]
+    h.wait_idle()
+    assert procs.uid_pids(state["uid"]) == []
+    # And the real wrapper passes the same check for a run that ends at once.
+    monkeypatch.undo()
+    h.submit("bounded1", "SHIM:PUSH")
+    assert h.wait_state("bounded1", "exited")["exit_code"] == 0
